@@ -1,0 +1,193 @@
+// Package pack loads and checks the files that describe apps.
+//
+// The engine learns everything about an app from its pack. See docs/packs.md
+// for the meaning of each field.
+package pack
+
+// Format is the version of the pack format this program reads.
+const Format = 1
+
+// A Pack describes one app.
+type Pack struct {
+	Format    int                `yaml:"format"`
+	ID        string             `yaml:"id"`
+	Name      string             `yaml:"name"`
+	Job       string             `yaml:"job"`
+	Source    string             `yaml:"source"`
+	Recognise Recognise          `yaml:"recognise"`
+	Run       Run                `yaml:"run"`
+	Needs     []Need             `yaml:"needs"`
+	Offers    []string           `yaml:"offers"`
+	API       API                `yaml:"api"`
+	Calls     map[string]Call    `yaml:"calls"`
+	Checks    []Check            `yaml:"checks"`
+	Links     []Link             `yaml:"links"`
+	Connect   map[string]Connect `yaml:"connect"`
+	Backup    Backup             `yaml:"backup"`
+	Breaking  []Breaking         `yaml:"breaking"`
+}
+
+// Recognise says how to spot the app in a stack that already exists.
+type Recognise struct {
+	// Images are patterns for the image name without its registry or tag.
+	Images []string `yaml:"images"`
+	// VersionEnv is the variable that holds the version, for images without a version label.
+	VersionEnv string `yaml:"version_env"`
+}
+
+// Run says how to start the app in a stack Croft creates.
+type Run struct {
+	Image   string            `yaml:"image"`
+	Version string            `yaml:"version"`
+	Digest  string            `yaml:"digest"`
+	UserEnv []string          `yaml:"user_env"`
+	Ports   map[string]int    `yaml:"ports"`
+	Folders map[string]string `yaml:"folders"`
+}
+
+// A Need is one thing the app uses. Exactly one of Job and Folder is set.
+type Need struct {
+	Job      string `yaml:"job"`
+	Folder   string `yaml:"folder"`
+	Access   Access `yaml:"access"`
+	Many     bool   `yaml:"many"`
+	Network  bool   `yaml:"network"`
+	Optional bool   `yaml:"optional"`
+	Why      string `yaml:"why"`
+}
+
+// Access is what an app does with a folder.
+type Access string
+
+// The kinds of folder access.
+const (
+	Read  Access = "read"
+	Write Access = "write"
+)
+
+// API says how to reach the app and log in to it.
+type API struct {
+	Port   string      `yaml:"port"`
+	Header string      `yaml:"header"`
+	Value  string      `yaml:"value"`
+	Key    []KeySource `yaml:"key"`
+	// Ask is the question for the user when no key source works.
+	Ask string `yaml:"ask"`
+}
+
+// A KeySource is one place to read the app's key. Exactly one of File and Env is set.
+type KeySource struct {
+	File   string            `yaml:"file"`
+	Format string            `yaml:"format"`
+	Table  string            `yaml:"table"`
+	Where  map[string]string `yaml:"where"`
+	At     string            `yaml:"at"`
+	Env    string            `yaml:"env"`
+}
+
+// Effect is what a call does to the app.
+type Effect string
+
+// The effects a call can have.
+const (
+	// None changes nothing.
+	None Effect = "none"
+	// Refresh makes the app look at itself again. It needs a person to ask for a check.
+	Refresh Effect = "refresh"
+	// Change alters the app. It needs an approved plan.
+	Change Effect = "change"
+)
+
+// A Call is one request Croft may make. Croft makes no request that a pack doesn't list.
+// Exactly one of Get, Post and Delete is set.
+type Call struct {
+	Get    string            `yaml:"get"`
+	Post   string            `yaml:"post"`
+	Delete string            `yaml:"delete"`
+	Query  map[string]string `yaml:"query"`
+	Body   map[string]any    `yaml:"body"`
+	Effect Effect            `yaml:"effect"`
+	Why    string            `yaml:"why"`
+	// Text marks an answer that is plain text instead of JSON.
+	Text bool `yaml:"text"`
+	// ReadsMedia marks a call that may fetch data from a paid provider.
+	ReadsMedia bool `yaml:"reads_media"`
+}
+
+// Status is the result of a check.
+type Status string
+
+// The statuses a pack can name. The engine also uses "blocked".
+const (
+	OK      Status = "ok"
+	Broken  Status = "broken"
+	Unknown Status = "unknown"
+	Skipped Status = "skipped"
+)
+
+// A Check is one question about the app. Exactly one of Must, Paths and Read is set.
+type Check struct {
+	ID string `yaml:"id"`
+	// After names earlier checks. If one of them is broken, this check is blocked.
+	After   []string `yaml:"after"`
+	Call    string   `yaml:"call"`
+	Refresh string   `yaml:"refresh"`
+	// Each finds the list to look at. "." is the whole answer.
+	Each string `yaml:"each"`
+	Only *Test  `yaml:"only"`
+	// Enough is "one" when a single passing item is enough.
+	Enough string `yaml:"enough"`
+	Must   *Test  `yaml:"must"`
+	// Paths finds folders that the app's container must be able to see.
+	Paths string `yaml:"paths"`
+	// Read names the call that reads part of a real file.
+	Read   string `yaml:"read"`
+	Empty  *Empty `yaml:"empty"`
+	OK     string `yaml:"ok"`
+	Broken string `yaml:"broken"`
+}
+
+// A Test looks at one value. Exactly one of Is, In, NotIn and Exists is set.
+// A value that is missing makes the check unknown, unless the test is Exists.
+type Test struct {
+	At     string `yaml:"at"`
+	Is     any    `yaml:"is"`
+	In     []any  `yaml:"in"`
+	NotIn  []any  `yaml:"not_in"`
+	Exists bool   `yaml:"exists"`
+}
+
+// Empty is the result when a list has nothing to look at.
+type Empty struct {
+	Status Status `yaml:"status"`
+	Say    string `yaml:"say"`
+}
+
+// A Link says how to read the connections the app already has.
+type Link struct {
+	Job  string `yaml:"job"`
+	Call string `yaml:"call"`
+	Each string `yaml:"each"`
+	Only *Test  `yaml:"only"`
+	Name string `yaml:"name"`
+	Host string `yaml:"host"`
+	Port string `yaml:"port"`
+}
+
+// Connect says how to link the app to another app that offers a given API.
+type Connect struct {
+	Call string `yaml:"call"`
+	Undo string `yaml:"undo"`
+}
+
+// Backup lists what to copy while the app is stopped.
+type Backup struct {
+	Include []string `yaml:"include"`
+	Skip    []string `yaml:"skip"`
+}
+
+// Breaking warns about a version that is hard to go back from.
+type Breaking struct {
+	Version string `yaml:"version"`
+	Say     string `yaml:"say"`
+}

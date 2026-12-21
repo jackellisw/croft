@@ -1,0 +1,77 @@
+# Sources, read 21 December 2026, at v12.4:
+#   Login    https://github.com/jellyfin/jellyfin/blob/v12.4/Jellyfin.Server.Implementations/Security/AuthorizationContext.cs
+#   Folders  https://github.com/jellyfin/jellyfin/blob/v12.4/Jellyfin.Api/Controllers/LibraryStructureController.cs
+#   Files    https://github.com/jellyfin/jellyfin/blob/v12.4/Jellyfin.Api/Helpers/FileStreamResponseHelpers.cs
+#   12.0     https://github.com/jellyfin/jellyfin/releases/tag/v12.0
+format: 1
+id: jellyfin
+name: Jellyfin
+job: media-server
+
+recognise:
+  images: ["*/jellyfin"]
+
+run:
+  image: ghcr.io/linuxserver/jellyfin
+  version: 12.4ubu2604-ls64
+  digest: sha256:56ebae1f05cf14eee21da9321bc7e00f68c3522ac47091adb38b6104182710b9
+  user_env: [PUID, PGID]
+  ports: {web: 8096}
+  folders: {config: /config}
+
+needs:
+  - folder: library
+    access: read
+  - folder: streams
+    access: read
+    optional: true
+
+offers: [jellyfin]
+
+api:
+  port: web
+  header: Authorization
+  value: 'MediaBrowser Token="{key}"'
+  # No key is read from Jellyfin's own database yet. Its place in the
+  # linuxserver image needs checking in the rig first.
+  ask: Open Jellyfin's dashboard, create an API key for Croft, and paste it here.
+
+calls:
+  info: {get: /System/Info/Public, effect: none}
+  libraries: {get: /Library/VirtualFolders, effect: none}
+  newest-video:
+    get: /Items
+    query: {IncludeItemTypes: "Movie,Episode", Recursive: "true", IsMissing: "false", SortBy: DateCreated, SortOrder: Descending, Limit: "1"}
+    effect: none
+  file: {get: "/Videos/{Id}/stream", query: {static: "true"}, effect: none, reads_media: true}
+
+checks:
+  - id: answers
+    call: info
+    must: {at: ProductName, exists: true}
+    ok: Jellyfin answers.
+    broken: Jellyfin isn't answering.
+  - id: library-folders
+    after: [answers]
+    call: libraries
+    each: .
+    paths: Locations
+    empty: {status: broken, say: Jellyfin has no libraries.}
+    ok: Jellyfin can see its library folders.
+    broken: "Jellyfin can't see a folder in its {Name} library."
+  - id: plays-a-file
+    after: [library-folders]
+    call: newest-video
+    each: Items
+    read: file
+    empty: {status: skipped, say: Jellyfin has no films or episodes yet.}
+    ok: "Jellyfin can read {Name}."
+    broken: "Jellyfin can't read {Name}."
+
+backup:
+  include: [/config]
+  skip: [/config/log, /config/cache]
+
+breaking:
+  - version: "12.0"
+    say: Jellyfin 12 changes its database. Going back needs the data from before the update.

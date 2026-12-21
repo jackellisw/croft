@@ -1,0 +1,78 @@
+# Sources, read 21 December 2026, at release 5.3.1:
+#   API     https://github.com/qbittorrent/qBittorrent/blob/master/WebAPI_Changelog.md
+#   Login   https://github.com/qbittorrent/qBittorrent/blob/release-5.3.1/src/webui/webapplication.cpp
+#   States  https://github.com/qbittorrent/qBittorrent/blob/release-5.3.1/src/webui/api/serialize/serialize_torrent.cpp
+format: 1
+id: qbittorrent
+name: qBittorrent
+job: download-client
+source: torrents
+
+recognise:
+  images: ["*/qbittorrent", "*/qbittorrent-nox"]
+
+run:
+  image: ghcr.io/linuxserver/qbittorrent
+  version: 5.3.1_v2.1.3-ls495
+  digest: sha256:af8cc154ff9011302b023e3e9b62366e6c5abaadacb9cbb18b8c346a2802835e
+  user_env: [PUID, PGID]
+  ports: {web: 8080}
+  folders: {config: /config}
+
+needs:
+  - folder: downloads
+    access: write
+  - job: vpn
+    network: true
+    optional: true
+    why: A VPN hides your home address from everyone else sharing the same file.
+
+offers: [qbittorrent]
+
+api:
+  port: web
+  header: Authorization
+  value: "Bearer {key}"
+  key:
+    - {file: /config/qBittorrent/qBittorrent.conf, format: ini, at: 'Preferences/WebUI\APIKey'}
+  ask: Open qBittorrent's Web UI settings, create an API key, and paste it here.
+
+calls:
+  version: {get: /api/v2/app/webapiVersion, effect: none, text: true}
+  transfer: {get: /api/v2/transfer/info, effect: none}
+  torrents: {get: /api/v2/torrents/info, effect: none}
+
+checks:
+  - id: answers
+    call: version
+    must: {at: ., exists: true}
+    ok: qBittorrent answers.
+    broken: qBittorrent isn't answering.
+  - id: connected
+    after: [answers]
+    call: transfer
+    must: {at: connection_status, in: [connected, firewalled]}
+    ok: qBittorrent is connected.
+    broken: qBittorrent can't reach the torrent network.
+  - id: files
+    after: [answers]
+    call: torrents
+    each: .
+    must: {at: state, not_in: [error, missingFiles]}
+    empty: {status: skipped, say: qBittorrent has no torrents.}
+    ok: qBittorrent can find the files for its torrents.
+    broken: "qBittorrent has a problem with the files for {name}."
+  - id: moving
+    after: [connected]
+    call: torrents
+    each: .
+    only: {at: state, in: [downloading, forcedDL, metaDL, forcedMetaDL, stalledDL]}
+    enough: one
+    must: {at: state, not_in: [stalledDL]}
+    empty: {status: skipped, say: Nothing is downloading.}
+    ok: At least one download is moving.
+    broken: Every download is stalled.
+
+backup:
+  include: [/config]
+  skip: [/config/qBittorrent/logs]

@@ -1,0 +1,66 @@
+# InfiniDysk 1.x. Version 2.x is a different program with a different image, and gets its own pack.
+# Sources, read 21 December 2026, on the v1 branch:
+#   Keys       https://github.com/infinidysk/infinidysk/blob/v1/backend/Auth/ApiKeyValidator.cs
+#   Providers  https://github.com/infinidysk/infinidysk/tree/v1/backend/Api/Controllers/GetOverviewStats
+#   Start      https://github.com/infinidysk/infinidysk/blob/v1/entrypoint.sh
+format: 1
+id: infinidysk-v1
+name: InfiniDysk 1.x
+job: download-client
+source: usenet-streamed
+
+recognise:
+  images: ["infinidysk/infinidysk"]
+  version_env: NZBDAV_VERSION
+
+run:
+  image: ghcr.io/infinidysk/infinidysk
+  version: 1.7.3
+  digest: sha256:1fdb3742ff70f437dbf765febdf7478cc3119936b84846a0b692730db0147168
+  user_env: [PUID, PGID]
+  ports: {web: 3000}
+  folders: {config: /config}
+
+needs:
+  # Its WebDAV library reaches the other apps through a mount that another app provides.
+  - folder: streams
+    access: read
+
+offers: [sabnzbd, webdav]
+
+api:
+  port: web
+  header: X-Api-Key
+  value: "{key}"
+  key:
+    - file: /config/db.sqlite
+      format: sqlite
+      table: ConfigItems
+      where: {ConfigName: api.key}
+      at: ConfigValue
+    - {env: FRONTEND_BACKEND_API_KEY}
+
+# This API runs actions on GET as well as POST. For example, a GET to
+# /api/db-backup-create creates a backup. Only the calls listed here are safe.
+calls:
+  sab-version: {get: /api, query: {mode: version, output: json}, effect: none}
+  providers: {get: /api/get-overview-stats, query: {sections: window, window: 1h}, effect: none}
+
+checks:
+  - id: answers
+    call: sab-version
+    must: {at: version, exists: true}
+    ok: InfiniDysk answers.
+    broken: InfiniDysk isn't answering.
+  - id: providers
+    after: [answers]
+    call: providers
+    each: providers
+    enough: one
+    must: {at: circuitState, not_in: [open]}
+    empty: {status: unknown, say: InfiniDysk hasn't reported on any usenet provider yet.}
+    ok: InfiniDysk hasn't paused all of its usenet providers.
+    broken: InfiniDysk has paused every usenet provider after repeated failures.
+
+backup:
+  include: [/config]

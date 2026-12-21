@@ -1,0 +1,112 @@
+package pack_test
+
+import (
+	"strings"
+	"testing"
+	"testing/fstest"
+
+	"github.com/jackellisw/croft/internal/pack"
+)
+
+const good = `format: 1
+id: example
+name: Example
+job: media-server
+recognise: {images: ["*/example"]}
+run:
+  image: example.org/example
+  version: "1"
+  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+  ports: {web: 80}
+  folders: {config: /config}
+needs:
+  - {folder: library, access: read}
+api:
+  port: web
+  header: X-Key
+  value: "{key}"
+  key:
+    - {file: /config/app.json, format: json, at: key}
+calls:
+  status: {get: /status, effect: none}
+  items: {get: /items, effect: none}
+  file: {get: "/file/{id}", effect: none, reads_media: true}
+  recheck: {post: /recheck, effect: refresh, why: Looks again.}
+  add: {post: /links, effect: change, why: Adds a link.}
+  remove: {delete: "/links/{id}", effect: change, why: Removes a link.}
+checks:
+  - id: answers
+    call: status
+    must: {at: ready, is: true}
+    ok: It answers.
+    broken: It isn't answering.
+  - id: items
+    after: [answers]
+    call: items
+    refresh: recheck
+    each: .
+    must: {at: state, not_in: [bad]}
+    empty: {status: skipped, say: Nothing here.}
+    ok: Items are fine.
+    broken: An item is bad.
+connect:
+  other: {call: add, undo: remove}
+backup: {include: [/config]}
+`
+
+func TestParseAcceptsAGoodPack(t *testing.T) {
+	p, err := pack.Parse([]byte(good))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.ID != "example" || len(p.Checks) != 2 || p.Calls["recheck"].Effect != pack.Refresh {
+		t.Errorf("Parse lost data: %+v", p)
+	}
+}
+
+func TestParseRejects(t *testing.T) {
+	tests := []struct {
+		name, old, new, want string
+	}{
+		{"an unknown field", "name: Example", "name: Example\ncolour: red", "colour"},
+		{"a tag instead of a digest", "sha256:" + strings.Repeat("0", 64), "latest", "run.digest"},
+		{"a call with no effect", "{get: /status, effect: none}", "{get: /status}", "calls.status: effect"},
+		{"a change with no reason", ", why: Adds a link.", "", "calls.add: effect change needs a why"},
+		{"a delete that claims no effect", `{delete: "/links/{id}", effect: change, why: Removes a link.}`, `{delete: "/links/{id}", effect: none}`, "calls.remove: delete"},
+		{"a check that changes the app", "    call: items\n", "    call: add\n", `"add" must have effect none`},
+		{"a refresh that changes the app", "refresh: recheck", "refresh: add", `"add" must have effect refresh`},
+		{"a check that uses an unlisted call", "    call: items\n", "    call: secret\n", `no call named "secret"`},
+		{"a check that reads media without asking", "    call: items\n", "    call: file\n", "reads media"},
+		{"a list check that ignores an empty list", "    empty: {status: skipped, say: Nothing here.}\n", "", "each and empty"},
+		{"a check that waits for a later one", "  - id: answers\n", "  - id: answers\n    after: [items]\n", "earlier check"},
+		{"a test with two conditions", "{at: ready, is: true}", "{at: ready, is: true, exists: true}", "set one of is"},
+		{"a link that can't be undone", "{call: add, undo: remove}", "{call: add}", "connect.other.undo"},
+		{"a key outside the app's folders", "/config/app.json", "/etc/shadow", "not inside run.folders"},
+		{"a key path that climbs out", "/config/app.json", "/config/../etc/shadow", "not inside run.folders"},
+		{"a folder with no access", "{folder: library, access: read}", "{folder: library}", "access must be"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if !strings.Contains(good, tt.old) {
+				t.Fatalf("the good pack doesn't contain %q", tt.old)
+			}
+			_, err := pack.Parse([]byte(strings.Replace(good, tt.old, tt.new, 1)))
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("got error %v, want one containing %q", err, tt.want)
+			}
+		})
+	}
+}
+
+func TestLoadRejectsAPackInTheWrongFolder(t *testing.T) {
+	_, err := pack.Load(fstest.MapFS{"other/pack.yaml": {Data: []byte(good)}})
+	if err == nil || !strings.Contains(err.Error(), "must match its folder") {
+		t.Errorf("got error %v", err)
+	}
+}
+
+func TestLoadRejectsAnEmptyFolder(t *testing.T) {
+	if _, err := pack.Load(fstest.MapFS{}); err == nil {
+		t.Error("got no error for a folder with no packs")
+	}
+}

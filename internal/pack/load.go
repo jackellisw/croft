@@ -1,0 +1,263 @@
+package pack
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"maps"
+	"path"
+	"regexp"
+	"slices"
+	"strings"
+
+	"go.yaml.in/yaml/v4"
+)
+
+// Load reads <folder>/pack.yaml from every folder in fsys, sorted by ID.
+// The error lists every problem in every pack.
+func Load(fsys fs.FS) ([]Pack, error) {
+	files, err := fs.Glob(fsys, "*/pack.yaml")
+	if err != nil {
+		return nil, err
+	}
+	if len(files) == 0 {
+		return nil, errors.New("no packs found")
+	}
+	var packs []Pack
+	var errs []error
+	for _, file := range files {
+		data, err := fs.ReadFile(fsys, file)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		p, err := Parse(data)
+		if err == nil && p.ID != path.Dir(file) {
+			err = fmt.Errorf("id %q must match its folder", p.ID)
+		}
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s:\n%w", file, err))
+			continue
+		}
+		packs = append(packs, p)
+	}
+	return packs, errors.Join(errs...)
+}
+
+// Parse reads one pack and checks it. It rejects fields it doesn't know.
+func Parse(data []byte) (Pack, error) {
+	var p Pack
+	if err := yaml.Load(data, &p, yaml.WithKnownFields()); err != nil {
+		return Pack{}, err
+	}
+	c := checker{pack: p}
+	c.run()
+	if len(c.errs) > 0 {
+		return Pack{}, errors.Join(c.errs...)
+	}
+	return p, nil
+}
+
+var (
+	idPattern     = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+	digestPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+	keyFormats    = []string{"xml", "ini", "json", "sqlite"}
+	sources       = []string{"usenet-streamed", "usenet-downloaded", "torrents", "debrid"}
+)
+
+type checker struct {
+	pack Pack
+	errs []error
+}
+
+// require records a problem unless ok is true.
+func (c *checker) require(ok bool, format string, args ...any) {
+	if !ok {
+		c.errs = append(c.errs, fmt.Errorf(format, args...))
+	}
+}
+
+func (c *checker) run() {
+	p := c.pack
+	c.require(p.Format == Format, "format must be %d", Format)
+	c.require(idPattern.MatchString(p.ID), "id %q must be lowercase words joined by hyphens", p.ID)
+	c.require(p.Name != "", "name is missing")
+	c.require(idPattern.MatchString(p.Job), "job %q must be lowercase words joined by hyphens", p.Job)
+	c.require(p.Source == "" || slices.Contains(sources, p.Source), "source %q must be one of %v", p.Source, sources)
+	c.require(len(p.Recognise.Images) > 0, "recognise.images is empty")
+	for _, pattern := range p.Recognise.Images {
+		_, err := path.Match(pattern, "")
+		c.require(err == nil, "recognise.images: bad pattern %q", pattern)
+	}
+	c.runSection()
+	c.needs()
+	c.api()
+	for _, name := range slices.Sorted(maps.Keys(p.Calls)) {
+		c.call(name, p.Calls[name])
+	}
+	c.checks()
+	for i, l := range p.Links {
+		where := fmt.Sprintf("links[%d]", i)
+		c.uses(where, l.Call, None)
+		c.require(l.Job != "" && l.Each != "" && l.Host != "" && l.Port != "", "%s: job, each, host and port are required", where)
+		c.test(where+".only", l.Only)
+	}
+	for _, api := range slices.Sorted(maps.Keys(p.Connect)) {
+		c.uses("connect."+api+".call", p.Connect[api].Call, Change)
+		c.uses("connect."+api+".undo", p.Connect[api].Undo, Change)
+	}
+	c.backup()
+	for i, b := range p.Breaking {
+		c.require(b.Version != "" && b.Say != "", "breaking[%d]: version and say are required", i)
+	}
+}
+
+func (c *checker) runSection() {
+	r := c.pack.Run
+	c.require(r.Image != "" && r.Version != "", "run: image and version are required")
+	c.require(digestPattern.MatchString(r.Digest), "run.digest must be sha256: and 64 hex digits")
+	c.require(len(r.UserEnv) == 0 || len(r.UserEnv) == 2, "run.user_env must name the user and group variables")
+	for _, name := range slices.Sorted(maps.Keys(r.Ports)) {
+		c.require(r.Ports[name] > 0 && r.Ports[name] < 65536, "run.ports.%s is not a port", name)
+	}
+	for _, name := range slices.Sorted(maps.Keys(r.Folders)) {
+		c.require(cleanAbsolute(r.Folders[name]), "run.folders.%s must be a full path", name)
+	}
+}
+
+func (c *checker) needs() {
+	for i, n := range c.pack.Needs {
+		where := fmt.Sprintf("needs[%d]", i)
+		c.require((n.Job == "") != (n.Folder == ""), "%s: set job or folder, not both", where)
+		if n.Folder != "" {
+			c.require(n.Access == Read || n.Access == Write, "%s: access must be read or write", where)
+			c.require(!n.Many && !n.Network, "%s: many and network are only for a job", where)
+		} else {
+			c.require(n.Access == "", "%s: access is only for a folder", where)
+		}
+	}
+}
+
+func (c *checker) api() {
+	a := c.pack.API
+	_, known := c.pack.Run.Ports[a.Port]
+	c.require(known, "api.port %q is not in run.ports", a.Port)
+	c.require(a.Header != "" && strings.Contains(a.Value, "{key}"), "api: header is required, and value must contain {key}")
+	c.require(len(a.Key) > 0 || a.Ask != "", "api: say where to read the key, or what to ask")
+	for i, k := range a.Key {
+		where := fmt.Sprintf("api.key[%d]", i)
+		c.require((k.File == "") != (k.Env == ""), "%s: set file or env, not both", where)
+		if k.File == "" {
+			continue
+		}
+		c.require(c.inFolders(k.File), "%s: %q is not inside run.folders", where, k.File)
+		c.require(slices.Contains(keyFormats, k.Format), "%s: format must be one of %v", where, keyFormats)
+		c.require(k.At != "", "%s: at is missing", where)
+		c.require((k.Format == "sqlite") == (k.Table != ""), "%s: table is required for sqlite, and only for sqlite", where)
+	}
+}
+
+func (c *checker) call(name string, call Call) {
+	where := "calls." + name
+	paths := slices.DeleteFunc([]string{call.Get, call.Post, call.Delete}, func(s string) bool { return s == "" })
+	c.require(len(paths) == 1, "%s: set one of get, post and delete", where)
+	for _, p := range paths {
+		c.require(strings.HasPrefix(p, "/") && !strings.ContainsAny(p, "?#"), "%s: the path must start with / and leave parameters to query", where)
+	}
+	c.require(call.Body == nil || call.Post != "", "%s: only post can have a body", where)
+	c.require(!call.ReadsMedia || call.Get != "", "%s: only get can read media", where)
+	switch call.Effect {
+	case None:
+		c.require(call.Delete == "", "%s: delete can't have effect none", where)
+	case Refresh, Change:
+		c.require(call.Why != "", "%s: effect %s needs a why", where, call.Effect)
+	default:
+		c.require(false, "%s: effect must be none, refresh or change", where)
+	}
+}
+
+func (c *checker) checks() {
+	c.require(len(c.pack.Checks) > 0, "checks is empty")
+	var seen []string
+	for _, k := range c.pack.Checks {
+		where := "checks." + k.ID
+		c.require(idPattern.MatchString(k.ID), "%s: id must be lowercase words joined by hyphens", where)
+		c.require(!slices.Contains(seen, k.ID), "%s: id is used twice", where)
+		for _, earlier := range k.After {
+			c.require(slices.Contains(seen, earlier), "%s: after %q must name an earlier check", where, earlier)
+		}
+		seen = append(seen, k.ID)
+
+		c.uses(where+".call", k.Call, None)
+		if k.Refresh != "" {
+			c.uses(where+".refresh", k.Refresh, Refresh)
+		}
+		kinds := 0
+		for _, set := range []bool{k.Must != nil, k.Paths != "", k.Read != ""} {
+			if set {
+				kinds++
+			}
+		}
+		c.require(kinds == 1, "%s: set one of must, paths and read", where)
+		c.test(where+".must", k.Must)
+		c.test(where+".only", k.Only)
+		if k.Read != "" {
+			c.uses(where+".read", k.Read, None)
+			c.require(c.pack.Calls[k.Read].ReadsMedia, "%s: %q must be marked reads_media", where, k.Read)
+		}
+		c.require(!c.pack.Calls[k.Call].ReadsMedia, "%s: use read for a call that reads media", where)
+		c.require((k.Each == "") == (k.Empty == nil), "%s: each and empty go together", where)
+		c.require(k.Each != "" || (k.Only == nil && k.Enough == ""), "%s: only and enough need each", where)
+		c.require(k.Enough == "" || k.Enough == "one", "%s: enough must be one", where)
+		if k.Empty != nil {
+			known := slices.Contains([]Status{OK, Broken, Unknown, Skipped}, k.Empty.Status)
+			c.require(known && k.Empty.Say != "", "%s: empty needs a status and a sentence", where)
+		}
+		c.require(k.OK != "" && k.Broken != "", "%s: ok and broken sentences are required", where)
+	}
+}
+
+func (c *checker) test(where string, t *Test) {
+	if t == nil {
+		return
+	}
+	c.require(t.At != "", "%s: at is missing", where)
+	kinds := 0
+	for _, set := range []bool{t.Is != nil, len(t.In) > 0, len(t.NotIn) > 0, t.Exists} {
+		if set {
+			kinds++
+		}
+	}
+	c.require(kinds == 1, "%s: set one of is, in, not_in and exists", where)
+}
+
+func (c *checker) backup() {
+	b := c.pack.Backup
+	c.require(len(b.Include) > 0, "backup.include is empty")
+	for _, p := range slices.Concat(b.Include, b.Skip) {
+		c.require(c.inFolders(p), "backup: %q is not inside run.folders", p)
+	}
+}
+
+// uses checks that name is a listed call with the given effect.
+func (c *checker) uses(where, name string, effect Effect) {
+	call, ok := c.pack.Calls[name]
+	c.require(ok, "%s: no call named %q", where, name)
+	c.require(!ok || call.Effect == effect, "%s: %q must have effect %s", where, name, effect)
+}
+
+func (c *checker) inFolders(p string) bool {
+	if !cleanAbsolute(p) {
+		return false
+	}
+	for _, folder := range c.pack.Run.Folders {
+		if p == folder || strings.HasPrefix(p, folder+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+func cleanAbsolute(p string) bool {
+	return path.IsAbs(p) && path.Clean(p) == p
+}

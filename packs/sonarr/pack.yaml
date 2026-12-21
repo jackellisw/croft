@@ -1,0 +1,131 @@
+# Sources, read 21 December 2026:
+#   API      https://github.com/Sonarr/Sonarr/blob/v4.0.20.3014/src/Sonarr.Api.V3/openapi.json
+#   Health   https://github.com/Sonarr/Sonarr/blob/develop/src/NzbDrone.Core/HealthCheck/HealthCheckService.cs
+#   Clients  https://github.com/Sonarr/Sonarr/tree/develop/src/NzbDrone.Core/Download/Clients
+format: 1
+id: sonarr
+name: Sonarr
+job: series-manager
+
+recognise:
+  images: ["*/sonarr"]
+
+run:
+  image: ghcr.io/linuxserver/sonarr
+  version: 4.0.20.3014-ls10
+  digest: sha256:cc6192b35a9e29b784f7ea5f5d0aed048efbecc31289283c502814c51cb56ec7
+  user_env: [PUID, PGID]
+  ports: {web: 8989}
+  folders: {config: /config}
+
+needs:
+  - job: indexer-manager
+  - job: download-client
+    many: true
+  - folder: library
+    access: write
+  - folder: downloads
+    access: write
+    optional: true
+  - folder: streams
+    access: read
+    optional: true
+
+offers: [sonarr]
+
+api:
+  port: web
+  header: X-Api-Key
+  value: "{key}"
+  key:
+    - {file: /config/config.xml, format: xml, at: Config/ApiKey}
+
+calls:
+  status: {get: /api/v3/system/status, effect: none}
+  health: {get: /api/v3/health, effect: none}
+  root-folders: {get: /api/v3/rootfolder, effect: none}
+  download-clients: {get: /api/v3/downloadclient, effect: none}
+  # Sonarr also has /downloadclient/testall. Croft doesn't use it, because each
+  # failed test makes Sonarr ignore that client for longer.
+  check-health:
+    post: /api/v3/command
+    body: {name: CheckHealth}
+    effect: refresh
+    why: Sonarr's scheduled checks run every six hours. Running them now may send Sonarr's own notifications.
+  add-sabnzbd:
+    post: /api/v3/downloadclient
+    body:
+      name: "{peer.name}"
+      enable: true
+      protocol: usenet
+      priority: 1
+      implementation: Sabnzbd
+      configContract: SabnzbdSettings
+      fields:
+        - {name: host, value: "{peer.host}"}
+        - {name: port, value: "{peer.port}"}
+        - {name: apiKey, value: "{peer.key}"}
+        - {name: tvCategory, value: tv}
+    effect: change
+    why: Adds the download client to Sonarr.
+  add-qbittorrent:
+    post: /api/v3/downloadclient
+    body:
+      name: "{peer.name}"
+      enable: true
+      protocol: torrent
+      priority: 1
+      implementation: QBittorrent
+      configContract: QBittorrentSettings
+      fields:
+        - {name: host, value: "{peer.host}"}
+        - {name: port, value: "{peer.port}"}
+        - {name: apiKey, value: "{peer.key}"}
+        - {name: tvCategory, value: tv}
+    effect: change
+    why: Adds the download client to Sonarr.
+  remove-download-client:
+    delete: /api/v3/downloadclient/{id}
+    effect: change
+    why: Removes a download client that Croft added.
+
+checks:
+  - id: answers
+    call: status
+    must: {at: appName, is: Sonarr}
+    ok: Sonarr answers.
+    broken: Sonarr isn't answering.
+  - id: root-folders
+    after: [answers]
+    call: root-folders
+    each: .
+    must: {at: accessible, is: true}
+    empty: {status: broken, say: Sonarr has no library folder.}
+    ok: Sonarr can open its library folders.
+    broken: "Sonarr can't open its library folder {path}."
+  - id: own-warnings
+    after: [answers]
+    call: health
+    refresh: check-health
+    each: .
+    must: {at: type, in: [ok, notice]}
+    empty: {status: ok, say: Sonarr reports no problems.}
+    ok: Sonarr reports no problems.
+    broken: "Sonarr says: {message}"
+
+links:
+  - job: download-client
+    call: download-clients
+    each: .
+    only: {at: enable, is: true}
+    name: name
+    host: "fields[name=host].value"
+    port: "fields[name=port].value"
+
+connect:
+  sabnzbd: {call: add-sabnzbd, undo: remove-download-client}
+  qbittorrent: {call: add-qbittorrent, undo: remove-download-client}
+
+backup:
+  include: [/config]
+  skip: [/config/logs]
