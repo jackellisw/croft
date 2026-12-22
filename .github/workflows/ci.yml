@@ -51,7 +51,16 @@ jobs:
           GOOS=linux GOARCH=amd64 go build -trimpath -o dist/croft-amd64 ./cmd/croft
           GOOS=linux GOARCH=arm64 go build -trimpath -o dist/croft-arm64 ./cmd/croft
 
+  # The second job runs every test that the first one leaves out, so a new test
+  # can't be forgotten.
   rig:
+    name: rig (${{ matrix.which }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {which: faults and updates, choose: -run}
+          - {which: everything else, choose: -skip}
     runs-on: ubuntu-24.04
     timeout-minutes: 32
     steps:
@@ -86,4 +95,5 @@ jobs:
       - name: Break a real stack and check that Croft names the cause
         env:
           CROFT_RIG: "1"
-        run: go test -tags rig -count=1 -v -timeout 28m ./rig
+          CHOOSE: ${{ matrix.choose }}
+        run: go test -tags rig -count=1 -v -timeout 28m "$CHOOSE" '^(TestFaults|TestNothingBroken|TestUpdate)$' ./rig
