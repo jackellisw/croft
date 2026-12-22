@@ -1,0 +1,53 @@
+/* The same line as the chain on Home. It fills in as the person gets further. */
+
+.stages {
+	display: grid;
+	grid-template-columns: repeat(4, minmax(0, 1fr)) auto;
+	margin-top: 28px;
+}
+.stages li {
+	position: relative;
+	padding-bottom: 32px;
+	color: var(--muted-foreground);
+	white-space: nowrap;
+}
+.stages li::before,
+.stages li::after {
+	content: "";
+	position: absolute;
+	border: 0 solid var(--border);
+}
+.stages li::before {
+	bottom: 0;
+	left: 0;
+	height: 16px;
+	border-left-width: 2px;
+}
+.stages li::after {
+	right: 0;
+	bottom: 7px;
+	left: 0;
+	border-top-width: 2px;
+}
+.stages li:last-child::before {
+	right: 0;
+	left: auto;
+}
+.stages li[data-done] {
+	color: var(--foreground);
+}
+.stages li[data-done]::before,
+.stages li[data-done]::after,
+.stages li[aria-current]::before,
+.stages li:last-child[aria-current]::after {
+	border-color: var(--foreground);
+}
+.stages li[aria-current] {
+	color: var(--foreground);
+	font-weight: 700;
+}
+@media (width <= 480px) {
+	.stages {
+		font-size: 14px;
+	}
+}

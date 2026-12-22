@@ -134,7 +134,7 @@ func (s Stack) Work(old *Stack, now Now) (Work, error) {
 		return Work{}, err
 	}
 	for _, p := range added {
-		do(engine.Step{Do: engine.Pull, Image: s.image(p)})
+		do(engine.Step{Do: engine.Pull, Container: p.ID, Image: s.image(p)})
 	}
 	for _, p := range s.Apps {
 		if err := errors.Join(s.typedFiles(p, now, do), s.firstFiles(p, do)); err != nil {

@@ -104,6 +104,9 @@ func (s Step) Say() string {
 	case Unmount:
 		return "Clear the mount at " + s.Path + ". This uses a throwaway container that can see " + path.Dir(s.Path) + " and may change its mounts."
 	case Pull:
+		if s.Container != "" {
+			return "Download the image for " + s.Container + ". Nothing uses it yet."
+		}
 		return "Download the image. Nothing uses it yet."
 	case Measure:
 		return "Measure " + s.From.String() + ", and stop here if there is no room for a copy."

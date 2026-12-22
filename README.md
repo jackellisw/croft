@@ -32,7 +32,7 @@ go build -o croft ./cmd/croft
 | `./croft history` | Lists what Croft changed |
 | `./croft setup croft.yaml` | Builds a new stack from the apps you list, and links them to each other. If you change the list and run it again, Croft [changes the stack](docs/decisions/0011-how-croft-changes-a-stack-it-built.md) |
 | `./croft compose croft.yaml` | Only prints the Compose file for that stack. [Decision 10](docs/decisions/0010-how-a-new-stack-is-laid-out.md) has an example |
-| `./croft serve` | Shows the check on a page at `http://localhost:4747`. On that page you can also fix a problem, update an app, and take back what you just did |
+| `./croft serve` | Shows the check on a page at `http://localhost:4747`. On that page you can also fix a problem, update an app, set up a new stack, and take back what you just did |
 | `./croft key CONTAINER` | Saves an API key that Croft couldn't find by itself |
 | `./croft mcp` | Lets an AI agent look at the stack |
 

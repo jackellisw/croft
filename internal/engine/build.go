@@ -145,6 +145,9 @@ func (e Entry) say() string {
 	if e.Again {
 		return fmt.Sprintf("Add %s to %s if it isn't there any more.", e.What, e.App)
 	}
+	if e.KeyOf == "" {
+		return fmt.Sprintf("Add %s to %s, once it answers.", e.What, e.App)
+	}
 	return fmt.Sprintf("Add %s to %s, once both answer.", e.What, e.App)
 }
 

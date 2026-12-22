@@ -1,11 +1,17 @@
+import type { Review } from "@/setup";
 import { sentence } from "@/words";
 
 // What Croft says about plans and changes. The Go side is internal/api/work.go.
 
-export type Kind = "fix" | "update" | "undo";
+export type Kind = "fix" | "update" | "undo" | "setup";
 export type State = "todo" | "now" | "done" | "failed" | "put back";
 
-export type Ask = { kind: Kind; of: string; reads: boolean };
+export type Ask = {
+	kind: Kind;
+	of: string;
+	reads: boolean;
+	setup?: { folder: string; apps: string[]; typed: Record<string, string> };
+};
 
 export type Step = {
 	say: string;
@@ -27,6 +33,7 @@ export type Plan = {
 	can_read: boolean;
 	reads: boolean;
 	expires: string;
+	review?: Review;
 };
 
 export type Job = {
@@ -41,6 +48,7 @@ export type Job = {
 	steps: Step[];
 	say: string;
 	more: string[];
+	finish: string[];
 };
 
 export type Update = {
@@ -60,7 +68,7 @@ export class No extends Error {
 	}
 }
 
-async function call<T>(path: string, body?: unknown): Promise<T> {
+export async function call<T>(path: string, body?: unknown): Promise<T> {
 	let answer: Response;
 	try {
 		answer = await fetch(`/api/${path}`, {

@@ -111,6 +111,13 @@ export function Home() {
 					<Button className="font-bold" onClick={() => go({ page: "job" })}>
 						Croft is changing something. See how far it is
 					</Button>
+				) : overview?.sources.length === 0 ? (
+					<Button
+						className="font-bold"
+						onClick={() => go({ page: "setup", step: "choose" })}
+					>
+						Set up a new stack
+					</Button>
 				) : (
 					<Button onClick={() => go({ page: "updates" })}>
 						Look for updates

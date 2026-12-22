@@ -20,6 +20,8 @@ import (
 	"github.com/jackellisw/croft/internal/history"
 	"github.com/jackellisw/croft/internal/overview"
 	"github.com/jackellisw/croft/internal/pack"
+	"github.com/jackellisw/croft/internal/setup"
+	"github.com/jackellisw/croft/packs"
 )
 
 var update = flag.Bool("update", false, "write the answers that the page's tests use")
@@ -185,4 +187,80 @@ func stack() engine.Report {
 
 func change(r *engine.Report, id string, f func(*engine.Result)) {
 	f(&r.Results[slices.IndexFunc(r.Results, func(res engine.Result) bool { return res.ID == id })])
+}
+
+// The same for a new stack. The apps and their words come from the packs.
+func TestNewStack(t *testing.T) {
+	at := time.Date(2026, 12, 21, 21, 31, 0, 0, time.UTC)
+	all, err := pack.Load(packs.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	choices := api.Choices{Folder: "/srv/media", Room: "3.6 TB free"}
+	for _, p := range all {
+		if !p.Starts() {
+			continue
+		}
+		c := api.Choice{ID: p.ID, Name: p.Name, Job: string(p.Job), Source: string(p.Source)}
+		if o := p.Run.Choice; o != nil {
+			c.Short, c.Say, c.Usual = o.Short, o.Say, o.Usual
+		}
+		if f := p.Run.Takes; f != nil {
+			c.Takes = &api.Takes{Name: f.Name, Say: f.Say, File: f.File}
+		}
+		choices.Apps = append(choices.Apps, c)
+	}
+	compare(t, "choices", choices)
+
+	stack, err := setup.New(setup.Wanted{Folder: "/srv/media", User: "1000:1000", Timezone: "Europe/London", Apps: []string{
+		"jellyfin", "seerr", "radarr", "sonarr", "prowlarr", "infinidysk-v2", "qbittorrent", "gluetun",
+	}}, all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := stack.Take(map[string]string{"gluetun": "[Interface]\nPrivateKey = a\nAddress = 10.0.0.2/32\n[Peer]\nPublicKey = b\nEndpoint = 203.0.113.7:51820\n"}); err != nil {
+		t.Fatal(err)
+	}
+	work, err := stack.Work(nil, setup.Now{Used: func(string) bool { return false }, Read: func(string) ([]byte, error) { return nil, nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := stack.Compose()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum, err := stack.Summary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	review := &api.Review{Apps: sum.Apps, Compose: string(file), Links: sum.Links, Access: sum.Access, Open: sum.Open}
+	for _, f := range sum.Folders {
+		review.Folders = append(review.Folders, api.Place(f))
+	}
+	password := filepath.Join(t.TempDir(), "password.json")
+	approvaltest.Save(t, password, "a good one")
+	d := &desk.Desk{
+		Password: password, Life: t.Context(), Now: func() time.Time { return at },
+		Make: func(context.Context, api.Ask) (desk.Work, error) {
+			p := changes.Build(changes.Plan{Title: work.Title, Say: work.Say, Steps: work.Steps, Back: work.Back, Undo: work.Undo, Done: work.Done})
+			return desk.Work{Plan: p, Title: p.Title, Why: p.Say, Review: review, Finish: work.Finish}, nil
+		},
+		Apply: func(_ context.Context, _ string, w desk.Work, _ *approval.Approval, reach func(changes.Point)) (changes.Outcome, error) {
+			for i := range w.Plan.Steps {
+				reach(changes.Point{Stage: changes.Doing, Step: i})
+			}
+			reach(changes.Point{Stage: changes.Checking})
+			return changes.Outcome{Result: history.Worked, Say: w.Plan.Done}, nil
+		},
+	}
+	plan, err := d.Plan(t.Context(), api.Ask{Kind: api.KindSetup, Setup: &api.Wanted{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Approve(plan.ID, "a good one"); err != nil {
+		t.Fatal(err)
+	}
+	d.Wait()
+	compare(t, "setup-plan", plan)
+	compare(t, "setup-ready", d.Job())
 }

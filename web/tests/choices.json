@@ -1,0 +1,141 @@
+{
+	"why": "",
+	"folder": "/srv/media",
+	"room": "3.6 TB free",
+	"apps": [
+		{
+			"id": "bazarr",
+			"name": "Bazarr",
+			"job": "subtitles",
+			"source": "",
+			"short": "",
+			"say": "",
+			"usual": false,
+			"takes": null
+		},
+		{
+			"id": "emby",
+			"name": "Emby",
+			"job": "media-server",
+			"source": "",
+			"short": "Some features cost money",
+			"say": "You make your own login on your own server. Some features cost money.",
+			"usual": false,
+			"takes": null
+		},
+		{
+			"id": "gluetun",
+			"name": "Gluetun",
+			"job": "vpn",
+			"source": "",
+			"short": "Your VPN, for torrents only",
+			"say": "If the VPN drops, torrents stop. They never use your home connection instead.",
+			"usual": true,
+			"takes": {
+				"name": "Your VPN",
+				"say": "On your VPN's website, download a WireGuard file. It ends in .conf and holds everything Croft needs.",
+				"file": "WireGuard file"
+			}
+		},
+		{
+			"id": "infinidysk-v1",
+			"name": "InfiniDysk 1.x",
+			"job": "download-client",
+			"source": "usenet-streamed",
+			"short": "",
+			"say": "",
+			"usual": false,
+			"takes": null
+		},
+		{
+			"id": "infinidysk-v2",
+			"name": "InfiniDysk 2.x",
+			"job": "download-client",
+			"source": "usenet-streamed",
+			"short": "Plays without storing",
+			"say": "Films play straight from your provider. They take up no room, but need your provider every time.",
+			"usual": true,
+			"takes": null
+		},
+		{
+			"id": "jellyfin",
+			"name": "Jellyfin",
+			"job": "media-server",
+			"source": "",
+			"short": "Free",
+			"say": "Free. You make your own login on your own server.",
+			"usual": true,
+			"takes": null
+		},
+		{
+			"id": "plex",
+			"name": "Plex",
+			"job": "media-server",
+			"source": "",
+			"short": "Needs a Plex account",
+			"say": "Needs a Plex account. Some features cost money.",
+			"usual": false,
+			"takes": null
+		},
+		{
+			"id": "prowlarr",
+			"name": "Prowlarr",
+			"job": "indexer-manager",
+			"source": "",
+			"short": "",
+			"say": "",
+			"usual": false,
+			"takes": null
+		},
+		{
+			"id": "qbittorrent",
+			"name": "qBittorrent",
+			"job": "download-client",
+			"source": "torrents",
+			"short": "Saves to your disk",
+			"say": "Films are saved on your disk, and shared from there.",
+			"usual": true,
+			"takes": null
+		},
+		{
+			"id": "radarr",
+			"name": "Radarr",
+			"job": "film-manager",
+			"source": "",
+			"short": "",
+			"say": "",
+			"usual": false,
+			"takes": null
+		},
+		{
+			"id": "sabnzbd",
+			"name": "SABnzbd",
+			"job": "download-client",
+			"source": "usenet-downloaded",
+			"short": "Saves to your disk",
+			"say": "Films are saved on your disk. They still play if you leave your provider.",
+			"usual": false,
+			"takes": null
+		},
+		{
+			"id": "seerr",
+			"name": "Seerr",
+			"job": "request-manager",
+			"source": "",
+			"short": "",
+			"say": "",
+			"usual": false,
+			"takes": null
+		},
+		{
+			"id": "sonarr",
+			"name": "Sonarr",
+			"job": "series-manager",
+			"source": "",
+			"short": "",
+			"say": "",
+			"usual": false,
+			"takes": null
+		}
+	]
+}

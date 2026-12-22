@@ -3,6 +3,7 @@ package setup
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	"go.yaml.in/yaml/v4"
 
@@ -52,7 +53,7 @@ type Summary struct {
 	Folders []Place
 	// Links are the pairs of apps that Croft connects, in words.
 	Links []string
-	// Access says why some apps need more than an ordinary container.
+	// Access says which apps get more than an ordinary container, and why.
 	Access []string
 	// Open names the apps that other devices at home can reach.
 	Open []string
@@ -66,8 +67,9 @@ func (s Stack) Summary() (Summary, error) {
 	var sum Summary
 	for _, p := range s.Apps {
 		sum.Apps = append(sum.Apps, p.Name)
-		if p.Run.Permissions != nil {
-			sum.Access = append(sum.Access, p.Run.Permissions.Why)
+		if m := p.Run.Permissions; m != nil {
+			gets := slices.Concat(m.Capabilities, m.Devices, m.Security)
+			sum.Access = append(sum.Access, fmt.Sprintf("%s gets %s. %s", p.Name, strings.Join(gets, ", "), m.Why))
 		}
 		if slices.Contains(s.open, p.ID) {
 			sum.Open = append(sum.Open, p.Name)

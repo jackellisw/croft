@@ -12,6 +12,7 @@ const looking: Record<Kind, string> = {
 	fix: "Working out how to fix it.",
 	update: "Working out what the update does.",
 	undo: "Working out how to put it back.",
+	setup: "Working out what Croft will create.",
 };
 
 /** PlanPage shows everything Croft would do. Nothing happens before the password. */
@@ -125,7 +126,13 @@ function Reading(props: { plan: Plan; onChange: (reads: boolean) => void }) {
 }
 
 /** Approve asks for the password. The answer is good for this plan, once. */
-function Approve({ plan, onAgain }: { plan: Plan; onAgain: () => void }) {
+export function Approve({
+	plan,
+	onAgain,
+}: {
+	plan: Plan;
+	onAgain: () => void;
+}) {
 	const [no, setNo] = useState<No>();
 	const [busy, setBusy] = useState(false);
 	const send = async (e: FormEvent<HTMLFormElement>) => {

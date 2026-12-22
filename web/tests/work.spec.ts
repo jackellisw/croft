@@ -1,54 +1,7 @@
-import { readFileSync } from "node:fs";
-import AxeBuilder from "@axe-core/playwright";
-import { expect, type Page, type Route, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
+import { button, fits, no, pretend, read, strict, title } from "./pretend";
 
-// The answers come from the Go code, through "go test ./web -update".
-const read = (name: string) =>
-	JSON.parse(
-		readFileSync(new URL(`${name}.json`, import.meta.url), "utf8"),
-	) as Record<string, unknown>;
-
-type Reply = { status?: number; body: unknown };
-
-const send = (route: Route, { status = 200, body }: Reply) =>
-	route.fulfill({
-		status,
-		contentType: "application/json",
-		body: JSON.stringify(body),
-	});
-
-const no = (status: number, error: string) => ({ status, body: { error } });
-
-/** pretend answers in place of Croft. Each list is used in order, and its last answer stays. */
-async function pretend(
-	page: Page,
-	answers: { [path: string]: Reply[] | undefined },
-) {
-	const asked: { path: string; body: unknown }[] = [];
-	await page.clock.setFixedTime("2026-12-21T21:32:30Z");
-	await page.route("/api/*", (route) => {
-		const path = new URL(route.request().url()).pathname.slice(5);
-		const list = answers[path] ?? [
-			path === "check" ? { body: read("fixable") } : { body: null },
-		];
-		const before = asked.filter((a) => a.path === path).length;
-		asked.push({ path, body: route.request().postDataJSON() });
-		return send(route, list[Math.min(before, list.length - 1)] as Reply);
-	});
-	return asked;
-}
-
-test.beforeEach(({ page }) => {
-	page.on("pageerror", (e) => expect.soft(e.message).toBe(""));
-	page.on("console", (m) => {
-		if (m.type() === "error" && !/status of (403|409|500)/.test(m.text()))
-			expect.soft(m.text()).toBe("");
-	});
-});
-
-const title = (page: Page) => page.getByRole("heading", { level: 1 });
-const button = (page: Page, name: string) =>
-	page.getByRole("button", { name, exact: true });
+test.beforeEach(strict);
 
 test("a problem is fixed from Home, and only with the password", async ({
 	page,
@@ -259,20 +212,7 @@ for (const width of [320, 390, 744, 1440]) {
 				await page.goto(at);
 				await expect(title(page)).toBeVisible();
 				await before?.(page);
-				const wider = await page.evaluate(
-					() => document.documentElement.scrollWidth - innerWidth,
-				);
-				expect(wider, "pixels past the edge of the screen").toBeLessThanOrEqual(
-					0,
-				);
-				const { violations } = await new AxeBuilder({ page }).analyze();
-				expect(violations.map((v) => `${v.id}: ${v.nodes[0]?.html}`)).toEqual(
-					[],
-				);
-				await page.screenshot({
-					path: info.outputPath("page.png"),
-					fullPage: true,
-				});
+				await fits(page, info);
 			});
 		}
 	}

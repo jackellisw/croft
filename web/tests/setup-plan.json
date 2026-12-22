@@ -1,0 +1,208 @@
+{
+	"id": "46d4d8309063",
+	"kind": "setup",
+	"of": "",
+	"title": "Build a new stack in /srv/media.",
+	"why": "",
+	"steps": [
+		{
+			"say": "Make the folders that aren't there yet in /srv/media",
+			"command": "/srv/media/data/library\n   /srv/media/data/streams\n   /srv/media/settings/jellyfin/config\n   /srv/media/settings/seerr/config\n   /srv/media/data/downloads\n   /srv/media/data/library/films\n   /srv/media/settings/radarr/config\n   /srv/media/data/library/tv\n   /srv/media/settings/sonarr/config\n   /srv/media/settings/prowlarr/config\n   /srv/media/settings/infinidysk-v2/config\n   /srv/media/data/downloads/torrents\n   /srv/media/settings/qbittorrent/config\n   /srv/media/settings/qbittorrent/config/qBittorrent\n   /srv/media/settings/gluetun/config\n   /srv/media/settings/gluetun/config/wireguard",
+			"effect": "",
+			"state": "todo"
+		},
+		{
+			"say": "Download the image for jellyfin. Nothing uses it yet",
+			"command": "docker pull --quiet ghcr.io/linuxserver/jellyfin:12.4ubu2604-ls64@sha256:56ebae1f05cf14eee21da9321bc7e00f68c3522ac47091adb38b6104182710b9",
+			"effect": "Changes nothing",
+			"state": "todo"
+		},
+		{
+			"say": "Download the image for seerr. Nothing uses it yet",
+			"command": "docker pull --quiet ghcr.io/seerr-team/seerr:v3.5.2@sha256:aadee014b40e28cf9aa4928bc9d1183a6eb08f8c44d543cddc9efdcb16549be2",
+			"effect": "Changes nothing",
+			"state": "todo"
+		},
+		{
+			"say": "Download the image for radarr. Nothing uses it yet",
+			"command": "docker pull --quiet ghcr.io/linuxserver/radarr:7.0.3.10918-ls331@sha256:07d984c203ea7f124d7382cf8155b3a84737f2d7877447259c9d20b69702d994",
+			"effect": "Changes nothing",
+			"state": "todo"
+		},
+		{
+			"say": "Download the image for sonarr. Nothing uses it yet",
+			"command": "docker pull --quiet ghcr.io/linuxserver/sonarr:4.0.20.3014-ls10@sha256:cc6192b35a9e29b784f7ea5f5d0aed048efbecc31289283c502814c51cb56ec7",
+			"effect": "Changes nothing",
+			"state": "todo"
+		},
+		{
+			"say": "Download the image for prowlarr. Nothing uses it yet",
+			"command": "docker pull --quiet ghcr.io/linuxserver/prowlarr:3.1.0.5799-ls173@sha256:1aa1afd6c10534389d0659d61108d9a5a983dff0e7e03e39c93b53a64c2df0e0",
+			"effect": "Changes nothing",
+			"state": "todo"
+		},
+		{
+			"say": "Download the image for infinidysk-v2. Nothing uses it yet",
+			"command": "docker pull --quiet ghcr.io/infinidysk/infinidysk-next:v2.3.0@sha256:fdcdf2c3e5a14c641a71cf327e242701931e1ee7d66bc10c6ab9019db93a87b2",
+			"effect": "Changes nothing",
+			"state": "todo"
+		},
+		{
+			"say": "Download the image for qbittorrent. Nothing uses it yet",
+			"command": "docker pull --quiet ghcr.io/linuxserver/qbittorrent:5.3.1_v2.1.3-ls495@sha256:af8cc154ff9011302b023e3e9b62366e6c5abaadacb9cbb18b8c346a2802835e",
+			"effect": "Changes nothing",
+			"state": "todo"
+		},
+		{
+			"say": "Download the image for gluetun. Nothing uses it yet",
+			"command": "docker pull --quiet qmcgaw/gluetun:v3.41.3@sha256:fa19cc76b2af13d57a8d3dc3066f2ada061b1c761b8aecf989b3877c0486e027",
+			"effect": "Changes nothing",
+			"state": "todo"
+		},
+		{
+			"say": "Write the first settings for qbittorrent, unless it has some",
+			"command": "/srv/media/settings/qbittorrent/config/qBittorrent/qBittorrent.conf\n     | [BitTorrent]\n     | Session\\DefaultSavePath=/data/downloads/torrents\n     | [LegalNotice]\n     | Accepted=true\n     | [Preferences]\n     | WebUI\\APIKey=qbt_{random 28}\n     | WebUI\\Address=*\n     | WebUI\\ServerDomains=*",
+			"effect": "",
+			"state": "todo"
+		},
+		{
+			"say": "Write the first settings for gluetun, unless it has some",
+			"command": "/srv/media/gluetun.env\n     | VPN_SERVICE_PROVIDER=custom\n     | VPN_TYPE=wireguard",
+			"effect": "",
+			"state": "todo"
+		},
+		{
+			"say": "Put your WireGuard file in the settings of gluetun",
+			"command": "/srv/media/settings/gluetun/config/wireguard/wg0.conf\n     | (your WireGuard file, which Croft doesn't show because it holds a key)",
+			"effect": "",
+			"state": "todo"
+		},
+		{
+			"say": "Write /srv/media/croft.yaml",
+			"command": "/srv/media/croft.yaml\n     | # What Croft built this stack from. To change the stack, edit this file and run\n     | # croft setup with it.\n     | format: 1\n     | folder: /srv/media\n     | user: 1000:1000\n     | timezone: Europe/London\n     | apps:\n     | - jellyfin\n     | - seerr\n     | - radarr\n     | - sonarr\n     | - prowlarr\n     | - infinidysk-v2\n     | - qbittorrent\n     | - gluetun\n     | # Croft checks with this that it wrote the file: 71190998ea1818441182ebcc0b5fc8e39ccb923cbbb933be9c7fc672d1352566",
+			"effect": "",
+			"state": "todo"
+		},
+		{
+			"say": "Write /srv/media/compose.yaml",
+			"command": "/srv/media/compose.yaml\n     | # Croft wrote this file. To change it, change croft.yaml and run croft setup again.\n     | name: croft\n     | services:\n     |   jellyfin:\n     |     image: ghcr.io/linuxserver/jellyfin:12.4ubu2604-ls64@sha256:56ebae1f05cf14eee21da9321bc7e00f68c3522ac47091adb38b6104182710b9\n     |     container_name: jellyfin\n     |     restart: unless-stopped\n     |     environment:\n     |       PGID: \"1000\"\n     |       PUID: \"1000\"\n     |       TZ: Europe/London\n     |     ports:\n     |       - \"8096:8096\"\n     |     volumes:\n     |       - /srv/media/settings/jellyfin/config:/config\n     |       - /srv/media/data/library:/data/library:ro\n     |       - /srv/media/data/streams:/data/streams:ro,rslave\n     |   seerr:\n     |     image: ghcr.io/seerr-team/seerr:v3.5.2@sha256:aadee014b40e28cf9aa4928bc9d1183a6eb08f8c44d543cddc9efdcb16549be2\n     |     container_name: seerr\n     |     restart: unless-stopped\n     |     user: \"1000:1000\"\n     |     environment:\n     |       TZ: Europe/London\n     |     ports:\n     |       - \"5055:5055\"\n     |     volumes:\n     |       - /srv/media/settings/seerr/config:/app/config\n     |   radarr:\n     |     image: ghcr.io/linuxserver/radarr:7.0.3.10918-ls331@sha256:07d984c203ea7f124d7382cf8155b3a84737f2d7877447259c9d20b69702d994\n     |     container_name: radarr\n     |     restart: unless-stopped\n     |     environment:\n     |       PGID: \"1000\"\n     |       PUID: \"1000\"\n     |       TZ: Europe/London\n     |     ports:\n     |       - \"127.0.0.1:7878:7878\"\n     |     volumes:\n     |       - /srv/media/settings/radarr/config:/config\n     |       - /srv/media/data:/data:rslave\n     |   sonarr:\n     |     image: ghcr.io/linuxserver/sonarr:4.0.20.3014-ls10@sha256:cc6192b35a9e29b784f7ea5f5d0aed048efbecc31289283c502814c51cb56ec7\n     |     container_name: sonarr\n     |     restart: unless-stopped\n     |     environment:\n     |       PGID: \"1000\"\n     |       PUID: \"1000\"\n     |       TZ: Europe/London\n     |     ports:\n     |       - \"127.0.0.1:8989:8989\"\n     |     volumes:\n     |       - /srv/media/settings/sonarr/config:/config\n     |       - /srv/media/data:/data:rslave\n     |   prowlarr:\n     |     image: ghcr.io/linuxserver/prowlarr:3.1.0.5799-ls173@sha256:1aa1afd6c10534389d0659d61108d9a5a983dff0e7e03e39c93b53a64c2df0e0\n     |     container_name: prowlarr\n     |     restart: unless-stopped\n     |     environment:\n     |       PGID: \"1000\"\n     |       PUID: \"1000\"\n     |       TZ: Europe/London\n     |     ports:\n     |       - \"127.0.0.1:9696:9696\"\n     |     volumes:\n     |       - /srv/media/settings/prowlarr/config:/config\n     |   # InfiniDysk needs these to mount its films as a folder. SYS_ADMIN lets it do much of what root can do on this machine, so only give it to an app you trust.\n     |   infinidysk-v2:\n     |     image: ghcr.io/infinidysk/infinidysk-next:v2.3.0@sha256:fdcdf2c3e5a14c641a71cf327e242701931e1ee7d66bc10c6ab9019db93a87b2\n     |     container_name: infinidysk-v2\n     |     restart: unless-stopped\n     |     cap_add:\n     |       - SYS_ADMIN\n     |     devices:\n     |       - /dev/fuse\n     |     security_opt:\n     |       - apparmor:unconfined\n     |     environment:\n     |       INFINIDYSK__MOUNT__DIR: /data/streams/infinidysk\n     |       PGID: \"1000\"\n     |       PUID: \"1000\"\n     |       TZ: Europe/London\n     |     ports:\n     |       - \"127.0.0.1:3000:3000\"\n     |     volumes:\n     |       - /srv/media/settings/infinidysk-v2/config:/config\n     |       - /srv/media/data/streams:/data/streams:rshared\n     |   qbittorrent:\n     |     image: ghcr.io/linuxserver/qbittorrent:5.3.1_v2.1.3-ls495@sha256:af8cc154ff9011302b023e3e9b62366e6c5abaadacb9cbb18b8c346a2802835e\n     |     container_name: qbittorrent\n     |     restart: unless-stopped\n     |     network_mode: service:gluetun\n     |     depends_on:\n     |       gluetun:\n     |         condition: service_healthy\n     |         restart: true\n     |     environment:\n     |       PGID: \"1000\"\n     |       PUID: \"1000\"\n     |       TZ: Europe/London\n     |       WEBUI_PORT: \"8080\"\n     |     volumes:\n     |       - /srv/media/settings/qbittorrent/config:/config\n     |       - /srv/media/data/downloads:/data/downloads\n     |   # Gluetun needs NET_ADMIN and /dev/net/tun to send its own container's traffic through the VPN.\n     |   gluetun:\n     |     image: qmcgaw/gluetun:v3.41.3@sha256:fa19cc76b2af13d57a8d3dc3066f2ada061b1c761b8aecf989b3877c0486e027\n     |     container_name: gluetun\n     |     restart: unless-stopped\n     |     cap_add:\n     |       - NET_ADMIN\n     |     devices:\n     |       - /dev/net/tun\n     |     env_file:\n     |       - /srv/media/gluetun.env\n     |     environment:\n     |       TZ: Europe/London\n     |     ports:\n     |       - \"127.0.0.1:8080:8080\"\n     |       - \"127.0.0.1:8000:8000\"\n     |     volumes:\n     |       - /srv/media/settings/gluetun/config:/gluetun\n     | x-croft:\n     |   format: 1\n     |   folder: /srv/media\n     |   user: 1000:1000\n     |   timezone: Europe/London\n     |   apps:\n     |     - jellyfin\n     |     - seerr\n     |     - radarr\n     |     - sonarr\n     |     - prowlarr\n     |     - infinidysk-v2\n     |     - qbittorrent\n     |     - gluetun\n     |   ports:\n     |     gluetun/control: 8000\n     |     infinidysk-v2/web: 3000\n     |     jellyfin/web: 8096\n     |     prowlarr/web: 9696\n     |     qbittorrent/web: 8080\n     |     radarr/web: 7878\n     |     seerr/web: 5055\n     |     sonarr/web: 8989\n     | # Croft checks with this that it wrote the file: e115a3e6a893ab424e341dacb744320be5362ebde7631afad386d73eb00e542e",
+			"effect": "",
+			"state": "todo"
+		},
+		{
+			"say": "Start all the apps in the Compose file, and remove the containers of any others that it had",
+			"command": "docker compose --project-name croft --project-directory /srv/media --file /srv/media/compose.yaml up --detach --no-build --pull missing --remove-orphans",
+			"effect": "",
+			"state": "todo"
+		},
+		{
+			"say": "Add its library folder to Radarr, once it answers",
+			"command": "POST /api/v3/rootfolder to container radarr, with {\"path\":\"/data/library/films\"}.",
+			"effect": "",
+			"state": "todo"
+		},
+		{
+			"say": "Add its library folder to Sonarr, once it answers",
+			"command": "POST /api/v3/rootfolder to container sonarr, with {\"path\":\"/data/library/tv\"}.",
+			"effect": "",
+			"state": "todo"
+		},
+		{
+			"say": "Add InfiniDysk 2.x to Radarr, once both answer",
+			"command": "POST /api/v3/downloadclient to container radarr, with {\"configContract\":\"SabnzbdSettings\",\"enable\":true,\"fields\":[{\"name\":\"host\",\"value\":\"infinidysk-v2\"},{\"name\":\"port\",\"value\":3000},{\"name\":\"apiKey\",\"value\":\"{peer.key}\"},{\"name\":\"movieCategory\",\"value\":\"movies\"}],\"implementation\":\"Sabnzbd\",\"name\":\"InfiniDysk 2.x\",\"priority\":1,\"protocol\":\"usenet\"}. Croft fills in the key from the settings of container infinidysk-v2.",
+			"effect": "",
+			"state": "todo"
+		},
+		{
+			"say": "Add qBittorrent to Radarr, once both answer",
+			"command": "POST /api/v3/downloadclient to container radarr, with {\"configContract\":\"QBittorrentSettings\",\"enable\":true,\"fields\":[{\"name\":\"host\",\"value\":\"gluetun\"},{\"name\":\"port\",\"value\":8080},{\"name\":\"apiKey\",\"value\":\"{peer.key}\"},{\"name\":\"movieCategory\",\"value\":\"movies\"}],\"implementation\":\"QBittorrent\",\"name\":\"qBittorrent\",\"priority\":1,\"protocol\":\"torrent\"}. Croft fills in the key from the settings of container qbittorrent.",
+			"effect": "",
+			"state": "todo"
+		},
+		{
+			"say": "Add InfiniDysk 2.x to Sonarr, once both answer",
+			"command": "POST /api/v3/downloadclient to container sonarr, with {\"configContract\":\"SabnzbdSettings\",\"enable\":true,\"fields\":[{\"name\":\"host\",\"value\":\"infinidysk-v2\"},{\"name\":\"port\",\"value\":3000},{\"name\":\"apiKey\",\"value\":\"{peer.key}\"},{\"name\":\"tvCategory\",\"value\":\"tv\"}],\"implementation\":\"Sabnzbd\",\"name\":\"InfiniDysk 2.x\",\"priority\":1,\"protocol\":\"usenet\"}. Croft fills in the key from the settings of container infinidysk-v2.",
+			"effect": "",
+			"state": "todo"
+		},
+		{
+			"say": "Add qBittorrent to Sonarr, once both answer",
+			"command": "POST /api/v3/downloadclient to container sonarr, with {\"configContract\":\"QBittorrentSettings\",\"enable\":true,\"fields\":[{\"name\":\"host\",\"value\":\"gluetun\"},{\"name\":\"port\",\"value\":8080},{\"name\":\"apiKey\",\"value\":\"{peer.key}\"},{\"name\":\"tvCategory\",\"value\":\"tv\"}],\"implementation\":\"QBittorrent\",\"name\":\"qBittorrent\",\"priority\":1,\"protocol\":\"torrent\"}. Croft fills in the key from the settings of container qbittorrent.",
+			"effect": "",
+			"state": "todo"
+		},
+		{
+			"say": "Add Radarr to Prowlarr, once both answer",
+			"command": "POST /api/v1/applications to container prowlarr, with {\"configContract\":\"RadarrSettings\",\"fields\":[{\"name\":\"prowlarrUrl\",\"value\":\"http://prowlarr:9696\"},{\"name\":\"baseUrl\",\"value\":\"http://radarr:7878\"},{\"name\":\"apiKey\",\"value\":\"{peer.key}\"}],\"implementation\":\"Radarr\",\"name\":\"Radarr\",\"syncLevel\":\"fullSync\"}. Croft fills in the key from the settings of container radarr.",
+			"effect": "",
+			"state": "todo"
+		},
+		{
+			"say": "Add Sonarr to Prowlarr, once both answer",
+			"command": "POST /api/v1/applications to container prowlarr, with {\"configContract\":\"SonarrSettings\",\"fields\":[{\"name\":\"prowlarrUrl\",\"value\":\"http://prowlarr:9696\"},{\"name\":\"baseUrl\",\"value\":\"http://sonarr:8989\"},{\"name\":\"apiKey\",\"value\":\"{peer.key}\"}],\"implementation\":\"Sonarr\",\"name\":\"Sonarr\",\"syncLevel\":\"fullSync\"}. Croft fills in the key from the settings of container sonarr.",
+			"effect": "",
+			"state": "todo"
+		},
+		{
+			"say": "Check that everything works",
+			"command": "",
+			"effect": "Changes nothing",
+			"state": "todo"
+		}
+	],
+	"stops": [],
+	"undo": "To take the stack away again, run: croft undo. Everything in /srv/media stays, with the settings and films in it.",
+	"back": [
+		"docker compose --project-name croft --project-directory /srv/media --file /srv/media/compose.yaml down"
+	],
+	"can_read": false,
+	"reads": false,
+	"expires": "2026-12-21T21:41:00Z",
+	"review": {
+		"apps": [
+			"Jellyfin",
+			"Seerr",
+			"Radarr",
+			"Sonarr",
+			"Prowlarr",
+			"InfiniDysk 2.x",
+			"qBittorrent",
+			"Gluetun"
+		],
+		"folders": [
+			{
+				"path": "/srv/media/data/library",
+				"say": "for films and TV"
+			},
+			{
+				"path": "/srv/media/data/downloads",
+				"say": "for downloads"
+			},
+			{
+				"path": "/srv/media/data/streams",
+				"say": "where streamed films appear"
+			},
+			{
+				"path": "/srv/media/settings",
+				"say": "for each app's settings"
+			}
+		],
+		"compose": "# Croft wrote this file. To change it, change croft.yaml and run croft setup again.\nname: croft\nservices:\n  jellyfin:\n    image: ghcr.io/linuxserver/jellyfin:12.4ubu2604-ls64@sha256:56ebae1f05cf14eee21da9321bc7e00f68c3522ac47091adb38b6104182710b9\n    container_name: jellyfin\n    restart: unless-stopped\n    environment:\n      PGID: \"1000\"\n      PUID: \"1000\"\n      TZ: Europe/London\n    ports:\n      - \"8096:8096\"\n    volumes:\n      - /srv/media/settings/jellyfin/config:/config\n      - /srv/media/data/library:/data/library:ro\n      - /srv/media/data/streams:/data/streams:ro,rslave\n  seerr:\n    image: ghcr.io/seerr-team/seerr:v3.5.2@sha256:aadee014b40e28cf9aa4928bc9d1183a6eb08f8c44d543cddc9efdcb16549be2\n    container_name: seerr\n    restart: unless-stopped\n    user: \"1000:1000\"\n    environment:\n      TZ: Europe/London\n    ports:\n      - \"5055:5055\"\n    volumes:\n      - /srv/media/settings/seerr/config:/app/config\n  radarr:\n    image: ghcr.io/linuxserver/radarr:7.0.3.10918-ls331@sha256:07d984c203ea7f124d7382cf8155b3a84737f2d7877447259c9d20b69702d994\n    container_name: radarr\n    restart: unless-stopped\n    environment:\n      PGID: \"1000\"\n      PUID: \"1000\"\n      TZ: Europe/London\n    ports:\n      - \"127.0.0.1:7878:7878\"\n    volumes:\n      - /srv/media/settings/radarr/config:/config\n      - /srv/media/data:/data:rslave\n  sonarr:\n    image: ghcr.io/linuxserver/sonarr:4.0.20.3014-ls10@sha256:cc6192b35a9e29b784f7ea5f5d0aed048efbecc31289283c502814c51cb56ec7\n    container_name: sonarr\n    restart: unless-stopped\n    environment:\n      PGID: \"1000\"\n      PUID: \"1000\"\n      TZ: Europe/London\n    ports:\n      - \"127.0.0.1:8989:8989\"\n    volumes:\n      - /srv/media/settings/sonarr/config:/config\n      - /srv/media/data:/data:rslave\n  prowlarr:\n    image: ghcr.io/linuxserver/prowlarr:3.1.0.5799-ls173@sha256:1aa1afd6c10534389d0659d61108d9a5a983dff0e7e03e39c93b53a64c2df0e0\n    container_name: prowlarr\n    restart: unless-stopped\n    environment:\n      PGID: \"1000\"\n      PUID: \"1000\"\n      TZ: Europe/London\n    ports:\n      - \"127.0.0.1:9696:9696\"\n    volumes:\n      - /srv/media/settings/prowlarr/config:/config\n  # InfiniDysk needs these to mount its films as a folder. SYS_ADMIN lets it do much of what root can do on this machine, so only give it to an app you trust.\n  infinidysk-v2:\n    image: ghcr.io/infinidysk/infinidysk-next:v2.3.0@sha256:fdcdf2c3e5a14c641a71cf327e242701931e1ee7d66bc10c6ab9019db93a87b2\n    container_name: infinidysk-v2\n    restart: unless-stopped\n    cap_add:\n      - SYS_ADMIN\n    devices:\n      - /dev/fuse\n    security_opt:\n      - apparmor:unconfined\n    environment:\n      INFINIDYSK__MOUNT__DIR: /data/streams/infinidysk\n      PGID: \"1000\"\n      PUID: \"1000\"\n      TZ: Europe/London\n    ports:\n      - \"127.0.0.1:3000:3000\"\n    volumes:\n      - /srv/media/settings/infinidysk-v2/config:/config\n      - /srv/media/data/streams:/data/streams:rshared\n  qbittorrent:\n    image: ghcr.io/linuxserver/qbittorrent:5.3.1_v2.1.3-ls495@sha256:af8cc154ff9011302b023e3e9b62366e6c5abaadacb9cbb18b8c346a2802835e\n    container_name: qbittorrent\n    restart: unless-stopped\n    network_mode: service:gluetun\n    depends_on:\n      gluetun:\n        condition: service_healthy\n        restart: true\n    environment:\n      PGID: \"1000\"\n      PUID: \"1000\"\n      TZ: Europe/London\n      WEBUI_PORT: \"8080\"\n    volumes:\n      - /srv/media/settings/qbittorrent/config:/config\n      - /srv/media/data/downloads:/data/downloads\n  # Gluetun needs NET_ADMIN and /dev/net/tun to send its own container's traffic through the VPN.\n  gluetun:\n    image: qmcgaw/gluetun:v3.41.3@sha256:fa19cc76b2af13d57a8d3dc3066f2ada061b1c761b8aecf989b3877c0486e027\n    container_name: gluetun\n    restart: unless-stopped\n    cap_add:\n      - NET_ADMIN\n    devices:\n      - /dev/net/tun\n    env_file:\n      - /srv/media/gluetun.env\n    environment:\n      TZ: Europe/London\n    ports:\n      - \"127.0.0.1:8080:8080\"\n      - \"127.0.0.1:8000:8000\"\n    volumes:\n      - /srv/media/settings/gluetun/config:/gluetun\nx-croft:\n  format: 1\n  folder: /srv/media\n  user: 1000:1000\n  timezone: Europe/London\n  apps:\n    - jellyfin\n    - seerr\n    - radarr\n    - sonarr\n    - prowlarr\n    - infinidysk-v2\n    - qbittorrent\n    - gluetun\n  ports:\n    gluetun/control: 8000\n    infinidysk-v2/web: 3000\n    jellyfin/web: 8096\n    prowlarr/web: 9696\n    qbittorrent/web: 8080\n    radarr/web: 7878\n    seerr/web: 5055\n    sonarr/web: 8989\n# Croft checks with this that it wrote the file: e115a3e6a893ab424e341dacb744320be5362ebde7631afad386d73eb00e542e\n",
+		"links": [
+			"Radarr to InfiniDysk 2.x",
+			"Radarr to qBittorrent",
+			"Sonarr to InfiniDysk 2.x",
+			"Sonarr to qBittorrent",
+			"Prowlarr to Radarr",
+			"Prowlarr to Sonarr"
+		],
+		"access": [
+			"InfiniDysk 2.x gets SYS_ADMIN, /dev/fuse, apparmor:unconfined. InfiniDysk needs these to mount its films as a folder. SYS_ADMIN lets it do much of what root can do on this machine, so only give it to an app you trust.",
+			"Gluetun gets NET_ADMIN, /dev/net/tun. Gluetun needs NET_ADMIN and /dev/net/tun to send its own container's traffic through the VPN."
+		],
+		"open": [
+			"Jellyfin",
+			"Seerr"
+		]
+	}
+}

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Actions } from "@/components/more";
+import { Actions, More } from "@/components/more";
 import { Run } from "@/components/run";
 import { Shell, Title } from "@/components/shell";
 import { Button } from "@/components/ui/button";
@@ -11,6 +11,7 @@ const doing: Record<Kind, string> = {
 	fix: "Fixing it.",
 	update: "Updating.",
 	undo: "Putting it back.",
+	setup: "Building your stack.",
 };
 
 /** useJob follows the plan that runs. It stops asking when the plan is done. */
@@ -59,6 +60,8 @@ export function JobPage() {
 	const { running, steps, kind } = found;
 	const at = steps.findIndex((s) => s.state === "now") + 1;
 	const [first = "", ...rest] = curly(found.say).split(/(?<=\.) /);
+	// What a person does next goes before what Croft did.
+	const next = found.finish.length > 0;
 	return (
 		<Shell
 			beside={running && at > 0 ? `Step ${at} of ${steps.length}` : undefined}
@@ -78,9 +81,23 @@ export function JobPage() {
 			<p role="status" className="sr-only">
 				{running && steps[at - 1]?.say}
 			</p>
-			<section className="mt-10">
-				<Run steps={steps} />
-			</section>
+			{!next && (
+				<section className="mt-10">
+					<Run steps={steps} />
+				</section>
+			)}
+			{next && (
+				<section className="mt-10 max-w-[36em] space-y-3">
+					<h2 className="mb-1 text-xl leading-[1.3] font-bold tracking-[-0.01em]">
+						What is left for you to do
+					</h2>
+					{found.finish.map((line) => (
+						<p key={line} className="text-pretty wrap-anywhere">
+							<Linked text={curly(line)} />
+						</p>
+					))}
+				</section>
+			)}
 			{found.more.length > 0 && (
 				<section className="mt-10 max-w-[36em] space-y-2">
 					{found.more.map((line) => (
@@ -103,13 +120,39 @@ export function JobPage() {
 							<Button
 								onClick={() => go({ page: "plan", kind: "undo", of: "" })}
 							>
-								Put it back
+								{kind === "setup" ? "Take it away again" : "Put it back"}
 							</Button>
+						)}
+						{next && (
+							<More name="See what Croft did">
+								<div className="mt-4 text-foreground">
+									<Run steps={steps} />
+								</div>
+							</More>
 						)}
 					</Actions>
 				</section>
 			)}
 		</Shell>
+	);
+}
+
+/** Linked makes the addresses in a text clickable. Only an app on this machine has one. */
+function Linked({ text }: { text: string }) {
+	return text.split(/(http:\/\/localhost:\d+(?:\/\w+)?)/).map((part, i) =>
+		i % 2 === 1 ? (
+			<a
+				key={part}
+				href={part}
+				target="_blank"
+				rel="noreferrer"
+				className="underline decoration-1 underline-offset-[5px] hover:decoration-2"
+			>
+				{part}
+			</a>
+		) : (
+			part
+		),
 	);
 }
 
