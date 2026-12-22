@@ -6,6 +6,7 @@ package packs_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -153,6 +154,12 @@ func (w world) config(t *testing.T) engine.Config {
 		HostMounts: func() ([]mounts.Entry, error) { return nil, nil },
 		Addresses:  []net.IP{net.ParseIP(lan)},
 		Dial: func(ctx context.Context, address string) error {
+			// This machine can run a real stack, with every app on its usual port.
+			_, port, _ := net.SplitHostPort(address)
+			if number, err := strconv.Atoi(port); err != nil || number > 1023 && number < 32768 {
+				t.Errorf("a test tried to connect to %s, where a real app could be", address)
+				return errors.New("refused by the test")
+			}
 			connection, err := (&net.Dialer{}).DialContext(ctx, "tcp", address)
 			if err != nil {
 				return err

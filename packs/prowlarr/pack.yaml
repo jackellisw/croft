@@ -2,6 +2,7 @@
 #   Key     https://github.com/Prowlarr/Prowlarr/blob/b0b5774bf3bd594d0fb2dcd151495b5d034920ef/src/NzbDrone.Core/Configuration/ConfigFileProvider.cs
 #   Health  https://github.com/Prowlarr/Prowlarr/tree/b0b5774bf3bd594d0fb2dcd151495b5d034920ef/src/NzbDrone.Core/HealthCheck/Checks
 #   Apps    https://github.com/Prowlarr/Prowlarr/tree/b0b5774bf3bd594d0fb2dcd151495b5d034920ef/src/NzbDrone.Core/Applications
+#   Proxies https://github.com/Prowlarr/Prowlarr/tree/b0b5774bf3bd594d0fb2dcd151495b5d034920ef/src/NzbDrone.Core/IndexerProxies
 format: 1
 id: prowlarr
 name: Prowlarr
@@ -26,6 +27,8 @@ needs:
   - job: film-manager
     many: true
     optional: true
+  - job: challenge-solver
+    optional: true
 
 offers: [prowlarr]
 
@@ -47,11 +50,12 @@ calls:
   health: {get: /api/v1/health, effect: none}
   applications: {get: /api/v1/applications, effect: none}
   indexers: {get: /api/v1/indexer, effect: none}
+  proxies: {get: /api/v1/indexerproxy, effect: none}
   check-health:
     post: /api/v1/command
     body: {name: CheckHealth}
     effect: refresh
-    why: Prowlarr's scheduled checks run every six hours. Running them now may send Prowlarr's own notifications.
+    why: Prowlarr's scheduled checks run every six hours. Running them now may send Prowlarr's own notifications. If Prowlarr uses a challenge solver, it also makes that open a website.
     done: {call: command, must: {at: status, is: completed}}
   command: {get: "/api/v1/command/{id}", effect: none}
   add-radarr:
@@ -105,7 +109,7 @@ checks:
   # These are Prowlarr's own health checks. Each is matched by its source,
   # because the messages follow the language of Prowlarr's page.
   - id: indexers
-    after: [answers, has-indexers]
+    after: [answers, has-indexers, reaches-challenge-solver]
     call: health
     refresh: check-health
     each: .
@@ -126,13 +130,26 @@ checks:
     empty: {status: ok, say: Prowlarr reports no trouble with the apps it serves.}
     ok: Prowlarr has a warning about the apps it serves.
     broken: "Prowlarr says: {message}"
+  # Prowlarr tests its proxies when somebody changes one, and every six hours. For
+  # a challenge solver, that test opens a website.
+  - id: proxies
+    after: [answers, reaches-challenge-solver]
+    call: health
+    refresh: check-health
+    each: .
+    only: [{at: source, is: IndexerProxyStatusCheck}]
+    must: {at: source, exists: true}
+    note: {only: [{at: source, exists: true}], say: "{message}. This can be up to six hours old."}
+    empty: {status: ok, say: Prowlarr reports no trouble with its proxies.}
+    ok: Prowlarr reported trouble with its proxies.
+    broken: Prowlarr reported trouble with its proxies.
   - id: own-warnings
     after: [answers]
     call: health
     refresh: check-health
     each: .
     only:
-      - {at: source, not_in: [IndexerCheck, IndexerStatusCheck, IndexerLongTermStatusCheck, ApplicationStatusCheck, ApplicationLongTermStatusCheck]}
+      - {at: source, not_in: [IndexerCheck, IndexerStatusCheck, IndexerLongTermStatusCheck, ApplicationStatusCheck, ApplicationLongTermStatusCheck, IndexerProxyStatusCheck]}
     must: {at: type, not_in: [error]}
     note: {only: [{at: type, in: [warning]}], say: "{message}"}
     empty: {status: ok, say: Prowlarr reports no problems.}
@@ -152,6 +169,18 @@ links:
     only: [{at: implementation, is: Sonarr}, {at: syncLevel, not_in: [disabled]}]
     name: name
     url: "fields[name=baseUrl].value"
+  # Prowlarr uses a proxy only for indexers with the same tag, so one without a
+  # tag does nothing. There is no "save", because Prowlarr tests an entry when it
+  # changes, and that makes the solver open a website. The solver can be another
+  # app than the one that Croft knows, or run on another machine.
+  - job: challenge-solver
+    call: proxies
+    each: .
+    only: [{at: implementation, is: FlareSolverr}]
+    unless: [{at: tags, is: []}]
+    name: name
+    url: "fields[name=host].value"
+    elsewhere: true
 
 connect:
   radarr: {call: add-radarr, undo: remove-application}

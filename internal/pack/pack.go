@@ -53,10 +53,12 @@ const (
 	Statistics   Job = "statistics"
 	ReverseProxy Job = "reverse-proxy"
 	Database     Job = "database"
+	// ChallengeSolver opens a website that wants proof of a real browser.
+	ChallengeSolver Job = "challenge-solver"
 )
 
 // Jobs lists every job, from request to playback.
-var Jobs = []Job{RequestManager, SeriesManager, FilmManager, IndexerManager, DownloadClient, VPN, StreamMount, MediaServer, Subtitles, Statistics, ReverseProxy, Database}
+var Jobs = []Job{RequestManager, SeriesManager, FilmManager, IndexerManager, DownloadClient, VPN, StreamMount, MediaServer, Subtitles, Statistics, ReverseProxy, Database, ChallengeSolver}
 
 // A Source is how films arrive. Only a download client has one.
 type Source string

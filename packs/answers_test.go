@@ -51,7 +51,7 @@ func TestNoIndexers(t *testing.T) {
 		for _, version := range []string{"/api/v1", "/api/v3"} {
 			replies[version+"/system/status"] = `{"appName":"` + tt.name + `"}`
 			replies[version+"/indexer"] = "[" + tt.list + "]"
-			for _, path := range []string{"/health", "/applications", "/rootfolder", "/downloadclient"} {
+			for _, path := range []string{"/health", "/applications", "/indexerproxy", "/rootfolder", "/downloadclient"} {
 				replies[version+path] = "[]"
 			}
 		}

@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -23,11 +24,13 @@ const (
 	bazarr   = "http://127.0.0.1:16767/api"
 	tautulli = "http://127.0.0.1:18181"
 	traefik  = "http://127.0.0.1:18088"
+	byparr   = "http://127.0.0.1:18191"
 )
 
-// Six apps run beside the usual stack: two more media servers, one that adds
-// subtitles, one that counts plays, a reverse proxy, and Sonarr's database. A
-// fault in one of them must not make Croft say that nothing plays.
+// Seven apps run beside the usual stack: two more media servers, one that adds
+// subtitles, one that counts plays, a reverse proxy, Sonarr's database, and a
+// challenge solver for Prowlarr. A fault in one of them must not make Croft say
+// that nothing plays.
 func TestBeside(t *testing.T) {
 	s := healthyOn(t, "postgres")
 	bazarrKey := s.startBeside(t)
@@ -60,6 +63,10 @@ func TestBeside(t *testing.T) {
 		"rig-tautulli/connected":                       "Tautulli is connected to Plex.",
 		"rig-traefik/services":                         "Traefik reports no errors in its HTTP services.",
 		"rig-traefik/routers":                          "Traefik reports no errors in its HTTP routers.",
+
+		"rig-byparr/answers": "Byparr answers. Croft doesn't test whether it gets past a challenge.",
+		"rig-prowlarr/reaches-challenge-solver@rig-byparr": "Prowlarr can reach Byparr.",
+		"rig-prowlarr/proxies":                             "Prowlarr reported trouble with its proxies.",
 	} {
 		if results[id].Say != say {
 			t.Errorf("%s says %q, want %q", id, results[id].Say, say)
@@ -138,6 +145,14 @@ func TestBeside(t *testing.T) {
 			problem:  "rig-bazarr/running", say: "Bazarr stopped.",
 			says:    "Bazarr stopped." + still + ".",
 			waiting: []string{"rig-bazarr/reaches-film-manager@rig-radarr"},
+		},
+		{
+			name:     "Byparr stops",
+			sabotage: func(t *testing.T) { s.must(t, "docker", "stop", "rig-byparr") },
+			repair:   func(t *testing.T) { s.fix(t, "rig-byparr/running") },
+			problem:  "rig-byparr/running", say: "Byparr stopped.",
+			says:    "Byparr stopped." + still + ".",
+			waiting: []string{"rig-prowlarr/reaches-challenge-solver@rig-byparr", "rig-prowlarr/indexers", "rig-prowlarr/proxies"},
 		},
 		{
 			name:     "Sonarr's database stops",
@@ -266,7 +281,7 @@ func (s *stack) startBeside(t *testing.T) string {
 	}
 	t.Cleanup(func() {
 		if t.Failed() {
-			for _, name := range []string{"rig-emby", "rig-plex", "rig-bazarr", "rig-postgres", "rig-sonarr", "rig-tautulli", "rig-traefik"} {
+			for _, name := range []string{"rig-emby", "rig-plex", "rig-bazarr", "rig-postgres", "rig-sonarr", "rig-tautulli", "rig-traefik", "rig-byparr"} {
 				out, _ := s.command("docker", "logs", "--tail", "80", name)
 				t.Log(name, out)
 			}
@@ -274,12 +289,13 @@ func (s *stack) startBeside(t *testing.T) string {
 	})
 	s.write(t, "config/tautulli/config.ini", tautulliSettings)
 	s.setUpTraefik(t, true)
-	s.compose(t, "--profile", "beside", "up", "--detach", "--no-deps", "emby", "plex", "bazarr", "tautulli", "traefik")
+	s.compose(t, "--profile", "beside", "up", "--detach", "--no-deps", "emby", "plex", "bazarr", "tautulli", "traefik", "byparr")
 	key := s.setUpBazarr(t)
 	setUpPlex(t)
 	if out, err := s.terminal(setUpEmby(t)+"\n", "key", "--keys", s.keys, "rig-emby"); err != nil {
 		t.Fatalf("croft key: %v\n%s", err, out)
 	}
+	useSolver(t)
 	eventually(t, "Tautulli to connect to Plex", func() error {
 		var now struct{ Connected bool }
 		err := service{url: tautulli}.call(t, "GET", "/server_status", nil, &now)
@@ -288,7 +304,35 @@ func (s *stack) startBeside(t *testing.T) string {
 		}
 		return err
 	})
+	// Prowlarr tests the proxy by itself soon after it changed. Here that has to fail.
+	eventually(t, "Prowlarr to complain about Byparr", func() error {
+		var health []struct{ Source string }
+		err := prowlarr.call(t, "GET", "/health", nil, &health)
+		if err == nil && !slices.ContainsFunc(health, func(h struct{ Source string }) bool { return h.Source == "IndexerProxyStatusCheck" }) {
+			err = errors.New("it hasn't")
+		}
+		return err
+	})
 	return key
+}
+
+// useSolver connects Prowlarr to Byparr. Prowlarr tests a proxy with a tag before
+// it saves it, and refuses one that can't open a website. So this one gets its
+// tag afterwards, and forceSave skips the test.
+//
+// Source, read 22 December 2026:
+// https://github.com/Prowlarr/Prowlarr/blob/b0b5774bf3bd594d0fb2dcd151495b5d034920ef/src/Prowlarr.Api.V1/ProviderControllerBase.cs
+func useSolver(t *testing.T) {
+	t.Helper()
+	eventually(t, "Byparr to start", func() error { return service{url: byparr}.call(t, "GET", "/openapi.json", nil, nil) })
+	var tag, proxy object
+	prowlarr.must(t, "POST", "/tag", object{"label": "solver"}, &tag)
+	prowlarr.must(t, "POST", "/indexerproxy", object{
+		"name": "Solver", "implementation": "FlareSolverr", "configContract": "FlareSolverrSettings", "tags": []int{},
+		"fields": fields(object{"host": "http://byparr:8191/", "requestTimeout": 20}),
+	}, &proxy)
+	proxy["tags"] = []any{tag["id"]}
+	prowlarr.must(t, "PUT", fmt.Sprintf("/indexerproxy/%v?forceSave=true", proxy["id"]), proxy, nil)
 }
 
 // setUpEmby does what a person does on first start, waits for the films to

@@ -341,6 +341,17 @@ services:
     ports: ["127.0.0.1:18088:8080"]
     volumes: ["${RIG_DIR:?}/config/traefik:/etc/traefik:ro"]
 
+  # Prowlarr and the image's own health test both make Byparr open a website.
+  # Without a DNS server, it can't reach one. Names inside the rig still work.
+  byparr:
+    <<: *rig
+    container_name: rig-byparr
+    profiles: [beside]
+    image: ghcr.io/thephaseless/byparr:3.1.1@sha256:c66fa161187b8fa527bfad7eefa2647ea1c553f77df68cbffd6fe83366d1787b
+    dns: [127.0.0.1]
+    healthcheck: {disable: true}
+    ports: ["127.0.0.1:18191:8191"]
+
 networks:
   # The VPN server needs an address that doesn't change. Docker hands out the
   # upper half.

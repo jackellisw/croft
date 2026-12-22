@@ -1,0 +1,37 @@
+# Sources, read 22 December 2026, at release v3.1.1:
+#   Calls     https://github.com/ThePhaseless/Byparr/blob/b041dd2998110fc61789ae65e2506bd5b79edba5/src/endpoints.py
+#   Start     https://github.com/ThePhaseless/Byparr/blob/b041dd2998110fc61789ae65e2506bd5b79edba5/main.py
+#             https://github.com/ThePhaseless/Byparr/blob/b041dd2998110fc61789ae65e2506bd5b79edba5/src/utils.py
+#   Settings  https://github.com/ThePhaseless/Byparr/blob/b041dd2998110fc61789ae65e2506bd5b79edba5/src/consts.py
+#   Image     https://github.com/ThePhaseless/Byparr/blob/b041dd2998110fc61789ae65e2506bd5b79edba5/Dockerfile
+format: 1
+id: byparr
+name: Byparr
+job: challenge-solver
+
+recognise:
+  images: ["*/byparr"]
+
+# There is no image here, because no test has set up or updated a Byparr with
+# Croft yet. So Croft only checks it.
+run:
+  ports: {api: 8191}
+
+api:
+  port: api
+  port_in: [{env: PORT}]
+
+# Byparr also has /health. Croft never calls it, because it starts a browser and
+# opens google.com. Docker does call it, as the image's own health test. This
+# call returns the list of what Byparr can do, and does nothing else.
+calls:
+  about: {get: /openapi.json, effect: none}
+
+# Whether Byparr gets past a challenge is not something that Croft can see. Only
+# opening a website would show it.
+checks:
+  - id: answers
+    call: about
+    must: {at: paths./v1.post, exists: true}
+    ok: Byparr answers. Croft doesn't test whether it gets past a challenge.
+    broken: Byparr isn't answering.

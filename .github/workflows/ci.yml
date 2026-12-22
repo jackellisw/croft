@@ -59,8 +59,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {which: faults and updates, choose: -run}
-          - {which: everything else, choose: -skip}
+          - {which: faults and updates, choose: -run, profiles: registry}
+          - {which: everything else, choose: -skip, profiles: "usenet,debrid,beside"}
     runs-on: ubuntu-24.04
     timeout-minutes: 32
     steps:
@@ -77,6 +77,13 @@ jobs:
           docker create --name stranger hello-world
           if go test -tags rig -count=1 -run '^$' ./rig; then exit 1; fi
           docker rm stranger
+      # The apps fill the disk, and Jellyfin doesn't start on a full one. Nothing
+      # here builds for Android.
+      - name: Make room for the apps
+        if: matrix.choose == '-skip'
+        run: |
+          sudo rm -rf /usr/local/lib/android
+          df -h /
       - name: Download the apps
         # The registry refuses some downloads when it is busy.
         env:
@@ -86,9 +93,10 @@ jobs:
           RIG_PROPAGATION: rslave
           RIG_VPN_PRIVATE: none
           RIG_VPN_PUBLIC: none
+          COMPOSE_PROFILES: ${{ matrix.profiles }}
         run: |
           for attempt in 1 2 3 4 5; do
-            docker compose --file rig/compose.yaml --profile registry --profile usenet --profile debrid --profile beside pull --quiet && exit 0
+            docker compose --file rig/compose.yaml pull --quiet && df -h / && exit 0
             sleep $((attempt * 10))
           done
           exit 1

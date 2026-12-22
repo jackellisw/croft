@@ -8,7 +8,7 @@ Croft is at an early stage, and there is no release to download. It can look at 
 
 ## What it knows
 
-Sonarr, Radarr, Prowlarr, Bazarr, Seerr, SABnzbd, InfiniDysk 1.x and 2.x, Decypharr, qBittorrent, Gluetun, Jellyfin, Emby, Plex, Tautulli, Traefik, PostgreSQL and rclone are tested against the real apps on every change. For usenet, the test runs its own small provider, so no real provider has been tested yet. For Decypharr, the test plays the part of Real-Debrid, so no real debrid service has been tested either. Plex is tested without an account, so nothing that needs one has been tested, in Tautulli either. Croft only checks Decypharr, Tautulli, Traefik and PostgreSQL. It can't set them up or update them. Croft lists every other container as not checked.
+Sonarr, Radarr, Prowlarr, Bazarr, Seerr, SABnzbd, InfiniDysk 1.x and 2.x, Decypharr, qBittorrent, Gluetun, Jellyfin, Emby, Plex, Tautulli, Traefik, PostgreSQL, Byparr and rclone are tested against the real apps on every change. For usenet, the test runs its own small provider, so no real provider has been tested yet. For Decypharr, the test plays the part of Real-Debrid, so no real debrid service has been tested either. Plex is tested without an account, so nothing that needs one has been tested, in Tautulli either. Croft only checks Decypharr, Tautulli, Traefik, PostgreSQL and Byparr. It can't set them up or update them. It sees that Byparr answers, not that it gets past a challenge. Croft lists every other container as not checked.
 
 ## Try it
 
@@ -23,7 +23,7 @@ go build -o croft ./cmd/croft
 |---|---|
 | `./croft check` | Checks the stack and prints what it found |
 | `./croft check --read-media` | Also reads about 1 MB of a real film from each source. Your provider can charge for that |
-| `./croft check --fresh` | First asks Sonarr, Radarr and Prowlarr to check themselves again. What they say about themselves can be up to six hours old. They may send their own notifications |
+| `./croft check --fresh` | First asks Sonarr, Radarr and Prowlarr to check themselves again. What they say about themselves can be up to six hours old. They may send their own notifications. If Prowlarr uses a challenge solver, it also makes that open a website |
 | `./croft trace "A Film (1999)"` | Follows one film from the request to your media server, and says where it stopped |
 | `./croft fix` | Shows how Croft would fix a problem, and does it once you type your Croft password |
 | `./croft update` | Lists the apps that have a newer image. With a container's name, it copies the app's data, updates it, checks it, and puts everything back if something broke |
