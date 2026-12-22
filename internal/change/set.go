@@ -99,6 +99,7 @@ func send(ctx context.Context, client http.Client, door engine.Door, method, add
 	if err != nil {
 		return nil, errors.New("the app's address isn't valid")
 	}
+	req.Host = door.Host
 	if door.Header != "" {
 		req.Header.Set(door.Header, door.Value)
 	}

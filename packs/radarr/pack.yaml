@@ -7,6 +7,7 @@
 #            https://github.com/Radarr/Radarr/blob/af772b051ac27a0615c7f8b7f78622b6dc183be0/src/NzbDrone.Core/Download/TrackedDownloads/DownloadMonitoringService.cs
 #   Films    https://github.com/Radarr/Radarr/blob/af772b051ac27a0615c7f8b7f78622b6dc183be0/src/Radarr.Api.V3/Movies/MovieController.cs
 #   Queue    https://github.com/Radarr/Radarr/blob/af772b051ac27a0615c7f8b7f78622b6dc183be0/src/Radarr.Api.V3/Queue/QueueDetailsController.cs
+#   Names    https://github.com/Radarr/Radarr/blob/af772b051ac27a0615c7f8b7f78622b6dc183be0/src/NzbDrone.Host/ConfigureHostFilteringOptions.cs
 format: 1
 id: radarr
 name: Radarr
@@ -51,6 +52,12 @@ api:
   port_in:
     - {env: RADARR__SERVER__PORT}
     - {file: /config/config.xml, format: xml, at: Config/Port}
+  # With a list of allowed hosts, Radarr refuses a call to any other name.
+  # localhost is always allowed.
+  names:
+    use: localhost
+    refused: 400
+    allow: Add {name} to Allowed Hosts in Radarr's settings, under General. Then restart Radarr.
 
 calls:
   status: {get: /api/v3/system/status, effect: none}

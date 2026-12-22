@@ -270,6 +270,26 @@ func TestFaults(t *testing.T) {
 			want:   map[string]string{"rig-seerr/reaches-film-manager@rig-radarr": "Seerr's key for Radarr is wrong."},
 		},
 		{
+			// Found in a real stack.
+			name: "15: Radarr doesn't answer to the name that the other apps use",
+			sabotage: func(t *testing.T) {
+				s.radarrName = "films.example.test"
+				s.compose(t, "up", "--detach", "--no-deps", "radarr")
+				eventually(t, "Radarr to start", func() error { return radarr.call(t, "GET", "/system/status", nil, nil) })
+				if err := prowlarr.call(t, "POST", "/applications/test", application("Radarr", "http://radarr:7878", rigKey), nil); err == nil {
+					t.Error("Prowlarr can reach Radarr, so this isn't a fault")
+				}
+			},
+			repair: func(t *testing.T) {
+				s.radarrName = ""
+				s.compose(t, "up", "--detach", "--no-deps", "radarr")
+			},
+			want: map[string]string{
+				"rig-seerr/reaches-film-manager@rig-radarr":    "Radarr doesn't answer to the name that Seerr uses.",
+				"rig-prowlarr/reaches-film-manager@rig-radarr": "Radarr doesn't answer to the name that Prowlarr uses.",
+			},
+		},
+		{
 			name:     "8: a library folder is deleted",
 			sabotage: func(t *testing.T) { s.must(t, "mv", s.dir+"/library/tv", s.dir+"/library/gone") },
 			repair:   func(t *testing.T) { s.must(t, "mv", s.dir+"/library/gone", s.dir+"/library/tv") },

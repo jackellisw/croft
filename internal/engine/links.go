@@ -139,10 +139,15 @@ func (p planner) reach(ctx context.Context, a app, l pack.Link, b app) answer {
 			return answer{status: pack.Broken, say: fmt.Sprintf("%s looks for %s on the wrong port.", a.name, b.name),
 				evidence: append(evidence, fmt.Sprintf("Nothing answers on port %d. %s normally uses %d.", r.port, b.name, b.port)), fix: p.rightPort(a, l, c, b)}
 		}
+		peer := p.clients[b.container.Name]
+		if peer.refuses(ctx, net.JoinHostPort(c.host, strconv.Itoa(c.port))) {
+			return answer{status: pack.Broken, say: fmt.Sprintf("%s doesn't answer to the name that %s uses.", b.name, a.name),
+				evidence: append(evidence, fmt.Sprintf("Croft called %s by that name too, and %s refused.", b.name, b.name)),
+				fix:      &Fix{Say: strings.ReplaceAll(b.pack.API.Names.Allow, "{name}", clean(c.host))}}
+		}
 		// The key in b's settings can be out of date, so it proves something only
 		// if b has accepted it. Croft never uses a separate key for apps, so it
 		// can't tell whether b accepts that one.
-		peer := p.clients[b.container.Name]
 		if own := peer.key(ctx); len(b.pack.API.KeyForApps) == 0 && own.own && peer.proved.Load() && !peer.denied.Load() && c.key != "" && !masked(c.key) && c.key != own.key {
 			return answer{status: pack.Broken, say: fmt.Sprintf("%s's key for %s is wrong.", a.name, b.name), evidence: evidence,
 				fix: &Fix{

@@ -208,6 +208,8 @@ func Undo(steps []Step) (back []Return, ok bool) {
 // A Door is how to talk to one app.
 type Door struct {
 	URL string
+	// Host is the name to call the app by, if it doesn't accept its address.
+	Host string
 	// Header and Value are what the app wants to see before it answers.
 	Header, Value string
 	// Key is the key that other apps send to this one, from its own settings. It
@@ -231,7 +233,7 @@ func Open(ctx context.Context, cfg Config, container string) (Door, error) {
 		return Door{}, err
 	}
 	key := p.findKey(ctx, a)
-	door := Door{URL: "http://" + address, Key: p.keyForApps(ctx, a)}
+	door := Door{URL: "http://" + address, Host: a.calledBy(), Key: p.keyForApps(ctx, a)}
 	if a.pack.API.Header != "" && key.key != "" {
 		door.Header, door.Value = a.pack.API.Header, strings.ReplaceAll(a.pack.API.Value, "{key}", key.key)
 	}

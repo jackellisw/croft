@@ -208,7 +208,7 @@ func entries(d *json.Decoder, each string, use func(any)) error {
 
 // open sends a call and returns an answer that is good so far.
 func (c *client) open(ctx context.Context, call pack.Call, item any) (*http.Response, *failure) {
-	res, failed := c.send(ctx, call, item, "")
+	res, failed := c.send(ctx, call, item, func(*http.Request) {})
 	if failed != nil {
 		return nil, failed
 	}
@@ -237,15 +237,35 @@ func badStatus(res *http.Response) *failure {
 	}
 }
 
-// send makes one request.
-func (c *client) send(ctx context.Context, call pack.Call, item any, byteRange string) (*http.Response, *failure) {
+// refuses reports whether the app turns callers away because of the name they
+// call it by. Croft makes the same harmless call twice, and only the name differs.
+func (c *client) refuses(ctx context.Context, name string) bool {
+	names := c.app.pack.API.Names
+	if names == nil {
+		return false
+	}
+	call := c.app.pack.Calls[c.app.pack.Checks[0].Call]
+	status := func(change func(*http.Request)) int {
+		ctx, cancel := context.WithTimeout(ctx, callTimeout)
+		defer cancel()
+		res, failed := c.send(ctx, call, nil, change)
+		if failed != nil {
+			return 0
+		}
+		_ = res.Body.Close()
+		return res.StatusCode
+	}
+	return status(func(r *http.Request) { r.Host = name }) == names.Refused &&
+		status(func(*http.Request) {}) == http.StatusOK
+}
+
+// send makes one request. change can still alter it.
+func (c *client) send(ctx context.Context, call pack.Call, item any, change func(*http.Request)) (*http.Response, *failure) {
 	req, err := c.request(ctx, call, item)
 	if err != nil {
 		return nil, &failure{reason: err.Error(), unsent: true}
 	}
-	if byteRange != "" {
-		req.Header.Set("Range", byteRange)
-	}
+	change(req)
 	res, err := c.http.Do(req)
 	if err != nil {
 		var refused *net.OpError
@@ -284,6 +304,7 @@ func (c *client) request(ctx context.Context, call pack.Call, item any) (*http.R
 	if err != nil {
 		return nil, errors.New("the address isn't valid")
 	}
+	req.Host = c.app.calledBy()
 	if !call.Text && !call.ReadsMedia {
 		req.Header.Set("Accept", "application/json") // Some apps answer in XML unless they are asked.
 	}
@@ -293,6 +314,14 @@ func (c *client) request(ctx context.Context, call pack.Call, item any) (*http.R
 		}
 	}
 	return req, nil
+}
+
+// calledBy is the name to call an app by, or empty for its address.
+func (a app) calledBy() string {
+	if n := a.pack.API.Names; n != nil && n.Use != "" {
+		return net.JoinHostPort(n.Use, strconv.Itoa(a.port))
+	}
+	return ""
 }
 
 // fillPath puts values from item into a request path, without letting them change its shape.
@@ -324,7 +353,9 @@ func (c *client) readFile(ctx context.Context, call pack.Call, item any) *failur
 func (c *client) readAt(ctx context.Context, call pack.Call, item any, offset int64) (int64, *failure) {
 	ctx, cancel := context.WithTimeout(ctx, readTimeout)
 	defer cancel()
-	res, failed := c.send(ctx, call, item, fmt.Sprintf("bytes=%d-%d", offset, offset+sample-1))
+	res, failed := c.send(ctx, call, item, func(r *http.Request) {
+		r.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", offset, offset+sample-1))
+	})
 	if failed != nil {
 		return 0, failed
 	}

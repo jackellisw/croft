@@ -4,6 +4,7 @@
 #   Clients  https://github.com/Sonarr/Sonarr/tree/develop/src/NzbDrone.Core/Download/Clients
 #   Tags     https://github.com/Sonarr/Sonarr/blob/v4.0.20.3014/src/NzbDrone.Core/Download/DownloadClientProvider.cs
 #            https://github.com/Sonarr/Sonarr/blob/v4.0.20.3014/src/NzbDrone.Core/Download/TrackedDownloads/DownloadMonitoringService.cs
+#   Names    https://github.com/Sonarr/Sonarr/blob/v4.0.20.3014/src/NzbDrone.Host/ConfigureHostFilteringOptions.cs
 format: 1
 id: sonarr
 name: Sonarr
@@ -48,6 +49,12 @@ api:
   port_in:
     - {env: SONARR__SERVER__PORT}
     - {file: /config/config.xml, format: xml, at: Config/Port}
+  # With a list of allowed hosts, Sonarr refuses a call to any other name.
+  # localhost is always allowed.
+  names:
+    use: localhost
+    refused: 400
+    allow: Add {name} to Allowed Hosts in Sonarr's settings, under General. Then restart Sonarr.
 
 calls:
   status: {get: /api/v3/system/status, effect: none}

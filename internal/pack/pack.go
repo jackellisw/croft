@@ -213,6 +213,19 @@ type API struct {
 	// Optional means that the app can run with its API switched off. Then no
 	// answer says nothing about the app, and Ask says how to switch it on.
 	Optional bool `yaml:"optional"`
+	// Names is for an app that answers only to the names on a list of its own.
+	Names *Names `yaml:"names"`
+}
+
+// Names says how an app treats the name that it is called by.
+type Names struct {
+	// Use is a name that is always on the list. Without it, the app accepts any
+	// address made of numbers, and Croft uses that.
+	Use string `yaml:"use"`
+	// Refused is the HTTP status for any other name.
+	Refused int `yaml:"refused"`
+	// Allow tells the user how to put {name} on the list.
+	Allow string `yaml:"allow"`
 }
 
 // A KeySource is one place to read the app's key, or its port. Exactly one of File and Env is set.

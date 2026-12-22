@@ -57,6 +57,11 @@ api:
     - {file: /config/sabnzbd.ini, format: ini, at: misc/api_key}
   port_in:
     - {file: /config/sabnzbd.ini, format: ini, at: misc/port}
+  # Without a login, SABnzbd refuses a call to a name that isn't on its list. It
+  # accepts every address made of numbers.
+  names:
+    refused: 403
+    allow: Add {name} to host_whitelist in SABnzbd's settings, under Special.
 
 # SABnzbd pauses, deletes and shuts down on GET. Even reading its queue creates a
 # download folder that is missing, which would hide the fault. So Croft makes one call.

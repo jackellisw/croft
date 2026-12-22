@@ -3,6 +3,7 @@
 #   Health  https://github.com/Prowlarr/Prowlarr/tree/b0b5774bf3bd594d0fb2dcd151495b5d034920ef/src/NzbDrone.Core/HealthCheck/Checks
 #   Apps    https://github.com/Prowlarr/Prowlarr/tree/b0b5774bf3bd594d0fb2dcd151495b5d034920ef/src/NzbDrone.Core/Applications
 #   Proxies https://github.com/Prowlarr/Prowlarr/tree/b0b5774bf3bd594d0fb2dcd151495b5d034920ef/src/NzbDrone.Core/IndexerProxies
+#   Names   https://github.com/Prowlarr/Prowlarr/blob/b0b5774bf3bd594d0fb2dcd151495b5d034920ef/src/NzbDrone.Host/ConfigureHostFilteringOptions.cs
 format: 1
 id: prowlarr
 name: Prowlarr
@@ -42,6 +43,12 @@ api:
   port_in:
     - {env: PROWLARR__SERVER__PORT}
     - {file: /config/config.xml, format: xml, at: Config/Port}
+  # With a list of allowed hosts, Prowlarr refuses a call to any other name.
+  # localhost is always allowed.
+  names:
+    use: localhost
+    refused: 400
+    allow: Add {name} to Allowed Hosts in Prowlarr's settings, under General. Then restart Prowlarr.
 
 # Prowlarr also has /api/v1/indexer. Croft doesn't call it, because the answer
 # can hold the logins for the user's indexers.

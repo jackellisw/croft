@@ -53,6 +53,8 @@ services:
       RADARR__AUTH__APIKEY: "${RIG_KEY:?}"
       RADARR__AUTH__METHOD: External
       RADARR__LOG__ANALYTICSENABLED: "false"
+      # Croft has to manage with a list that names only what the other apps use.
+      RADARR__SERVER__ALLOWEDHOSTS: "${RIG_RADARR_NAME:-radarr}"
     ports: ["127.0.0.1:17878:7878"]
     volumes:
       - radarr:/config
@@ -70,6 +72,7 @@ services:
       PGID: "${RIG_UID:?}"
       SONARR__AUTH__METHOD: External
       SONARR__LOG__ANALYTICSENABLED: "false"
+      SONARR__SERVER__ALLOWEDHOSTS: sonarr
       # Without a host, Sonarr keeps its data in a file of its own.
       SONARR__POSTGRES__HOST: "${RIG_DATABASE:-}"
       SONARR__POSTGRES__USER: rig
@@ -91,6 +94,7 @@ services:
       PROWLARR__AUTH__APIKEY: "${RIG_KEY:?}"
       PROWLARR__AUTH__METHOD: External
       PROWLARR__LOG__ANALYTICSENABLED: "false"
+      PROWLARR__SERVER__ALLOWEDHOSTS: prowlarr
     ports: ["127.0.0.1:19696:9696"]
     # The rig itself plays the indexer, so nothing is searched on the internet.
     extra_hosts: ["indexer.rig:host-gateway"]

@@ -62,6 +62,8 @@ type stack struct {
 	keys  string
 	// radarr is the image for Radarr, if it isn't the usual one.
 	radarr string
+	// radarrName is the only name that Radarr answers to, if it isn't "radarr".
+	radarrName string
 	// propagation is how Jellyfin's container shares the folder with the mount.
 	propagation string
 	// database is where Sonarr keeps its data, if that isn't in a file of its own.
@@ -234,7 +236,7 @@ func (s *stack) command(name string, args ...string) (string, error) {
 // env holds what the rig's Compose file needs. Croft needs it too when it starts
 // an app again.
 func (s *stack) env() []string {
-	return append(os.Environ(), "RIG_DIR="+s.dir, "RIG_UID="+strconv.Itoa(os.Getuid()), "RIG_KEY="+rigKey, "RIG_PROPAGATION="+s.propagation, "RIG_RADARR="+s.radarr, "RIG_DATABASE="+s.database,
+	return append(os.Environ(), "RIG_DIR="+s.dir, "RIG_UID="+strconv.Itoa(os.Getuid()), "RIG_KEY="+rigKey, "RIG_PROPAGATION="+s.propagation, "RIG_RADARR="+s.radarr, "RIG_RADARR_NAME="+s.radarrName, "RIG_DATABASE="+s.database,
 		"RIG_VPN_PRIVATE="+s.vpn.clientPrivate, "RIG_VPN_PUBLIC="+s.vpn.serverPublic,
 		"XDG_CONFIG_HOME="+s.dir+"/home", "XDG_STATE_HOME="+s.dir+"/home")
 }

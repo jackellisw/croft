@@ -229,6 +229,11 @@ func (c *checker) api() {
 	c.require(a.Value == "" || strings.Contains(a.Value, "{key}"), "api: value must contain {key}")
 	c.require(a.Header == "" || len(a.Key) > 0 || a.Ask != "", "api: say where to read the key, or what to ask")
 	c.require(!a.Optional || a.Ask != "", "api: optional needs ask, which says how to switch the API on")
+	if n := a.Names; n != nil {
+		c.require(n.Refused >= 400 && n.Refused < 500, "api.names: refused must be an HTTP status from 400 to 499")
+		c.require(strings.Contains(n.Allow, "{name}"), "api.names: allow must contain {name}")
+		c.require(len(c.pack.Checks) > 0, "api.names needs a check, whose call Croft uses to try a name")
+	}
 	c.sources("api.key", a.Key)
 	c.sources("api.key_for_apps", a.KeyForApps)
 	c.require(len(a.KeyForApps) == 0 || len(c.pack.Offers) > 0, "api.key_for_apps needs offers, which says what the other apps use")
