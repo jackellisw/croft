@@ -59,14 +59,22 @@ func building(t *testing.T, folders ...string) (s *stack, home string) {
 	s.write(t, "home/croft/keys.json", "{}")
 	t.Cleanup(func() {
 		s.stop(t)
-		// A mount can outlive the container that made it. This fails when there is none.
-		_, _ = s.command("sudo", "-n", "umount", "--lazy", home+streamed)
 		if out, err := s.command("sudo", "-n", "rm", "-rf", home); err != nil {
 			t.Errorf("can't clean up: %v\n%s", err, out)
 		}
 	})
+	s.takesDown(t, home)
+	return s, home
+}
+
+// takesDown removes the stack that Croft builds in a folder when the test ends,
+// also after a failure. What is below the folder can be deleted then.
+func (s *stack) takesDown(t *testing.T, folder string) {
+	t.Helper()
 	t.Cleanup(func() {
-		file := home + "/compose.yaml"
+		// A mount can outlive the container that made it. This fails when there is none.
+		defer func() { _, _ = s.command("sudo", "-n", "umount", "--lazy", folder+streamed) }()
+		file := folder + "/compose.yaml"
 		if _, err := os.Stat(file); err != nil {
 			return
 		}
@@ -78,7 +86,6 @@ func building(t *testing.T, folders ...string) (s *stack, home string) {
 			t.Errorf("can't remove the new stack: %v\n%s", err, out)
 		}
 	})
-	return s, home
 }
 
 // want writes croft.yaml.
@@ -349,6 +356,7 @@ func (s *stack) setsUpOnThePage(t *testing.T) {
 	serveNewsAt(t, ":119")
 	serveIndexer(t)
 	folder := s.dir + "/media/page"
+	s.takesDown(t, folder)
 	typed := object{
 		"login.name": rigUser, "login.password": rigPassword,
 		"usenet-provider.address": host + ":119", "usenet-provider.name": newsUser, "usenet-provider.password": "not-the-password", "usenet-provider.connections": "4",

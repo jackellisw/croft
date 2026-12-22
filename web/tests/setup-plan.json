@@ -1,5 +1,5 @@
 {
-	"id": "ebef6d6b0fb6",
+	"id": "81aa8f823c8b",
 	"kind": "setup",
 	"of": "",
 	"title": "Build a new stack in /srv/media.",
@@ -151,7 +151,7 @@
 		},
 		{
 			"say": "Add your usenet indexer to Prowlarr, once it answers",
-			"command": "POST /api/v1/indexer to container prowlarr, with {\"appProfileId\":1,\"configContract\":\"NewznabSettings\",\"enable\":true,\"fields\":[{\"name\":\"baseUrl\",\"value\":\"https://indexer.example.com\"},{\"name\":\"apiPath\",\"value\":\"/api\"},{\"name\":\"apiKey\",\"value\":\"{typed usenet-indexer.key}\"}],\"implementation\":\"Newznab\",\"name\":\"indexer.example.com\",\"priority\":25}. Croft fills in the passwords and keys that you typed. It doesn't show them, or keep them in its history.",
+			"command": "POST /api/v1/indexer to container prowlarr, with {\"appProfileId\":1,\"configContract\":\"NewznabSettings\",\"enable\":true,\"fields\":[{\"name\":\"baseUrl\",\"value\":\"https://indexer.example.com\"},{\"name\":\"apiPath\",\"value\":\"/api\"},{\"name\":\"apiKey\",\"value\":\"{typed usenet-indexer.key}\"}],\"implementation\":\"Newznab\",\"name\":\"indexer.example.com\",\"priority\":25,\"redirect\":true}. Croft fills in the passwords and keys that you typed. It doesn't show them, or keep them in its history.",
 			"effect": "",
 			"state": "todo"
 		},

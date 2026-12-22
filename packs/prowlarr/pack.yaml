@@ -4,6 +4,7 @@
 #   Apps    https://github.com/Prowlarr/Prowlarr/tree/b0b5774bf3bd594d0fb2dcd151495b5d034920ef/src/NzbDrone.Core/Applications
 #   Proxies https://github.com/Prowlarr/Prowlarr/tree/b0b5774bf3bd594d0fb2dcd151495b5d034920ef/src/NzbDrone.Core/IndexerProxies
 #   Names   https://github.com/Prowlarr/Prowlarr/blob/b0b5774bf3bd594d0fb2dcd151495b5d034920ef/src/NzbDrone.Host/ConfigureHostFilteringOptions.cs
+#   Sites   https://github.com/Prowlarr/Prowlarr/blob/b0b5774bf3bd594d0fb2dcd151495b5d034920ef/src/Prowlarr.Api.V1/Indexers/IndexerController.cs
 format: 1
 id: prowlarr
 name: Prowlarr
@@ -98,12 +99,14 @@ calls:
         - {name: apiKey, value: "{peer.key}"}
     effect: change
     why: Lets Prowlarr pass its indexers on to Sonarr.
-  # Prowlarr tries the indexer before it saves it. 1 is the profile that Prowlarr makes itself.
+  # Prowlarr tries the indexer before it saves it. 1 is the profile that Prowlarr
+  # makes itself. Prowlarr refuses a usenet indexer without redirect.
   add-newznab:
     post: /api/v1/indexer
     body:
       name: "{usenet-indexer.host}"
       enable: true
+      redirect: true
       priority: 25
       appProfileId: 1
       implementation: Newznab
