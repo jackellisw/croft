@@ -3,6 +3,7 @@ package engine_test
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -85,6 +86,7 @@ backup: {include: [/config]}
 
 // A stack is a healthy pair of apps. Each test breaks one part of it.
 type stack struct {
+	logs       string // what every container wrote
 	containers []map[string]any
 	// answers holds the player's answer for each path. A path without one gives 404.
 	answers map[string]string
@@ -248,6 +250,9 @@ func (s *stack) serveDocker(t *testing.T) string {
 	for _, c := range s.containers {
 		mux.HandleFunc("GET /containers/"+c["Id"].(string)+"/json", func(w http.ResponseWriter, _ *http.Request) {
 			_ = json.NewEncoder(w).Encode(c)
+		})
+		mux.HandleFunc("GET /containers/"+c["Id"].(string)+"/logs", func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = io.WriteString(w, s.logs)
 		})
 	}
 	socket := filepath.Join(t.TempDir(), "docker.sock")

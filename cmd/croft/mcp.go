@@ -29,6 +29,12 @@ func serveAgent(ctx context.Context, args []string, transport mcp.Transport, err
 	server := agent.New(func(ctx context.Context) (engine.Report, error) {
 		const readMedia = false // An agent can't agree to a cost for the user.
 		return look(ctx, *keysFile, readMedia)
+	}, func(ctx context.Context, container string, lines int) ([]string, error) {
+		cfg, err := configure(*keysFile, false)
+		if err != nil {
+			return nil, err
+		}
+		return engine.Logs(ctx, cfg, container, lines)
 	}, version)
 	if err := server.Run(ctx, transport); err != nil && !errors.Is(err, io.EOF) {
 		_, _ = fmt.Fprintln(errOut, "Croft stopped answering the agent:", err)

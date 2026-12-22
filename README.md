@@ -42,7 +42,7 @@ Only this machine can open the page. To see it from another computer, use an SSH
 ssh -L 4747:localhost:4747 YOUR_SERVER
 ```
 
-To add Croft to an agent that supports MCP, give it the command `/path/to/croft mcp`. The agent can look, and it can't change anything.
+To add Croft to an agent that supports MCP, give it the command `/path/to/croft mcp`. The agent can look, and it can't change anything. It can read the last lines of an app's log, where Croft hides keys, passwords and email addresses. For a problem that Croft can fix, it gives you the `croft fix` command to approve.
 
 ## What it doesn't do
 

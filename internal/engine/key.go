@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"maps"
 	"path"
 	"slices"
 	"strings"
@@ -69,20 +70,11 @@ func (a app) settings(inside string) (root, file string, ok bool) {
 // hideKeys takes every key that Croft holds out of the results. An app's own
 // messages can quote one. It also cuts what is too long.
 func (p planner) hideKeys(results []Result) {
-	const shortest = 8 // A shorter text could be an ordinary word.
-	var pairs []string
-	add := func(key string) {
-		if len(key) >= shortest {
-			pairs = append(pairs, key, hidden)
-		}
-	}
-	for _, key := range p.cfg.Keys {
-		add(key)
-	}
+	keys := slices.Collect(maps.Values(p.cfg.Keys))
 	for _, c := range p.clients {
-		add(c.found.key)
+		keys = append(keys, c.found.key)
 	}
-	replace := strings.NewReplacer(pairs...).Replace
+	replace := hider(keys)
 	hide := func(text string) string { return shorten(replace(text)) }
 	for i := range results {
 		r := &results[i]
@@ -97,6 +89,18 @@ func (p planner) hideKeys(results []Result) {
 			r.Fix = &Fix{hide(r.Fix.Say), replace(r.Fix.Command), r.Fix.Steps}
 		}
 	}
+}
+
+// hider returns a function that takes these keys out of a text.
+func hider(keys []string) func(string) string {
+	const shortest = 8 // A shorter text could be an ordinary word.
+	var pairs []string
+	for _, key := range keys {
+		if len(key) >= shortest {
+			pairs = append(pairs, key, hidden)
+		}
+	}
+	return strings.NewReplacer(pairs...).Replace
 }
 
 // variables lists the environment variables that Croft reads. They hold a key,

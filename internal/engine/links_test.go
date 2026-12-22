@@ -57,6 +57,10 @@ checks:
   - {id: answers, call: info, must: {at: name, exists: true}, ok: Fetcher answers., broken: Fetcher isn't answering.}
 `
 
+func fetcherPackAt(port string) string { return strings.ReplaceAll(fetcherPack, "PORT", port) }
+
+func noMounts() ([]mounts.Entry, error) { return nil, nil }
+
 // A pair is an app that asks and an app that fetches, on one Docker network.
 type pair struct {
 	// client is the entry in the asker's settings. PORT is the fetcher's port.
@@ -95,10 +99,10 @@ func (p *pair) check(t *testing.T) map[string]engine.Result {
 	}
 	d := &stack{containers: append([]map[string]any{p.asker, p.fetcher}, p.extra...)}
 	report, err := engine.Check(t.Context(), engine.Config{
-		Packs:      []pack.Pack{parse(t, strings.ReplaceAll(asks, "HOW", how)), parse(t, strings.ReplaceAll(fetcherPack, "PORT", fetcherPort))},
+		Packs:      []pack.Pack{parse(t, strings.ReplaceAll(asks, "HOW", how)), parse(t, fetcherPackAt(fetcherPort))},
 		Docker:     docker.New(d.serveDocker(t)),
 		Keys:       map[string]string{"asker": "right"},
-		HostMounts: func() ([]mounts.Entry, error) { return nil, nil },
+		HostMounts: noMounts,
 		Addresses:  []net.IP{net.ParseIP("192.0.2.7")},
 		Dial: func(ctx context.Context, address string) error {
 			if address == "127.0.0.1:9" || p.deaf {
