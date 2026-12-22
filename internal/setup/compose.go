@@ -1,0 +1,201 @@
+package setup
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+	"strconv"
+
+	"go.yaml.in/yaml/v4"
+
+	"github.com/jackellisw/croft/internal/pack"
+)
+
+// Every container has the shared folders at the same path, so that an app can
+// use a path that another app gives it, and a link leads to the same file.
+//
+// An app that saves in two of them gets the folder around them as one share.
+// Files can't be linked from one share to another, even on one disk.
+const shared = "/data"
+
+// A service is one app in a Compose file. The order here is the order in the file.
+type service struct {
+	Image         string                `yaml:"image"`
+	ContainerName string                `yaml:"container_name"`
+	Restart       string                `yaml:"restart"`
+	User          quoted                `yaml:"user,omitempty"`
+	NetworkMode   string                `yaml:"network_mode,omitempty"`
+	DependsOn     map[string]dependency `yaml:"depends_on,omitempty"`
+	CapAdd        []string              `yaml:"cap_add,omitempty"`
+	Devices       []string              `yaml:"devices,omitempty"`
+	EnvFile       []string              `yaml:"env_file,omitempty"`
+	Environment   map[string]string     `yaml:"environment,omitempty"`
+	Ports         []quoted              `yaml:"ports,omitempty"`
+	Volumes       []string              `yaml:"volumes,omitempty"`
+}
+
+// quoted is text that some YAML readers would take for a number, such as "53:53".
+type quoted string
+
+// MarshalYAML implements yaml.Marshaler.
+func (q quoted) MarshalYAML() (any, error) {
+	return &yaml.Node{Kind: yaml.ScalarNode, Style: yaml.DoubleQuotedStyle, Value: string(q)}, nil
+}
+
+type dependency struct {
+	Condition string `yaml:"condition"`
+	// Restart makes Compose restart this app when it restarts the other one.
+	Restart bool `yaml:"restart"`
+}
+
+// Compose writes the Compose file.
+func (s Stack) Compose() ([]byte, error) {
+	services := make([]service, len(s.Apps))
+	index := map[string]int{}
+	for i, p := range s.Apps {
+		index[p.ID] = i
+		services[i] = s.service(p)
+	}
+	taken := map[int]bool{}
+	for i, p := range s.Apps {
+		// An app that uses a VPN's network has no ports of its own.
+		home := i
+		if vpn := s.vpnFor(p); vpn != nil {
+			home = index[vpn.ID]
+			services[i].NetworkMode = "service:" + vpn.ID
+			services[i].DependsOn = map[string]dependency{vpn.ID: {Condition: ready(*vpn), Restart: true}}
+		}
+		for _, name := range slices.Sorted(maps.Keys(p.Run.Ports)) {
+			inside := p.Run.Ports[name]
+			outside := inside
+			for taken[outside] {
+				outside++
+			}
+			taken[outside] = true
+			if p.Run.PortEnv != "" && name == p.API.Port {
+				inside = outside
+				services[i].Environment[p.Run.PortEnv] = strconv.Itoa(inside)
+			}
+			port := fmt.Sprintf("%d:%d", outside, inside)
+			if !slices.Contains(s.open, p.ID) {
+				port = "127.0.0.1:" + port
+			}
+			services[home].Ports = append(services[home].Ports, quoted(port))
+		}
+	}
+
+	list := &yaml.Node{Kind: yaml.MappingNode}
+	for i, p := range s.Apps {
+		var body yaml.Node
+		if err := body.Encode(services[i]); err != nil {
+			return nil, err
+		}
+		key := &yaml.Node{Kind: yaml.ScalarNode, Value: p.ID}
+		if p.Run.Permissions != nil {
+			key.HeadComment = "# " + p.Run.Permissions.Why
+		}
+		list.Content = append(list.Content, key, &body)
+	}
+	file := &yaml.Node{Kind: yaml.MappingNode, HeadComment: "# Croft wrote this file from croft.yaml.", Content: []*yaml.Node{
+		{Kind: yaml.ScalarNode, Value: "name"}, {Kind: yaml.ScalarNode, Value: "croft"},
+		{Kind: yaml.ScalarNode, Value: "services"}, list,
+	}}
+	return yaml.Dump(file, yaml.WithIndent(2), yaml.WithCompactSeqIndent(false))
+}
+
+func (s Stack) service(p pack.Pack) service {
+	r := p.Run
+	made := service{
+		Image:         fmt.Sprintf("%s:%s@%s", r.Image, r.Version, r.Digest),
+		ContainerName: p.ID,
+		Restart:       "unless-stopped",
+		Environment:   map[string]string{"TZ": s.Timezone},
+	}
+	switch {
+	case len(r.UserEnv) == 2:
+		made.Environment[r.UserEnv[0]], made.Environment[r.UserEnv[1]] = strconv.Itoa(s.UID), strconv.Itoa(s.GID)
+	case r.AnyUser:
+		made.User = quoted(fmt.Sprintf("%d:%d", s.UID, s.GID))
+	}
+	if r.Permissions != nil {
+		made.CapAdd, made.Devices = r.Permissions.Capabilities, r.Permissions.Devices
+	}
+	if r.Details != "" {
+		made.EnvFile = []string{s.detailsFile(p)}
+	}
+	for _, name := range slices.Sorted(maps.Keys(r.Folders)) {
+		made.Volumes = append(made.Volumes, s.settings(p, name)+":"+r.Folders[name])
+	}
+	made.Volumes = append(made.Volumes, s.shares(p)...)
+	return made
+}
+
+// settings is where the machine keeps one of the app's own folders.
+func (s Stack) settings(p pack.Pack, name string) string {
+	return s.Folder + "/settings/" + p.ID + "/" + name
+}
+
+// detailsFile is what only the user knows, such as the login for a VPN.
+func (s Stack) detailsFile(p pack.Pack) string { return s.Folder + "/" + p.ID + ".env" }
+
+// shares returns the shared folders that the app needs.
+func (s Stack) shares(p pack.Pack) []string {
+	var one []string
+	writes := 0
+	streams := ""
+	for _, n := range p.Needs {
+		if n.Folder == "" || n.Folder == pack.Streams && !s.streams() {
+			continue
+		}
+		option := ""
+		if n.Access == pack.Read {
+			option = ":ro"
+		}
+		if n.Folder == pack.Streams {
+			// The mount can come back while the app runs, and the app has to see that.
+			option, streams = option+",rslave", ":rslave"
+		}
+		if n.Access == pack.Write {
+			writes++
+		}
+		inside := shared + "/" + n.Folder
+		one = append(one, s.Folder+inside+":"+inside+option)
+	}
+	for _, folder := range p.Provides {
+		one = append(one, s.Folder+shared+"/"+folder+":"+shared+"/"+folder+":rshared")
+	}
+	if writes > 1 {
+		return []string{s.Folder + shared + ":" + shared + streams}
+	}
+	return one
+}
+
+// vpnFor returns the VPN that the app's traffic goes through, if any.
+func (s Stack) vpnFor(p pack.Pack) *pack.Pack {
+	if vpns := s.doing(pack.VPN); p.VPNNeed() != nil && len(vpns) > 0 {
+		return &vpns[0]
+	}
+	return nil
+}
+
+// ready is what Docker waits for before it starts an app that needs p.
+func ready(p pack.Pack) string {
+	if slices.ContainsFunc(p.Checks, func(k pack.Check) bool { return k.Healthy }) {
+		return "service_healthy" // The pack says that the image has a health test.
+	}
+	return "service_started"
+}
+
+// Notes says what the user has to do, or should know, before starting the stack.
+func (s Stack) Notes() []string {
+	var notes []string
+	for _, p := range s.Apps {
+		if p.Run.Details != "" {
+			notes = append(notes, fmt.Sprintf("%s Put them in %s, one NAME=value on each line.", p.Run.Details, s.detailsFile(p)))
+		}
+		if need := p.VPNNeed(); need != nil && s.vpnFor(p) == nil {
+			notes = append(notes, fmt.Sprintf("%s doesn't go through a VPN. %s", p.Name, need.Why))
+		}
+	}
+	return notes
+}

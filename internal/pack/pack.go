@@ -81,6 +81,23 @@ type Run struct {
 	UserEnv []string          `yaml:"user_env"`
 	Ports   map[string]int    `yaml:"ports"`
 	Folders map[string]string `yaml:"folders"`
+	// PortEnv is the variable that moves the API's port inside the container.
+	// It is for apps that refuse a call to any other port than their own.
+	PortEnv string `yaml:"port_env"`
+	// AnyUser means that Docker can run the image as any user.
+	AnyUser bool `yaml:"any_user"`
+	// Details asks for what only the user knows, such as the login for a VPN.
+	// The user puts it in a file of variables.
+	Details string `yaml:"details"`
+	// Permissions are what the app needs beyond an ordinary container.
+	Permissions *Permissions `yaml:"permissions"`
+}
+
+// Permissions let a container do more than usual. Why tells the user the reason.
+type Permissions struct {
+	Capabilities []string `yaml:"capabilities"`
+	Devices      []string `yaml:"devices"`
+	Why          string   `yaml:"why"`
 }
 
 // A Need is one thing the app uses. Exactly one of Job and Folder is set.
@@ -104,10 +121,12 @@ type Where struct {
 	Paths string `yaml:"paths"`
 }
 
-// The shared folders that the engine compares.
+// The shared folders.
 const (
 	Library   = "library"
 	Downloads = "downloads"
+	// Streams holds mounts with films that aren't on this machine.
+	Streams = "streams"
 )
 
 // WhereIs returns how to find a shared folder, or nil if the pack doesn't say.

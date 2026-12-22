@@ -20,6 +20,7 @@ run:
   digest: sha256:af8cc154ff9011302b023e3e9b62366e6c5abaadacb9cbb18b8c346a2802835e
   user_env: [PUID, PGID]
   ports: {web: 8080}
+  port_env: WEBUI_PORT # qBittorrent refuses a call to any other port than its own.
   folders: {config: /config}
 
 needs:

@@ -143,6 +143,11 @@ func (c *checker) runSection() {
 	for _, name := range slices.Sorted(maps.Keys(r.Folders)) {
 		c.require(cleanAbsolute(r.Folders[name]), "run.folders.%s must be a full path", name)
 	}
+	c.require(r.PortEnv == "" || c.pack.API != nil, "run.port_env needs an api section, which says which port it moves")
+	c.require(!r.AnyUser || len(r.UserEnv) == 0, "run: set user_env or any_user, not both")
+	if m := r.Permissions; m != nil {
+		c.require(len(m.Capabilities)+len(m.Devices) > 0 && m.Why != "" && !strings.Contains(m.Why, "\n"), "run.permissions needs capabilities or devices, and one sentence that says why")
+	}
 }
 
 func (c *checker) needs() {

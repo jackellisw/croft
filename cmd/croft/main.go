@@ -23,6 +23,7 @@ const usage = `Usage:
   croft update [--no-read] [--keys FILE] [CONTAINER]
   croft undo [--keys FILE]
   croft history
+  croft compose CROFT.YAML
   croft password
   croft serve [--port 4747] [--keys FILE]
   croft key [--keys FILE] CONTAINER
@@ -55,6 +56,8 @@ func run(args []string, out, errOut io.Writer) int {
 		return undo(context.Background(), args[1:], os.Stdin, out, errOut)
 	case len(args) >= 1 && args[0] == "history":
 		return showHistory(context.Background(), args[1:], out, errOut)
+	case len(args) >= 1 && args[0] == "compose":
+		return compose(args[1:], out, errOut)
 	case len(args) >= 1 && args[0] == "password":
 		return setPassword(args[1:], os.Stdin, out, errOut)
 	case len(args) >= 1 && args[0] == "serve":

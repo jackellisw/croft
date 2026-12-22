@@ -1,0 +1,160 @@
+// Package setup turns the short file that says what somebody wants into a new
+// stack. Everything it knows about an app comes from the app's pack.
+package setup
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"go.yaml.in/yaml/v4"
+
+	"github.com/jackellisw/croft/internal/pack"
+)
+
+// Format is the version of croft.yaml that this program reads.
+const Format = 1
+
+// Wanted is what the user wants, from croft.yaml.
+type Wanted struct {
+	Format int `yaml:"format"`
+	// Folder holds the whole stack: the films, the downloads, and each app's settings.
+	Folder string `yaml:"folder"`
+	// User is the user and group that own the files, such as "1000:1000".
+	User string `yaml:"user"`
+	// Timezone is a name such as "Europe/London".
+	Timezone string `yaml:"timezone"`
+	// Apps are pack IDs.
+	Apps []string `yaml:"apps"`
+	// Open names the apps that other devices at home can open. Without it,
+	// those are the apps that people use themselves.
+	Open *[]string `yaml:"open"`
+}
+
+// A Stack is what somebody wants, with the packs that go with it. It has been
+// checked, so Croft can write its Compose file.
+type Stack struct {
+	Folder   string
+	UID, GID int
+	Timezone string
+	Apps     []pack.Pack
+	open     []string
+}
+
+// plainFolder keeps out what has a meaning in a Compose file, such as ":" and "$".
+var plainFolder = regexp.MustCompile(`^(/[A-Za-z0-9_.][A-Za-z0-9_. -]*)+$`)
+
+// Read reads croft.yaml. The error lists everything that is wrong with it.
+func Read(data []byte, packs []pack.Pack) (Stack, error) {
+	var w Wanted
+	if err := yaml.Load(data, &w, yaml.WithKnownFields()); err != nil {
+		return Stack{}, err
+	}
+	var errs []error
+	wrong := func(format string, args ...any) { errs = append(errs, fmt.Errorf(format, args...)) }
+	s := Stack{Folder: w.Folder, Timezone: w.Timezone}
+	if w.Format != Format {
+		wrong("format must be %d", Format)
+	}
+	if !plainFolder.MatchString(w.Folder) || path.Clean(w.Folder) != w.Folder {
+		wrong("folder must be a full path, such as /srv/media, with only letters, digits, spaces and _ . -")
+	}
+	user, group, _ := strings.Cut(w.User, ":")
+	var badUser, badGroup error
+	s.UID, badUser = strconv.Atoi(user)
+	s.GID, badGroup = strconv.Atoi(group)
+	if badUser != nil || badGroup != nil || s.UID < 1 || s.GID < 1 {
+		wrong(`user must be the numbers of an ordinary user and group, such as "%d:%d". The command id shows yours`, max(os.Getuid(), 1000), max(os.Getgid(), 1000))
+	}
+	if _, err := time.LoadLocation(w.Timezone); err != nil || w.Timezone == "" || w.Timezone == "Local" {
+		wrong("timezone must be a name such as Europe/London")
+	}
+	if len(w.Apps) == 0 {
+		wrong("apps is empty")
+	}
+	for i, id := range w.Apps {
+		at := slices.IndexFunc(packs, func(p pack.Pack) bool { return p.ID == id })
+		switch {
+		case at < 0:
+			wrong("Croft doesn't know the app %q. It can start %s", id, strings.Join(startable(packs), ", "))
+		case slices.Contains(w.Apps[:i], id):
+			wrong("%s is in the list twice", id)
+		case packs[at].Run == nil:
+			wrong("Croft can check %s, but it can't start it yet", packs[at].Name)
+		default:
+			s.Apps = append(s.Apps, packs[at])
+		}
+	}
+	if len(errs) == 0 { // An app that Croft doesn't know could be the one that is missing.
+		errs = append(errs, s.missing(packs)...)
+	}
+	if w.Open == nil {
+		for _, p := range s.Apps {
+			if p.Job == pack.MediaServer || p.Job == pack.RequestManager {
+				s.open = append(s.open, p.ID)
+			}
+		}
+	} else {
+		s.open = *w.Open
+		for _, id := range s.open {
+			if !slices.Contains(w.Apps, id) {
+				wrong("open names %q, which isn't in apps", id)
+			}
+		}
+	}
+	if err := errors.Join(errs...); err != nil {
+		return Stack{}, err
+	}
+	return s, nil
+}
+
+func startable(packs []pack.Pack) []string {
+	var ids []string
+	for _, p := range packs {
+		if p.Run != nil {
+			ids = append(ids, p.ID)
+		}
+	}
+	return ids
+}
+
+// missing says which apps can't work without another one that isn't in the stack.
+func (s Stack) missing(packs []pack.Pack) []error {
+	var errs []error
+	for _, p := range s.Apps {
+		for _, n := range p.Needs {
+			switch {
+			case n.Network && len(s.doing(n.Job)) > 1:
+				errs = append(errs, fmt.Errorf("%s can use only one VPN", p.Name))
+			case n.Optional:
+			case n.Job != "" && len(s.doing(n.Job)) == 0:
+				var able []string
+				for _, other := range packs {
+					if other.Job == n.Job && other.Run != nil {
+						able = append(able, other.ID)
+					}
+				}
+				errs = append(errs, fmt.Errorf("%s needs one of these apps: %s", p.Name, strings.Join(able, ", ")))
+			case n.Folder == pack.Streams && !s.streams():
+				errs = append(errs, fmt.Errorf("%s needs an app that provides a mount, and there is none in the list", p.Name))
+			}
+		}
+	}
+	return errs
+}
+
+// doing returns the apps that do a job.
+func (s Stack) doing(job pack.Job) []pack.Pack {
+	return slices.DeleteFunc(slices.Clone(s.Apps), func(p pack.Pack) bool { return p.Job != job })
+}
+
+// streams reports whether an app in the stack provides a mount with films.
+func (s Stack) streams() bool {
+	return slices.ContainsFunc(s.Apps, func(p pack.Pack) bool { return slices.Contains(p.Provides, pack.Streams) })
+}

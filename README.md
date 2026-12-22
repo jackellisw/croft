@@ -28,6 +28,7 @@ go build -o croft ./cmd/croft
 | `./croft undo` | Takes back the last update or changed setting. After an update, everything the app accepted since then is lost, and Croft says so first |
 | `./croft password` | Sets that password |
 | `./croft history` | Lists what Croft changed |
+| `./croft compose croft.yaml` | Prints a Compose file for the apps you list. [Decision 10](docs/decisions/0010-how-a-new-stack-is-laid-out.md) has an example |
 | `./croft serve` | Shows the same on a page at `http://localhost:4747` |
 | `./croft key CONTAINER` | Saves an API key that Croft couldn't find by itself |
 | `./croft mcp` | Lets an AI agent look at the stack |
