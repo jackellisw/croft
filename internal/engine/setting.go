@@ -193,8 +193,9 @@ func Undo(steps []Step) (back []Return, ok bool) {
 			other := step.Setting.back()
 			step.Setting = &other
 		case step.Do == EditFile:
-			other := step.Edit.back()
-			step.Edit = &other
+			other, compose := step.Edit.back(), *step.Compose
+			compose.Hash = "" // The container was made with the file as it is before the edit, not after.
+			step.Edit, step.Compose = &other, &compose
 		case step.Do == ComposeUp: // With the old file, this makes the old container.
 		default:
 			return nil, false

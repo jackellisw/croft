@@ -280,8 +280,9 @@ func (c Changer) settle(ctx context.Context, plan Plan, before engine.Report) (O
 			since = now
 		}
 		last = out
-		// Some things in a new stack are left to the user, so they stay a problem.
-		steady := plan.New && sure && len(out.Worse) == 0 && now.Sub(since) >= c.Down
+		// Some things are left to the user, so they stay a problem. That goes for a
+		// new stack, and for what was wrong with an app before an undo.
+		steady := (plan.New || plan.Undoes != 0) && sure && len(out.Worse) == 0 && now.Sub(since) >= c.Down
 		if !slices.ContainsFunc(after.Problems(), func(r engine.Result) bool { return plan.App != "" && r.ID == plan.App+"/running" }) {
 			down = time.Time{}
 		} else if down.IsZero() {

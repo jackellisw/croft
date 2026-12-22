@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -75,6 +76,31 @@ func TestUnknownContainerLosesTheMount(t *testing.T) {
 	}
 }
 
+// Undoing a change to the Compose file makes the container again. If someone has
+// downloaded a newer image by then, that would also update it.
+func TestMakeAgain(t *testing.T) {
+	films := service("films", player, object{"Mounts": settings("/srv/films")})
+	tests := map[string]struct {
+		names map[string]string
+		hash  string
+		say   string
+	}{
+		"nothing changed":                {hash: "same"},
+		"a newer image was downloaded":   {hash: "same", names: map[string]string{player: "sha256:other"}, say: "another version"},
+		"the file has changes in it too": {hash: "other", say: "aren't running yet"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			s := composed{containers: []object{films}, names: tt.names}
+			hash := func(context.Context, docker.Compose) (string, error) { return tt.hash, nil }
+			err := engine.CanMakeAgain(t.Context(), engine.Config{Docker: s.daemon(t)}, hash, []engine.Step{{Do: engine.EditFile, Container: "films"}, {Do: engine.ComposeUp, Container: "films"}})
+			if (err == nil) != (tt.say == "") || err != nil && !strings.Contains(err.Error(), tt.say) {
+				t.Errorf("got %v, want %q", err, tt.say)
+			}
+		})
+	}
+}
+
 func planProvider(t *testing.T, s composed) (engine.Update, error) {
 	t.Helper()
 	return engine.PlanUpdate(t.Context(), engine.Config{
@@ -96,6 +122,7 @@ func (s composed) daemon(t *testing.T) *docker.Client {
 	for _, c := range s.containers {
 		answer("/containers/"+c["Id"].(string)+"/json", c)
 	}
+	s.images(answer)
 	answer("/images/sha256:old/json", object{"RepoDigests": []string{"example.org/test/player@sha256:first"}})
 	answer("/distribution/example.org/test/provider:latest/json", object{"Descriptor": object{"digest": s.newest}})
 	socket := filepath.Join(t.TempDir(), "docker.sock")
@@ -119,13 +146,17 @@ func TestUndoAfterTheStackChanged(t *testing.T) {
 		"another container uses the app's network now": {containers: []object{films,
 			service("helper", "example.org/unknown", object{"HostConfig": object{"NetworkMode": "container:id-films"}})}},
 	}
+	helper := service("helper", "example.org/unknown", object{"HostConfig": object{"NetworkMode": "container:id-films"}})
+	// The update stopped the helper too, so Croft expects it there.
+	affected := map[string][]string{"a newer image for a container in its network was downloaded": {"helper"}}
+	tests["a newer image for a container in its network was downloaded"] = composed{containers: []object{films, helper}, names: map[string]string{"example.org/unknown": "sha256:other"}}
 	for name, s := range tests {
 		t.Run(name, func(t *testing.T) {
 			err := engine.CanUndo(t.Context(), engine.Config{
 				Packs:      []pack.Pack{parse(t, strings.ReplaceAll(playerPack, "PORT", "80"))},
 				Docker:     s.daemon(t),
 				HostMounts: func() ([]mounts.Entry, error) { return s.table, nil },
-			}, same, "films", "sha256:first", []string{"films"})
+			}, same, "films", "sha256:first", slices.Concat([]string{"films"}, affected[name]))
 			if err == nil {
 				t.Error("Croft would undo the update with the old steps")
 			}

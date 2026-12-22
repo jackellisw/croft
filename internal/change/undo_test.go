@@ -290,6 +290,28 @@ func TestUndoOfABrokenApp(t *testing.T) {
 	}
 }
 
+// An app often has a problem that an undo can't solve, such as a missing indexer.
+// Croft waited the full three minutes for that to go away.
+func TestUndoWithAnOldProblem(t *testing.T) {
+	kept := t.TempDir()
+	if err := os.WriteFile(filepath.Join(kept, "films.db"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	undo, err := change.TakeBack([]history.Entry{written(t, 1, 0, change.Update(updateOf(t.TempDir(), kept), false), history.Worked)}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := broken("films/has-sources")
+	old.Container = "films"
+	now := report(ok("films/running"), old)
+	s := &stack{looks: []engine.Report{now}, settle: 3 * time.Second, down: 20 * time.Millisecond, again: func(context.Context) (change.Plan, error) { return undo, nil }}
+	started := time.Now()
+	out, _, err := s.apply(t, t.Context())
+	if took := time.Since(started); err != nil || took > 2*time.Second || len(out.Next) != 1 {
+		t.Errorf("after %s, Croft says %q with %d other problems: %v", took, out.Say, len(out.Next), err)
+	}
+}
+
 // "docker image prune --all" deletes the old image, whatever its name is.
 // Croft notices only after it has stopped the app.
 func TestUndoWithoutTheOldImage(t *testing.T) {

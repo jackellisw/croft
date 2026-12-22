@@ -89,6 +89,9 @@ func PlanUpdate(ctx context.Context, cfg Config, hash ComposeHash, newer Newer, 
 	if err != nil {
 		return Update{}, err
 	}
+	if err := keepImages(ctx, cfg, together[1:]); err != nil {
+		return Update{}, err
+	}
 	var services []string
 	for _, each := range together {
 		if err := asWritten(ctx, hash, each); err != nil {
@@ -141,7 +144,10 @@ func PlanUpdate(ctx context.Context, cfg Config, hash ComposeHash, newer Newer, 
 		return Update{}, Refusal(fmt.Sprintf("Croft can't keep a copy in %q, because its name has a comma, a quote or a line break in it", copies))
 	}
 	u.plan(a, pinned, data, services, copies, old)
-	return u, nil
+	if pinned == nil {
+		err = u.sharedName(ctx, cfg, containers, c)
+	}
+	return u, err
 }
 
 // plan fills in the steps. The order matters: nothing that the old version
@@ -218,6 +224,71 @@ func withSharedNetwork(containers []docker.Container, c docker.Container) ([]doc
 		together = append(together, other)
 	}
 	return together, nil
+}
+
+// sharedName looks at the other containers that use c's image under the same
+// name. The update moves that name for them too.
+func (u *Update) sharedName(ctx context.Context, cfg Config, containers []docker.Container, c docker.Container) error {
+	now, err := cfg.Docker.ImageID(ctx, c.Image)
+	if err != nil {
+		return nil //nolint:nilerr // Nothing has the name now, so there is nothing to put back.
+	}
+	renamed := false
+	for _, other := range containers {
+		switch {
+		case other.ID == c.ID || other.Image != c.Image:
+		case other.ImageID == c.ImageID:
+			u.Breaking = append(u.Breaking, fmt.Sprintf("Container %s uses the same image name. The next docker compose up gives it the new version too, without a copy of its data. To keep a copy, run this straight after: croft update %s", other.Name, other.Name))
+		case other.ImageID == now && !renamed:
+			// The other one runs the new version already. On the way back, the name
+			// is the old image only until c has started with it.
+			old := u.Back[slices.IndexFunc(u.Back, func(b Return) bool { return b.Do == Tag })]
+			u.Back = append(u.Back, Return{Step: Step{Do: Tag, Container: c.Name, Image: now, Ref: c.Image}, From: old.From})
+			renamed = true
+		}
+	}
+	return nil
+}
+
+// keepImages makes sure that Docker Compose would make these containers again
+// from the image that they run now. If someone has downloaded a newer one, that
+// would be an update without a copy of the data.
+func keepImages(ctx context.Context, cfg Config, containers []docker.Container) error {
+	for _, c := range containers {
+		if strings.Contains(c.Image, "@") {
+			continue // It is one exact image.
+		}
+		if id, err := cfg.Docker.ImageID(ctx, c.Image); err != nil || id != c.ImageID {
+			return Refusal(fmt.Sprintf("Croft has to make container %s again too, and Docker would give it another version, because %s is another image on this machine by now. Update that container first", c.Name, clean(c.Image)))
+		}
+	}
+	return nil
+}
+
+// CanMakeAgain makes sure that the steps start containers with the settings and
+// the image that they have now.
+func CanMakeAgain(ctx context.Context, cfg Config, hash ComposeHash, steps []Step) error {
+	containers, err := cfg.Docker.Containers(ctx)
+	if err != nil {
+		return err
+	}
+	for _, step := range steps {
+		if step.Do != ComposeUp {
+			continue
+		}
+		for _, c := range containers {
+			if c.Name != step.Container {
+				continue
+			}
+			if err := asWritten(ctx, hash, c); err != nil {
+				return err
+			}
+			if err := keepImages(ctx, cfg, []docker.Container{c}); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // asWritten makes sure that the Compose file still says what the container was
@@ -330,6 +401,9 @@ func CanUndo(ctx context.Context, cfg Config, hash ComposeHash, container, newes
 			if !slices.Contains(affects, other.Name) {
 				return Refusal(fmt.Sprintf("Container %s uses the network of %s since the update, and it would lose it", other.Name, container))
 			}
+		}
+		if err := keepImages(ctx, cfg, together[1:]); err != nil {
+			return err
 		}
 	}
 	apps, _ := recognise(containers, cfg.Packs)

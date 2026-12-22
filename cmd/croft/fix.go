@@ -71,6 +71,9 @@ func fix(ctx context.Context, args []string, in *os.File, out, errOut io.Writer)
 
 // carryOut shows a plan, asks for the password, and does it.
 func carryOut(ctx context.Context, plan change.Plan, again func(context.Context) (change.Plan, error), keysFile string, in *os.File, out, errOut io.Writer) int {
+	// If whatever reads Croft's output goes away, Croft still has to finish. This
+	// makes a write fail instead of ending Croft.
+	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
 	_, _ = fmt.Fprint(out, describePlan(plan))
 	outcome, err := func() (change.Outcome, error) {
 		yes, err := askYes(in, out, plan.ID)

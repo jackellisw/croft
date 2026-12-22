@@ -18,7 +18,7 @@ import (
 // update, that leaves the app stopped.
 func TestTerminalGoesAway(t *testing.T) {
 	var running atomic.Bool
-	tty, said, done, dir := session(t, "#!/bin/sh\nkill -HUP $PPID\nsleep 1\necho x > \"$DIR/finished\"\n", &running)
+	tty, said, done, dir := session(t, alone, "#!/bin/sh\nkill -HUP $PPID\nsleep 1\necho x > \"$DIR/finished\"\n", &running)
 	waitFor(t, "the question", func() bool { return strings.Contains(said(), "password: ") })
 	time.Sleep(200 * time.Millisecond)
 	_, _ = tty.Write([]byte("a good one\n"))
@@ -37,6 +37,27 @@ func TestTerminalGoesAway(t *testing.T) {
 	if entries[0].Result == history.Running {
 		t.Errorf("Croft died in the middle of a step (exit %d, step %d done) and cleaned nothing up", code, entries[0].Step)
 	}
+}
+
+// Ctrl+C also stops the program that reads what Croft says, such as tee. Croft
+// then has nobody to talk to, but it still has to finish.
+func TestNobodyListens(t *testing.T) {
+	var running atomic.Bool
+	tty, said, _, dir := session(t, piped, "#!/bin/sh\necho x > \"$DIR/started\"\nsleep 1\n", &running)
+	waitFor(t, "the question", func() bool { return strings.Contains(said(), "password: ") })
+	time.Sleep(200 * time.Millisecond)
+	_, _ = tty.Write([]byte("a good one\n"))
+	waitFor(t, "the step", func() bool { _, err := os.Stat(dir + "/started"); return err == nil })
+	_, _ = tty.Write([]byte{3}) // Ctrl+C
+	waitFor(t, "the end in the history", func() bool {
+		log, err := history.Open(t.Context(), filepath.Join(dir, "croft"))
+		if err != nil {
+			return false
+		}
+		defer func() { _ = log.Close() }()
+		entries, err := log.Entries(t.Context())
+		return err == nil && len(entries) == 1 && entries[0].Result != history.Running
+	})
 }
 
 // Forget leaves an empty folder. The next plans each delete it again, while the app is stopped.

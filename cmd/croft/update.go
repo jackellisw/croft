@@ -186,7 +186,8 @@ func undo(ctx context.Context, args []string, in *os.File, out, errOut io.Writer
 			return plan, canTakeBack(ctx, cfg, plan)
 		}
 		if plan.App == "" {
-			return plan, nil // A setting is compared again just before it changes.
+			// A setting and a file are compared again just before they change.
+			return plan, engine.CanMakeAgain(ctx, cfg, docker.Hash, plan.Steps)
 		}
 		return plan, engine.CanUndo(ctx, cfg, docker.Hash, plan.App, plan.Newest, plan.Affects)
 	}

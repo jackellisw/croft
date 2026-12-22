@@ -25,8 +25,14 @@ import (
 	"github.com/jackellisw/croft/packs"
 )
 
-// session starts "croft fix" for one stopped container, and returns its terminal.
-func session(t *testing.T, dockerScript string, running *atomic.Bool) (tty *os.File, said func() string, done chan int, dir string) {
+// These start "croft fix" in a shell. The second one sends what it says through another program.
+const (
+	alone = `exec "$DIR/real-croft" fix`
+	piped = `"$DIR/real-croft" fix | cat`
+)
+
+// session runs a shell line for a stack with one stopped container, and returns its terminal.
+func session(t *testing.T, line, dockerScript string, running *atomic.Bool) (tty *os.File, said func() string, done chan int, dir string) {
 	t.Helper()
 	dir = t.TempDir()
 	croft := filepath.Join(dir, "real-croft")
@@ -76,7 +82,7 @@ func session(t *testing.T, dockerScript string, running *atomic.Bool) (tty *os.F
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(croft, "fix") //nolint:gosec,noctx // The test built it.
+	cmd := exec.Command("/bin/sh", "-c", line) //nolint:gosec,noctx // The test chooses the line.
 	cmd.Env = []string{"PATH=" + dir + ":/usr/bin:/bin", "HOME=" + dir, "XDG_CONFIG_HOME=" + dir, "XDG_STATE_HOME=" + dir, "DIR=" + dir, "DOCKER_HOST=unix://" + dir + "/d.sock"}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = end, end, end
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
@@ -115,7 +121,7 @@ func waitFor(t *testing.T, what string, ok func() bool) {
 
 func TestCtrlCAtThePassword(t *testing.T) {
 	var running atomic.Bool
-	tty, said, done, _ := session(t, "#!/bin/sh\n", &running)
+	tty, said, done, _ := session(t, alone, "#!/bin/sh\n", &running)
 	waitFor(t, "the question", func() bool { return strings.Contains(said(), "password: ") })
 	time.Sleep(200 * time.Millisecond)
 	for range 3 {
@@ -133,7 +139,7 @@ func TestCtrlCAtThePassword(t *testing.T) {
 func TestCtrlCDuringAStep(t *testing.T) {
 	var running atomic.Bool
 	// Like the real docker program: the daemon finishes the job, whatever happens to the program.
-	tty, said, done, dir := session(t, "#!/bin/sh\necho \"$@\" > \"$DIR/started\"\nsleep 2\n", &running)
+	tty, said, done, dir := session(t, alone, "#!/bin/sh\necho \"$@\" > \"$DIR/started\"\nsleep 2\n", &running)
 	waitFor(t, "the question", func() bool { return strings.Contains(said(), "password: ") })
 	time.Sleep(200 * time.Millisecond)
 	_, _ = tty.Write([]byte("a good one\n"))

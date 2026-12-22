@@ -419,3 +419,59 @@ func TestUndoStopsAtALostCopy(t *testing.T) {
 		t.Errorf("got %+v, %v", undo, err)
 	}
 }
+
+// Somebody removes an app, and adds it again with a newer Croft. The app then
+// changes its settings for good, so its old version can't come back.
+func TestUndoStopsAtANewerVersion(t *testing.T) {
+	entry := func(id int64, p change.Plan) history.Entry {
+		data, err := json.Marshal(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return history.Entry{ID: id, Plan: data, Result: history.Worked, Step: len(p.Steps)}
+	}
+	file := func(version string) string {
+		text := "services:\n  other:\n    image: example.org/other:1\n"
+		if version != "" {
+			text += "  keeper:\n    image: example.org/keeper:" + version + "\n"
+		}
+		return text
+	}
+	from := func(old, next string) change.Plan {
+		write := func(old, text string) engine.Step {
+			return engine.Step{Do: engine.WriteFile, File: &engine.File{Path: "/srv/compose.yaml", Old: old, Text: text}}
+		}
+		return change.Build(change.Plan{
+			Steps: []engine.Step{write(file(old), file(next)), {Do: engine.ComposeAll}},
+			Back:  []engine.Return{{Step: write(file(next), file(old)), From: 1}, {Step: engine.Step{Do: engine.ComposeAll}, From: 1}},
+		})
+	}
+	update := change.Update(engine.Update{
+		Container: "keeper", App: "Keeper", Steps: []engine.Step{{Do: engine.ComposeUp}}, Back: []engine.Return{{Step: engine.Step{Do: engine.ComposeUp}, From: 1}},
+	}, false)
+	undoes := func(id int64, app string) change.Plan { return change.Plan{Undoes: id, App: app, New: app == ""} }
+	tests := []struct {
+		name string
+		// done is the history with the oldest first.
+		done []change.Plan
+		want int64
+	}{
+		{"removed, and added again as it was", []change.Plan{from("1", ""), from("", "1"), undoes(2, "")}, 1},
+		{"removed, and added again with a newer version", []change.Plan{from("1", ""), from("", "2"), undoes(2, "")}, 0},
+		{"the newer version is the one that comes back", []change.Plan{from("2", ""), from("", "2"), undoes(2, "")}, 1},
+		{"the undo of an update put the old data back", []change.Plan{from("", "1"), update, from("2", ""), undoes(3, ""), undoes(2, "keeper")}, 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var entries []history.Entry
+			for i, p := range tt.done {
+				entries = slices.Insert(entries, 0, entry(int64(i+1), p))
+			}
+			undo, err := change.TakeBack(entries, time.Now())
+			var no engine.Refusal
+			if undo.Undoes != tt.want || (tt.want == 0) != errors.As(err, &no) {
+				t.Errorf("Croft would undo %d, %v. Want %d", undo.Undoes, err, tt.want)
+			}
+		})
+	}
+}

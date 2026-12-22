@@ -30,6 +30,25 @@ type composed struct {
 	old    []string
 	// pinned is the newer image for a Compose file that names one exact image.
 	pinned *engine.Pinned
+	// names are the images on this machine that aren't sha256:old, by name.
+	names map[string]string
+}
+
+// images answers what each container's image name stands for.
+func (s composed) images(answer func(path string, body any)) {
+	seen := map[string]bool{}
+	for _, c := range s.containers {
+		name := c["Config"].(object)["Image"].(string)
+		if seen[name] {
+			continue
+		}
+		seen[name] = true
+		id := s.names[name]
+		if id == "" {
+			id = "sha256:old"
+		}
+		answer("/images/"+name+"/json", object{"Id": id})
+	}
 }
 
 func service(name, image string, more object) object {
@@ -61,6 +80,7 @@ func (s composed) plan(t *testing.T, container string) (engine.Update, error) {
 	for _, c := range s.containers {
 		answer("/containers/"+c["Id"].(string)+"/json", c)
 	}
+	s.images(answer)
 	answer("/images/sha256:old/json", object{"RepoDigests": []string{"example.org/test/player@sha256:first"}})
 	answer("/distribution/example.org/test/player:latest/json", object{"Descriptor": object{"digest": s.newest}})
 	socket := filepath.Join(t.TempDir(), "docker.sock")
@@ -136,6 +156,25 @@ func TestPlanUpdate(t *testing.T) {
 	}
 }
 
+// Two containers can use one image under the same name.
+func TestPlanUpdateOfASharedName(t *testing.T) {
+	films := service("films", player, object{"Mounts": settings("/srv/films")})
+	again := service("films-4k", player, object{"Mounts": settings("/srv/films-4k")})
+	u, err := composed{newest: "sha256:second", containers: []object{films, again}}.plan(t, "films")
+	if err != nil || !strings.Contains(strings.Join(u.Breaking, " "), "croft update films-4k") || len(u.Back) == 0 {
+		t.Errorf("films-4k would get the new version with no copy of its data. The plan says only %q, %v", u.Breaking, err)
+	}
+	// The other one has been updated, so the name must not stay with the old image.
+	again["Image"] = "sha256:second-id"
+	u, err = composed{newest: "sha256:second", containers: []object{films, again}, names: map[string]string{player: "sha256:second-id"}}.plan(t, "films")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if last := u.Back[len(u.Back)-1]; last.Command() != "docker tag sha256:second-id "+player {
+		t.Errorf("the last step back is %s", last.Command())
+	}
+}
+
 // The Compose file names the image with its digest, so Croft changes the file.
 func TestPlanUpdateInTheFile(t *testing.T) {
 	films := service("films", player+"@sha256:first", object{"Mounts": settings("/srv/films")})
@@ -197,6 +236,10 @@ func TestPlanUpdateRefuses(t *testing.T) {
 		{"an app that Croft doesn't know", func(*composed) {}, "shows", "doesn't know"},
 		{"it isn't running", func(s *composed) { s.containers[0]["State"] = object{} }, "films", "isn't running"},
 		{"Compose didn't start it", func(s *composed) { s.containers[0] = byHand }, "films", "Docker Compose didn't start"},
+		{"another version of a container in its network was downloaded", func(s *composed) {
+			s.containers = append(s.containers, service("helper", "example.org/unknown", object{"HostConfig": object{"NetworkMode": "container:id-films"}}))
+			s.names = map[string]string{"example.org/unknown": "sha256:other"}
+		}, "films", "container helper"},
 		{"it is fixed to one image", func(s *composed) { s.containers[0] = exact }, "films", "one exact image"},
 		{"the file has other changes", func(s *composed) { s.hashes = map[string]string{"films": "other"} }, "films", "aren't running yet"},
 		{"its data is inside the container", func(s *composed) { s.containers[0]["Mounts"] = nil }, "films", "inside its container"},

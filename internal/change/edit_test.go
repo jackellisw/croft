@@ -69,6 +69,8 @@ func TestEditFile(t *testing.T) {
 				switch {
 				case err != nil:
 					return "", err
+				case slices.Contains(args, "--hash") && string(text) == fixed:
+					return "films c-fixed\n", nil // The change is part of what the hash stands for.
 				case slices.Contains(args, "--hash"):
 					return "films " + tt.hash + "\n", nil
 				case slices.Contains(args, "config") && string(text) == fixed:

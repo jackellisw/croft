@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"go.yaml.in/yaml/v4"
+
 	"github.com/jackellisw/croft/internal/engine"
 	"github.com/jackellisw/croft/internal/history"
 )
@@ -129,12 +131,13 @@ func TakeBack(entries []history.Entry, now time.Time) (Plan, error) {
 	undone := map[int64]bool{}
 	stuck := ""                  // the newest update that can't be undone
 	deleted := map[string]bool{} // The copies that a newer update started to delete.
-	for _, e := range entries {  // The newest comes first.
+	since := versions{ran: map[string]string{}, restored: map[string]bool{}}
+	for _, e := range entries { // The newest comes first.
 		var p Plan
 		if err := json.Unmarshal(e.Plan, &p); err != nil {
 			return Plan{}, fmt.Errorf("croft can't read its own history: %w", err)
 		}
-		if p.Undoes != 0 && e.Result == history.Worked {
+		if p.Undoes != 0 && didAll(e, p) {
 			undone[p.Undoes] = true
 		}
 		started := len(p.Steps)
@@ -157,8 +160,12 @@ func TakeBack(entries []history.Entry, now time.Time) (Plan, error) {
 		if lost && !over && !undone[e.ID] && stuck == "" {
 			stuck = p.App
 		}
+		since.pass(p, started, undone[e.ID])
 		if len(back) == 0 || lost || over || undone[e.ID] {
 			continue
+		}
+		if app := since.newer(back); p.New && app != "" {
+			return Plan{}, engine.Refusal("Croft can't undo that, because " + app + " has run as another version since then, and the old one could be too old for its settings. Change croft.yaml and run croft setup instead")
 		}
 		if p.New && stuck != "" {
 			return Plan{}, engine.Refusal("Croft can't undo an update of " + stuck + ", because a newer update deleted the copy of its old data. So it can't undo what came before that update either")
@@ -184,6 +191,71 @@ func TakeBack(entries []history.Entry, now time.Time) (Plan, error) {
 		return sign(undo), nil
 	}
 	return Plan{}, engine.Refusal("There is nothing that Croft can undo")
+}
+
+// didAll reports whether every step of a plan was done. Croft may have been
+// stopped after that, while it checked the stack.
+func didAll(e history.Entry, p Plan) bool {
+	return e.Result == history.Worked || e.Result == history.NotFixed || e.Result == history.Running && e.Step >= len(p.Steps)
+}
+
+// versions are the images that apps in a stack that Croft built ran with, seen
+// from the newest change back. An app can change its settings for good when it
+// starts, so an older image must not come back without a copy of them.
+type versions struct {
+	ran map[string]string
+	// restored lists apps whose old settings came back with an undo. What ran
+	// before that, and after the update that it undid, makes no difference.
+	restored map[string]bool
+}
+
+// pass takes in the next older change. started counts its steps, and undone says
+// whether something newer took it back.
+func (v versions) pass(p Plan, started int, undone bool) {
+	switch {
+	case p.App != "" && p.Undoes != 0:
+		v.restored[p.App] = true
+	case p.App != "" && undone:
+		delete(v.restored, p.App)
+	case p.Stays > 0 && started >= p.Stays:
+		for app, image := range images(p.Steps) {
+			if !v.restored[app] && v.ran[app] == "" {
+				v.ran[app] = image
+			}
+		}
+	}
+}
+
+// newer returns an app that ran with another image than the one these steps bring back, or "".
+func (v versions) newer(back []engine.Step) string {
+	for app, image := range images(back) {
+		if ran := v.ran[app]; ran != "" && ran != image {
+			return app
+		}
+	}
+	return ""
+}
+
+// images returns the image of each app in the Compose file that these steps write.
+func images(steps []engine.Step) map[string]string {
+	found := map[string]string{}
+	for _, s := range steps {
+		if s.Do != engine.WriteFile || s.File.Settings {
+			continue
+		}
+		var file struct {
+			Services map[string]struct {
+				Image string `yaml:"image"`
+			} `yaml:"services"`
+		}
+		if yaml.Load([]byte(s.File.Text), &file) != nil {
+			continue // Croft reads the file again before it undoes anything, and refuses then.
+		}
+		for app, service := range file.Services {
+			found[app] = service.Image
+		}
+	}
+	return found
 }
 
 // Ready makes sure that every copy the plan would put back is there, and that

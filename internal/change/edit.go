@@ -68,7 +68,7 @@ func (c Changer) checkEdit(ctx context.Context, step engine.Step) (old, changed 
 	if changed, err = e.Apply(old); err != nil || slices.Equal(old, changed) {
 		return old, changed, err
 	}
-	if step.Compose.Hash == "" { // A plan from the history doesn't have it.
+	if step.Compose.Hash == "" { // On the way back, it would stand for the file without the edit.
 		return old, changed, nil
 	}
 	said, err := c.Docker(ctx, step.Compose.Args("config", "--hash", e.Service)...)
