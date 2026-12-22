@@ -28,6 +28,8 @@ type composed struct {
 	newest string
 	table  []mounts.Entry
 	old    []string
+	// pinned is the newer image for a Compose file that names one exact image.
+	pinned *engine.Pinned
 }
 
 func service(name, image string, more object) object {
@@ -76,11 +78,17 @@ func (s composed) plan(t *testing.T, container string) (engine.Update, error) {
 		}
 		return "same", nil
 	}
+	newer := func(docker.Container) (engine.Pinned, error) {
+		if s.pinned == nil {
+			return engine.Pinned{}, engine.Refusal("it names one exact image")
+		}
+		return *s.pinned, nil
+	}
 	return engine.PlanUpdate(t.Context(), engine.Config{
 		Packs:      []pack.Pack{parse(t, providerPack), parse(t, strings.ReplaceAll(playerPack, "PORT", "80"))},
 		Docker:     docker.New(socket),
 		HostMounts: func() ([]mounts.Entry, error) { return s.table, nil },
-	}, hash, container, "/state/copies/films/2", s.old)
+	}, hash, newer, container, "/state/copies/films/2", s.old)
 }
 
 const player = "example.org/test/player:latest"
@@ -125,6 +133,41 @@ func TestPlanUpdate(t *testing.T) {
 		if got := strings.Join(back, ", "); got != want {
 			t.Errorf("after starting step %d, the way back is %q, want %q", started, got, want)
 		}
+	}
+}
+
+// The Compose file names the image with its digest, so Croft changes the file.
+func TestPlanUpdateInTheFile(t *testing.T) {
+	films := service("films", player+"@sha256:first", object{"Mounts": settings("/srv/films")})
+	next := engine.Pinned{Image: "example.org/test/player:2@sha256:second", File: engine.File{Path: "/srv/compose.yaml", Old: "one\n", Text: "two\n"}}
+	u, err := composed{containers: []object{films}, pinned: &next}.plan(t, "films")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var steps, back []string
+	for _, s := range u.Steps {
+		steps = append(steps, string(s.Do))
+		if s.Do == engine.Pull && s.Image != next.Image {
+			t.Errorf("Croft would download %s", s.Image)
+		}
+		if s.File != nil && (s.File.Old != "one\n" || s.File.Text != "two\n") {
+			t.Errorf("Croft would write %+v", s.File)
+		}
+	}
+	for _, b := range u.Back {
+		back = append(back, string(b.Do))
+		if b.File != nil && (b.File.Old != "two\n" || b.File.Text != "one\n") {
+			t.Errorf("Croft would put back %+v", b.File)
+		}
+	}
+	if got, want := strings.Join(steps, ", "), "pull, tag, measure, compose stop, copy, write file, compose up"; got != want {
+		t.Errorf("Croft would %s, want %s", got, want)
+	}
+	if got, want := strings.Join(back, ", "), "compose stop, empty, copy, write file, compose up, compose start"; got != want {
+		t.Errorf("the way back is %s, want %s", got, want)
+	}
+	if u.Newest != "sha256:second" {
+		t.Errorf("newest is %q", u.Newest)
 	}
 }
 

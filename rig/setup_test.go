@@ -3,12 +3,44 @@
 package rig
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
+
+// olderProwlarr is a real release, read from ghcr.io on 22 December 2026.
+var olderProwlarr = [2]string{"3.0.2.5780-ls169", "sha256:45117ba8439e2337a92ffe38a451a4dafc0be771754d05d88cdf102419d09646"}
+
+// olderPack makes a pack with another version, and the file that tells Go to
+// build with it. It returns that file.
+func (s *stack) olderPack(t *testing.T, id string, version [2]string) string {
+	t.Helper()
+	file, err := filepath.Abs("../packs/" + id + "/pack.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, err := os.ReadFile(file) //nolint:gosec // It is one of our packs.
+	if err != nil {
+		t.Fatal(err)
+	}
+	older := regexp.MustCompile(`(?m)^  version: .*\n  digest: .*$`).ReplaceAll(text, []byte("  version: "+version[0]+"\n  digest: "+version[1]))
+	if bytes.Equal(older, text) {
+		t.Fatal("the pack has no version to replace")
+	}
+	s.write(t, "older.yaml", string(older))
+	overlay, err := json.Marshal(map[string]any{"Replace": map[string]string{file: s.dir + "/older.yaml"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.write(t, "overlay.json", string(overlay))
+	return s.dir + "/overlay.json"
+}
 
 // Croft builds a whole stack in an empty folder, from the short file that a
 // person writes. Then it takes the stack away again.
@@ -22,7 +54,8 @@ func TestSetup(t *testing.T) {
 		}
 	}
 	s.write(t, "keys.json", "{}")
-	s.must(t, "go", "build", "-o", s.croft, "../cmd/croft")
+	// The Croft that builds the stack knows an older Prowlarr than the one that updates it.
+	s.must(t, "go", "build", "-overlay", s.olderPack(t, "prowlarr", olderProwlarr), "-o", s.croft, "../cmd/croft")
 	t.Cleanup(func() {
 		s.stop(t)
 		if out, err := s.command("sudo", "-n", "rm", "-rf", home); err != nil {
@@ -109,6 +142,22 @@ VERSION_INFORMATION=off
 	// A second time, there is nothing left to do.
 	if out, err := s.terminal(rigCroftPassword+"\n", "setup", s.dir+"/croft.yaml"); err != nil {
 		t.Errorf("croft setup, again: %v\n%s", err, out)
+	}
+
+	s.must(t, "go", "build", "-o", s.croft, "../cmd/croft")
+	image := func() string {
+		out, err := s.command("docker", "inspect", "--format", "{{.Config.Image}}", "prowlarr")
+		if err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		return strings.TrimSpace(out)
+	}
+	before := image()
+	if out, err := s.terminal(rigCroftPassword+"\n", "update", "prowlarr"); err != nil || image() == before {
+		t.Errorf("croft update prowlarr: %v, and it runs %s\n%s", err, image(), out)
+	}
+	if out, err := s.terminal(rigCroftPassword+"\n", "undo"); err != nil || image() != before {
+		t.Errorf("croft undo of the update: %v, and it runs %s\n%s", err, image(), out)
 	}
 
 	// Another way to download, and one less. The app that stays keeps its port.

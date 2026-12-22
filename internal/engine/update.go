@@ -52,10 +52,21 @@ const UpToDate Refusal = "it already has the newest image"
 // ComposeHash returns the hash that a container made now would have.
 type ComposeHash func(context.Context, docker.Compose) (string, error)
 
+// A Pinned is the newer image for an app whose Compose file names one exact image.
+type Pinned struct {
+	// Image has the digest in it, and File puts it in the Compose file.
+	Image string
+	File  File
+}
+
+// Newer finds the newer image for such an app. Its error is a Refusal if there is none.
+type Newer func(docker.Container) (Pinned, error)
+
 // PlanUpdate works out how to update one container. It asks the image's
-// registry what is new, and changes nothing. copies is an empty place for the
+// registry what is new, or newer if the Compose file names an exact image. It
+// changes nothing. copies is an empty place for the
 // old data, and old lists the copies from earlier updates. The answer is a Refusal if Croft can't promise to undo the update.
-func PlanUpdate(ctx context.Context, cfg Config, hash ComposeHash, container, copies string, old []string) (Update, error) {
+func PlanUpdate(ctx context.Context, cfg Config, hash ComposeHash, newer Newer, container, copies string, old []string) (Update, error) {
 	containers, err := cfg.Docker.Containers(ctx, variables(cfg.Packs)...)
 	if err != nil {
 		return Update{}, err
@@ -73,8 +84,6 @@ func PlanUpdate(ctx context.Context, cfg Config, hash ComposeHash, container, co
 		return Update{}, Refusal(a.name + " isn't running. Fix that first, so that Croft can tell whether the update broke anything")
 	case c.Compose == nil:
 		return Update{}, Refusal("Docker Compose didn't start " + a.name + ", so Croft can't tell how to start it again")
-	case strings.Contains(c.Image, "@"):
-		return Update{}, Refusal(a.name + " is fixed to one exact image in your Compose file. Change it there to update")
 	}
 	together, err := withSharedNetwork(containers, c)
 	if err != nil {
@@ -102,12 +111,23 @@ func PlanUpdate(ctx context.Context, cfg Config, hash ComposeHash, container, co
 		}
 		return Update{}, Refusal(fmt.Sprintf("%s would lose the mount, because it only sees a mount that was there first. Add :rslave to that folder of %s in your Compose file, and start it again", other.name, other.name))
 	}
-	digest, have, err := cfg.Docker.Newest(ctx, c.Image, c.ImageID)
-	if err != nil {
-		return Update{}, fmt.Errorf("croft can't find out what is new for %s: %w", a.name, err)
-	}
-	if have {
-		return Update{}, UpToDate
+	var pinned *Pinned
+	if strings.Contains(c.Image, "@") {
+		found, err := newer(c)
+		if err != nil {
+			return Update{}, err
+		}
+		pinned = &found
+		_, u.Newest, _ = strings.Cut(found.Image, "@")
+	} else {
+		digest, have, err := cfg.Docker.Newest(ctx, c.Image, c.ImageID)
+		if err != nil {
+			return Update{}, fmt.Errorf("croft can't find out what is new for %s: %w", a.name, err)
+		}
+		if have {
+			return Update{}, UpToDate
+		}
+		u.Newest = digest
 	}
 	table, err := cfg.HostMounts()
 	if err != nil {
@@ -120,20 +140,27 @@ func PlanUpdate(ctx context.Context, cfg Config, hash ComposeHash, container, co
 	if !copyable(copies) {
 		return Update{}, Refusal(fmt.Sprintf("Croft can't keep a copy in %q, because its name has a comma, a quote or a line break in it", copies))
 	}
-	u.Newest = digest
-	u.plan(a, data, services, copies, old)
+	u.plan(a, pinned, data, services, copies, old)
 	return u, nil
 }
 
 // plan fills in the steps. The order matters: nothing that the old version
 // needs changes before there is a whole copy of its data.
-func (u *Update) plan(a app, data []Folder, services []string, copies string, old []string) {
+func (u *Update) plan(a app, pinned *Pinned, data []Folder, services []string, copies string, old []string) {
 	c := a.container
 	tagless := c.Image
 	if i := strings.LastIndex(tagless, ":"); i > strings.LastIndex(tagless, "/") {
 		tagless = tagless[:i]
 	}
 	newest := tagless + "@" + u.Newest
+	// Compose has to find the new image under the name in its file, and the old one after an undo.
+	name, unname := Step{Do: Tag, Image: newest, Ref: c.Image}, Step{Do: Tag, Image: c.ImageID, Ref: c.Image}
+	if pinned != nil {
+		newest = pinned.Image
+		undone := pinned.File
+		undone.Old, undone.Text = undone.Text, undone.Old
+		name, unname = Step{Do: WriteFile, File: &pinned.File}, Step{Do: WriteFile, File: &undone}
+	}
 	do := func(step Step) int {
 		step.Container = c.Name
 		u.Steps = append(u.Steps, step)
@@ -161,7 +188,7 @@ func (u *Update) plan(a app, data []Folder, services []string, copies string, ol
 			do(Step{Do: Forget, Image: c.ImageID, From: Folder{Path: u.Copies[0]}, To: Folder{Path: folder}})
 		}
 	}
-	named := do(Step{Do: Tag, Image: newest, Ref: c.Image})
+	named := do(name)
 	up := do(compose(ComposeUp))
 
 	back(up, 0, compose(ComposeStop))
@@ -169,7 +196,7 @@ func (u *Update) plan(a app, data []Folder, services []string, copies string, ol
 		back(up, 0, Step{Do: Empty, Image: c.ImageID, From: Folder{Path: u.Copies[i]}, To: folder})
 		back(up, 0, Step{Do: Copy, Image: c.ImageID, From: Folder{Path: u.Copies[i]}, To: folder})
 	}
-	back(named, 0, Step{Do: Tag, Image: c.ImageID, Ref: c.Image})
+	back(named, 0, unname)
 	back(up, 0, compose(ComposeUp))
 	back(stopped, up, compose(ComposeStart))
 	for _, b := range a.pack.Breaking {

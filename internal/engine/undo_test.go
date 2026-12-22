@@ -81,7 +81,7 @@ func planProvider(t *testing.T, s composed) (engine.Update, error) {
 		Packs:      []pack.Pack{parse(t, strings.ReplaceAll(providerPack, "test/provider", `"*/provider"`))},
 		Docker:     s.daemon(t),
 		HostMounts: func() ([]mounts.Entry, error) { return nil, nil },
-	}, same, "source", "/state/copies/source/1", nil)
+	}, same, nil, "source", "/state/copies/source/1", nil)
 }
 
 func same(context.Context, docker.Compose) (string, error) { return "same", nil }

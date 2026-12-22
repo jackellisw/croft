@@ -15,6 +15,9 @@ import (
 	"github.com/jackellisw/croft/internal/change"
 	"github.com/jackellisw/croft/internal/docker"
 	"github.com/jackellisw/croft/internal/engine"
+	"github.com/jackellisw/croft/internal/pack"
+	"github.com/jackellisw/croft/internal/setup"
+	"github.com/jackellisw/croft/packs"
 )
 
 // update moves one app to its newest image. Without a name, it lists what is new.
@@ -69,7 +72,25 @@ func planUpdate(ctx context.Context, cfg engine.Config, container string) (engin
 	if err != nil {
 		return engine.Update{}, err
 	}
-	return engine.PlanUpdate(ctx, cfg, docker.Hash, container, copies, old)
+	return engine.PlanUpdate(ctx, cfg, docker.Hash, newer, container, copies, old)
+}
+
+// newer finds a newer image for an app in a stack that Croft built. That is the
+// one in the app's pack, because the rig has tested it.
+func newer(c docker.Container) (engine.Pinned, error) {
+	const no = " is fixed to one exact image in your Compose file. Change it there to update"
+	if c.Compose == nil || c.Compose.Project != setup.Project || len(c.Compose.Files) != 1 {
+		return engine.Pinned{}, engine.Refusal(c.Name + no)
+	}
+	stack, err := readBuilt(c.Compose.Files[0])
+	if err != nil || stack == nil || stack.File() != c.Compose.Files[0] {
+		return engine.Pinned{}, engine.Refusal(c.Name + no)
+	}
+	known, err := pack.Load(packs.FS)
+	if err != nil {
+		return engine.Pinned{}, err
+	}
+	return stack.Newer(c.Name, known)
 }
 
 // copiesFor returns a new place for a copy of the container's data, and the
