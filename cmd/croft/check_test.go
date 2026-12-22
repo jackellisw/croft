@@ -82,6 +82,21 @@ func TestDescribeSaysWhatWaits(t *testing.T) {
 	}
 }
 
+// Two sources share an app that works and has a warning. The warning comes
+// once, without a list of everything that works.
+func TestDescribeSaysAWarningOnce(t *testing.T) {
+	step := func(text string) overview.Step {
+		return overview.Step{Name: "Find", Apps: []string{"Finder"}, Status: pack.OK, Details: []overview.Detail{{Title: "Finder works", Text: text, Notes: []string{"Finder says: Site A is down"}}}}
+	}
+	got := describe(overview.Overview{Headline: []string{"No problems found."}, Sources: []overview.Source{
+		{Name: "Usenet", Summary: "Working, with 1 warning", Steps: []overview.Step{step("Finder answers. Finder can reach Loader.")}},
+		{Name: "Torrents", Summary: "Working, with 1 warning", Steps: []overview.Step{step("Finder answers. Finder can reach Sharer.")}},
+	}})
+	if strings.Count(got, "Finder works\n  Finder says: Site A is down\n") != 1 || strings.Count(got, "Site A") != 1 || strings.Contains(got, "Finder answers") {
+		t.Errorf("got:\n%s", got)
+	}
+}
+
 func TestCheckRefusesBadKeysFile(t *testing.T) {
 	tests := []struct {
 		name, content string

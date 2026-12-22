@@ -233,7 +233,12 @@ func describe(o overview.Overview) string {
 			line("  %-8s %s%s", step.Name, strings.Join(step.Apps, ", "), word)
 			for _, d := range step.Details {
 				// Sources share apps, so the same detail can come up twice.
-				seen := slices.ContainsFunc(details, func(e overview.Detail) bool { return e.Title == d.Title && e.Text == d.Text })
+				if step.Status == pack.OK {
+					d.Text = "" // It lists everything that works, which hides the warnings.
+				}
+				seen := slices.ContainsFunc(details, func(e overview.Detail) bool {
+					return e.Title == d.Title && e.Text == d.Text && slices.Equal(e.Notes, d.Notes)
+				})
 				if (step.Status != pack.OK || len(d.Notes) > 0) && !seen {
 					details = append(details, d)
 				}
