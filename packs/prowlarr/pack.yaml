@@ -40,6 +40,9 @@ needs:
   - job: music-manager
     many: true
     optional: true
+  - job: book-manager
+    many: true
+    optional: true
   - job: challenge-solver
     optional: true
 
@@ -116,6 +119,19 @@ calls:
         - {name: apiKey, value: "{peer.key}"}
     effect: change
     why: Lets Prowlarr pass its indexers on to Lidarr.
+  add-lazylibrarian:
+    post: /api/v1/applications
+    body:
+      name: "{peer.name}"
+      syncLevel: fullSync
+      implementation: LazyLibrarian
+      configContract: LazyLibrarianSettings
+      fields:
+        - {name: prowlarrUrl, value: "http://{self.host}:{self.port}"}
+        - {name: baseUrl, value: "http://{peer.host}:{peer.port}"}
+        - {name: apiKey, value: "{peer.key}"}
+    effect: change
+    why: Lets Prowlarr pass its indexers on to LazyLibrarian.
   # Prowlarr tries the indexer before it saves it. 1 is the profile that Prowlarr
   # makes itself. Prowlarr refuses a usenet indexer without redirect.
   add-newznab:
@@ -174,7 +190,7 @@ checks:
     ok: Prowlarr has a warning about its indexers.
     broken: "Prowlarr says: {message}"
   - id: applications
-    after: [answers, reaches-film-manager, reaches-series-manager, reaches-music-manager]
+    after: [answers, reaches-film-manager, reaches-series-manager, reaches-music-manager, reaches-book-manager]
     call: health
     refresh: check-health
     each: .
@@ -255,6 +271,15 @@ links:
     only: [{at: implementation, is: Lidarr}, {at: syncLevel, not_in: [disabled]}]
     name: name
     url: "fields[name=baseUrl].value"
+  # Chaptarr goes in as Readarr, whose API it kept. A real Readarr is an app that
+  # Croft doesn't know, and then this says nothing.
+  - job: book-manager
+    call: applications
+    each: .
+    only: [{at: implementation, in: [Readarr, LazyLibrarian]}, {at: syncLevel, not_in: [disabled]}]
+    name: name
+    url: "fields[name=baseUrl].value"
+    elsewhere: true
   # Prowlarr uses a proxy only for indexers with the same tag, so one without a
   # tag does nothing. There is no "save", because Prowlarr tests an entry when it
   # changes, and that makes the solver open a website. The solver can be another
@@ -272,6 +297,7 @@ connect:
   radarr: {call: add-radarr, undo: remove-application}
   sonarr: {call: add-sonarr, undo: remove-application}
   lidarr: {call: add-lidarr, undo: remove-application}
+  lazylibrarian: {call: add-lazylibrarian, undo: remove-application}
 
 backup:
   include: [/config]

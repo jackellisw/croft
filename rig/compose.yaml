@@ -392,6 +392,55 @@ services:
       - "${RIG_DIR:?}/config/navidrome:/data"
       - "${RIG_DIR:?}/library:/library:ro"
 
+  # Only the tests of books start the rest. Each has a library folder of its own,
+  # so that a test can take one away.
+  bindery:
+    <<: *rig
+    container_name: rig-bindery
+    profiles: [books]
+    image: ghcr.io/vavallee/bindery:1.57.0@sha256:6f07142bec247e27bcbfb764e3f10068f13ba80a879791e3119550e062fd247a
+    user: "${RIG_UID:?}:${RIG_UID:?}"
+    environment:
+      BINDERY_API_KEY: "${RIG_KEY:?}"
+      BINDERY_LIBRARY_DIR: /library/bindery
+      BINDERY_DOWNLOAD_DIR: /downloads
+      BINDERY_TELEMETRY_DISABLED: "true"
+    ports: ["127.0.0.1:18787:8787"]
+    volumes:
+      - "${RIG_DIR:?}/config/bindery:/config"
+      - "${RIG_DIR:?}/library:/library"
+      - "${RIG_DIR:?}/downloads:/downloads"
+
+  lazylibrarian:
+    <<: *rig
+    container_name: rig-lazylibrarian
+    profiles: [books]
+    image: ghcr.io/linuxserver/lazylibrarian:e953b36b-ls426@sha256:124d4b7e0f8e0b965a02c0f04f9711c45233bd65d8cb754801109d64f5416674
+    environment: {PUID: "${RIG_UID:?}", PGID: "${RIG_UID:?}"}
+    ports: ["127.0.0.1:15299:5299"]
+    volumes:
+      - "${RIG_DIR:?}/config/lazylibrarian:/config"
+      - "${RIG_DIR:?}/library:/library"
+      - "${RIG_DIR:?}/downloads:/downloads"
+
+  chaptarr:
+    <<: *rig
+    container_name: rig-chaptarr
+    profiles: [books]
+    image: chaptarr/chaptarr:0.9.1000@sha256:bacb27cc04abe1900412df45ad5ad4e392368fe3e783012824b2ad768c72daa1
+    environment:
+      PUID: "${RIG_UID:?}"
+      PGID: "${RIG_UID:?}"
+      CHAPTARR__AUTH__APIKEY: "${RIG_KEY:?}"
+      CHAPTARR__AUTH__METHOD: External
+      # Croft has to manage with a list that names only what the other apps use.
+      CHAPTARR__SERVER__ALLOWEDHOSTS: chaptarr
+    ports: ["127.0.0.1:18789:8789"]
+    volumes:
+      - "${RIG_DIR:?}/config/chaptarr:/config"
+      - "${RIG_DIR:?}/library:/library"
+      - "${RIG_DIR:?}/downloads:/downloads"
+
 networks:
   # The VPN server needs an address that doesn't change. Docker hands out the
   # upper half.

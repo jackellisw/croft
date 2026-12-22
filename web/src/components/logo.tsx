@@ -1,7 +1,7 @@
 import type { AppRef } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
-const files = import.meta.glob<string>("../icons/*.svg", {
+const files = import.meta.glob<string>("../icons/*.{svg,png}", {
 	eager: true,
 	query: "?url",
 	import: "default",
@@ -17,7 +17,7 @@ type LogoProps = { app: Omit<AppRef, "id">; className?: string };
 
 /** Every logo sits on the same light tile, because many are drawn for a light background. */
 export function Logo({ app: { pack, name }, className }: LogoProps) {
-	const logo = files[`../icons/${pack}.svg`];
+	const logo = files[`../icons/${pack}.svg`] ?? files[`../icons/${pack}.png`];
 	return (
 		<span
 			aria-hidden

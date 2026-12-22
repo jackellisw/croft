@@ -1,0 +1,92 @@
+# Sources, read 22 December 2026, at commit e953b36b. LazyLibrarian has no
+# numbered releases, and its README names this image:
+#   Image     https://github.com/linuxserver/docker-lazylibrarian/blob/master/README.md
+#   API       https://gitlab.com/LazyLibrarian/LazyLibrarian/-/blob/e953b36ba40d2babb90b06a91dd5b5f47ae00299/lazylibrarian/api.py
+#   Access    https://gitlab.com/LazyLibrarian/LazyLibrarian/-/blob/e953b36ba40d2babb90b06a91dd5b5f47ae00299/lazylibrarian/webStart.py
+#   Settings  https://gitlab.com/LazyLibrarian/LazyLibrarian/-/blob/e953b36ba40d2babb90b06a91dd5b5f47ae00299/lazylibrarian/configdefs.py
+#             https://gitlab.com/LazyLibrarian/LazyLibrarian/-/blob/e953b36ba40d2babb90b06a91dd5b5f47ae00299/lazylibrarian/config2.py
+#   Database  https://gitlab.com/LazyLibrarian/LazyLibrarian/-/blob/e953b36ba40d2babb90b06a91dd5b5f47ae00299/lazylibrarian/dbupgrade.py
+format: 1
+id: lazylibrarian
+name: LazyLibrarian
+what: Finds books and magazines
+job: book-manager
+
+recognise:
+  images: ["*/lazylibrarian"]
+
+run:
+  image: ghcr.io/linuxserver/lazylibrarian
+  version: e953b36b-ls426
+  digest: sha256:124d4b7e0f8e0b965a02c0f04f9711c45233bd65d8cb754801109d64f5416674
+  choice: {short: "The oldest, with most settings", say: "It also finds magazines and comics. You add your download client on its own page."}
+  finish: "Open LazyLibrarian at {page} to choose a login and add your download client."
+  user_env: [PUID, PGID]
+  ports: {web: 5299}
+  folders: {config: /config}
+  makes: [library/books, library/audiobooks]
+  # Prowlarr needs the API, which is off until somebody turns it on. LazyLibrarian
+  # takes only a key of 32 characters.
+  files:
+    - path: /config/config.ini
+      text: |
+        [General]
+        logdir = /config/log
+        ebook_dir = {library}/books
+        audio_dir = {library}/audiobooks
+        download_dir = {downloads}
+        [API]
+        api_enabled = True
+        api_key = {random 32}
+
+needs:
+  - job: indexer-manager
+  - job: download-client
+    many: true
+  - folder: library
+    access: write
+  - folder: downloads
+    access: write
+
+offers: [lazylibrarian]
+
+# LazyLibrarian takes its key only as a part of the address, where it ends up in
+# logs. So Croft doesn't send it, and makes one call that works without. The key
+# is for Prowlarr.
+api:
+  port: web
+  key: [{file: /config/config.ini, format: ini, at: API/api_key}]
+  port_in: [{file: /config/config.ini, format: ini, at: WebServer/http_port}]
+
+# Without a command, this does nothing. The answer is that there is no key, or
+# that the API is off.
+calls:
+  alive: {get: /api, effect: none, open: true}
+
+checks:
+  - id: answers
+    call: alive
+    must: {at: Error.Code, exists: true}
+    short: {ok: LazyLibrarian answers}
+    ok: LazyLibrarian answers. Croft can't see its folders, search sites or download clients.
+    broken: LazyLibrarian isn't answering.
+  # 501 means that the API is off or has no key, and 503 that the key has the
+  # wrong length. That only matters to people who use Prowlarr.
+  - id: open-to-others
+    after: [answers]
+    call: alive
+    must: {at: Error.Code, exists: true}
+    note: {only: [{at: Error.Code, in: [501, 503]}], say: "Its API is off or has no good key, so Prowlarr can't add your search sites. You can change that in LazyLibrarian's settings.", minor: true}
+    short: {ok: Croft looked whether LazyLibrarian's API is on}
+    ok: Croft looked whether LazyLibrarian lets other apps in.
+    broken: LazyLibrarian gave an answer without a code.
+
+# There is no link here. LazyLibrarian shows its download clients only one value
+# at a time, and only to a caller with the key.
+
+backup:
+  include: [/config]
+  skip: [/config/log, /config/cache]
+
+# It has no version numbers to warn about. A newer one can change the database,
+# and an older one can't undo that. The copy of /config can.

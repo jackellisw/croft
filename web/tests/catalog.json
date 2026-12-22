@@ -135,6 +135,33 @@
 		"usual": false
 	},
 	{
+		"pack": "bindery",
+		"name": "Bindery",
+		"what": "Finds and sorts books",
+		"group": "Books",
+		"installed": false,
+		"support": "sets up",
+		"usual": true
+	},
+	{
+		"pack": "chaptarr",
+		"name": "Chaptarr",
+		"what": "Finds and sorts books",
+		"group": "Books",
+		"installed": false,
+		"support": "sets up",
+		"usual": false
+	},
+	{
+		"pack": "lazylibrarian",
+		"name": "LazyLibrarian",
+		"what": "Finds books and magazines",
+		"group": "Books",
+		"installed": false,
+		"support": "sets up",
+		"usual": false
+	},
+	{
 		"pack": "gluetun",
 		"name": "Gluetun",
 		"what": "VPN for torrents",

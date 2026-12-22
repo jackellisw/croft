@@ -160,17 +160,18 @@ func (s *stack) startMusic(t *testing.T) {
 		if err := lidarr.call(t, "GET", "/indexer", nil, &indexers); err != nil || len(indexers) == 0 {
 			return errors.Join(err, errors.New("it has no indexer yet"))
 		}
-		return lidarrsHealth(t)
+		return healthOf(t, lidarr)
 	})
 	eventually(t, "Navidrome to start", func() error {
 		return service{url: "http://127.0.0.1:14533"}.call(t, "GET", "/rest/getOpenSubsonicExtensions?f=json", nil, nil)
 	})
 }
 
-func lidarrsHealth(t *testing.T) error {
+// healthOf returns the errors that Lidarr, or an app like it, reports.
+func healthOf(t *testing.T, app service) error {
 	t.Helper()
 	var health []struct{ Source, Type, Message string }
-	err := lidarr.call(t, "GET", "/health", nil, &health)
+	err := app.call(t, "GET", "/health", nil, &health)
 	for _, h := range health {
 		if h.Type == "error" {
 			err = errors.Join(err, fmt.Errorf("%s: %s", h.Source, h.Message))
@@ -199,7 +200,7 @@ func setLidarrsKey(t *testing.T, key string, wrong bool) {
 	}
 	lidarr.must(t, "PUT", fmt.Sprintf("/downloadclient/%v?forceSave=%t", clients[0]["id"], wrong), clients[0], nil)
 	within(t, 8*time.Minute, "Lidarr to try the new key", func() error {
-		err := lidarrsHealth(t)
+		err := healthOf(t, lidarr)
 		if wrong && err == nil {
 			return errors.New("it reports no error yet")
 		}

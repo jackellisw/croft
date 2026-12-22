@@ -1,0 +1,193 @@
+# Sources, read 22 December 2026, at release 1.57.0:
+#   Key       https://github.com/vavallee/bindery/blob/eb9392980b8d61126219481ca8aa59e2d9c34b8d/internal/api/auth.go
+#             https://github.com/vavallee/bindery/blob/eb9392980b8d61126219481ca8aa59e2d9c34b8d/internal/db/settings.go
+#   Access    https://github.com/vavallee/bindery/blob/eb9392980b8d61126219481ca8aa59e2d9c34b8d/internal/auth/middleware.go
+#   Calls     https://github.com/vavallee/bindery/blob/eb9392980b8d61126219481ca8aa59e2d9c34b8d/docs/API.md
+#   Health    https://github.com/vavallee/bindery/blob/eb9392980b8d61126219481ca8aa59e2d9c34b8d/internal/api/system_health.go
+#   Clients   https://github.com/vavallee/bindery/blob/eb9392980b8d61126219481ca8aa59e2d9c34b8d/internal/models/download.go
+#             https://github.com/vavallee/bindery/blob/eb9392980b8d61126219481ca8aa59e2d9c34b8d/internal/downloader/health.go
+#   Settings  https://github.com/vavallee/bindery/blob/eb9392980b8d61126219481ca8aa59e2d9c34b8d/docs/DEPLOYMENT.md
+format: 1
+id: bindery
+name: Bindery
+what: Finds and sorts books
+job: book-manager
+
+recognise:
+  images: ["*/bindery"]
+
+run:
+  image: ghcr.io/vavallee/bindery
+  version: 1.57.0
+  digest: sha256:6f07142bec247e27bcbfb764e3f10068f13ba80a879791e3119550e062fd247a
+  choice: {short: "The simplest to start with", say: "It finds books and audiobooks. You connect it to your other apps on its own page.", usual: true}
+  finish: "Open Bindery at {page} to make your login. Then add your download client and Prowlarr in its settings."
+  any_user: true
+  env:
+    BINDERY_LIBRARY_DIR: "{library}/books"
+    BINDERY_AUDIOBOOK_DIR: "{library}/audiobooks"
+    BINDERY_DOWNLOAD_DIR: "{downloads}"
+  ports: {web: 8787}
+  folders: {config: /config}
+  makes: [library/books, library/audiobooks]
+
+needs:
+  - job: indexer-manager
+  - job: download-client
+    many: true
+  - folder: library
+    access: write
+    where: {call: root-folders, each: ., paths: path}
+  - folder: downloads
+    access: write
+
+offers: [bindery]
+
+api:
+  port: web
+  header: X-Api-Key
+  value: "{key}"
+  # Bindery makes the key at its first start. BINDERY_API_KEY only sets the first
+  # one, and a person can change it later, so Croft doesn't read that.
+  key: [{file: /config/bindery.db, format: sqlite, table: settings, where: {key: auth.api_key}, at: value}]
+  port_in: [{env: BINDERY_PORT}]
+  ask: Open Bindery's settings and copy the API key from the General page.
+
+# Bindery also has /system/storage. Croft doesn't call it, because Bindery then
+# writes a test file into each folder.
+calls:
+  alive: {get: /api/v1/health, effect: none, open: true}
+  # Bindery answers this from what it knows. It asks no other app.
+  health: {get: /api/v1/system/health, effect: none}
+  root-folders: {get: /api/v1/rootfolder, effect: none}
+  download-clients: {get: /api/v1/downloadclient, effect: none}
+  indexers: {get: /api/v1/indexer, effect: none}
+  prowlarrs: {get: /api/v1/prowlarr, effect: none}
+  add-books:
+    post: /api/v1/rootfolder
+    body: {path: "{library}/books"}
+    effect: change
+    why: Tells Bindery where to keep its books.
+  add-audiobooks:
+    post: /api/v1/rootfolder
+    body: {path: "{library}/audiobooks"}
+    effect: change
+    why: Tells Bindery where to keep its audiobooks.
+
+checks:
+  - id: answers
+    call: alive
+    must: {at: status, is: ok}
+    ok: Bindery answers.
+    broken: Bindery isn't answering.
+  # Without a folder here, Bindery uses the ones in its variables. It names those
+  # only in the call that writes to them.
+  - id: root-folders
+    after: [answers]
+    call: root-folders
+    each: .
+    paths: path
+    empty: {status: unknown, say: "Bindery's settings name no library folder, so Croft can't check it."}
+    short: {empty: Bindery's settings name no library folder}
+    ok: Bindery can open its library folders.
+    broken: "Bindery can't open its library folder {path}."
+  # The rest is what Bindery says about itself. It lists only what is wrong.
+  - id: used-folders
+    after: [root-folders]
+    call: health
+    each: checks
+    only: [{at: source, is: rootFolder}]
+    must: {at: severity, not_in: [error]}
+    note: {only: [{at: severity, is: warning}], say: "{message}"}
+    empty: {status: ok, say: Bindery reports no trouble with its folders.}
+    topic: storage
+    short: {broken: Bindery can't use a library folder, note: Bindery's disk is nearly full}
+    ok: Bindery has a warning about its folders.
+    broken: "Bindery says: {message}"
+  - id: has-clients
+    after: [answers]
+    call: download-clients
+    each: .
+    enough: one
+    must: {at: enabled, is: true}
+    empty: {status: broken, say: Bindery has no download client.}
+    topic: connections
+    ok: Bindery has a download client that is switched on.
+    broken: Bindery has no download client switched on.
+  # Bindery signs in to some clients to test them. For SABnzbd it can't tell, and
+  # then its answer is "unknown". Croft can't see the key either.
+  - id: download-clients
+    after: [answers, has-clients, reaches-download-client]
+    call: download-clients
+    each: .
+    only: [{at: enabled, is: true}]
+    must: {at: health.status, in: [ok, checking, unknown]}
+    note: {only: [{at: health.status, in: [checking, unknown]}], say: "Bindery hasn't tested {name}, so Croft can't tell whether its key or folder is right.", minor: true}
+    empty: {status: ok, say: Bindery uses no download client.}
+    short: {broken: Bindery can't use a download client}
+    ok: Bindery reports no trouble with its download clients.
+    broken: "Bindery can't use {name}. It says: {health.message}"
+  - id: has-indexers
+    after: [answers]
+    call: indexers
+    each: .
+    enough: one
+    must: {at: enabled, is: true}
+    empty: {status: broken, say: Bindery has no indexers.}
+    topic: accounts
+    short: {ok: Bindery has a search site switched on, broken: Bindery has no search site switched on, empty: Bindery has no search sites}
+    ok: Bindery has an indexer that is switched on.
+    broken: None of Bindery's indexers is switched on.
+  - id: indexers
+    after: [answers, reaches-indexer-manager, has-indexers]
+    call: health
+    each: checks
+    only: [{at: source, is: indexer}]
+    must: {at: severity, not_in: [error]}
+    note: {only: [{at: severity, is: warning}], say: "{message}"}
+    empty: {status: ok, say: Bindery reports no trouble with its indexers.}
+    topic: accounts
+    short: {broken: Bindery can't use its search sites, empty: Bindery can use its search sites, note: Bindery has a failing search site}
+    ok: Bindery has a warning about its indexers.
+    broken: "Bindery says: {message}"
+  - id: own-warnings
+    after: [answers]
+    call: health
+    each: checks
+    only: [{at: source, not_in: [rootFolder, downloadClient, indexer]}]
+    must: {at: severity, not_in: [error]}
+    note: {only: [{at: severity, is: warning}], say: "{message}"}
+    empty: {status: ok, say: Bindery reports no other problems.}
+    short: {broken: Bindery reports a problem, note: Bindery has a warning}
+    ok: Bindery has a warning.
+    broken: "Bindery says: {message}"
+
+# There is no "save": Bindery hides the keys that it holds, and forgets a client's
+# key when its address changes. There is no "connect" either. Bindery has no tags,
+# so Croft couldn't keep new downloads away from a client, and qBittorrent needs a
+# login that only the person knows.
+links:
+  - job: download-client
+    call: download-clients
+    each: .
+    only: [{at: enabled, is: true}]
+    name: name
+    host: host
+    port: port
+  # Bindery fetches its indexers from Prowlarr. Prowlarr doesn't know Bindery.
+  - job: indexer-manager
+    call: prowlarrs
+    each: .
+    only: [{at: enabled, is: true}]
+    name: name
+    url: url
+    elsewhere: true
+
+first:
+  - {call: add-books, what: its folder for books, list: root-folders, each: ., same: [{at: path, is: "{library}/books"}]}
+  - {call: add-audiobooks, what: its folder for audiobooks, list: root-folders, each: ., same: [{at: path, is: "{library}/audiobooks"}]}
+
+# Bindery refuses to start on a database that a newer release has changed, and
+# nearly every release changes it. So an undo needs the copy of /config.
+backup:
+  include: [/config]

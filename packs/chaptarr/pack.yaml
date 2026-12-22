@@ -1,0 +1,250 @@
+# Sources, read 22 December 2026, at release 0.9.1000:
+#   Key      https://github.com/Chaptarr/chaptarr/blob/04c1ed1fba2ba08b72ea5e80f85578eaa076ffe3/src/NzbDrone.Core/Configuration/ConfigFileProvider.cs
+#   Health   https://github.com/Chaptarr/chaptarr/tree/04c1ed1fba2ba08b72ea5e80f85578eaa076ffe3/src/NzbDrone.Core/HealthCheck/Checks
+#   Folders  https://github.com/Chaptarr/chaptarr/blob/04c1ed1fba2ba08b72ea5e80f85578eaa076ffe3/src/Chaptarr.Api.V1/RootFolders/RootFolderController.cs
+#   Clients  https://github.com/Chaptarr/chaptarr/blob/04c1ed1fba2ba08b72ea5e80f85578eaa076ffe3/src/Chaptarr.Api.V1/DownloadClient/DownloadClientResource.cs
+#   Tags     https://github.com/Chaptarr/chaptarr/blob/04c1ed1fba2ba08b72ea5e80f85578eaa076ffe3/src/NzbDrone.Core/Download/DownloadClientProvider.cs
+#   Names    https://github.com/Chaptarr/chaptarr/blob/04c1ed1fba2ba08b72ea5e80f85578eaa076ffe3/src/NzbDrone.Host/ConfigureHostFilteringOptions.cs
+#   Image    https://github.com/Chaptarr/chaptarr/blob/04c1ed1fba2ba08b72ea5e80f85578eaa076ffe3/README.md
+format: 1
+id: chaptarr
+name: Chaptarr
+what: Finds and sorts books
+job: book-manager
+
+recognise:
+  images: ["*/chaptarr"]
+
+run:
+  image: chaptarr/chaptarr
+  version: 0.9.1000
+  digest: sha256:bacb27cc04abe1900412df45ad5ad4e392368fe3e783012824b2ad768c72daa1
+  choice: {short: "Beta: expect some bugs", say: "Its makers call it beta, so keep copies of your books. It works much like Radarr and Sonarr."}
+  finish: "Open Chaptarr at {page} to choose a login first, because that changes its key. Then add your download client there, and add Chaptarr to Prowlarr as Readarr."
+  user_env: [PUID, PGID]
+  ports: {web: 8789}
+  folders: {config: /config}
+  makes: [library/books, library/audiobooks]
+
+needs:
+  - job: indexer-manager
+  - job: download-client
+    many: true
+  - folder: library
+    access: write
+    where: {call: root-folders, each: ., paths: path}
+  - folder: downloads
+    access: write
+
+offers: [chaptarr]
+
+api:
+  port: web
+  header: X-Api-Key
+  value: "{key}"
+  key:
+    - {env: CHAPTARR__AUTH__APIKEY} # It wins over the file.
+    - {file: /config/config.xml, format: xml, at: Config/ApiKey}
+  port_in:
+    - {env: CHAPTARR__SERVER__PORT}
+    - {file: /config/config.xml, format: xml, at: Config/Port}
+  # With a list of allowed hosts, Chaptarr refuses a call to any other name.
+  # localhost is always allowed.
+  names:
+    use: localhost
+    refused: 400
+    allow: Add {name} to Allowed Hosts in Chaptarr's settings, under General. Then restart Chaptarr.
+
+calls:
+  status: {get: /api/v1/system/status, effect: none}
+  health: {get: /api/v1/health, effect: none}
+  root-folders: {get: /api/v1/rootfolder, effect: none}
+  download-clients: {get: /api/v1/downloadclient, effect: none}
+  indexers: {get: /api/v1/indexer, effect: none}
+  check-health:
+    post: /api/v1/command
+    body: {name: CheckHealth}
+    effect: refresh
+    why: Chaptarr's scheduled checks run every six hours. Running them now may send Chaptarr's own notifications.
+    done: {call: command, must: {at: status, is: completed}}
+  command: {get: "/api/v1/command/{id}", effect: none}
+  # A folder needs a profile of each kind. A new Chaptarr makes these four, in this
+  # order, and refuses a number of the wrong kind:
+  # https://github.com/Chaptarr/chaptarr/blob/04c1ed1fba2ba08b72ea5e80f85578eaa076ffe3/src/NzbDrone.Core/Datastore/Migration/001_chaptarr_complete_schema.cs
+  add-books:
+    post: /api/v1/rootfolder
+    body: {name: Books, path: "{library}/books", folderType: 2, ebookQualityProfileId: 1, ebookMetadataProfileId: 2}
+    effect: change
+    why: Tells Chaptarr where to keep its books.
+  add-audiobooks:
+    post: /api/v1/rootfolder
+    body: {name: Audiobooks, path: "{library}/audiobooks", folderType: 1, audiobookQualityProfileId: 2, audiobookMetadataProfileId: 1}
+    effect: change
+    why: Tells Chaptarr where to keep its audiobooks.
+
+checks:
+  - id: answers
+    call: status
+    must: {at: appName, is: Chaptarr}
+    ok: Chaptarr answers.
+    broken: Chaptarr isn't answering.
+  - id: root-folders
+    after: [answers]
+    call: root-folders
+    each: .
+    paths: path
+    access: write
+    must: {at: accessible, is: true}
+    empty: {status: broken, say: Chaptarr has no library folder.}
+    ok: Chaptarr can open its library folders.
+    broken: "Chaptarr can't open its library folder {path}."
+  - id: has-clients
+    after: [answers]
+    call: download-clients
+    each: .
+    enough: one
+    must: {at: enable, is: true}
+    empty: {status: broken, say: Chaptarr has no download client.}
+    topic: connections
+    ok: Chaptarr has a download client that is switched on.
+    broken: Chaptarr has no download client switched on.
+  # The rest are Chaptarr's own health checks. Each is matched by its source,
+  # because the messages follow the language of Chaptarr's page.
+  #
+  # This one misses a fault in SABnzbd. Chaptarr asks for the downloads there,
+  # but never looks at the answer. So Croft says only what Chaptarr reports.
+  - id: download-clients
+    after: [answers, has-clients, reaches-download-client]
+    call: health
+    refresh: check-health
+    each: .
+    only: [{at: source, is: DownloadClientCheck}]
+    must: {at: type, not_in: [error]}
+    note: {only: [{at: type, in: [warning]}], say: "{message}"}
+    empty: {status: ok, say: Chaptarr reports no trouble with its download clients.}
+    short: {broken: Chaptarr can't use a download client, note: Chaptarr has trouble with its download clients}
+    ok: Chaptarr has a warning about its download clients.
+    broken: "Chaptarr says: {message}"
+  # The only sign of a wrong key for SABnzbd. It comes after five minutes of
+  # failures. Chaptarr then waits for up to an hour, or until a person tests the
+  # client in Chaptarr's settings.
+  - id: rested-clients
+    after: [answers, reaches-download-client]
+    call: health
+    each: .
+    only: [{at: source, is: DownloadClientStatusCheck}]
+    must: {at: type, not_in: [error]}
+    note: {only: [{at: type, in: [warning]}], say: "{message}"}
+    empty: {status: ok, say: Chaptarr isn't avoiding any download client.}
+    short: {broken: Chaptarr stopped using its download clients, note: Chaptarr is avoiding a download client}
+    ok: Chaptarr is avoiding a download client.
+    broken: Chaptarr stopped using its download clients for now, because they failed.
+  - id: has-indexers
+    after: [answers]
+    call: indexers
+    each: .
+    enough: one
+    must: {at: enableRss, is: true}
+    empty: {status: broken, say: Chaptarr has no indexers.}
+    topic: accounts
+    short: {ok: Chaptarr has a search site switched on, broken: Chaptarr has no search site switched on, empty: Chaptarr has no search sites}
+    ok: Chaptarr has an indexer that it checks for new releases.
+    broken: Chaptarr has no indexer that it checks for new releases.
+  - id: indexers
+    after: [answers, reaches-indexer-manager, has-indexers]
+    call: health
+    refresh: check-health
+    each: .
+    only: [{at: source, in: [IndexerRssCheck, IndexerSearchCheck, IndexerStatusCheck, IndexerLongTermStatusCheck]}]
+    must: {at: type, not_in: [error]}
+    note: {only: [{at: type, in: [warning]}], say: "{message}"}
+    empty: {status: ok, say: Chaptarr can use its indexers.}
+    topic: accounts
+    short: {broken: Chaptarr can't use its search sites, empty: Chaptarr can use its search sites, note: Chaptarr has a failing search site}
+    ok: Chaptarr has a warning about its indexers.
+    broken: "Chaptarr says: {message}"
+  # Chaptarr looks here at the folders its authors use, which can differ from the
+  # ones in its settings. The answer can be old, so it isn't a break.
+  - id: used-folders
+    after: [answers, root-folders]
+    call: health
+    refresh: check-health
+    each: .
+    only: [{at: source, is: RootFolderCheck}]
+    must: {at: source, exists: true}
+    note: {only: [{at: source, exists: true}], say: "{message}. This can be up to six hours old."}
+    empty: {status: ok, say: Chaptarr reports no missing folder.}
+    short: {note: Chaptarr is missing a library folder}
+    ok: Chaptarr reported a missing folder.
+    broken: Chaptarr reported a missing folder.
+  - id: own-warnings
+    after: [answers]
+    call: health
+    refresh: check-health
+    each: .
+    only:
+      - at: source
+        not_in: [UpdateCheck, AllowedHostsCheck, RootFolderCheck, DownloadClientCheck, DownloadClientStatusCheck, IndexerRssCheck, IndexerSearchCheck, IndexerStatusCheck, IndexerLongTermStatusCheck, NotificationStatusCheck, ImportListStatusCheck, ImportListRootFolderCheck]
+    must: {at: type, not_in: [error]}
+    note: {only: [{at: type, in: [warning]}], say: "{message}"}
+    empty: {status: ok, say: Chaptarr reports no problems.}
+    short: {broken: Chaptarr reports a problem, note: Chaptarr has a warning}
+    ok: Chaptarr has a warning.
+    broken: "Chaptarr says: {message}"
+  # Chaptarr calls some of these errors, but it still finds books.
+  - id: other-warnings
+    after: [answers]
+    call: health
+    each: .
+    only: [{at: source, in: [UpdateCheck, AllowedHostsCheck, NotificationStatusCheck, ImportListStatusCheck, ImportListRootFolderCheck]}]
+    must: {at: type, exists: true}
+    note: {only: [{at: type, in: [error, warning]}], say: "{message}", minor: true}
+    empty: {status: ok, say: Chaptarr has no other warnings.}
+    ok: Chaptarr has a warning, but it still works.
+    broken: Chaptarr has a warning.
+
+# There is no "connect". Chaptarr gives the downloads of an author without tags to
+# every client, also to one with a tag, so Croft couldn't keep new downloads away
+# from a client. Prowlarr doesn't get Chaptarr's key either, because Chaptarr makes
+# a new one when a person chooses the first login.
+links:
+  # Chaptarr keeps its data in a file of its own unless its settings name a
+  # PostgreSQL server. This is read from the settings, and never the login. The
+  # second spelling is the one in its README.
+  - job: database
+    settings:
+      host:
+        - {env: CHAPTARR__POSTGRES__HOST} # It wins over the file.
+        - {env: Chaptarr__Postgres__Host}
+        - {file: /config/config.xml, format: xml, at: Config/PostgresHost}
+      port:
+        - {env: CHAPTARR__POSTGRES__PORT}
+        - {env: Chaptarr__Postgres__Port}
+        - {file: /config/config.xml, format: xml, at: Config/PostgresPort}
+      usual_port: 5432
+    elsewhere: true
+  - job: download-client
+    call: download-clients
+    each: .
+    only: [{at: enable, is: true}]
+    name: name
+    host: "fields[name=host].value"
+    port: "fields[name=port].value"
+  # People also add indexers directly, so an address can lead to the internet.
+  - job: indexer-manager
+    call: indexers
+    each: .
+    only: [{at: implementation, in: [Newznab, Torznab]}]
+    unless: [{at: enableRss, is: false}, {at: enableAutomaticSearch, is: false}, {at: enableInteractiveSearch, is: false}]
+    name: name
+    url: "fields[name=baseUrl].value"
+    elsewhere: true
+
+first:
+  - {call: add-books, what: its folder for books, list: root-folders, each: ., same: [{at: path, is: "{library}/books"}]}
+  - {call: add-audiobooks, what: its folder for audiobooks, list: root-folders, each: ., same: [{at: path, is: "{library}/audiobooks"}]}
+
+# A release can change the database, so an undo needs the copy of /config.
+backup:
+  include: [/config]
+  skip: [/config/logs]

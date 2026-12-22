@@ -15,6 +15,28 @@
 			"accounts": []
 		},
 		{
+			"id": "bindery",
+			"name": "Bindery",
+			"job": "book-manager",
+			"source": "",
+			"short": "The simplest to start with",
+			"say": "It finds books and audiobooks. You connect it to your other apps on its own page.",
+			"usual": true,
+			"takes": null,
+			"accounts": []
+		},
+		{
+			"id": "chaptarr",
+			"name": "Chaptarr",
+			"job": "book-manager",
+			"source": "",
+			"short": "Beta: expect some bugs",
+			"say": "Its makers call it beta, so keep copies of your books. It works much like Radarr and Sonarr.",
+			"usual": false,
+			"takes": null,
+			"accounts": []
+		},
+		{
 			"id": "emby",
 			"name": "Emby",
 			"job": "media-server",
@@ -73,6 +95,17 @@
 			"short": "Free",
 			"say": "Free. You make your own login on your own server.",
 			"usual": true,
+			"takes": null,
+			"accounts": []
+		},
+		{
+			"id": "lazylibrarian",
+			"name": "LazyLibrarian",
+			"job": "book-manager",
+			"source": "",
+			"short": "The oldest, with most settings",
+			"say": "It also finds magazines and comics. You add your download client on its own page.",
+			"usual": false,
 			"takes": null,
 			"accounts": []
 		},
