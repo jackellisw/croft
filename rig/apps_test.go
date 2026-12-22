@@ -18,9 +18,10 @@ import (
 	"time"
 )
 
-// None of these is a real secret. They exist only while the rig runs.
+// None of these is a real secret. They exist only while the rig runs. rigKey has
+// a letter, as real keys do. Bazarr turns one of only digits into a number.
 const (
-	rigKey      = "00000000000000000000000000000001"
+	rigKey      = "0000000000000000000000000000000a"
 	sabnzbdKey  = "00000000000000000000000000000002"
 	rigUser     = "rig"
 	rigPassword = "rig-only"

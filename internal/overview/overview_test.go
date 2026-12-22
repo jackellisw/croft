@@ -276,7 +276,9 @@ func TestAskingToReadSaysHowMuch(t *testing.T) {
 func TestBuildIsHonest(t *testing.T) {
 	random := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // The test must repeat exactly.
 	for range 20000 {
-		r := stack()
+		r := withSecondPlayer()
+		r.Apps = append(r.Apps, engine.App{Container: "titler", Name: "Titler", Job: pack.Subtitles})
+		r.Results = append(r.Results, engine.Result{ID: "titler/running", Container: "titler", App: "Titler"})
 		for i := len(r.Apps) - 1; i >= 0; i-- {
 			if random.IntN(4) == 0 {
 				gone := r.Apps[i].Container
@@ -297,6 +299,7 @@ func TestBuildIsHonest(t *testing.T) {
 		shown := fmt.Sprintf("%+v", o.Sources)
 
 		read := map[bool]bool{} // by whether the film was on disk
+		readBy := map[string]bool{}
 		for _, res := range r.Results {
 			if (res.Status == pack.Broken || res.Status == pack.Unknown) && strings.Contains(headline, "Everything") {
 				t.Fatalf("%q, but %s is %s", headline, res.ID, res.Status)
@@ -306,10 +309,16 @@ func TestBuildIsHonest(t *testing.T) {
 			}
 			if res.Played {
 				read[res.Place == engine.Disk] = true
+				readBy[res.App] = true
 			}
 		}
 		if strings.Contains(o.Note, "ownloaded films") && !read[true] || strings.Contains(o.Note, "treamed films") && !read[false] {
 			t.Fatalf("%q, but no such film was read: %+v", o.Note, r.Results)
+		}
+		for _, app := range []string{"Player", "Viewer"} {
+			if strings.Contains(o.Note, app) && !readBy[app] {
+				t.Fatalf("%q, but %s read nothing: %+v", o.Note, app, r.Results)
+			}
 		}
 	}
 }

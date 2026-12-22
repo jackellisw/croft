@@ -1,0 +1,81 @@
+# Emby's code isn't public. Sources, read 22 December 2026. The API documents
+# are for 4.10.2.0, which is the newest that Emby publishes. The rig checks each
+# call against 4.10.3.0.
+#   API      https://github.com/MediaBrowser/Emby.SDK/blob/45e73012eddf985dcfe878ca031b500085e16496/Resources/OpenApi/openapi_v3.json
+#   Login    https://github.com/MediaBrowser/Emby.SDK/blob/45e73012eddf985dcfe878ca031b500085e16496/Documentation/doc/restapi/API-Key-Authentication.html
+#   Reading  https://github.com/MediaBrowser/Emby.SDK/blob/45e73012eddf985dcfe878ca031b500085e16496/Documentation/doc/restapi/Video-Streaming.html
+#   Licence  https://emby.media/support/articles/Premiere-Feature-Matrix.html
+#
+# Nothing here needs an Emby Premiere licence. Croft reads the file as it is on
+# disk, so it says nothing about hardware transcoding, tone mapping, live TV,
+# recording or downloads to a phone. Those need Premiere, and nobody has tested
+# them with Croft. Some of Emby's own TV and phone apps also ask for it.
+format: 1
+id: emby
+name: Emby
+job: media-server
+
+recognise:
+  images: ["*/emby", "emby/embyserver*", "binhex/arch-emby"]
+
+run:
+  image: ghcr.io/linuxserver/emby
+  version: 4.10.3.0-ls313
+  digest: sha256:2b6590ed1919245e952055e99f9b1eb278abd434f935fd88fc9d78f3743dc49c
+  user_env: [PUID, PGID]
+  ports: {web: 8096}
+  folders: {config: /config}
+
+needs:
+  - folder: library
+    access: read
+  - folder: streams
+    access: read
+    optional: true
+
+offers: [emby]
+
+api:
+  port: web
+  header: X-Emby-Token
+  value: "{key}"
+  ask: Open Emby's settings, choose API Keys under Advanced, and create a key for Croft.
+  # Emby and Jellyfin use the same port unless somebody changes it, and people run both.
+  port_in: [{file: /config/config/system.xml, format: xml, at: ServerConfiguration/HttpServerPortNumber}]
+
+calls:
+  info: {get: /System/Info/Public, effect: none, open: true}
+  libraries: {get: /Library/VirtualFolders/Query, effect: none}
+  newest-video:
+    get: /Items
+    query: {IncludeItemTypes: "Movie,Episode", Recursive: "true", SortBy: DateCreated, SortOrder: Descending, Limit: "20", Fields: Path}
+    effect: none
+  file: {get: "/Videos/{Id}/stream", query: {static: "true"}, effect: none, reads_media: true}
+
+checks:
+  - id: answers
+    call: info
+    must: {at: Version, exists: true}
+    ok: Emby answers.
+    broken: Emby isn't answering.
+  - id: library-folders
+    after: [answers]
+    call: libraries
+    each: Items
+    paths: Locations
+    empty: {status: broken, say: Emby has no libraries.}
+    ok: Emby can see its library folders.
+    broken: "Emby can't see a folder in its {Name} library."
+  - id: plays-a-file
+    after: [library-folders]
+    call: newest-video
+    each: Items
+    read: file
+    file: Path
+    empty: {status: skipped, say: Emby has no films or episodes yet.}
+    ok: "Emby can read {Name}."
+    broken: "Emby can't read {Name}."
+
+backup:
+  include: [/config]
+  skip: [/config/logs, /config/cache]

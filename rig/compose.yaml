@@ -236,6 +236,34 @@ services:
       - "${RIG_DIR:?}/downloads:/downloads"
       - /dev/shm/croft-rig:/other
 
+  # Only TestBeside starts these two.
+  emby:
+    <<: *rig
+    container_name: rig-emby
+    profiles: [beside]
+    image: ghcr.io/linuxserver/emby:4.10.3.0-ls313@sha256:2b6590ed1919245e952055e99f9b1eb278abd434f935fd88fc9d78f3743dc49c
+    environment: {PUID: "${RIG_UID:?}", PGID: "${RIG_UID:?}"}
+    ports: ["127.0.0.1:18097:8096"]
+    volumes:
+      - "${RIG_DIR:?}/config/emby:/config"
+      - "${RIG_DIR:?}/library:/library:ro"
+      # A test can take this library away without touching Jellyfin's.
+      - "${RIG_DIR:?}/emby:/emby:ro"
+      - {type: bind, source: "${RIG_DIR:?}/mnt", target: /data, bind: {propagation: rslave}}
+
+  # Bazarr makes its own key, and Croft has to find it.
+  bazarr:
+    <<: *rig
+    container_name: rig-bazarr
+    profiles: [beside]
+    image: ghcr.io/linuxserver/bazarr:v1.6.3-ls377@sha256:eadd15749fabef3d6a8e4c65488bf71ee4df82e16c8bc7a030abedb0078d3fdb
+    environment: {PUID: "${RIG_UID:?}", PGID: "${RIG_UID:?}"}
+    ports: ["127.0.0.1:16767:6767"]
+    volumes:
+      - "${RIG_DIR:?}/config/bazarr:/config"
+      - "${RIG_DIR:?}/library:/library"
+      - {type: bind, source: "${RIG_DIR:?}/mnt", target: /data, bind: {propagation: rslave}}
+
 networks:
   # The VPN server needs an address that doesn't change. Docker hands out the
   # upper half.

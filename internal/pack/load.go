@@ -61,7 +61,7 @@ func Parse(data []byte) (Pack, error) {
 var (
 	idPattern     = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 	digestPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
-	keyFormats    = []string{"xml", "ini", "json", "sqlite"}
+	keyFormats    = []string{"xml", "ini", "json", "yaml", "sqlite"}
 )
 
 // taken lists the results that the engine gives itself.

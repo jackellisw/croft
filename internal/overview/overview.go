@@ -48,6 +48,8 @@ type Step struct {
 	causes  []engine.Result
 	// waits holds the IDs of the problems that keep Croft from checking more here.
 	waits []string
+	// players names the media servers that just read a film here and have no problem.
+	players []string
 	// warnings is how many things apps say about themselves here.
 	warnings int
 }
@@ -77,8 +79,9 @@ type kind struct {
 	from string
 	// mounted is true when films are read through a mount instead of from disk.
 	mounted bool
-	// alone is true for VPNs that no app Croft knows uses. No films come from there.
-	alone bool
+	// beside is the job of an app that films don't need. No films come from there.
+	// It is empty for a way that films arrive.
+	beside pack.Job
 }
 
 // Croft can't tell which app fetched a film on disk, so every source that saves
@@ -94,7 +97,8 @@ var kinds = map[pack.Source]kind{
 var (
 	unknownMount = kind{name: "From a mount", films: "streamed films", adjective: "streamed", mounted: true}
 	unknownDisk  = kind{name: "On disk", films: "films on disk", adjective: "disk"}
-	unusedVPN    = kind{name: "VPN", alone: true}
+	subtitles    = kind{name: "Subtitles", beside: pack.Subtitles}
+	unusedVPN    = kind{name: "VPN", beside: pack.VPN} // No app that Croft knows uses it.
 )
 
 type stage int
@@ -114,7 +118,7 @@ var stages = []struct {
 }{
 	{request, "Request", []pack.Job{pack.RequestManager}},
 	{find, "Find", []pack.Job{pack.SeriesManager, pack.FilmManager, pack.IndexerManager}},
-	{fetch, "Fetch", []pack.Job{pack.DownloadClient}},
+	{fetch, "Fetch", []pack.Job{pack.DownloadClient, pack.Subtitles}},
 	{mount, "Mount", []pack.Job{pack.StreamMount}},
 	{play, "Play", []pack.Job{pack.MediaServer}},
 }
@@ -150,17 +154,18 @@ func sourcesIn(r engine.Report) []kind {
 	diskFilms := slices.ContainsFunc(r.Results, func(res engine.Result) bool {
 		return res.Place == engine.Disk && slices.Contains([]pack.Status{pack.OK, pack.Broken, pack.Unknown}, res.Status)
 	})
-	vpns := 0
-	for _, a := range r.Apps {
-		if a.Job == pack.VPN && len(usersOf(r, a)) == 0 {
-			vpns++
-		}
+	shows := func(k kind) bool {
+		return slices.ContainsFunc(r.Apps, func(a engine.App) bool {
+			return slices.ContainsFunc(pack.Jobs, func(job pack.Job) bool { return belongs(r, a, []pack.Job{job}, k) })
+		})
 	}
-	if !has(false) && (diskFilms || len(found) == 0 && len(r.Apps) > vpns) {
+	if !has(false) && (diskFilms || len(found) == 0 && shows(unknownDisk)) {
 		found = append(found, unknownDisk)
 	}
-	if vpns > 0 {
-		found = append(found, unusedVPN)
+	for _, k := range []kind{subtitles, unusedVPN} {
+		if shows(k) {
+			found = append(found, k)
+		}
 	}
 	return found
 }
@@ -175,12 +180,15 @@ func usersOf(r engine.Report, vpn engine.App) []engine.App {
 func belongs(r engine.Report, a engine.App, jobs []pack.Job, k kind) bool {
 	if a.Job == pack.VPN {
 		users := usersOf(r, a)
-		if k.alone {
+		if k.beside == pack.VPN {
 			return len(users) == 0 && slices.Contains(jobs, pack.DownloadClient)
 		}
 		return slices.ContainsFunc(users, func(user engine.App) bool { return belongs(r, user, jobs, k) })
 	}
-	return !k.alone && slices.Contains(jobs, a.Job) && (a.Source == "" || a.Source == k.source)
+	if k.beside != "" || a.Job == pack.Subtitles {
+		return a.Job == k.beside && slices.Contains(jobs, a.Job)
+	}
+	return slices.Contains(jobs, a.Job) && (a.Source == "" || a.Source == k.source)
 }
 
 func build(r engine.Report, k kind) Source {
@@ -199,7 +207,7 @@ func build(r engine.Report, k kind) Source {
 			step.Apps = append(step.Apps, a.Name)
 			for _, res := range r.Results {
 				switch {
-				case res.Container != a.Container || res.Place != "" && (res.Place != engine.Disk) != k.mounted || aboutOther(r, res, k):
+				case res.Container != a.Container || res.Place != "" && k.beside == "" && (res.Place != engine.Disk) != k.mounted || aboutOther(r, res, k):
 				case otherSpoils(r, res, k):
 					spoiled = append(spoiled, res)
 				default:
@@ -272,7 +280,7 @@ func summary(s Step) string {
 		return "Broken at the mount"
 	case s.Status == pack.Broken:
 		return "Broken at " + s.Name
-	case s.stage == play:
+	case s.stage == play && len(s.players) == 0:
 		return "Playback not checked"
 	default:
 		return "Not fully checked"
@@ -292,10 +300,11 @@ func (s *Step) explain(r engine.Report, k kind, results []engine.Result) {
 		apps = strings.Join(s.Apps[:last], ", ") + " and " + s.Apps[last]
 	}
 	by := map[pack.Status][]engine.Result{}
-	played := false
+	if s.stage == play {
+		s.players = players(r, results)
+	}
 	for _, res := range results {
 		by[res.Status] = append(by[res.Status], res)
-		played = played || res.Played && res.Status == pack.OK
 		if res.Status == engine.Blocked {
 			s.waits = append(s.waits, res.BlockedBy)
 		}
@@ -323,12 +332,14 @@ func (s *Step) explain(r engine.Report, k kind, results []engine.Result) {
 		for _, res := range by[pack.Unknown] {
 			s.Details = append(s.Details, unsure(r, k, res))
 		}
-	case s.stage == play && !played:
+	case s.stage == play && len(s.players) < len(appsWith(r, pack.MediaServer)):
 		// Something may answer, but nothing has shown that a film plays.
 		s.Status, s.Word = pack.Unknown, "Not checked"
 		text := "Croft can't tell which films come from this source."
-		if skipped := by[pack.Skipped]; len(skipped) > 0 {
-			text = skipped[len(skipped)-1].Say
+		for _, res := range by[pack.Skipped] {
+			if !slices.Contains(s.players, res.App) {
+				text = res.Say
+			}
 		}
 		s.Details = []Detail{{Title: "Playback wasn't checked", Text: text}}
 	default:
@@ -355,6 +366,25 @@ func (s *Step) explain(r engine.Report, k kind, results []engine.Result) {
 		}
 	}
 	s.Details = distinct(s.Details)
+}
+
+// players names the media servers that just read a film, and that have nothing
+// wrong or unclear in these results.
+func players(r engine.Report, results []engine.Result) []string {
+	var names []string
+	for _, a := range r.Apps {
+		played, clear := false, true
+		for _, res := range results {
+			if res.Container == a.Container {
+				played = played || res.Played && res.Status == pack.OK
+				clear = clear && (res.Status == pack.OK || res.Status == pack.Skipped)
+			}
+		}
+		if a.Job == pack.MediaServer && played && clear {
+			names = append(names, a.Name)
+		}
+	}
+	return names
 }
 
 // distinct drops details that say the same as an earlier one. Without a key,

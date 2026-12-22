@@ -1,0 +1,95 @@
+# Sources, read 22 December 2026, at release 1.6.3:
+#   Key       https://github.com/morpheus65535/bazarr/blob/63233e50926eee5386efdf1e179bc594b4214727/bazarr/app/config.py
+#   Login     https://github.com/morpheus65535/bazarr/blob/63233e50926eee5386efdf1e179bc594b4214727/bazarr/api/utils.py
+#   Settings  https://github.com/morpheus65535/bazarr/blob/63233e50926eee5386efdf1e179bc594b4214727/bazarr/api/system/settings.py
+#   Health    https://github.com/morpheus65535/bazarr/blob/63233e50926eee5386efdf1e179bc594b4214727/bazarr/utilities/health.py
+#   Status    https://github.com/morpheus65535/bazarr/blob/63233e50926eee5386efdf1e179bc594b4214727/bazarr/api/system/status.py
+format: 1
+id: bazarr
+name: Bazarr
+job: subtitles
+
+recognise:
+  images: ["*/bazarr"]
+
+run:
+  image: ghcr.io/linuxserver/bazarr
+  version: v1.6.3-ls377
+  digest: sha256:eadd15749fabef3d6a8e4c65488bf71ee4df82e16c8bc7a030abedb0078d3fdb
+  user_env: [PUID, PGID]
+  ports: {web: 6767}
+  folders: {config: /config}
+
+needs:
+  - job: series-manager
+    optional: true
+  - job: film-manager
+    optional: true
+  # It saves subtitles beside the films.
+  - folder: library
+    access: write
+  - folder: streams
+    access: read
+    optional: true
+
+offers: [bazarr]
+
+api:
+  port: web
+  header: X-API-KEY
+  value: "{key}"
+  key: [{file: /config/config/config.yaml, format: yaml, at: auth.apikey}]
+  port_in: [{file: /config/config/config.yaml, format: yaml, at: general.port}]
+  ask: Open Bazarr's settings and copy the API key from the Security part of the General page.
+
+# The settings call returns other apps' keys. Croft compares them in memory and
+# keeps none. Bazarr also has /system/status, but that makes it ask Sonarr and
+# Radarr for their versions first, and it can wait a minute for each.
+calls:
+  ping: {get: /api/system/ping, effect: none, open: true}
+  settings: {get: /api/system/settings, effect: none}
+  health: {get: /api/system/health, effect: none}
+
+checks:
+  - id: answers
+    call: ping
+    must: {at: status, is: OK}
+    ok: Bazarr answers.
+    broken: Bazarr isn't answering.
+  # Bazarr looks at its folders every six hours, so what it says can be old. That
+  # makes these notes and not faults. One message is on by default, and asks
+  # people to list the names that Bazarr answers to. Croft leaves it out, because
+  # Bazarr then refuses Croft too unless its address is on that list.
+  - id: own-warnings
+    after: [answers]
+    call: health
+    each: data
+    only: [{at: object, not_in: [Host name checking disabled]}]
+    must: {at: issue, exists: true}
+    note: {only: [{at: issue, exists: true}], say: "{object}: {issue}"}
+    empty: {status: ok, say: Bazarr reports no problems.}
+    ok: Bazarr has a warning.
+    broken: Bazarr has a warning that it doesn't explain.
+
+# Bazarr has one Sonarr and one Radarr, and gives them no names. Croft uses the
+# address as the name. There is no "save": Bazarr takes a changed setting only
+# as a web form, and Croft sends back a whole entry as JSON.
+links:
+  - job: series-manager
+    call: settings
+    only: [{at: general.use_sonarr, is: true}]
+    name: sonarr.ip
+    host: sonarr.ip
+    port: sonarr.port
+    key: sonarr.apikey
+  - job: film-manager
+    call: settings
+    only: [{at: general.use_radarr, is: true}]
+    name: radarr.ip
+    host: radarr.ip
+    port: radarr.port
+    key: radarr.apikey
+
+backup:
+  include: [/config]
+  skip: [/config/log, /config/cache]

@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"go.yaml.in/yaml/v4"
 	_ "modernc.org/sqlite" // It needs no C compiler, so Croft stays one static file.
 
 	"github.com/jackellisw/croft/internal/helper"
@@ -110,6 +111,8 @@ func (p place) read() (string, error) {
 		return fromXML(data, p.Source.At)
 	case "json":
 		return fromJSON(data, p.Source.At)
+	case "yaml":
+		return fromYAML(data, p.Source.At)
 	case "ini":
 		return fromINI(data, p.Source.At), nil
 	default:
@@ -175,6 +178,31 @@ func fromJSON(data []byte, at string) (string, error) {
 	}
 	text, _ := value.(string)
 	return text, nil
+}
+
+// fromYAML returns the text at a path such as "auth.apikey", exactly as it is
+// in the file. A key such as 1234e5 must not turn into a number.
+func fromYAML(data []byte, at string) (string, error) {
+	var doc map[string]yaml.Node
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		return "", err
+	}
+	name, rest, deeper := strings.Cut(at, ".")
+	node := doc[name]
+	for deeper {
+		name, rest, deeper = strings.Cut(rest, ".")
+		var next yaml.Node
+		for i := 0; node.Kind == yaml.MappingNode && i+1 < len(node.Content); i += 2 {
+			if node.Content[i].Value == name {
+				next = *node.Content[i+1]
+			}
+		}
+		node = next
+	}
+	if node.Kind != yaml.ScalarNode || node.Tag == "!!null" {
+		return "", nil
+	}
+	return node.Value, nil
 }
 
 // fromINI returns the value at a path such as "misc/api_key", which is a

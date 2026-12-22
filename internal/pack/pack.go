@@ -45,10 +45,12 @@ const (
 	VPN            Job = "vpn"
 	StreamMount    Job = "stream-mount"
 	MediaServer    Job = "media-server"
+	// Subtitles is beside the chain. Films arrive and play without it.
+	Subtitles Job = "subtitles"
 )
 
 // Jobs lists every job, from request to playback.
-var Jobs = []Job{RequestManager, SeriesManager, FilmManager, IndexerManager, DownloadClient, VPN, StreamMount, MediaServer}
+var Jobs = []Job{RequestManager, SeriesManager, FilmManager, IndexerManager, DownloadClient, VPN, StreamMount, MediaServer, Subtitles}
 
 // A Source is how films arrive. Only a download client has one.
 type Source string

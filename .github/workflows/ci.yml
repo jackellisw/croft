@@ -79,7 +79,7 @@ jobs:
           RIG_VPN_PUBLIC: none
         run: |
           for attempt in 1 2 3 4 5; do
-            docker compose --file rig/compose.yaml --profile registry --profile usenet pull --quiet && exit 0
+            docker compose --file rig/compose.yaml --profile registry --profile usenet --profile beside pull --quiet && exit 0
             sleep $((attempt * 10))
           done
           exit 1

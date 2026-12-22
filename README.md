@@ -8,7 +8,7 @@ Croft is at an early stage, and there is no release to download. It can look at 
 
 ## What it knows
 
-Sonarr, Radarr, Prowlarr, Seerr, SABnzbd, InfiniDysk 1.x and 2.x, qBittorrent, Gluetun, Jellyfin and rclone are tested against the real apps on every change. For usenet, the test runs its own small provider, so no real provider has been tested yet. Croft lists every other container as not checked.
+Sonarr, Radarr, Prowlarr, Bazarr, Seerr, SABnzbd, InfiniDysk 1.x and 2.x, qBittorrent, Gluetun, Jellyfin, Emby and rclone are tested against the real apps on every change. For usenet, the test runs its own small provider, so no real provider has been tested yet. Croft lists every other container as not checked.
 
 ## Try it
 
