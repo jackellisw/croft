@@ -1,0 +1,134 @@
+package engine_test
+
+// These come from a review of updates and undo. Each one was a real fault.
+
+import (
+	"context"
+	"encoding/json"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/jackellisw/croft/internal/docker"
+	"github.com/jackellisw/croft/internal/engine"
+	"github.com/jackellisw/croft/internal/mounts"
+	"github.com/jackellisw/croft/internal/pack"
+)
+
+// The container shares a second folder inside its data folder, for example
+// ./config:/config and ./db:/config/db. Croft copies only the first, and
+// promises to put back "the old data".
+func TestDataInASecondFolder(t *testing.T) {
+	s := composed{newest: "sha256:second", containers: []object{service("films", player, object{"Mounts": []object{
+		{"Type": "bind", "Source": "/srv/films", "Destination": "/config", "Propagation": "rprivate"},
+		{"Type": "bind", "Source": "/fast/films-db", "Destination": "/config/db", "Propagation": "rprivate"},
+	}})}}
+	u, err := s.plan(t, "films")
+	if err != nil {
+		return // Refusing is right.
+	}
+	var all strings.Builder
+	for _, step := range u.Steps {
+		all.WriteString(step.Command() + "\n")
+	}
+	if !strings.Contains(all.String(), "/fast/films-db") {
+		t.Errorf("the plan doesn't copy /fast/films-db, and doesn't say so:\n%s", all.String())
+	}
+}
+
+// The path in Docker goes through a link, and the table of mounts has the real
+// path. Croft doesn't notice the mount inside. cp then copies all of it, and
+// "find -xdev -delete" goes into it if it is a bind mount from the same disk.
+func TestMountInDataBehindALink(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "disk", "films", "library"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(dir, "disk"), filepath.Join(dir, "docker")); err != nil {
+		t.Fatal(err)
+	}
+	s := composed{newest: "sha256:second",
+		containers: []object{service("films", player, object{"Mounts": settings(filepath.Join(dir, "docker", "films"))})},
+		table:      []mounts.Entry{{Path: filepath.Join(dir, "disk", "films", "library"), Type: "ext4"}}}
+	if _, err := s.plan(t, "films"); err == nil {
+		t.Error("something is mounted inside the data folder, and Croft would copy it and empty it")
+	}
+}
+
+// Croft refuses to update a mount if an app that it knows would lose it. For a
+// container that it doesn't know, such as Plex, it says so in the plan.
+func TestUnknownContainerLosesTheMount(t *testing.T) {
+	mount := []object{{"Source": "/srv/mnt", "Destination": "/data", "Propagation": "rshared"}}
+	once := []object{{"Source": "/srv/mnt", "Destination": "/media", "Propagation": "rprivate"}}
+	source := service("source", "example.org/test/provider:latest", object{"Args": []string{"mount"}, "Mounts": mount})
+	s := composed{newest: "sha256:second", containers: []object{source, service("theatre", "example.org/not-in-a-pack", object{"Mounts": once})}}
+	u, err := planProvider(t, s)
+	if err != nil || !strings.Contains(strings.Join(u.Breaking, " "), "container theatre") {
+		t.Errorf("theatre keeps the old, dead mount. The plan says only %q, %v", u.Breaking, err)
+	}
+}
+
+func planProvider(t *testing.T, s composed) (engine.Update, error) {
+	t.Helper()
+	return engine.PlanUpdate(t.Context(), engine.Config{
+		Packs:      []pack.Pack{parse(t, strings.ReplaceAll(providerPack, "test/provider", `"*/provider"`))},
+		Docker:     s.daemon(t),
+		HostMounts: func() ([]mounts.Entry, error) { return nil, nil },
+	}, same, "source", "/state/copies/source/1", nil)
+}
+
+func same(context.Context, docker.Compose) (string, error) { return "same", nil }
+
+func (s composed) daemon(t *testing.T) *docker.Client {
+	t.Helper()
+	mux := http.NewServeMux()
+	answer := func(path string, body any) {
+		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, _ *http.Request) { _ = json.NewEncoder(w).Encode(body) })
+	}
+	answer("/containers/json", s.containers)
+	for _, c := range s.containers {
+		answer("/containers/"+c["Id"].(string)+"/json", c)
+	}
+	answer("/images/sha256:old/json", object{"RepoDigests": []string{"example.org/test/player@sha256:first"}})
+	answer("/distribution/example.org/test/provider:latest/json", object{"Descriptor": object{"digest": s.newest}})
+	socket := filepath.Join(t.TempDir(), "docker.sock")
+	l, err := (&net.ListenConfig{}).Listen(t.Context(), "unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewUnstartedServer(mux)
+	server.Listener = l
+	server.Start()
+	t.Cleanup(server.Close)
+	return docker.New(socket)
+}
+
+// Between an update and its undo, the stack can change. PlanUpdate refuses in
+// these cases, because the steps aren't safe. CanUndo runs before the same steps.
+func TestUndoAfterTheStackChanged(t *testing.T) {
+	films := service("films", player, object{"Mounts": settings("/srv/films")})
+	tests := map[string]composed{
+		"a library is mounted inside the data folder now": {containers: []object{films}, table: []mounts.Entry{{Path: "/srv/films/library", Type: "ext4"}}},
+		"another container uses the app's network now": {containers: []object{films,
+			service("helper", "example.org/unknown", object{"HostConfig": object{"NetworkMode": "container:id-films"}})}},
+	}
+	for name, s := range tests {
+		t.Run(name, func(t *testing.T) {
+			err := engine.CanUndo(t.Context(), engine.Config{
+				Packs:      []pack.Pack{parse(t, strings.ReplaceAll(playerPack, "PORT", "80"))},
+				Docker:     s.daemon(t),
+				HostMounts: func() ([]mounts.Entry, error) { return s.table, nil },
+			}, same, "films", "sha256:first", []string{"films"})
+			if err == nil {
+				t.Error("Croft would undo the update with the old steps")
+			}
+		})
+	}
+}

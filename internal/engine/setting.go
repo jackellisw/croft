@@ -76,6 +76,9 @@ func (s Setting) back() Setting {
 	return s
 }
 
+// ErrAlready means that a setting already has its new value.
+var ErrAlready = errors.New("it is already set to that")
+
 // Edit makes the request that changes the setting. answer is what the app just
 // returned for Read, so everything else in the entry stays the same. key is the
 // new value if the setting is a key.
@@ -112,7 +115,10 @@ func (s Setting) Edit(answer any, key string) (path string, body []byte, err err
 	}
 	next := key
 	if s.KeyOf == "" {
-		if next = s.To; fmt.Sprint(old) != s.From {
+		if next = s.To; fmt.Sprint(old) == next {
+			return "", nil, ErrAlready
+		}
+		if fmt.Sprint(old) != s.From {
 			return "", nil, fmt.Errorf("the %s isn't %s any more", s.Field, clean(s.From))
 		}
 	}

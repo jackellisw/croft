@@ -21,55 +21,64 @@ import (
 func (c Changer) edit(ctx context.Context, step engine.Step) error {
 	e := step.Edit
 	if step.Compose == nil || e == nil {
-		return errors.New("croft doesn't know how to do this step")
+		return unchanged{errors.New("croft doesn't know how to do this step")}
 	}
-	old, err := os.ReadFile(e.File)
+	old, changed, err := c.checkEdit(ctx, step)
 	if err != nil {
-		return err
-	}
-	changed, err := e.Apply(old)
-	if err != nil {
-		return err
+		return unchanged{err}
 	}
 	if slices.Equal(old, changed) {
 		return nil
 	}
-	if step.Compose.Hash != "" { // A plan from the history doesn't have it.
-		said, err := c.Docker(ctx, step.Compose.Args("config", "--hash", e.Service)...)
-		if err != nil {
-			return err
-		}
-		if fields := strings.Fields(said); len(fields) != 2 || fields[1] != step.Compose.Hash {
-			return fmt.Errorf("the Compose file has other changes for %s that aren't running yet", e.Service)
-		}
-	}
 	before, err := c.meaning(ctx, step)
 	if err != nil {
-		return err
+		return unchanged{err}
 	}
 	if err := os.MkdirAll(c.Files, 0o700); err != nil {
-		return err
+		return unchanged{err}
 	}
 	// The name says what is in it, so the same original is kept once.
 	kept := filepath.Join(c.Files, e.Before[:12]+"-"+filepath.Base(e.File))
 	if err := os.WriteFile(kept, old, 0o600); err != nil { //nolint:gosec // The folder is Croft's own, and the name has no folder in it.
-		return err
+		return unchanged{err}
 	}
 	// Writing in place keeps the file's owner, its mode and any link to it.
-	if err := overwrite(e.File, changed); err != nil {
-		return errors.Join(err, overwrite(e.File, old))
-	}
-	after, err := c.meaning(ctx, step)
-	if err == nil {
-		err = onlyShare(before, after, e.Service, e.Target)
-	}
-	if err != nil {
-		if failed := overwrite(e.File, old); failed != nil {
-			return fmt.Errorf("%w. Croft couldn't put the file back either. The original is in %s", err, kept)
+	if err = overwrite(e.File, changed); err == nil {
+		var after map[string]any
+		if after, err = c.meaning(ctx, step); err == nil {
+			err = onlyShare(before, after, e.Service, e.Target)
 		}
-		return fmt.Errorf("%w. Croft put the file back", err)
 	}
-	return nil
+	if err == nil {
+		return nil
+	}
+	if failed := overwrite(e.File, old); failed != nil {
+		return fmt.Errorf("%w. Croft couldn't put the file back either. The original is in %s", err, kept)
+	}
+	return unchanged{fmt.Errorf("%w. The file is as it was", err)}
+}
+
+// checkEdit reads the file and makes the changed one. It makes sure that the
+// container runs with what the file says now.
+func (c Changer) checkEdit(ctx context.Context, step engine.Step) (old, changed []byte, err error) {
+	e := step.Edit
+	if old, err = os.ReadFile(e.File); err != nil {
+		return nil, nil, err
+	}
+	if changed, err = e.Apply(old); err != nil || slices.Equal(old, changed) {
+		return old, changed, err
+	}
+	if step.Compose.Hash == "" { // A plan from the history doesn't have it.
+		return old, changed, nil
+	}
+	said, err := c.Docker(ctx, step.Compose.Args("config", "--hash", e.Service)...)
+	if err != nil {
+		return nil, nil, err
+	}
+	if fields := strings.Fields(said); len(fields) != 2 || fields[1] != step.Compose.Hash {
+		return nil, nil, fmt.Errorf("the Compose file has other changes for %s that aren't running yet", e.Service)
+	}
+	return old, changed, nil
 }
 
 func overwrite(file string, data []byte) error {

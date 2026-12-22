@@ -64,7 +64,7 @@ func (c Compose) SameStack(other *Compose) bool {
 func Hash(ctx context.Context, c Compose) (string, error) {
 	out, err := exec.CommandContext(ctx, "docker", c.Args("config", "--hash", c.Service)...).Output() //nolint:gosec // There is no shell, and the arguments come from Docker's labels.
 	if failed, ok := errors.AsType[*exec.ExitError](err); ok {
-		return "", fmt.Errorf("docker compose said %.300q", strings.Join(strings.Fields(string(failed.Stderr)), " "))
+		return "", fmt.Errorf("docker compose said %q", Tail(strings.Join(strings.Fields(string(failed.Stderr)), " ")))
 	}
 	if err != nil {
 		return "", err
@@ -74,6 +74,16 @@ func Hash(ctx context.Context, c Compose) (string, error) {
 		return "", errors.New("docker compose gave an answer that Croft doesn't understand")
 	}
 	return fields[1], nil
+}
+
+// Tail returns the end of what the docker program wrote. Its warnings come
+// first, and the reason comes last.
+func Tail(text string) string {
+	const most = 300
+	if runes := []rune(text); len(runes) > most {
+		return "…" + string(runes[len(runes)-most:])
+	}
+	return text
 }
 
 // reference matches an image's name and tag, such as "example.org:5000/a/b:1".

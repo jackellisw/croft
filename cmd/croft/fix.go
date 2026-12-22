@@ -23,6 +23,11 @@ import (
 	"github.com/jackellisw/croft/internal/history"
 )
 
+// stops are the signals that ask Croft to stop. It gets SIGHUP when its
+// terminal goes away, for example when an SSH connection drops. Croft then
+// finishes its step and puts things back.
+var stops = []os.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP}
+
 // fix shows what Croft would do about a problem, asks for the password, and
 // does it. It returns 0 if the problem is gone or there was none, 1 if it is
 // still there, and 2 if Croft did nothing.
@@ -38,7 +43,7 @@ func fix(ctx context.Context, args []string, in *os.File, out, errOut io.Writer)
 		flags.Usage()
 		return 2
 	}
-	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
+	ctx, stop := signal.NotifyContext(ctx, stops...)
 	defer stop()
 	report, err := look(ctx, *keysFile, false)
 	if err != nil {

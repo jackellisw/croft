@@ -6,7 +6,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -107,7 +109,8 @@ func Update(u engine.Update, reads bool) Plan {
 // TakeBack makes the plan that undoes the last change that can be undone. It returns why not if it can't.
 func TakeBack(entries []history.Entry, now time.Time) (Plan, error) {
 	undone := map[int64]bool{}
-	for _, e := range entries { // The newest comes first.
+	deleted := map[string]bool{} // The copies that a newer update started to delete.
+	for _, e := range entries {  // The newest comes first.
 		var p Plan
 		if err := json.Unmarshal(e.Plan, &p); err != nil {
 			return Plan{}, fmt.Errorf("croft can't read its own history: %w", err)
@@ -119,17 +122,26 @@ func TakeBack(entries []history.Entry, now time.Time) (Plan, error) {
 		if e.Result == history.Running {
 			started = min(e.Step+1, started)
 		}
-		if len(p.Back) == 0 || undone[e.ID] || e.Result != history.Worked && e.Result != history.Running {
-			continue
+		if e.Result == history.Failed {
+			started = min(e.Step+1, started)
 		}
 		back := applies(p.Back, started)
-		if len(back) == 0 {
+		lost := slices.ContainsFunc(back, func(s engine.Step) bool { return s.Do == engine.Empty && deleted[s.From.String()] })
+		for i, s := range p.Steps {
+			if s.Do == engine.Forget && i < started {
+				deleted[s.To.String()] = true
+			}
+		}
+		// Croft put everything back itself if the result is Undone. A setting that
+		// failed was never changed, but an update can fail on the way back.
+		over := e.Result == history.Undone || e.Result == history.Failed && p.App == ""
+		if len(back) == 0 || lost || over || undone[e.ID] {
 			continue
 		}
 		title := fmt.Sprintf("Undo the update of %s from %s.", p.App, e.Started.Local().Format("15:04 on 2 January"))
-		lost := "This puts back the old image."
+		gone := "This puts back the old image."
 		if slices.ContainsFunc(back, func(s engine.Step) bool { return s.Do == engine.Copy }) {
-			lost = fmt.Sprintf("The copy of the old data is %s old. Everything that %s accepted since then is lost, and Croft can't get it back.", age(now.Sub(e.Started)), p.App)
+			gone = fmt.Sprintf("The copy of the old data is %s old. Everything that %s accepted since then is lost, and Croft can't get it back.", age(now.Sub(e.Started)), p.App)
 		}
 		if p.App == "" {
 			return sign(Plan{
@@ -137,7 +149,7 @@ func TakeBack(entries []history.Entry, now time.Time) (Plan, error) {
 				Undo: "This puts back the old setting, so the old problem comes back too: " + p.Title, Undoes: e.ID, Returns: p.Problem, Affects: p.Affects,
 			}), nil
 		}
-		undo := Plan{Title: title, Steps: back, Undo: lost, App: p.App, Affects: p.Affects, Undoes: e.ID}
+		undo := Plan{Title: title, Steps: back, Undo: gone, App: p.App, Affects: p.Affects, Undoes: e.ID}
 		if e.Result == history.Worked {
 			undo.Newest = p.Newest
 		}
@@ -150,7 +162,8 @@ func TakeBack(entries []history.Entry, now time.Time) (Plan, error) {
 func (p Plan) Ready() error {
 	for _, step := range p.Steps {
 		if step.Do == engine.Empty {
-			if err := hasCopy(step); err != nil {
+			// Croft asks Docker about a copy that it can't look into just before it uses it.
+			if err := hasCopy(step); err != nil && !errors.Is(err, os.ErrPermission) {
 				return err
 			}
 		}

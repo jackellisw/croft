@@ -42,12 +42,12 @@ func TestEditFile(t *testing.T) {
 	}{
 		{name: "it works", before: file, means: good, hash: "c0", after: report(ok(wrong)), result: history.Worked, say: "Fixed.", ends: fixed},
 		{name: "someone changed the file", before: file + "#\n", means: good, hash: "c0", after: report(broken(wrong)), result: history.Failed, say: "someone changed", ends: file + "#\n"},
-		{name: "other changes are waiting", before: file, means: good, hash: "c1", after: report(broken(wrong)), result: history.Undone, say: "other changes for films that aren't running yet", ends: file},
-		{name: "it would change something else", before: file, means: strings.Replace(good, "hunter2", "x", 1), hash: "c0", after: report(broken(wrong)), result: history.Undone, say: "would also change something else", ends: file},
-		{name: "it makes no difference", before: file, means: usual, hash: "c0", after: report(broken(wrong)), result: history.Undone, say: "makes no difference", ends: file},
-		{name: "Compose can't read it", before: file, means: "?", hash: "c0", after: report(broken(wrong)), result: history.Undone, say: "doesn't understand", ends: file},
+		{name: "other changes are waiting", before: file, means: good, hash: "c1", after: report(broken(wrong)), result: history.Failed, say: "other changes for films that aren't running yet", ends: file},
+		{name: "it would change something else", before: file, means: strings.Replace(good, "hunter2", "x", 1), hash: "c0", after: report(broken(wrong)), result: history.Failed, say: "would also change something else", ends: file},
+		{name: "it makes no difference", before: file, means: usual, hash: "c0", after: report(broken(wrong)), result: history.Failed, say: "makes no difference", ends: file},
+		{name: "Compose can't read it", before: file, means: "?", hash: "c0", after: report(broken(wrong)), result: history.Failed, say: "doesn't understand", ends: file},
 		{name: "the container doesn't start", before: file, means: good, hash: "c0", up: errors.New("no such folder"), after: report(broken(wrong)), result: history.Undone, say: "no such folder", ends: file},
-		{name: "it breaks the app", before: file, means: good, hash: "c0", after: report(ok(wrong), broken("films/answers")), result: history.Undone, say: "put back how it was", ends: file},
+		{name: "it breaks the app", before: file, means: good, hash: "c0", after: report(ok(wrong), broken("films/answers")), result: history.Undone, say: "something that worked before still doesn't", ends: file},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

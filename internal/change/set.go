@@ -14,63 +14,80 @@ import (
 	"github.com/jackellisw/croft/internal/engine"
 )
 
-const maxAnswer = 8 << 20
+const (
+	maxAnswer = 8 << 20
+	// settingTime is how long an app gets for one change. Some test the new
+	// connection first.
+	settingTime = time.Minute
+)
 
 // set changes one setting in an app. It reads the entry again first, and sends
 // it back with only that value changed.
 func (c Changer) set(ctx context.Context, step engine.Step) error {
 	s := step.Setting
-	door, err := c.Open(ctx, step.Container)
-	if err != nil {
-		return err
-	}
-	key := ""
-	if s.KeyOf != "" {
-		other, err := c.Open(ctx, s.KeyOf)
-		if err != nil {
-			return err
-		}
-		if key = other.Key; key == "" {
-			return fmt.Errorf("croft can't read the key of container %s any more", s.KeyOf)
-		}
-	}
 	transport := &http.Transport{} // Without a proxy: the app is on this machine.
 	defer transport.CloseIdleConnections()
 	client := http.Client{Transport: transport, CheckRedirect: engine.SameApp}
 
+	door, address, body, key, err := c.prepare(ctx, client, step)
+	if err != nil {
+		return unchanged{err}
+	}
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	res, err := send(ctx, client, door, http.MethodPut, address, body)
+	if err != nil {
+		return err // The app may have changed it without saying so.
+	}
+	defer func() { _ = res.Body.Close() }()
+	switch {
+	case res.StatusCode >= 200 && res.StatusCode <= 299:
+		return nil
+	case res.StatusCode >= 500:
+		return fmt.Errorf("%s answered with HTTP status %d%s", s.App, res.StatusCode, complaint(res.Body, door.Key, door.Value, key))
+	default:
+		return unchanged{fmt.Errorf("%s didn't accept it, and answered with HTTP status %d%s", s.App, res.StatusCode, complaint(res.Body, door.Key, door.Value, key))}
+	}
+}
+
+// prepare finds the app, reads the entry and makes the changed one. It changes nothing.
+func (c Changer) prepare(ctx context.Context, client http.Client, step engine.Step) (door engine.Door, address string, body []byte, key string, err error) {
+	s := step.Setting
+	fail := func(err error) (engine.Door, string, []byte, string, error) { return engine.Door{}, "", nil, "", err }
+	if door, err = c.Open(ctx, step.Container); err != nil {
+		return fail(err)
+	}
+	if s.KeyOf != "" {
+		other, err := c.Open(ctx, s.KeyOf)
+		if err != nil {
+			return fail(err)
+		}
+		if key = other.Key; key == "" {
+			return fail(fmt.Errorf("croft can't read the key of container %s any more", s.KeyOf))
+		}
+	}
 	res, err := send(ctx, client, door, http.MethodGet, door.URL+s.Read, nil)
 	if err != nil {
-		return err
+		return fail(err)
 	}
 	defer func() { _ = res.Body.Close() }()
 	if res.StatusCode != http.StatusOK {
-		return fmt.Errorf("%s answered with HTTP status %d", s.App, res.StatusCode)
+		return fail(fmt.Errorf("%s answered with HTTP status %d", s.App, res.StatusCode))
 	}
 	var answer any
 	numbers := json.NewDecoder(io.LimitReader(res.Body, maxAnswer))
 	numbers.UseNumber() // A large number must come back as it was.
 	if err := numbers.Decode(&answer); err != nil {
-		return fmt.Errorf("croft doesn't understand the answer from %s", s.App)
+		return fail(fmt.Errorf("croft doesn't understand the answer from %s", s.App))
 	}
 	path, body, err := s.Edit(answer, key)
 	if err != nil {
-		return err
+		return fail(err)
 	}
 	// The app may have sent Croft to a folder below its address.
 	at := *res.Request.URL
 	at.Path, at.RawPath, at.RawQuery = "", "", ""
 	base := at.String() + strings.TrimSuffix(res.Request.URL.Path, s.Read)
-
-	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	saved, err := send(ctx, client, door, http.MethodPut, base+path, body)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = saved.Body.Close() }()
-	if saved.StatusCode < 200 || saved.StatusCode > 299 {
-		return fmt.Errorf("%s didn't accept it, and answered with HTTP status %d%s", s.App, saved.StatusCode, complaint(saved.Body, door.Key, door.Value, key))
-	}
-	return nil
+	return door, base + path, body, key, nil
 }
 
 func send(ctx context.Context, client http.Client, door engine.Door, method, address string, body []byte) (*http.Response, error) {
@@ -115,7 +132,3 @@ func complaint(body io.Reader, keys ...string) string {
 	}
 	return ""
 }
-
-// settingTime is how long an app gets for one change. Some test the new
-// connection first.
-const settingTime = time.Minute

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jackellisw/croft/internal/approval"
+	"github.com/jackellisw/croft/internal/docker"
 	"github.com/jackellisw/croft/internal/engine"
 	"github.com/jackellisw/croft/internal/history"
 	"github.com/jackellisw/croft/internal/pack"
@@ -69,6 +70,9 @@ func (c Changer) Apply(ctx context.Context, id string, again func(context.Contex
 	if plan.ID != id {
 		return Outcome{}, ErrChanged
 	}
+	if err := c.hasImages(ctx, plan); err != nil {
+		return Outcome{}, err
+	}
 	before, err := c.Look(ctx, plan.Reads)
 	if err != nil {
 		return Outcome{}, err
@@ -79,19 +83,20 @@ func (c Changer) Apply(ctx context.Context, id string, again func(context.Contex
 	}
 	// From here, a person who stops Croft still gets the step finished and written down.
 	whole := context.WithoutCancel(ctx)
-	started, failure := c.run(ctx, whole, entry, plan)
+	went := c.run(ctx, whole, entry, plan)
 	var out Outcome
 	switch {
-	case failure == "":
-		if out = c.settle(ctx, plan, before); len(plan.Back) > 0 && len(out.Worse) > 0 {
-			out = c.goBack(whole, plan, started, before, fmt.Sprintf("Afterwards, something that worked was broken. %s", out.Worse[0].Say))
+	case went.wrong == "":
+		// What the last look saw still counts if a person stops Croft here.
+		if out, _ = c.settle(ctx, plan, before); len(plan.Back) > 0 && len(out.Worse) > 0 {
+			out = c.goBack(whole, plan, went.started, before, fmt.Sprintf("Afterwards, something that worked was broken. %s", out.Worse[0].Say))
 		}
-	case len(applies(plan.Back, started)) > 0:
-		out = c.goBack(whole, plan, started, before, failure)
+	case len(applies(plan.Back, went.started)) > 0:
+		out = c.goBack(whole, plan, went.started, before, went.wrong)
 	default:
-		out = Outcome{Result: history.Failed, Say: failure}
-		if plan.Undoes != 0 && started > 0 {
-			out.Say += " These commands are left to do:\n" + commands(plan.Steps[started-1:])
+		out = Outcome{Result: history.Failed, Say: went.wrong}
+		if plan.Undoes != 0 && went.started > 0 && went.next < len(plan.Steps) {
+			out.Say += " These commands are left to do:\n" + commands(plan.Steps[went.next:])
 		}
 	}
 	if err := c.Log.End(whole, entry, out.Result, out.Say); err != nil {
@@ -101,21 +106,58 @@ func (c Changer) Apply(ctx context.Context, id string, again func(context.Contex
 	return out, nil
 }
 
-// run does the steps. It returns how many it started, and what went wrong.
-func (c Changer) run(ctx, whole context.Context, entry int64, plan Plan) (started int, failure string) {
+// hasImages makes sure that every image the steps start from is on this
+// machine. Someone can delete one, and then the plan would stop halfway.
+func (c Changer) hasImages(ctx context.Context, plan Plan) error {
+	seen := map[string]bool{}
+	for _, step := range plan.Steps {
+		if step.Do == engine.Pull {
+			seen[step.Image] = true // It isn't there yet.
+		}
+		if step.Image == "" || seen[step.Image] {
+			continue
+		}
+		seen[step.Image] = true
+		if _, err := c.Docker(ctx, "image", "inspect", "--format", "{{.Id}}", step.Image); err != nil {
+			return fmt.Errorf("the image %s isn't on this machine any more. %w", step.Image, err)
+		}
+	}
+	return nil
+}
+
+// A progress is how far a plan got.
+type progress struct {
+	// started counts the steps that may have changed something, and next is the
+	// first one that still has to be done.
+	started, next int
+	// wrong says what went wrong. It is empty if every step worked.
+	wrong string
+}
+
+// unchanged is an error of a step that certainly changed nothing.
+type unchanged struct{ error }
+
+func (u unchanged) Unwrap() error { return u.error }
+
+func (c Changer) run(ctx, whole context.Context, entry int64, plan Plan) progress {
+	all := len(plan.Steps)
 	for i, step := range plan.Steps {
 		if ctx.Err() != nil {
-			return i, fmt.Sprintf("You stopped Croft after %d of %d steps.", i, len(plan.Steps))
+			return progress{i, i, fmt.Sprintf("You stopped Croft after %d of %d steps.", i, all)}
 		}
 		c.Tell(step.Say())
 		if err := c.do(whole, step); err != nil {
-			return i + 1, fmt.Sprintf("Step %d of %d didn't work. %v.", i+1, len(plan.Steps), err)
+			wrong := fmt.Sprintf("Step %d of %d didn't work. %v.", i+1, all, err)
+			if _, nothing := errors.AsType[unchanged](err); nothing {
+				return progress{i, i, wrong}
+			}
+			return progress{i + 1, i, wrong}
 		}
 		if err := c.Log.Did(whole, entry, i+1); err != nil {
-			return i + 1, fmt.Sprintf("Croft did %d of %d steps, and then it couldn't write to its history: %v.", i+1, len(plan.Steps), err)
+			return progress{i + 1, i + 1, fmt.Sprintf("Croft did %d of %d steps, and then it couldn't write to its history: %v.", i+1, all, err)}
 		}
 	}
-	return len(plan.Steps), ""
+	return progress{all, all, ""}
 }
 
 // goBack takes the steps back, and says whether everything is as it was.
@@ -124,13 +166,20 @@ func (c Changer) goBack(ctx context.Context, plan Plan, started int, before engi
 	back := applies(plan.Back, started)
 	for i, step := range back {
 		c.Tell(step.Say())
-		if err := c.do(ctx, step); err != nil {
+		if err := c.do(ctx, step); err != nil && !errors.Is(err, engine.ErrAlready) {
 			return Outcome{Result: history.Failed, Say: fmt.Sprintf("%s Croft couldn't put everything back: %v. These commands are left to do:\n%s", why, err, commands(back[i:]))}
 		}
 	}
-	out := c.settle(ctx, plan, before)
+	out, err := c.settle(ctx, plan, before)
 	out.Result = history.Undone
-	out.Say = why + " Croft put back how it was."
+	switch {
+	case err != nil:
+		out.Say = fmt.Sprintf("%s Croft took its steps back, but couldn't check the stack afterwards: %v.", why, err)
+	case len(out.Worse) > 0:
+		out.Say = why + " Croft took its steps back, but something that worked before still doesn't."
+	default:
+		out.Say = why + " Croft put back how it was."
+	}
 	return out
 }
 
@@ -159,32 +208,45 @@ func (c Changer) do(ctx context.Context, step engine.Step) error {
 	}
 	switch step.Do {
 	case engine.Copy:
-		// Croft makes the folder for a copy itself, so that only its owner can look inside.
+		// Croft makes the folder for a copy itself, so that only its owner can look
+		// inside. The app's own folder is there already, and Docker can reach it
+		// even if Croft can't.
 		if step.To.Path != "" {
-			if err := os.MkdirAll(step.To.Path, 0o700); err != nil {
+			if err := os.MkdirAll(step.To.Path, 0o700); err != nil && !errors.Is(err, os.ErrPermission) {
 				return err
 			}
 		}
 	case engine.Empty, engine.Forget:
-		if err := hasCopy(step); err != nil {
+		if err := c.hasCopy(ctx, step); err != nil {
 			return err
 		}
 	}
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	said, err := c.Docker(ctx, step.Docker()...)
-	if err == nil && step.Do == engine.Measure {
+	switch {
+	case err != nil:
+		return err
+	case step.Do == engine.Measure:
 		return room(said, step.To.Path)
+	case step.Do == engine.Forget && step.To.Path != "":
+		// The folder itself is empty now, and so is the one around it. A folder
+		// that stays does no harm.
+		if os.Remove(step.To.Path) == nil {
+			_ = os.Remove(filepath.Dir(step.To.Path))
+		}
 	}
-	return err
+	return nil
 }
 
 // settle looks at the stack until all is well or the time is up. Apps need a
-// moment to start.
-func (c Changer) settle(ctx context.Context, plan Plan, before engine.Report) Outcome {
+// moment to start. The error says why Croft couldn't look. The outcome then
+// still lists what the last look found.
+func (c Changer) settle(ctx context.Context, plan Plan, before engine.Report) (Outcome, error) {
 	c.Tell("Check that everything works.")
 	deadline := time.Now().Add(c.Settle)
 	var down time.Time
+	var last Outcome
 	for {
 		after, err := c.Look(ctx, false)
 		if err != nil && ctx.Err() == nil && time.Now().Before(deadline) {
@@ -192,9 +254,11 @@ func (c Changer) settle(ctx context.Context, plan Plan, before engine.Report) Ou
 			continue
 		}
 		if err != nil {
-			return Outcome{Result: history.NotFixed, Say: fmt.Sprintf("Croft did every step, but couldn't check the stack afterwards: %v.", err)}
+			last.Result, last.Say = history.NotFixed, fmt.Sprintf("Croft did every step, but couldn't check the stack afterwards: %v.", err)
+			return last, err
 		}
 		out, sure := compare(plan, before, after)
+		last = out
 		now := time.Now()
 		if !slices.ContainsFunc(after.Problems(), func(r engine.Result) bool { return plan.App != "" && r.ID == plan.App+"/running" }) {
 			down = time.Time{}
@@ -204,18 +268,36 @@ func (c Changer) settle(ctx context.Context, plan Plan, before engine.Report) Ou
 		done := sure && out.Result == history.Worked && len(out.Worse) == 0 && len(out.Next) == 0
 		if done && plan.Reads {
 			// Reading a film can cost money, so Croft does it once, when all else works.
-			if after, err = c.Look(ctx, true); err == nil {
+			if read, err := c.Look(ctx, true); err == nil {
+				after = read
 				out, _ = compare(plan, before, after)
 			}
 		}
 		if done || now.After(deadline) || !down.IsZero() && now.Sub(down) >= c.Down {
-			return out
+			out.Unsure = append(out.Unsure, notRepeated(before, after)...)
+			return out, nil
 		}
 		select {
 		case <-ctx.Done():
 		case <-time.After(c.Pause):
 		}
 	}
+}
+
+// notRepeated lists the films that played before the change and that Croft
+// didn't read again.
+func notRepeated(before, after engine.Report) []engine.Result {
+	played := map[string]bool{}
+	for _, r := range before.Results {
+		played[r.ID] = r.Status == pack.OK
+	}
+	var list []engine.Result
+	for _, r := range after.Results {
+		if r.NeedsYes && played[r.ID] {
+			list = append(list, r)
+		}
+	}
+	return list
 }
 
 // compare says what changed. It isn't sure while an app is still starting.
@@ -265,12 +347,17 @@ func compare(plan Plan, before, after engine.Report) (out Outcome, sure bool) {
 	for _, r := range after.Problems() {
 		switch {
 		case r.ID == plan.Problem, r.ID == plan.Returns:
+		case plan.Undoes != 0 && was[r.ID] == pack.Broken && slices.Contains(plan.Affects, r.Container):
+			out.Next = append(out.Next, r) // A broken app is why people undo, so say if it still is.
 		// A new problem in an app that was updated comes from the update.
 		case was[r.ID] == pack.OK, was[r.ID] != pack.Broken && slices.Contains(plan.Affects, r.Container):
 			out.Worse = append(out.Worse, r)
 		case was[r.ID] != pack.Broken:
 			out.Next = append(out.Next, r)
 		}
+	}
+	if plan.Undoes != 0 && plan.App != "" && len(out.Next)+len(out.Worse) > 0 {
+		out.Say = "Croft put back " + plan.App + " as it was before the update, but not everything works."
 	}
 	return out, sure
 }
@@ -285,6 +372,22 @@ func containerOf(r engine.Report, id string) string {
 }
 
 // hasCopy makes sure there is something to put back before a folder is emptied.
+func (c Changer) hasCopy(ctx context.Context, empty engine.Step) error {
+	err := hasCopy(empty)
+	if !errors.Is(err, os.ErrPermission) {
+		return err
+	}
+	// The copy has the same owner as the original, so Croft can't always look inside. Docker can.
+	said, err := c.Docker(ctx, empty.Peek()...)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(said) == "" {
+		return fmt.Errorf("there is no copy in %s", empty.From.Path)
+	}
+	return nil
+}
+
 func hasCopy(empty engine.Step) error {
 	if empty.From.Path == "" {
 		return errors.New("croft doesn't know where the copy is")
@@ -294,8 +397,10 @@ func hasCopy(empty engine.Step) error {
 		_, err = folder.Readdirnames(1) // An empty folder gives io.EOF.
 		_ = folder.Close()
 	}
-	// The copy has the same owner as the original, so Croft may not be able to look inside.
-	if err != nil && !errors.Is(err, os.ErrPermission) {
+	if errors.Is(err, os.ErrPermission) {
+		return err
+	}
+	if err != nil {
 		return fmt.Errorf("there is no copy in %s", empty.From.Path)
 	}
 	return nil
@@ -352,7 +457,7 @@ func CLI(socket string) func(ctx context.Context, args ...string) (string, error
 		}
 		if err != nil {
 			if text := strings.Join(strings.Fields(said.String()), " "); text != "" {
-				return "", fmt.Errorf("docker said %.300q", text)
+				return "", fmt.Errorf("docker said %q", docker.Tail(text))
 			}
 			return "", fmt.Errorf("docker stopped without a reason: %w", err)
 		}

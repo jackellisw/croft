@@ -75,7 +75,7 @@ func TestSetting(t *testing.T) {
 		},
 		{
 			name: "it broke something, so Croft puts it back", step: port, entry: `{"id":3,"port":9}`, after: report(ok(wrong), broken("asker/answers")),
-			result: history.Undone, say: "Croft put back how it was.", entered: `{"id":3,"port":9}`, puts: 2,
+			result: history.Undone, say: "something that worked before still doesn't", entered: `{"id":3,"port":9}`, puts: 2,
 		},
 		{
 			name: "the app refuses", step: key, entry: `{"id":3,"key":"old"}`, refuses: `[{"errorMessage":"fetcher-key is no good","attemptedValue":"old"}]`, after: report(broken(wrong)),

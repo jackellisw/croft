@@ -2,7 +2,9 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -85,6 +87,14 @@ func PlanUpdate(ctx context.Context, cfg Config, hash ComposeHash, container, co
 		}
 		services = append(services, each.Compose.Service)
 		u.Affects = append(u.Affects, each.Name)
+	}
+	if a.provides() {
+		for _, o := range containers {
+			stranger := app{container: o}
+			if o.State.Running && !slices.ContainsFunc(apps, func(known app) bool { return known.container.ID == o.ID }) && !stranger.follows(a) {
+				u.Breaking = append(u.Breaking, fmt.Sprintf("Croft doesn't know the app in container %s. It loses the mount until you restart it, because it only sees a mount that was there first.", o.Name))
+			}
+		}
 	}
 	for _, other := range apps {
 		if !a.provides() || !other.container.State.Running || !other.uses(a) || other.follows(a) {
@@ -211,13 +221,25 @@ func (a app) data(table []mounts.Entry) ([]Folder, error) {
 			return nil, Refusal(fmt.Sprintf("%s keeps its data inside its container at %s, where an update would delete it. Share that folder in your Compose file first", a.name, inside))
 		}
 		host, _ := a.hostPath(inside)
+		if i := slices.IndexFunc(a.container.Mounts, func(other docker.Mount) bool {
+			// A share from inside the same folder is part of the copy anyway.
+			return other.Destination != m.Destination && within(other.Destination, inside) && !within(other.Source, host) && !a.skipped(other.Destination)
+		}); i >= 0 {
+			return nil, Refusal(fmt.Sprintf("%s keeps some of its data in a folder of its own, %s, and Croft would copy only %s", a.name, clean(a.container.Mounts[i].Destination), inside))
+		}
+		// The table has real paths, and Docker keeps the one from the Compose file.
+		if real, err := filepath.EvalSymlinks(host); err == nil {
+			host = real
+		} else if errors.Is(err, os.ErrPermission) && m.Name == "" {
+			return nil, Refusal(fmt.Sprintf("Croft isn't allowed to look at %s, so it can't tell whether it is safe to copy", clean(host)))
+		}
 		// Croft would copy the mount as well, and empty it to put the copy back.
 		if i := slices.IndexFunc(table, func(e mounts.Entry) bool { return within(e.Path, host) && path.Clean(e.Path) != path.Clean(host) }); i >= 0 {
 			return nil, Refusal(fmt.Sprintf("Something else is mounted at %s, inside the folder with %s's data, so Croft can't copy that folder safely", table[i].Path, a.name))
 		}
 		folder := Folder{Volume: m.Name}
 		if m.Name == "" {
-			folder.Path = host
+			folder.Path, _ = a.hostPath(inside)
 		} else if path.Clean(m.Destination) != path.Clean(inside) {
 			return nil, Refusal(a.name + "'s data is only part of a volume, and Croft can't copy a part")
 		}
@@ -227,6 +249,11 @@ func (a app) data(table []mounts.Entry) ([]Folder, error) {
 		folders = append(folders, folder)
 	}
 	return folders, nil
+}
+
+// skipped reports whether a's pack says that a folder doesn't need a copy.
+func (a app) skipped(inside string) bool {
+	return slices.ContainsFunc(a.pack.Backup.Skip, func(skip string) bool { return within(inside, skip) })
 }
 
 // copyable reports whether Docker can share a folder with this path. It splits
@@ -247,7 +274,8 @@ func (a app) follows(provider app) bool {
 // CanUndo makes sure that a container still runs the image it was updated to,
 // with the settings in its Compose file. A container that is gone is fine. An
 // empty newest stands for an update that was cut off, so any image will do.
-func CanUndo(ctx context.Context, cfg Config, hash ComposeHash, container, newest string) error {
+// affects names the containers that the update stopped. No other may depend on it now.
+func CanUndo(ctx context.Context, cfg Config, hash ComposeHash, container, newest string, affects []string) error {
 	containers, err := cfg.Docker.Containers(ctx)
 	if err != nil {
 		return err
@@ -264,6 +292,27 @@ func CanUndo(ctx context.Context, cfg Config, hash ComposeHash, container, newes
 		}
 		if !have {
 			return Refusal(fmt.Sprintf("Container %s doesn't run the image that Croft gave it any more", container))
+		}
+	}
+	if c.Compose != nil {
+		together, err := withSharedNetwork(containers, c)
+		if err != nil {
+			return err
+		}
+		for _, other := range together {
+			if !slices.Contains(affects, other.Name) {
+				return Refusal(fmt.Sprintf("Container %s uses the network of %s since the update, and it would lose it", other.Name, container))
+			}
+		}
+	}
+	apps, _ := recognise(containers, cfg.Packs)
+	table, err := cfg.HostMounts()
+	if err != nil {
+		return err
+	}
+	if i := slices.IndexFunc(apps, func(a app) bool { return a.container.ID == c.ID }); i >= 0 {
+		if _, err := apps[i].data(table); err != nil {
+			return err
 		}
 	}
 	return asWritten(ctx, hash, c)

@@ -166,6 +166,12 @@ func (s Step) Docker() []string {
 	}
 }
 
+// Peek returns the arguments that make docker print the name of one thing in
+// From. It prints nothing if the folder is empty.
+func (s Step) Peek() []string {
+	return s.throwaway([]string{"DAC_READ_SEARCH"}, []string{s.From.at(inside, ",readonly")}, "find", inside, "-mindepth", "1", "-maxdepth", "1", "-print", "-quit")
+}
+
 // throwaway runs one program from an image that is already here. It gets no
 // network and only the permissions it needs.
 func (s Step) throwaway(permissions, mounts []string, program string, args ...string) []string {

@@ -10,7 +10,6 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strconv"
-	"syscall"
 	"time"
 
 	"github.com/jackellisw/croft/internal/change"
@@ -32,7 +31,7 @@ func update(ctx context.Context, args []string, in *os.File, out, errOut io.Writ
 		flags.Usage()
 		return 2
 	}
-	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
+	ctx, stop := signal.NotifyContext(ctx, stops...)
 	defer stop()
 	cfg, err := configure(*keysFile, false)
 	if err != nil {
@@ -97,7 +96,11 @@ func copiesFor(container string) (fresh string, old []string, err error) {
 			return "", nil, err
 		}
 		for _, f := range folders {
-			old = append(old, filepath.Join(dir, u.Name(), f.Name()))
+			folder := filepath.Join(dir, u.Name(), f.Name())
+			if inside, err := os.ReadDir(folder); err == nil && len(inside) == 0 {
+				continue // There is nothing left to delete.
+			}
+			old = append(old, folder)
 		}
 	}
 	return filepath.Join(dir, strconv.Itoa(last+1)), old, nil
@@ -139,7 +142,7 @@ func undo(ctx context.Context, args []string, in *os.File, out, errOut io.Writer
 		flags.Usage()
 		return 2
 	}
-	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
+	ctx, stop := signal.NotifyContext(ctx, stops...)
 	defer stop()
 	entries, err := readHistory(ctx)
 	if err != nil {
@@ -161,7 +164,7 @@ func undo(ctx context.Context, args []string, in *os.File, out, errOut io.Writer
 		if plan.App == "" {
 			return plan, nil // A setting is compared again just before it changes.
 		}
-		return plan, engine.CanUndo(ctx, cfg, docker.Hash, plan.App, plan.Newest)
+		return plan, engine.CanUndo(ctx, cfg, docker.Hash, plan.App, plan.Newest, plan.Affects)
 	}
 	plan, err := again(ctx)
 	if err != nil {
