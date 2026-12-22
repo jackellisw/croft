@@ -4,6 +4,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"log"
 	"net"
@@ -39,6 +40,10 @@ func Handler(check Check, page fs.FS) http.Handler {
 			return // The page has gone, so don't check for nobody.
 		}
 		found, err := check(r.Context(), ask.ReadMedia)
+		if errors.Is(err, context.Canceled) {
+			reply(w, http.StatusServiceUnavailable, map[string]string{"error": "Croft is stopping."})
+			return
+		}
 		if err != nil {
 			log.Print("check failed: ", err)
 			reply(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})

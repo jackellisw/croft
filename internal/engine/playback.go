@@ -26,15 +26,38 @@ func (p planner) playback(a app, c *client, k pack.Check, after []string) []ques
 	}}
 	for _, provider := range p.providersFor(a) {
 		place := provider.container.Name
+		needs := append(slices.Clone(after), provider.id("mount"))
+		for _, earlier := range a.pack.Checks {
+			if earlier.Paths != "" && slices.Contains(k.After, earlier.ID) {
+				needs = append(needs, a.id(earlier.ID)+"@"+place)
+			}
+		}
 		list = append(list, question{
-			id: a.id(k.ID) + "@" + place, app: a.name, container: a.container.Name, place: place,
-			after: append(slices.Clone(after), provider.id("mount")),
+			id: a.id(k.ID) + "@" + place, app: a.name, container: a.container.Name, place: place, after: needs,
 			ask: func(ctx context.Context) answer {
 				if !p.cfg.ReadMedia {
 					return answer{status: pack.Unknown, needsYes: true, say: "Croft hasn't tested whether " + a.name + " can play from the mount. The test reads part of a real file, which can use data from your provider."}
 				}
 				return p.plays(ctx, a, c, k, place)
 			},
+		})
+	}
+	return list
+}
+
+// folders asks whether the app can see its folders. A folder inside a mount has
+// its own answer, because it goes when the mount does.
+func (p planner) folders(a app, c *client, k pack.Check, after []string) []question {
+	list := []question{{
+		id: a.id(k.ID), app: a.name, container: a.container.Name, after: after,
+		ask: func(ctx context.Context) answer { return p.pathsVisible(ctx, a, c, k, "") },
+	}}
+	for _, provider := range p.providersFor(a) {
+		place := provider.container.Name
+		list = append(list, question{
+			id: a.id(k.ID) + "@" + place, app: a.name, container: a.container.Name, place: place,
+			after: append(slices.Clone(after), provider.id("mount")),
+			ask:   func(ctx context.Context) answer { return p.pathsVisible(ctx, a, c, k, place) },
 		})
 	}
 	return list
@@ -87,9 +110,9 @@ func (p planner) readable(ctx context.Context, a app, c *client, k pack.Check, i
 		if unclear, ok := failed.unclear(c); ok {
 			return unclear
 		}
-		return answer{status: pack.Broken, say: fill(k.Broken, item), evidence: []string{failed.reason}}
+		return answer{status: pack.Broken, down: true, say: fill(k.Broken, item), evidence: []string{failed.reason}}
 	}
-	return answer{status: pack.OK, say: fill(k.OK, item)}
+	return answer{status: pack.OK, played: true, say: fill(k.OK, item)}
 }
 
 // placeOf follows links from a path inside the app's container to where the
@@ -98,12 +121,15 @@ func (p planner) readable(ctx context.Context, a app, c *client, k pack.Check, i
 func (p planner) placeOf(ctx context.Context, a app, inside string) string {
 	const maxLinks = 8
 	for range maxLinks {
+		if strings.EqualFold(path.Ext(inside), ".strm") {
+			return "" // It is on disk, but it only holds the address of a film elsewhere.
+		}
 		host, ok := a.hostPath(inside)
 		if !ok {
 			return ""
 		}
 		for _, provider := range p.providersFor(a) {
-			if slices.ContainsFunc(provider.sharedMounts(p.table), func(e mounts.Entry) bool { return within(host, e.Path) }) {
+			if slices.ContainsFunc(p.mountsOf(provider), func(e mounts.Entry) bool { return within(host, e.Path) }) {
 				return provider.container.Name
 			}
 		}

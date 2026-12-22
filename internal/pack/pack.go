@@ -184,6 +184,14 @@ type Check struct {
 	Empty  *Empty `yaml:"empty"`
 	OK     string `yaml:"ok"`
 	Broken string `yaml:"broken"`
+	// Note says more about items that pass but are worth knowing about.
+	Note *Note `yaml:"note"`
+}
+
+// A Note is a sentence for each item that Only picks out.
+type Note struct {
+	Only Test   `yaml:"only"`
+	Say  string `yaml:"say"`
 }
 
 // A Test looks at one value. Exactly one of Is, In, NotIn and Exists is set.

@@ -4,12 +4,14 @@ package docker
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/jackellisw/croft/internal/readonly"
@@ -19,7 +21,8 @@ const defaultSocket = "/var/run/docker.sock"
 
 // A Client reads from one Docker daemon.
 type Client struct {
-	http http.Client
+	http   http.Client
+	socket string
 }
 
 // New returns a client for the daemon at socket, a path to a Unix socket.
@@ -29,7 +32,7 @@ func New(socket string) *Client {
 			return (&net.Dialer{}).DialContext(ctx, "unix", socket)
 		},
 	}
-	return &Client{http: http.Client{
+	return &Client{socket: socket, http: http.Client{
 		Transport: readonly.Transport{Base: base},
 		Timeout:   10 * time.Second,
 	}}
@@ -103,7 +106,7 @@ func (c *Client) get(ctx context.Context, path string, into any) error {
 	}
 	res, err := c.http.Do(req)
 	if err != nil {
-		return fmt.Errorf("can't reach Docker: %w", err)
+		return c.unreachable(err)
 	}
 	defer func() { _ = res.Body.Close() }()
 	if res.StatusCode != http.StatusOK {
@@ -144,4 +147,16 @@ func (i inspect) container() Container {
 		}
 	}
 	return c
+}
+
+// unreachable says why Docker didn't answer, in words that help.
+func (c *Client) unreachable(err error) error {
+	switch {
+	case errors.Is(err, syscall.ENOENT), errors.Is(err, syscall.ECONNREFUSED):
+		return fmt.Errorf("can't find Docker at %s. Is Docker running?", c.socket)
+	case errors.Is(err, syscall.EACCES):
+		return fmt.Errorf("this user isn't allowed to use Docker at %s. Run Croft as a user who can run docker ps", c.socket)
+	default:
+		return fmt.Errorf("can't reach Docker: %w", err)
+	}
 }

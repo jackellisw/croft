@@ -1,0 +1,181 @@
+/* The line is drawn by hand, because no component draws one. It runs across the
+   page, or down it on a narrow screen. Each step draws its own tick and the
+   stretch of line to the next step. */
+
+.chain {
+	display: grid;
+	margin-top: 14px;
+	grid-auto-columns: minmax(0, 1fr);
+	grid-auto-flow: column;
+}
+.chain[data-steps="5"] {
+	grid-template-columns: 1fr 1.62fr 1.12fr 1.12fr 0.9fr;
+}
+.chain[data-steps="4"] {
+	grid-template-columns: 1fr 1.62fr 2.24fr 0.9fr;
+}
+
+.step {
+	display: grid;
+	grid-template-rows: 28px 30px auto;
+	cursor: pointer;
+	text-align: left;
+}
+.step b {
+	justify-self: start;
+	height: 26px;
+	margin-left: -7px;
+	padding: 0 7px;
+	border-radius: 5px;
+	line-height: 26px;
+}
+.step:focus-visible {
+	outline: none;
+}
+.step:focus-visible b {
+	outline: 2px solid var(--foreground);
+	outline-offset: 1px;
+}
+.step small {
+	grid-row: 3;
+	padding-right: 14px;
+	color: var(--muted-foreground);
+	font-size: 15px;
+	line-height: 1.4;
+	overflow-wrap: anywhere;
+}
+.step em {
+	display: block;
+	color: var(--foreground);
+	font-style: normal;
+	font-weight: 700;
+}
+
+.rail {
+	grid-row: 2;
+	position: relative;
+}
+.rail::before,
+.rail::after {
+	content: "";
+	position: absolute;
+	border: 0 solid var(--foreground);
+}
+.rail::before {
+	top: 7px;
+	left: 0;
+	height: 16px;
+	border-left-width: 2px;
+}
+.rail::after {
+	top: 14px;
+	right: 0;
+	left: 0;
+	border-top-width: 2px;
+}
+.step:last-child .rail::after {
+	display: none;
+}
+.rail svg {
+	position: absolute;
+	top: 0;
+	left: 0;
+	overflow: visible;
+	fill: none;
+	stroke: var(--destructive);
+	stroke-width: 2.5;
+	stroke-linejoin: round;
+}
+.rail .down {
+	display: none;
+}
+
+.step[data-status="broken"] :is(b, em) {
+	color: var(--destructive);
+}
+.step[data-status="broken"] .rail::before {
+	display: none;
+}
+.step[data-status="broken"] .rail::after {
+	left: 58px;
+	border-color: var(--border);
+}
+.step[data-status="blocked"] b {
+	color: var(--muted-foreground);
+}
+.step[data-status="blocked"] .rail::before {
+	border-color: var(--border);
+}
+.step[data-status="unknown"] .rail::before {
+	border-color: var(--muted-foreground);
+	border-style: dashed;
+}
+/* Croft can't vouch for the stretch that leads to a step it didn't check. */
+.step[data-next="unknown"]:not([data-status="broken"]) .rail::after {
+	border-color: var(--muted-foreground);
+	border-style: dashed;
+}
+
+/* Red already marks a broken step. */
+.step:hover b,
+.step[data-state="active"]:not([data-status="broken"]) b {
+	background: var(--accent);
+}
+
+@media (width <= 620px) {
+	.chain,
+	.chain[data-steps] {
+		display: block;
+		margin-top: 12px;
+	}
+	.step {
+		width: 100%;
+		min-height: 44px;
+		grid-template-columns: 30px 92px 1fr;
+		grid-template-rows: auto;
+		align-items: start;
+	}
+	.step b {
+		grid-area: 1 / 2;
+	}
+	.step small {
+		grid-area: 1 / 3;
+		padding: 0;
+		line-height: 26px;
+	}
+	.step em {
+		display: inline;
+		margin-left: 3px;
+	}
+	.rail {
+		grid-area: 1 / 1;
+		align-self: stretch;
+	}
+	.rail::before {
+		top: 12px;
+		left: 1px;
+		width: 14px;
+		height: 0;
+		border-width: 2px 0 0;
+	}
+	.rail::after {
+		top: 13px;
+		right: auto;
+		bottom: -13px;
+		left: 1px;
+		border-width: 0 0 0 2px;
+	}
+	.step[data-next="broken"] .rail::after {
+		bottom: 0;
+	}
+	.step[data-status="broken"] .rail::after {
+		top: 44px;
+		left: 1px;
+	}
+	.rail .across {
+		display: none;
+	}
+	.rail .down {
+		display: block;
+	}
+}

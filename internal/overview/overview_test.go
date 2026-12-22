@@ -22,7 +22,7 @@ func stack() engine.Report {
 		if place != "" && place != engine.Disk {
 			id += "@" + place
 		}
-		return engine.Result{ID: id, Container: container, App: app, Status: pack.OK, Say: app + " is fine.", Place: place}
+		return engine.Result{ID: id, Container: container, App: app, Status: pack.OK, Say: app + " is fine.", Place: place, Played: place != ""}
 	}
 	return engine.Report{
 		Apps: []engine.App{
@@ -50,11 +50,11 @@ func set(r *engine.Report, id string, change func(*engine.Result)) {
 }
 
 func fail(r *engine.Report, id, say string) {
-	set(r, id, func(res *engine.Result) { res.Status, res.Say = pack.Broken, say })
+	set(r, id, func(res *engine.Result) { res.Status, res.Say, res.Down, res.Played = pack.Broken, say, true, false })
 }
 
 func block(r *engine.Report, id, by string) {
-	set(r, id, func(res *engine.Result) { res.Status, res.BlockedBy = engine.Blocked, by })
+	set(r, id, func(res *engine.Result) { res.Status, res.BlockedBy, res.Played = engine.Blocked, by, false })
 }
 
 func TestBuild(t *testing.T) {
@@ -101,8 +101,32 @@ func TestBuild(t *testing.T) {
 		},
 		{
 			"only finding is broken", func(r *engine.Report) { fail(r, "finder/running", "Finder stopped.") },
-			"New films won't be found. Finder stopped.", "Streamed films and downloaded films still play.",
+			"New episodes won't be found. Finder stopped.", "Streamed films and downloaded films still play.",
 			[]string{"Usenet, streamed, Broken at Find: Find (Broken), Fetch, Mount, Play", "Usenet, downloaded, Broken at Find: Find (Broken), Fetch, Play"},
+		},
+		{
+			"an app complains but works", func(r *engine.Report) {
+				fail(r, "loader/running", "Loader has a problem with one film.")
+				set(r, "loader/running", func(res *engine.Result) { res.Down = false })
+			},
+			"Loader has a problem with one film.", "Streamed films and downloaded films still play.",
+			[]string{streamed, "Usenet, downloaded, Broken at Fetch: Find, Fetch (Broken), Play"},
+		},
+		{
+			"an app is down, and another complains closer to playback", func(r *engine.Report) {
+				fail(r, "finder/running", "Finder stopped.")
+				fail(r, "player/running", "Player has a problem with one folder.")
+				set(r, "player/running", func(res *engine.Result) { res.Down = false })
+			},
+			"New episodes won't be found. Finder stopped.", "There is 1 more problem below.",
+			[]string{"Usenet, streamed, Broken at Find: Find (Broken), Fetch, Mount, Play (Broken)", "Usenet, downloaded, Broken at Find: Find (Broken), Fetch, Play (Broken)"},
+		},
+		{
+			"an app has a warning", func(r *engine.Report) {
+				set(r, "loader/running", func(res *engine.Result) { res.Notes = []string{"An update is out."} })
+			},
+			"Everything Croft checked is working.", "That includes reading part of a real film from each source.",
+			[]string{streamed, "Usenet, downloaded, Working, with 1 warning: Find, Fetch, Play"},
 		},
 		{
 			"two problems", func(r *engine.Report) {
@@ -214,6 +238,9 @@ func TestBuildIsHonest(t *testing.T) {
 			res := &r.Results[i]
 			res.Status = []pack.Status{pack.OK, pack.OK, pack.OK, pack.Broken, pack.Unknown, pack.Skipped}[random.IntN(6)]
 			res.Say = "Says " + res.ID
+			res.Down = random.IntN(2) == 0
+			// An answer about a place doesn't mean that a film was read there.
+			res.Played = res.Status == pack.OK && res.Place != "" && random.IntN(4) > 0
 		}
 		o := overview.Build(r, stopped)
 		headline := strings.Join(o.Headline, " ")
@@ -227,13 +254,24 @@ func TestBuildIsHonest(t *testing.T) {
 			if res.Status == pack.Broken && !strings.Contains(shown, "Says "+res.ID) {
 				t.Fatalf("%s is broken, and nothing says so:\n%+v", res.ID, o)
 			}
-			if res.Place != "" && res.Status == pack.OK {
+			if res.Played {
 				read[res.Place == engine.Disk] = true
 			}
 		}
 		if strings.Contains(o.Note, "ownloaded films") && !read[true] || strings.Contains(o.Note, "treamed films") && !read[false] {
 			t.Fatalf("%q, but no such film was read: %+v", o.Note, r.Results)
 		}
+	}
+}
+
+// Without a key, every check of an app fails in the same way. Say it once.
+func TestSameAdviceOnce(t *testing.T) {
+	r := stack()
+	for _, id := range []string{"a", "b"} {
+		r.Results = append(r.Results, engine.Result{ID: "finder/" + id, Container: "finder", App: "Finder", Status: pack.Unknown, Say: "Croft needs a key for Finder."})
+	}
+	if got := overview.Build(r, stopped).Sources[0].Steps[0].Details; len(got) != 1 {
+		t.Errorf("got %+v, want one detail", got)
 	}
 }
 

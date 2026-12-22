@@ -7,6 +7,7 @@ package engine
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"time"
 
@@ -51,10 +52,17 @@ type Result struct {
 	Fix *Fix `json:"fix,omitempty"`
 	// NeedsYes marks a test that Croft skipped because it can cost money.
 	NeedsYes bool `json:"needs_yes,omitempty"`
-	// Place says where the file in a playback test lives: Disk, or the name of
-	// the container that provides the mount. Other results have none.
+	// Down means the app, or what it provides, doesn't work at all.
+	Down bool `json:"down,omitempty"`
+	// Played means Croft has just read part of a real file.
+	Played bool `json:"played,omitempty"`
+	// Notes are things to know about an app that works.
+	Notes []string `json:"notes,omitempty"`
+	// Place says where the files in a check live: Disk, or the name of
+	// the container that provides the mount. Checks about no place have none.
 	Place  string `json:"place,omitempty"`
 	TookMS int64  `json:"took_ms"`
+	moot   bool
 }
 
 // A Fix is something the user can do. Croft doesn't do it.
@@ -104,6 +112,10 @@ func Check(ctx context.Context, cfg Config) (Report, error) {
 	apps, unknown := recognise(containers, cfg.Packs)
 	p := planner{cfg: cfg, apps: apps, table: table}
 	report := Report{Apps: []App{}, Results: ask(ctx, p.questions()), NotChecked: unknown}
+	if err := ctx.Err(); err != nil {
+		return Report{}, err // The calls it cut short would look like faults.
+	}
+	report.Results = slices.DeleteFunc(report.Results, func(r Result) bool { return r.moot })
 	for _, a := range apps {
 		report.Apps = append(report.Apps, App{a.container.Name, a.name, a.pack.Job, a.pack.Source})
 	}
@@ -126,6 +138,11 @@ type answer struct {
 	stopped  *time.Time
 	fix      *Fix
 	needsYes bool
+	down     bool
+	played   bool
+	notes    []string
+	// moot means the question turned out not to apply, so the report leaves it out.
+	moot bool
 }
 
 // ask answers every question, each as soon as the ones it depends on are done.
@@ -179,6 +196,8 @@ func answerOne(ctx context.Context, q question, cause string) Result {
 	a := q.ask(ctx)
 	r.Status, r.Say, r.Evidence = a.status, a.say, a.evidence
 	r.Stopped, r.Fix, r.NeedsYes = a.stopped, a.fix, a.needsYes
+	r.Down, r.Played, r.Notes = a.down, a.played, a.notes
+	r.moot = a.moot
 	r.TookMS = time.Since(start).Milliseconds()
 	return r
 }

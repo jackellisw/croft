@@ -66,15 +66,41 @@ func imageName(image string) string {
 // provides reports whether the app's container shares its mounts with the machine.
 func (a app) provides() bool { return len(a.pack.Provides) > 0 }
 
-// sharedMounts returns the FUSE mounts in table that sit in a folder the app shares back to the machine.
-func (a app) sharedMounts(table []mounts.Entry) []mounts.Entry {
-	var found []mounts.Entry
-	for _, e := range table {
-		if e.FUSE() && slices.ContainsFunc(a.sharedFolders(), func(f string) bool { return within(e.Path, f) }) {
-			found = append(found, e)
+// mountsOf returns the FUSE mounts that a provides. They sit in a folder that a
+// shares back to the machine. Several apps can share one folder. Then a mount
+// belongs to the app whose command names its path.
+func (p planner) mountsOf(a app) []mounts.Entry {
+	var named, unclaimed []mounts.Entry
+	for _, e := range p.table {
+		switch {
+		case !e.FUSE() || !slices.ContainsFunc(a.sharedFolders(), func(f string) bool { return within(e.Path, f) }):
+		case a.names(e):
+			named = append(named, e)
+		case !slices.ContainsFunc(p.apps, func(other app) bool { return other.provides() && other.names(e) }):
+			unclaimed = append(unclaimed, e)
 		}
 	}
-	return found
+	if len(named) > 0 {
+		return named
+	}
+	return unclaimed
+}
+
+// names reports whether the app's command mentions the place where e is mounted.
+func (a app) names(e mounts.Entry) bool {
+	return slices.ContainsFunc(a.container.Args, func(arg string) bool {
+		host, ok := a.hostPath(arg)
+		return ok && strings.HasPrefix(arg, "/") && host == path.Clean(e.Path)
+	})
+}
+
+// sharesFolder reports whether another app could also have made a's mounts.
+func (p planner) sharesFolder(a app) bool {
+	return slices.ContainsFunc(p.apps, func(other app) bool {
+		return other.provides() && other.container.Name != a.container.Name && slices.ContainsFunc(other.sharedFolders(), func(f string) bool {
+			return slices.ContainsFunc(a.sharedFolders(), func(mine string) bool { return within(f, mine) || within(mine, f) })
+		})
+	})
 }
 
 func (a app) sharedFolders() []string {

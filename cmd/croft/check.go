@@ -146,7 +146,7 @@ func describe(o overview.Overview) string {
 			for _, d := range step.Details {
 				// Sources share apps, so the same detail can come up twice.
 				seen := slices.ContainsFunc(details, func(e overview.Detail) bool { return e.Title == d.Title && e.Text == d.Text })
-				if step.Status != pack.OK && !seen {
+				if (step.Status != pack.OK || len(d.Notes) > 0) && !seen {
 					details = append(details, d)
 				}
 			}
@@ -160,6 +160,9 @@ func describe(o overview.Overview) string {
 		line("\n%s", title)
 		if d.Text != "" {
 			line("  %s", d.Text)
+		}
+		for _, note := range d.Notes {
+			line("  %s", note)
 		}
 		for _, e := range d.Evidence {
 			line("  %s", e)

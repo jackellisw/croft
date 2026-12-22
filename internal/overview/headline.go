@@ -17,7 +17,7 @@ func (o *Overview) summarise(r engine.Report) {
 	switch problems := r.Problems(); {
 	case len(problems) > 0:
 		o.Status = pack.Broken
-		o.Headline = o.worst()
+		o.Headline = o.worst(r)
 		o.Note = o.stillPlays("still play")
 		if more := len(problems) - 1; more == 1 {
 			o.Note = strings.TrimSpace(o.Note + " There is 1 more problem below.")
@@ -46,28 +46,33 @@ func (o *Overview) summarise(r engine.Report) {
 }
 
 // worst says what the most serious problem means for the person, then its cause.
-func (o *Overview) worst() []string {
-	var at Step
+func (o *Overview) worst(r engine.Report) []string {
+	var worst engine.Result
+	var at stage
 	var hit []Source
 	for _, s := range o.Sources {
 		for _, step := range s.Steps {
-			if step.Status != pack.Broken {
-				continue
-			}
-			if len(hit) == 0 || step.stage > at.stage {
-				at, hit = step, nil
-			}
-			if step.stage == at.stage && step.causes[0].ID == at.causes[0].ID {
-				hit = append(hit, s)
+			for _, cause := range step.causes {
+				// An app that is down matters more than one with a complaint, and
+				// a break close to playback more than one far from it.
+				if len(hit) == 0 || cause.Down && !worst.Down || cause.Down == worst.Down && step.stage > at {
+					worst, at, hit = cause, step.stage, nil
+				}
+				if cause.ID == worst.ID {
+					hit = append(hit, s)
+				}
 			}
 		}
 	}
-	cause := at.causes[0].Say
-	switch at.stage {
+	cause := worst.Say
+	if !worst.Down {
+		return []string{cause} // Croft doesn't know what this stops, so it doesn't say.
+	}
+	switch at {
 	case request:
 		return []string{"New requests won't go through.", cause}
 	case find:
-		return []string{"New films won't be found.", cause}
+		return []string{finds(r, worst.Container) + " won't be found.", cause}
 	case fetch:
 		if !hit[0].kind.mounted || hit[0].plays() {
 			return []string{"New films won't arrive.", cause}
@@ -80,6 +85,20 @@ func (o *Overview) worst() []string {
 		films = hit[0].kind.films
 	}
 	return []string{capital(films) + " won't play.", cause}
+}
+
+// finds names what an app looks for.
+func finds(r engine.Report, container string) string {
+	for _, a := range r.Apps {
+		switch {
+		case a.Container != container:
+		case a.Job == pack.FilmManager:
+			return "New films"
+		case a.Job == pack.SeriesManager:
+			return "New episodes"
+		}
+	}
+	return "New films and episodes"
 }
 
 // untested finishes the sentence "No problems found, but".
@@ -106,7 +125,7 @@ func (o *Overview) untested() string {
 func (o *Overview) stillPlays(verb string) string {
 	var films []string
 	for _, s := range o.Sources {
-		if s.plays() {
+		if s.plays() && !slices.Contains(films, s.kind.films) {
 			films = append(films, s.kind.films)
 		}
 	}

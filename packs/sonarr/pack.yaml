@@ -108,7 +108,9 @@ checks:
     call: health
     refresh: check-health
     each: .
-    must: {at: type, in: [ok, notice]}
+    # A warning can be as small as "an update is available", so it isn't a break.
+    must: {at: type, not_in: [error]}
+    note: {only: {at: type, in: [warning]}, say: "{message}"}
     empty: {status: ok, say: Sonarr reports no problems.}
     ok: Sonarr reports no problems.
     broken: "Sonarr says: {message}"

@@ -2,6 +2,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -14,6 +15,7 @@ var version = "dev"
 
 const usage = `Usage:
   croft check [--json] [--read-media] [--keys FILE]
+  croft serve [--port 4747] [--keys FILE]
   croft version
 `
 
@@ -34,6 +36,8 @@ func run(args []string, out, errOut io.Writer) int {
 		return 0
 	case len(args) >= 1 && args[0] == "check":
 		return check(args[1:], out, errOut)
+	case len(args) >= 1 && args[0] == "serve":
+		return serve(context.Background(), args[1:], out, errOut)
 	}
 	_, _ = fmt.Fprint(errOut, usage)
 	return 2

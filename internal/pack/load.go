@@ -211,6 +211,10 @@ func (c *checker) checks() {
 		c.require(kinds == 1, "%s: set one of must, paths and read", where)
 		c.test(where+".must", k.Must)
 		c.test(where+".only", k.Only)
+		if k.Note != nil {
+			c.test(where+".note.only", &k.Note.Only)
+			c.require(k.Must != nil && k.Note.Say != "", "%s: a note needs must and a sentence", where)
+		}
 		if k.Read != "" {
 			c.uses(where+".read", k.Read, None)
 			c.require(c.pack.Calls[k.Read].ReadsMedia, "%s: %q must be marked reads_media", where, k.Read)

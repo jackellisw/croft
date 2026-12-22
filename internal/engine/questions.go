@@ -40,8 +40,12 @@ func (p planner) questions() []question {
 			for _, id := range k.After {
 				after = append(after, a.id(id))
 			}
-			if k.Read != "" {
+			switch {
+			case k.Read != "":
 				list = append(list, p.playback(a, c, k, after)...)
+				continue
+			case k.Paths != "":
+				list = append(list, p.folders(a, c, k, after)...)
 				continue
 			}
 			list = append(list, question{
@@ -57,7 +61,7 @@ func (a app) id(check string) string { return a.container.Name + "/" + check }
 
 func (p planner) running(ctx context.Context, a app) answer {
 	s, name := a.container.State, a.container.Name
-	found := answer{status: pack.Broken}
+	found := answer{status: pack.Broken, down: true}
 	problem := ""
 	switch {
 	case s.Restarting:
@@ -91,7 +95,7 @@ func (p planner) running(ctx context.Context, a app) answer {
 // them any more. A mount inside another one comes first.
 func (p planner) deadMounts(ctx context.Context, a app) []string {
 	var dead []string
-	for _, e := range slices.Backward(a.sharedMounts(p.table)) {
+	for _, e := range slices.Backward(p.mountsOf(a)) {
 		if p.cfg.Probe(ctx, e.Path) == mounts.Dead {
 			dead = append(dead, e.Path)
 		}
@@ -125,9 +129,9 @@ func (a app) restart() *Fix {
 }
 
 func (p planner) mountWorks(ctx context.Context, a app) answer {
-	found := a.sharedMounts(p.table)
+	found := p.mountsOf(a)
 	if len(found) == 0 {
-		return answer{status: pack.Broken, say: a.name + " is running, but it hasn't mounted anything.", fix: a.readLogs()}
+		return answer{status: pack.Broken, down: true, say: a.name + " is running, but it hasn't mounted anything.", fix: a.readLogs()}
 	}
 	for _, e := range found {
 		state := p.cfg.Probe(ctx, e.Path)
@@ -135,9 +139,12 @@ func (p planner) mountWorks(ctx context.Context, a app) answer {
 		switch state {
 		case mounts.Live:
 		case mounts.Dead:
-			return answer{status: pack.Broken, say: "The mount died, although " + a.name + " is still running.", evidence: evidence, fix: a.clearAndRestart(p.deadMounts(ctx, a))}
+			if p.sharesFolder(a) && !a.names(e) {
+				return answer{status: pack.Unknown, say: "Croft found a dead mount, but can't tell which app it belongs to.", evidence: evidence}
+			}
+			return answer{status: pack.Broken, down: true, say: "The mount died, although " + a.name + " is still running.", evidence: evidence, fix: a.clearAndRestart(p.deadMounts(ctx, a))}
 		case mounts.Stuck:
-			return answer{status: pack.Broken, say: "The mount isn't responding.", evidence: evidence, fix: a.restart()}
+			return answer{status: pack.Broken, down: true, say: "The mount isn't responding.", evidence: evidence, fix: a.restart()}
 		default:
 			return answer{status: pack.Unknown, say: "Croft can't look inside the mount.", evidence: evidence}
 		}

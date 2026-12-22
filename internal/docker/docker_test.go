@@ -44,9 +44,20 @@ func TestContainers(t *testing.T) {
 	}
 }
 
-func TestContainersReportsAStoppedDaemon(t *testing.T) {
-	if _, err := docker.New(filepath.Join(t.TempDir(), "none.sock")).Containers(t.Context()); err == nil {
-		t.Error("got no error when Docker isn't there")
+func TestContainersSaysWhyDockerIsUnreachable(t *testing.T) {
+	dir := t.TempDir()
+	stopped := filepath.Join(dir, "stopped.sock")
+	l, err := (&net.ListenConfig{}).Listen(t.Context(), "unix", stopped)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.(*net.UnixListener).SetUnlinkOnClose(false)
+	_ = l.Close()
+	for _, socket := range []string{filepath.Join(dir, "none.sock"), stopped} {
+		_, err := docker.New(socket).Containers(t.Context())
+		if want := "can't find Docker at " + socket + ". Is Docker running?"; err == nil || err.Error() != want {
+			t.Errorf("got %v, want %q", err, want)
+		}
 	}
 }
 

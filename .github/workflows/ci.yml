@@ -26,7 +26,24 @@ jobs:
       - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
           version: v2.16.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Check and build the page
+        working-directory: web
+        run: |
+          npm ci --ignore-scripts
+          npm run lint
+          npm run build
+      # The page is built, so this also tests the copy inside Croft.
       - run: go test -race ./...
+      - name: Test the page in a browser
+        working-directory: web
+        run: |
+          npx playwright install --with-deps --only-shell chromium
+          npm test
       - name: Build for both supported platforms without a C compiler
         env:
           CGO_ENABLED: "0"

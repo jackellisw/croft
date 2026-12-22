@@ -1,0 +1,171 @@
+{
+	"status": "unknown",
+	"headline": [
+		"No problems found, but",
+		"Croft couldn't check everything."
+	],
+	"note": "Streamed films and downloaded films play.",
+	"checked_at": "2026-12-21T21:30:00Z",
+	"sources": [
+		{
+			"name": "Usenet, streamed",
+			"status": "unknown",
+			"summary": "Not fully checked",
+			"steps": [
+				{
+					"name": "Request",
+					"apps": [
+						"Seerr"
+					],
+					"status": "ok",
+					"word": "",
+					"details": [
+						{
+							"title": "Seerr works",
+							"text": "Seerr is running."
+						}
+					]
+				},
+				{
+					"name": "Find",
+					"apps": [
+						"Sonarr",
+						"Radarr",
+						"Prowlarr"
+					],
+					"status": "unknown",
+					"word": "Not checked",
+					"details": [
+						{
+							"title": "Sonarr wasn't fully checked",
+							"text": "Croft needs a key for Sonarr.",
+							"evidence": [
+								"It answered with HTTP status 401."
+							],
+							"fix": {
+								"say": "Copy the API key from Sonarr's settings."
+							}
+						}
+					]
+				},
+				{
+					"name": "Fetch",
+					"apps": [
+						"InfiniDysk"
+					],
+					"status": "ok",
+					"word": "",
+					"details": [
+						{
+							"title": "InfiniDysk works",
+							"text": "InfiniDysk is running."
+						}
+					]
+				},
+				{
+					"name": "Mount",
+					"apps": [
+						"rclone"
+					],
+					"status": "ok",
+					"word": "",
+					"details": [
+						{
+							"title": "rclone works",
+							"text": "rclone is running."
+						}
+					]
+				},
+				{
+					"name": "Play",
+					"apps": [
+						"Jellyfin"
+					],
+					"status": "ok",
+					"word": "",
+					"details": [
+						{
+							"title": "Jellyfin works",
+							"text": "Jellyfin is running. Jellyfin can read Example Film (2020)."
+						}
+					]
+				}
+			]
+		},
+		{
+			"name": "Usenet, downloaded",
+			"status": "unknown",
+			"summary": "Not fully checked",
+			"steps": [
+				{
+					"name": "Request",
+					"apps": [
+						"Seerr"
+					],
+					"status": "ok",
+					"word": "",
+					"details": [
+						{
+							"title": "Seerr works",
+							"text": "Seerr is running."
+						}
+					]
+				},
+				{
+					"name": "Find",
+					"apps": [
+						"Sonarr",
+						"Radarr",
+						"Prowlarr"
+					],
+					"status": "unknown",
+					"word": "Not checked",
+					"details": [
+						{
+							"title": "Sonarr wasn't fully checked",
+							"text": "Croft needs a key for Sonarr.",
+							"evidence": [
+								"It answered with HTTP status 401."
+							],
+							"fix": {
+								"say": "Copy the API key from Sonarr's settings."
+							}
+						}
+					]
+				},
+				{
+					"name": "Fetch",
+					"apps": [
+						"SABnzbd"
+					],
+					"status": "ok",
+					"word": "",
+					"details": [
+						{
+							"title": "SABnzbd works",
+							"text": "SABnzbd is running."
+						}
+					]
+				},
+				{
+					"name": "Play",
+					"apps": [
+						"Jellyfin"
+					],
+					"status": "ok",
+					"word": "",
+					"details": [
+						{
+							"title": "Jellyfin works",
+							"text": "Jellyfin is running. Jellyfin can read Example Film (2020)."
+						}
+					]
+				}
+			]
+		}
+	],
+	"not_checked": [
+		"homepage",
+		"watchtower"
+	]
+}

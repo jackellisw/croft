@@ -55,6 +55,8 @@ type Detail struct {
 	Text     string      `json:"text"`
 	Evidence []string    `json:"evidence,omitempty"`
 	Fix      *engine.Fix `json:"fix,omitempty"`
+	// Notes are things to know about apps that work.
+	Notes []string `json:"notes,omitempty"`
 	// Test is true when the user can ask Croft to test playback here.
 	Test bool `json:"test,omitempty"`
 }
@@ -71,11 +73,13 @@ type kind struct {
 	mounted bool
 }
 
+// Croft can't tell which app fetched a film on disk, so every source that saves
+// films to disk calls them downloaded.
 var kinds = map[pack.Source]kind{
 	pack.UsenetStreamed:   {name: "Usenet, streamed", films: "streamed films", adjective: "streamed", mounted: true},
 	pack.UsenetDownloaded: {name: "Usenet, downloaded", films: "downloaded films", adjective: "downloaded"},
 	pack.Debrid:           {name: "Debrid", films: "debrid films", adjective: "debrid", mounted: true},
-	pack.Torrents:         {name: "Torrents", films: "torrented films", adjective: "torrented"},
+	pack.Torrents:         {name: "Torrents", films: "downloaded films", adjective: "downloaded"},
 }
 
 // These describe films when Croft doesn't know the app that fetched them.
@@ -145,6 +149,7 @@ func sourcesIn(r engine.Report) []kind {
 
 func build(r engine.Report, k kind) Source {
 	s := Source{Name: k.name, Status: pack.OK, Summary: "Working", kind: k}
+	notes := 0
 	for _, st := range stages {
 		if st.stage == mount && !k.mounted {
 			continue
@@ -171,6 +176,14 @@ func build(r engine.Report, k kind) Source {
 			s.Status = step.Status
 			s.Summary = summary(step)
 		}
+		for _, d := range step.Details {
+			notes += len(d.Notes)
+		}
+	}
+	if s.Status == pack.OK && notes == 1 {
+		s.Summary = "Working, with 1 warning"
+	} else if s.Status == pack.OK && notes > 1 {
+		s.Summary = fmt.Sprintf("Working, with %d warnings", notes)
 	}
 	return s
 }
@@ -196,12 +209,15 @@ func rank(s pack.Status) int {
 
 // explain works out a step's status from its results, and says why.
 func (s *Step) explain(r engine.Report, k kind, results []engine.Result) {
-	apps := strings.Join(s.Apps, ", ")
+	apps := s.Apps[0]
+	if last := len(s.Apps) - 1; last > 0 {
+		apps = strings.Join(s.Apps[:last], ", ") + " and " + s.Apps[last]
+	}
 	by := map[pack.Status][]engine.Result{}
 	played := false
 	for _, res := range results {
 		by[res.Status] = append(by[res.Status], res)
-		played = played || res.Place != "" && res.Status == pack.OK
+		played = played || res.Played && res.Status == pack.OK
 	}
 	switch {
 	case len(by[pack.Broken]) > 0:
@@ -225,7 +241,7 @@ func (s *Step) explain(r engine.Report, k kind, results []engine.Result) {
 		s.Status, s.Word = pack.Unknown, "Not checked"
 		text := "Croft can't tell which films come from this source."
 		if skipped := by[pack.Skipped]; len(skipped) > 0 {
-			text = skipped[0].Say
+			text = skipped[len(skipped)-1].Say
 		}
 		s.Details = []Detail{{Title: "Playback wasn't checked", Text: text}}
 	default:
@@ -234,14 +250,30 @@ func (s *Step) explain(r engine.Report, k kind, results []engine.Result) {
 		if len(s.Apps) > 1 {
 			works = " work"
 		}
-		var says []string
+		var says, notes []string
 		for _, res := range results {
-			if !slices.Contains(says, res.Say) {
+			if res.Status == pack.OK && !slices.Contains(says, res.Say) {
 				says = append(says, res.Say)
 			}
+			for _, note := range res.Notes {
+				notes = append(notes, res.App+" says: "+note)
+			}
 		}
-		s.Details = []Detail{{Title: apps + works, Text: strings.Join(says, " ")}}
+		s.Details = []Detail{{Title: apps + works, Text: strings.Join(says, " "), Notes: notes}}
 	}
+	s.Details = distinct(s.Details)
+}
+
+// distinct drops details that say the same as an earlier one. Without a key,
+// for example, every check of an app gives the same advice.
+func distinct(details []Detail) []Detail {
+	var kept []Detail
+	for _, d := range details {
+		if !slices.ContainsFunc(kept, func(k Detail) bool { return k.Title == d.Title && k.Text == d.Text }) {
+			kept = append(kept, d)
+		}
+	}
+	return kept
 }
 
 func (s *Step) problem(r engine.Report, res engine.Result) Detail {

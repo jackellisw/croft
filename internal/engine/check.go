@@ -15,9 +15,6 @@ func (p planner) check(ctx context.Context, a app, c *client, k pack.Check) answ
 	if early != nil {
 		return *early
 	}
-	if k.Paths != "" {
-		return p.pathsVisible(ctx, a, k, items)
-	}
 	return judge(a, k, items)
 }
 
@@ -29,7 +26,7 @@ func (p planner) items(ctx context.Context, a app, c *client, k pack.Check) ([]a
 			return nil, &unclear
 		}
 		if len(k.After) == 0 {
-			return nil, &answer{status: pack.Broken, say: fill(k.Broken, nil), evidence: []string{failed.reason}, fix: a.readLogs()}
+			return nil, &answer{status: pack.Broken, down: true, say: fill(k.Broken, nil), evidence: []string{failed.reason}, fix: a.readLogs()}
 		}
 		return nil, &answer{status: pack.Unknown, say: "Croft didn't get an answer from " + a.name + ".", evidence: []string{failed.reason}}
 	}
@@ -81,16 +78,34 @@ func judge(a app, k pack.Check, items []any) answer {
 	}
 	switch {
 	case broken:
-		return answer{status: pack.Broken, say: fill(k.Broken, failed)}
+		return answer{status: pack.Broken, down: len(k.After) == 0, say: fill(k.Broken, failed)}
 	case unsure > 0 && (k.Enough == "" || passes == 0):
 		return *confused(a, k)
-	default:
-		return answer{status: pack.OK, say: fill(k.OK, items[0])}
 	}
+	found := answer{status: pack.OK, say: fill(k.OK, items[0])}
+	if k.Note != nil {
+		for _, item := range items {
+			if test(&k.Note.Only, item) == yes {
+				found.notes = append(found.notes, fill(k.Note.Say, item))
+			}
+		}
+	}
+	return found
 }
 
 // pathsVisible checks that the container's view of each folder leads somewhere.
-func (p planner) pathsVisible(ctx context.Context, a app, k pack.Check, items []any) answer {
+// It looks only at the folders inside the mount that place provides, or at the
+// ones outside every mount if place is empty.
+func (p planner) pathsVisible(ctx context.Context, a app, c *client, k pack.Check, place string) answer {
+	none := answer{status: pack.Skipped, moot: true}
+	items, early := p.items(ctx, a, c, k)
+	if early != nil {
+		if place != "" {
+			return none // The check without a place says why.
+		}
+		return *early
+	}
+	looked := false
 	for _, item := range items {
 		paths, ok := list(item, k.Paths)
 		if !ok {
@@ -99,6 +114,10 @@ func (p planner) pathsVisible(ctx context.Context, a app, k pack.Check, items []
 		for _, value := range paths {
 			inside := fmt.Sprint(value)
 			host, ok := a.hostPath(inside)
+			if p.mountHolding(ctx, a, host) != place {
+				continue
+			}
+			looked = true
 			if !ok {
 				return answer{status: pack.Unknown, say: "Croft can't see every folder that " + a.name + " uses.", evidence: []string{clean(inside) + " isn't shared with this machine."}}
 			}
@@ -113,7 +132,26 @@ func (p planner) pathsVisible(ctx context.Context, a app, k pack.Check, items []
 			}
 		}
 	}
+	if !looked {
+		return none
+	}
 	return answer{status: pack.OK, say: fill(k.OK, items[0])}
+}
+
+// mountHolding names the provider whose mount holds host, or would if it were
+// up. It returns "" for a folder outside every mount.
+func (p planner) mountHolding(ctx context.Context, a app, host string) string {
+	for _, provider := range p.providersFor(a) {
+		held := p.mountsOf(provider)
+		if slices.ContainsFunc(held, func(e mounts.Entry) bool { return within(host, e.Path) }) {
+			return provider.container.Name
+		}
+		// With no mount, a folder that should be inside it isn't there either.
+		if len(held) == 0 && p.unmounted(a, host) == provider.container.Name && p.cfg.Probe(ctx, host) == mounts.Missing {
+			return provider.container.Name
+		}
+	}
+	return ""
 }
 
 func confused(a app, k pack.Check) *answer {

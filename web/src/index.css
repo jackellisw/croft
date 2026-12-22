@@ -1,0 +1,60 @@
+@import "tailwindcss";
+@import "@fontsource-variable/familjen-grotesk";
+
+/* Colour marks a break and nothing else. The names are the ones shadcn/ui uses. */
+:root {
+	color-scheme: light dark;
+	--background: #edf1f2;
+	--foreground: #1b262d;
+	--muted-foreground: #55636c;
+	--border: #a3b0b7;
+	--accent: #dfe6e8;
+	--destructive: #b0281a;
+}
+
+@media (prefers-color-scheme: dark) {
+	:root {
+		--background: #202b32;
+		--foreground: #e8eef0;
+		--muted-foreground: #a6b4bc;
+		--border: #5d6e78;
+		--accent: #2d3a43;
+		--destructive: #ff9a88;
+	}
+}
+
+@theme inline {
+	--font-sans: "Familjen Grotesk Variable", system-ui, sans-serif;
+	--color-background: var(--background);
+	--color-foreground: var(--foreground);
+	--color-muted-foreground: var(--muted-foreground);
+	--color-border: var(--border);
+	--color-accent: var(--accent);
+	--color-destructive: var(--destructive);
+}
+
+/* Below this width the chain runs down the page. chain.tsx uses the same width. */
+@custom-variant narrow (@media (width <= 620px));
+
+@layer base {
+	body {
+		@apply bg-background text-foreground font-sans;
+	}
+	b {
+		font-weight: 700;
+	}
+	:focus-visible {
+		outline: 2px solid var(--foreground);
+		outline-offset: 3px;
+		border-radius: 4px;
+	}
+	code {
+		font:
+			14.5px / 1.6 ui-monospace,
+			"SF Mono",
+			Menlo,
+			monospace;
+		color: var(--foreground);
+		user-select: all; /* One click selects the whole command. */
+	}
+}
