@@ -28,15 +28,16 @@ func TestParse(t *testing.T) {
 	table := `24 30 0:22 / /proc rw,nosuid shared:12 - proc proc rw
 868 30 0:87 / /srv/my\040films rw,nosuid shared:755 - fuse.example films: rw,user_id=0
 42 24 0:34 / /sys/fs/fuse/connections rw - fusectl fusectl rw
+51 24 0:40 / /tank/media rw - zfs tank/my\040media rw
 `
 	got, err := mounts.Parse(strings.NewReader(table))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 3 || got[1].Path != "/srv/my films" {
+	if len(got) != 4 || got[1].Path != "/srv/my films" || got[1].Pool != "" || got[3].Pool != "tank" {
 		t.Fatalf("got %+v", got)
 	}
-	for i, want := range []bool{false, true, false} {
+	for i, want := range []bool{false, true, false, false} {
 		if got[i].FUSE() != want {
 			t.Errorf("%s: FUSE() = %v, want %v", got[i].Path, got[i].FUSE(), want)
 		}
@@ -192,6 +193,21 @@ func TestOwnerOf(t *testing.T) {
 	}
 	if got, _ := mounts.OwnerOf(t.Context(), dir, 3*time.Second); !got.Extra {
 		t.Errorf("a folder with an ACL: %+v", got)
+	}
+}
+
+func TestSpaceOf(t *testing.T) {
+	dir := t.TempDir()
+	var want syscall.Statfs_t
+	if err := syscall.Statfs(dir, &want); err != nil {
+		t.Fatal(err)
+	}
+	got, state := mounts.SpaceOf(t.Context(), dir, 3*time.Second)
+	if size := want.Blocks * uint64(want.Bsize); state != mounts.Live || got.Total != size || got.Free == 0 || got.Free > size || got.NoMoreFiles { //nolint:gosec // A block has a positive size.
+		t.Errorf("got %+v and %s, want %d bytes and some room", got, state, size)
+	}
+	if _, state := mounts.SpaceOf(t.Context(), dir+"/gone", 3*time.Second); state != mounts.Missing {
+		t.Errorf("a folder that isn't there: %s", state)
 	}
 }
 

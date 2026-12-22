@@ -20,6 +20,8 @@ type Entry struct {
 	// Device tells one mounted filesystem from another. It is the same in every
 	// container that sees it.
 	Device string
+	// Pool is the ZFS pool that holds it. Everything in a pool shares its room.
+	Pool string
 }
 
 // FUSE reports whether a program provides the filesystem.
@@ -64,7 +66,11 @@ func Parse(r io.Reader) ([]Entry, error) {
 		if !ok || len(left) < 6 || len(right) < 1 {
 			return nil, fmt.Errorf("can't read mount table line %q", lines.Text())
 		}
-		entries = append(entries, Entry{Path: unescape.Replace(left[4]), Type: right[0], Device: left[2]})
+		e := Entry{Path: unescape.Replace(left[4]), Type: right[0], Device: left[2]}
+		if e.Type == "zfs" && len(right) > 1 {
+			e.Pool, _, _ = strings.Cut(unescape.Replace(right[1]), "/")
+		}
+		entries = append(entries, e)
 	}
 	return entries, lines.Err()
 }

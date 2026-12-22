@@ -73,6 +73,7 @@ services:
     ports: ["127.0.0.1:18989:8989"]
     volumes:
       - "${RIG_DIR:?}/config/sonarr:/config"
+      - "${RIG_DIR:?}/small:/small"
       - "${RIG_DIR:?}/library:/library"
       - "${RIG_DIR:?}/downloads:/downloads"
 
@@ -98,6 +99,7 @@ services:
     environment: {PUID: "${RIG_UID:?}", PGID: "${RIG_UID:?}"}
     volumes:
       - "${RIG_DIR:?}/config/sabnzbd:/config"
+      - "${RIG_DIR:?}/small:/small"
       - "${RIG_DIR:?}/downloads:/downloads"
 
   seerr:

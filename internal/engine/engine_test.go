@@ -165,6 +165,7 @@ func (s *stack) checkWith(t *testing.T, ctx context.Context) (engine.Report, err
 	t.Helper()
 	player := strings.NewReplacer("PORT", s.serveApp(t), "checks:\n", s.extraCalls+"checks:\n", "backup:", s.checks+"backup:").Replace(playerPack)
 	return engine.Check(ctx, engine.Config{
+		Space:      lotsOfRoom,
 		Packs:      []pack.Pack{parse(t, providerPack), parse(t, player)},
 		Docker:     docker.New(s.serveDocker(t)),
 		Keys:       map[string]string{"films": s.key},

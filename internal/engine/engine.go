@@ -42,6 +42,8 @@ type Config struct {
 	SameUsers func(pid int) bool
 	// Owner says who may use a folder.
 	Owner func(ctx context.Context, path string) (mounts.Owner, mounts.State)
+	// Space says how much room is left on the filesystem that holds a folder.
+	Space func(ctx context.Context, path string) (mounts.Space, mounts.State)
 	// Addresses are this machine's own addresses.
 	Addresses []net.IP
 	// Dial reports whether something accepts a connection. It sends nothing.
@@ -82,9 +84,11 @@ type Result struct {
 	Peer string `json:"peer,omitempty"`
 	// Place says where the files in a check live: Disk, or the name of
 	// the container that provides the mount. Checks about no place have none.
-	Place  string `json:"place,omitempty"`
-	TookMS int64  `json:"took_ms"`
-	moot   bool
+	Place string `json:"place,omitempty"`
+	// FullDisk is where the disk is mounted, in a result about a disk with no room left.
+	FullDisk string `json:"full_disk,omitempty"`
+	TookMS   int64  `json:"took_ms"`
+	moot     bool
 }
 
 // A Fix is what to do about a problem.
@@ -188,6 +192,7 @@ type answer struct {
 	played   bool
 	notes    []string
 	remark   string
+	fullDisk string
 	// blockedBy is the ID of the fault, if the answer is Blocked.
 	blockedBy string
 	// moot means the question turned out not to apply, so the report leaves it out.
@@ -257,7 +262,7 @@ func answerOne(ctx context.Context, q question, cause string) Result {
 	r.Status, r.Say, r.Evidence = a.status, a.say, a.evidence
 	r.Stopped, r.Fix, r.NeedsYes = a.stopped, a.fix, a.needsYes
 	r.Down, r.Played, r.Notes, r.Remark = a.down, a.played, a.notes, a.remark
-	r.moot, r.BlockedBy = a.moot, a.blockedBy
+	r.moot, r.BlockedBy, r.FullDisk = a.moot, a.blockedBy, a.fullDisk
 	r.TookMS = time.Since(start).Milliseconds()
 	return r
 }

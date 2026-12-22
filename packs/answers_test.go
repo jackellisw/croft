@@ -1,6 +1,7 @@
 package packs_test
 
 import (
+	"context"
 	"encoding/json"
 	"net"
 	"net/http"
@@ -123,6 +124,7 @@ func check(t *testing.T, id string, answers map[string]string) []engine.Result {
 	t.Cleanup(daemon.Close)
 
 	report, err := engine.Check(t.Context(), engine.Config{
+		Space: lotsOfRoom,
 		Packs: []pack.Pack{p}, Docker: docker.New(socket), Keys: map[string]string{"app": ownKey},
 		HostMounts: func() ([]mounts.Entry, error) { return nil, nil },
 	})
@@ -130,4 +132,8 @@ func check(t *testing.T, id string, answers map[string]string) []engine.Result {
 		t.Fatal(err)
 	}
 	return report.Results
+}
+
+func lotsOfRoom(context.Context, string) (mounts.Space, mounts.State) {
+	return mounts.Space{Free: 500e9, Total: 1e12}, mounts.Live
 }

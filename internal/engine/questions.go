@@ -24,10 +24,13 @@ type planner struct {
 
 // questions lists what to find out. Anything a question depends on comes before it.
 func (p planner) questions() []question {
-	var list []question
+	list := p.rooms()
 	for _, a := range p.apps {
-		list = append(list, question{id: a.id("running"), app: a.name, container: a.container.Name,
-			ask: func(ctx context.Context) answer { return p.running(ctx, a) }})
+		disks := p.settingsDisks(a)
+		list = append(list, question{id: a.id("running"), app: a.name, container: a.container.Name, first: disks,
+			askWith: func(ctx context.Context, earlier func(string) Result) answer {
+				return p.stopped(ctx, a, disks, earlier)
+			}})
 	}
 	for _, a := range p.apps {
 		if a.provides() {

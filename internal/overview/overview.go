@@ -46,6 +46,8 @@ type Step struct {
 	Details []Detail `json:"details"`
 	stage   stage
 	causes  []engine.Result
+	// waits holds the IDs of the problems that keep Croft from checking more here.
+	waits []string
 	// warnings is how many things apps say about themselves here.
 	warnings int
 }
@@ -189,14 +191,18 @@ func build(r engine.Report, k kind) Source {
 			continue
 		}
 		step := Step{Name: st.name, stage: st.stage}
-		var results []engine.Result
+		var results, spoiled []engine.Result
 		for _, a := range r.Apps {
 			if !belongs(r, a, st.jobs, k) {
 				continue
 			}
 			step.Apps = append(step.Apps, a.Name)
 			for _, res := range r.Results {
-				if res.Container == a.Container && (res.Place == "" || (res.Place != engine.Disk) == k.mounted) && !aboutOther(r, res, k) {
+				switch {
+				case res.Container != a.Container || res.Place != "" && (res.Place != engine.Disk) != k.mounted || aboutOther(r, res, k):
+				case otherSpoils(r, res, k):
+					spoiled = append(spoiled, res)
+				default:
 					results = append(results, res)
 				}
 			}
@@ -205,6 +211,9 @@ func build(r engine.Report, k kind) Source {
 			continue
 		}
 		step.explain(r, k, results)
+		if len(spoiled) > 0 && step.Status == pack.OK {
+			step.Details[0].Text += " Croft couldn't ask " + spoiled[0].App + " about everything it uses. " + causeOf(r, spoiled[0]).Say
+		}
 		s.Steps = append(s.Steps, step)
 		if rank(step.Status) > rank(s.Status) {
 			s.Status = step.Status
@@ -227,8 +236,38 @@ func aboutOther(r engine.Report, res engine.Result, k kind) bool {
 	})
 }
 
+// otherSpoils reports whether an app can't answer a question about everything it
+// uses, only because something that another source uses is broken. What the app
+// uses for this source has its own answer, and that one says it works.
+func otherSpoils(r engine.Report, res engine.Result, k kind) bool {
+	if res.Status != engine.Blocked || res.Peer != "" {
+		return false
+	}
+	other, works := false, false
+	for _, link := range r.Results {
+		if link.Container != res.Container || link.Peer == "" {
+			continue
+		}
+		mine := slices.ContainsFunc(r.Apps, func(a engine.App) bool { return a.Container == link.Peer && a.Source != "" && a.Source == k.source })
+		switch {
+		case link.BlockedBy != res.BlockedBy && link.ID != res.BlockedBy:
+			works = works || mine && link.Status == pack.OK
+		case !aboutOther(r, link, k):
+			return false // The same problem is in the way here.
+		default:
+			other = true
+		}
+	}
+	return other && works
+}
+
+// diskFull is for every step that a full disk stops, not only the one that reports it.
+const diskFull = "Disk full"
+
 func summary(s Step) string {
 	switch {
+	case s.Word == diskFull:
+		return diskFull
 	case s.Status == pack.Broken && s.stage == mount:
 		return "Broken at the mount"
 	case s.Status == pack.Broken:
@@ -257,6 +296,9 @@ func (s *Step) explain(r engine.Report, k kind, results []engine.Result) {
 	for _, res := range results {
 		by[res.Status] = append(by[res.Status], res)
 		played = played || res.Played && res.Status == pack.OK
+		if res.Status == engine.Blocked {
+			s.waits = append(s.waits, res.BlockedBy)
+		}
 	}
 	switch {
 	case len(by[pack.Broken]) > 0:
@@ -266,10 +308,16 @@ func (s *Step) explain(r engine.Report, k kind, results []engine.Result) {
 			if res.Stopped != nil {
 				s.Word = "Stopped"
 			}
+			if res.FullDisk != "" {
+				s.Word = diskFull
+			}
 		}
 	case len(by[engine.Blocked]) > 0:
 		s.Status, s.Word = engine.Blocked, "Waiting"
 		s.Details = []Detail{s.waiting(r, k, by[engine.Blocked][0])}
+		if causeOf(r, by[engine.Blocked][0]).FullDisk != "" {
+			s.Word = diskFull
+		}
 	case len(by[pack.Unknown]) > 0:
 		s.Status, s.Word = pack.Unknown, "Not checked"
 		for _, res := range by[pack.Unknown] {
@@ -351,8 +399,16 @@ func (s *Step) problem(r engine.Report, res engine.Result) Detail {
 	return d
 }
 
+// causeOf returns the problem that a blocked result waits for.
+func causeOf(r engine.Report, res engine.Result) engine.Result {
+	return r.Results[slices.IndexFunc(r.Results, func(c engine.Result) bool { return c.ID == res.BlockedBy })]
+}
+
 func (s *Step) waiting(r engine.Report, k kind, res engine.Result) Detail {
-	cause := r.Results[slices.IndexFunc(r.Results, func(c engine.Result) bool { return c.ID == res.BlockedBy })]
+	cause := causeOf(r, res)
+	if cause.FullDisk != "" {
+		return Detail{Title: res.App + " needs a disk that is full", Text: cause.Say}
+	}
 	if s.stage == play && cause.Container != res.Container {
 		return Detail{
 			Title: "Playback wasn't checked",

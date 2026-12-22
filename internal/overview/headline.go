@@ -65,6 +65,15 @@ func (o *Overview) worst(r engine.Report) []string {
 			}
 		}
 	}
+	if worst.FullDisk != "" {
+		// It is one app's problem in the report, but every app that saves there has it.
+		for _, s := range o.Sources {
+			waits := slices.ContainsFunc(s.Steps, func(step Step) bool { return step.stage == at && slices.Contains(step.waits, worst.ID) })
+			if waits && !slices.ContainsFunc(hit, func(h Source) bool { return h.Name == s.Name }) {
+				hit = append(hit, s)
+			}
+		}
+	}
 	cause := worst.Say
 	if !worst.Down || hit[0].kind.alone {
 		return []string{cause} // Croft doesn't know what this stops, so it doesn't say.

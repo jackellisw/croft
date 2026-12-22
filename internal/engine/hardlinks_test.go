@@ -95,6 +95,7 @@ func (f *folders) check(t *testing.T) engine.Result {
 		source = "torrents"
 	}
 	report, err := engine.Check(t.Context(), engine.Config{
+		Space: lotsOfRoom,
 		Packs: []pack.Pack{
 			parse(t, strings.ReplaceAll(keeperPack, "PORT", keeper.serveApp(t))),
 			parse(t, strings.NewReplacer("PORT", loaderPort, "SOURCE", source).Replace(loaderPack)),

@@ -118,6 +118,7 @@ func TestFaults(t *testing.T) {
 	s := healthy(t)
 	sonarr := s.sonarr(t)
 	torrents := []string{"rig-qbittorrent/through-vpn", "rig-qbittorrent/connected", "rig-qbittorrent/moving"}
+	small := smallDisk(s.dir)
 	film := s.dir + "/library/films/Test Film (2020)/Test Film (2020).mkv"
 	faults := []struct {
 		name             string
@@ -126,6 +127,8 @@ func TestFaults(t *testing.T) {
 		want map[string]string
 		// waiting names checks that must point at the first problem.
 		waiting []string
+		// sources is what the Home screen says about each source, for a fault that breaks only some.
+		sources map[string]string
 	}{
 		{
 			name: "3: Jellyfin starts before the mount",
@@ -329,6 +332,26 @@ func TestFaults(t *testing.T) {
 			repair: func(t *testing.T) { s.saveTo(t, "/library/torrents") },
 			want:   map[string]string{"rig-radarr/hardlinks@rig-qbittorrent": "Radarr copies what qBittorrent downloads, so each file takes up space twice."},
 		},
+		{
+			name: "13: the download disk is full",
+			sabotage: func(t *testing.T) {
+				if out, err := s.command("docker", "exec", "rig-sabnzbd", "dd", "if=/dev/zero", "of=/small/film", "bs=1M"); err == nil || !strings.Contains(out, "No space left") {
+					t.Fatalf("the disk didn't fill up: %v\n%s", err, out)
+				}
+			},
+			repair:  func(t *testing.T) { s.must(t, "docker", "exec", "rig-sabnzbd", "rm", "/small/film") },
+			want:    map[string]string{"rig-sabnzbd/room@" + small: "The disk at " + small + " is full."},
+			waiting: []string{"rig-sonarr/room@" + small},
+			sources: map[string]string{"Usenet, downloaded": "Disk full"},
+		},
+		{
+			name:     "14: torrents break, usenet doesn't",
+			sabotage: func(t *testing.T) { s.compose(t, "stop", "qbittorrent") },
+			repair:   func(t *testing.T) { s.fix(t, "rig-qbittorrent/running") },
+			want:     map[string]string{"rig-qbittorrent/running": "qBittorrent stopped."},
+			waiting:  []string{"rig-radarr/reaches-download-client@rig-qbittorrent", "rig-radarr/hardlinks@rig-qbittorrent"},
+			sources:  map[string]string{"Usenet, downloaded": "Working", "Torrents": "Broken at Fetch"},
+		},
 	}
 	for _, f := range faults {
 		ok := t.Run(f.name, func(t *testing.T) {
@@ -347,6 +370,14 @@ func TestFaults(t *testing.T) {
 				if _, known := f.want[results[id].BlockedBy]; results[id].Status != "blocked" || !known {
 					t.Errorf("%s is %s by %q, want it blocked by the problem", id, results[id].Status, results[id].BlockedBy)
 				}
+			}
+			for _, source := range r.Overview.Sources {
+				if want, ok := f.sources[source.Name]; ok && source.Summary != want {
+					t.Errorf("%s: %s, want %s", source.Name, source.Summary, want)
+				}
+			}
+			if len(f.sources) > len(r.Overview.Sources) {
+				t.Errorf("Croft shows only %d sources", len(r.Overview.Sources))
 			}
 			if code != 1 {
 				t.Errorf("exit code %d, want 1", code)

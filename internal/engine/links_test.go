@@ -99,6 +99,7 @@ func (p *pair) check(t *testing.T) map[string]engine.Result {
 	}
 	d := &stack{containers: append([]map[string]any{p.asker, p.fetcher}, p.extra...)}
 	report, err := engine.Check(t.Context(), engine.Config{
+		Space:      lotsOfRoom,
 		Packs:      []pack.Pack{parse(t, strings.ReplaceAll(asks, "HOW", how)), parse(t, fetcherPackAt(fetcherPort))},
 		Docker:     docker.New(d.serveDocker(t)),
 		Keys:       map[string]string{"asker": "right"},

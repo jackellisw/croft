@@ -100,6 +100,9 @@ func configure(keysFile string, readMedia bool) (engine.Config, error) {
 		Owner: func(ctx context.Context, path string) (mounts.Owner, mounts.State) {
 			return mounts.OwnerOf(ctx, path, probeTimeout)
 		},
+		Space: func(ctx context.Context, path string) (mounts.Space, mounts.State) {
+			return mounts.SpaceOf(ctx, path, probeTimeout)
+		},
 		Dial: func(ctx context.Context, address string) error {
 			connection, err := (&net.Dialer{Timeout: probeTimeout}).DialContext(ctx, "tcp", address)
 			if err != nil {

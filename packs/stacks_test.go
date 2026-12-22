@@ -148,6 +148,7 @@ func (w world) look(t *testing.T) map[string]engine.Result {
 	daemon.Start()
 	t.Cleanup(daemon.Close)
 	report, err := engine.Check(t.Context(), engine.Config{
+		Space: lotsOfRoom,
 		Packs: all, Docker: docker.New(socket), Keys: w.keys,
 		HostMounts: func() ([]mounts.Entry, error) { return nil, nil },
 		Addresses:  []net.IP{net.ParseIP(lan)},

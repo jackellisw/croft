@@ -40,6 +40,7 @@ const (
 	folderCommand = "probe-folder"
 	linkCommand   = "probe-link"
 	ownerCommand  = "probe-owner"
+	spaceCommand  = "probe-space"
 )
 
 // Probe opens the folder at path and lists at most one name.
@@ -84,6 +85,29 @@ func OwnerOf(ctx context.Context, path string, timeout time.Duration) (Owner, St
 	return o, Live
 }
 
+// A Space says how much room is left on a filesystem.
+type Space struct {
+	// Free is what an ordinary user can still write, and Total is the whole size, in bytes.
+	Free, Total uint64
+	// NoMoreFiles is true when no new file fits, however small. Most
+	// filesystems limit how many files they hold.
+	NoMoreFiles bool
+}
+
+// SpaceOf looks up the room on the filesystem that holds path. It doesn't open
+// any file. The Space means something only if the State is Live.
+func SpaceOf(ctx context.Context, path string, timeout time.Duration) (Space, State) {
+	state, answer := ask(ctx, spaceCommand, path, timeout)
+	var s Space
+	if state != Live {
+		return s, state
+	}
+	if _, err := fmt.Sscanf(answer, "%d %d %t", &s.Free, &s.Total, &s.NoMoreFiles); err != nil {
+		return Space{}, Failed
+	}
+	return s, Live
+}
+
 // separator can't be part of a path.
 const separator = "\x00"
 
@@ -105,6 +129,10 @@ var Commands = map[string]helper.Command{
 	ownerCommand: func(path string) string {
 		o, state := owner(path)
 		return fmt.Sprintf("%s%s%d %d %o %t %s", state, separator, o.UID, o.GID, o.Mode, o.Extra, o.Device)
+	},
+	spaceCommand: func(path string) string {
+		s, state := space(path)
+		return fmt.Sprintf("%s%s%d %d %t", state, separator, s.Free, s.Total, s.NoMoreFiles)
 	},
 	linkCommand: func(path string) string {
 		link, state := firstLink(path)
@@ -140,6 +168,16 @@ func owner(path string) (Owner, State) {
 	_, err = syscall.Getxattr(path, "system.posix_acl_access", nil)
 	extra := !errors.Is(err, syscall.ENODATA) && !errors.Is(err, syscall.ENOTSUP)
 	return Owner{UID: int(stat.Uid), GID: int(stat.Gid), Mode: info.Mode().Perm(), Extra: extra, Device: strconv.FormatUint(stat.Dev, 10)}, Live
+}
+
+func space(path string) (Space, State) {
+	var stat syscall.Statfs_t
+	if err := syscall.Statfs(path, &stat); err != nil {
+		return Space{}, stateOf(err)
+	}
+	size := uint64(stat.Bsize) //nolint:gosec // The kernel never gives a negative size.
+	// Some filesystems, such as Btrfs, have no limit and say 0 for both.
+	return Space{Free: stat.Bavail * size, Total: stat.Blocks * size, NoMoreFiles: stat.Files > 0 && stat.Ffree == 0}, Live
 }
 
 func look(path string) State {

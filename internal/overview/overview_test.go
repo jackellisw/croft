@@ -57,6 +57,12 @@ func block(r *engine.Report, id, by string) {
 	set(r, id, func(res *engine.Result) { res.Status, res.BlockedBy, res.Played = engine.Blocked, by, false })
 }
 
+// twoClients adds a client for torrents, and an app that has to say how all its clients are.
+func twoClients(r *engine.Report) {
+	r.Apps = append(r.Apps, engine.App{Container: "sharer", Name: "Sharer", Job: pack.DownloadClient, Source: pack.Torrents})
+	r.Results = append(r.Results, engine.Result{ID: "finder/clients", Container: "finder", App: "Finder", Status: engine.Blocked, BlockedBy: "sharer/running"})
+}
+
 func TestBuild(t *testing.T) {
 	const (
 		disk     = "Usenet, downloaded, Working: Find, Fetch, Play"
@@ -127,6 +133,50 @@ func TestBuild(t *testing.T) {
 			},
 			"Everything Croft checked is working.", "That includes reading part of a real film from each source.",
 			[]string{streamed, "Usenet, downloaded, Working, with 1 warning: Find, Fetch, Play"},
+		},
+		{
+			"two sources save on a disk that is full", func(r *engine.Report) {
+				r.Apps = append(r.Apps, engine.App{Container: "sharer", Name: "Sharer", Job: pack.DownloadClient, Source: pack.Torrents})
+				r.Results = append(r.Results, engine.Result{ID: "sharer/room@/srv", Container: "sharer", App: "Sharer", Status: engine.Blocked, BlockedBy: "loader/running"})
+				fail(r, "loader/running", "The disk at /srv is full.")
+				set(r, "loader/running", func(res *engine.Result) { res.FullDisk = "/srv" })
+			},
+			"New films won't arrive. The disk at /srv is full.", "Streamed films and downloaded films still play.",
+			[]string{streamed, "Usenet, downloaded, Disk full: Find, Fetch (Disk full), Play", "Torrents, Disk full: Find, Fetch (Disk full), Play"},
+		},
+		{
+			"only one of two sources saves on a disk that is full", func(r *engine.Report) {
+				r.Apps = append(r.Apps, engine.App{Container: "sharer", Name: "Sharer", Job: pack.DownloadClient, Source: pack.Torrents})
+				r.Results = append(r.Results, engine.Result{ID: "sharer/room@/srv", Container: "sharer", App: "Sharer", Status: pack.Broken, Down: true, Say: "The disk at /srv is full.", FullDisk: "/srv"})
+			},
+			"New films from torrents won't arrive. The disk at /srv is full.", "Streamed films and downloaded films still play.",
+			[]string{streamed, disk, "Torrents, Disk full: Find, Fetch (Disk full), Play"},
+		},
+		{
+			"an app that both sources use can't say how its clients are", func(r *engine.Report) {
+				twoClients(r)
+				r.Results = append(r.Results,
+					engine.Result{ID: "sharer/running", Container: "sharer", App: "Sharer", Status: pack.Broken, Down: true, Say: "Sharer stopped."},
+					engine.Result{ID: "finder/reaches@sharer", Container: "finder", App: "Finder", Peer: "sharer", Status: engine.Blocked, BlockedBy: "sharer/running"},
+					engine.Result{ID: "finder/reaches@loader", Container: "finder", App: "Finder", Peer: "loader", Status: pack.OK},
+				)
+			},
+			"New films from torrents won't arrive. Sharer stopped.", "Streamed films and downloaded films still play.",
+			// Croft has no answer about Finder and the client for streamed films.
+			[]string{"Usenet, streamed, Not fully checked: Find (Waiting), Fetch, Mount, Play", disk, "Torrents, Broken at Fetch: Find (Waiting), Fetch (Broken), Play"},
+		},
+		{
+			"both sources have the same problem", func(r *engine.Report) {
+				twoClients(r)
+				fail(r, "loader/running", "Loader stopped.")
+				r.Results = append(r.Results,
+					engine.Result{ID: "finder/reaches@sharer", Container: "finder", App: "Finder", Peer: "sharer", Status: engine.Blocked, BlockedBy: "loader/running"},
+					engine.Result{ID: "finder/reaches@loader", Container: "finder", App: "Finder", Peer: "loader", Status: engine.Blocked, BlockedBy: "loader/running"},
+				)
+				set(r, "finder/clients", func(res *engine.Result) { res.BlockedBy = "loader/running" })
+			},
+			"New films won't arrive. Loader stopped.", "Streamed films and downloaded films still play.",
+			[]string{"Usenet, streamed, Not fully checked: Find (Waiting), Fetch, Mount, Play", "Usenet, downloaded, Broken at Fetch: Find (Waiting), Fetch (Broken), Play", "Torrents, Not fully checked: Find (Waiting), Fetch, Play"},
 		},
 		{
 			"two problems", func(r *engine.Report) {

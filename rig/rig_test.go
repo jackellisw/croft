@@ -87,6 +87,10 @@ func healthy(t *testing.T) *stack {
 		t.Fatal(err)
 	}
 	s.setUpVPN(t)
+	// A disk that a test can fill without harm.
+	s.must(t, "mkdir", smallDisk(dir))
+	s.must(t, "sudo", "-n", "mount", "-t", "tmpfs", "-o", "size=64m,mode=0777", "tmpfs", smallDisk(dir))
+	t.Cleanup(func() { s.must(t, "sudo", "-n", "umount", smallDisk(dir)) })
 	s.must(t, "go", "build", "-o", s.croft, "../cmd/croft")
 
 	t.Cleanup(func() { s.stop(t) })
@@ -114,6 +118,8 @@ func healthy(t *testing.T) *stack {
 	}
 	return s
 }
+
+func smallDisk(dir string) string { return filepath.Join(dir, "small") }
 
 // rigCroftPassword approves changes in the rig. It isn't a real secret.
 const rigCroftPassword = "rig-only-yes"
@@ -209,6 +215,10 @@ type report struct {
 	Overview   struct {
 		Headline []string `json:"headline"`
 		Note     string   `json:"note"`
+		Sources  []struct {
+			Name    string `json:"name"`
+			Summary string `json:"summary"`
+		} `json:"sources"`
 	} `json:"overview"`
 }
 
