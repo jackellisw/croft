@@ -1,4 +1,4 @@
-// Package api serves Croft's web page and the one call the page makes.
+// Package api serves Croft's web page and the calls that the page makes.
 package api
 
 import (
@@ -18,11 +18,11 @@ import (
 // A Check looks at the stack. It reads from a mount only if readMedia is true.
 type Check func(ctx context.Context, readMedia bool) (overview.Overview, error)
 
-// Handler serves page and answers POST /api/check.
+// Handler serves page and answers its calls. Without a desk, it can only look.
 //
 // It is for this machine only. Any website open in the user's browser can also
 // reach this machine, so Handler refuses requests that come from one.
-func Handler(check Check, page fs.FS) http.Handler {
+func Handler(check Check, desk Desk, page fs.FS) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET /", http.FileServerFS(page))
 	var one sync.Mutex // Two checks at once would only slow each other down.
@@ -30,8 +30,7 @@ func Handler(check Check, page fs.FS) http.Handler {
 		var ask struct {
 			ReadMedia bool `json:"read_media"`
 		}
-		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&ask); err != nil {
-			reply(w, http.StatusBadRequest, map[string]string{"error": "Croft didn't understand the request."})
+		if !read(w, r, &ask) {
 			return
 		}
 		one.Lock()
@@ -51,6 +50,9 @@ func Handler(check Check, page fs.FS) http.Handler {
 		}
 		reply(w, http.StatusOK, found)
 	})
+	if desk != nil {
+		work(mux, desk)
+	}
 	return onlyThisMachine(http.NewCrossOriginProtection().Handler(mux))
 }
 

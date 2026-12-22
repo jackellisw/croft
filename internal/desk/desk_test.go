@@ -1,0 +1,285 @@
+package desk_test
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackellisw/croft/internal/api"
+	"github.com/jackellisw/croft/internal/approval"
+	"github.com/jackellisw/croft/internal/approval/approvaltest"
+	"github.com/jackellisw/croft/internal/change"
+	"github.com/jackellisw/croft/internal/desk"
+	"github.com/jackellisw/croft/internal/engine"
+	"github.com/jackellisw/croft/internal/history"
+	"github.com/jackellisw/croft/internal/pack"
+)
+
+const password = "a good one"
+
+// room is a desk whose clock and work the test controls.
+type room struct {
+	*desk.Desk
+	now time.Time
+	// goes is what Croft does when a plan is approved.
+	goes func(ctx context.Context, reach func(change.Point)) (change.Outcome, error)
+	ran  []string
+}
+
+func plan(steps ...engine.Step) change.Plan {
+	p, _ := change.For(engine.Result{ID: "films/running", Say: "Films stopped.", Status: pack.Broken, Fix: &engine.Fix{Say: "Start it.", Steps: steps}})
+	return p
+}
+
+var (
+	unmount = engine.Step{Do: engine.Unmount, Container: "films", Path: "/mnt/films"}
+	start   = engine.Step{Do: engine.Start, Container: "films"}
+)
+
+func newRoom(t *testing.T) *room {
+	t.Helper()
+	r := &room{now: time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)}
+	file := filepath.Join(t.TempDir(), "password.json")
+	approvaltest.Save(t, file, password)
+	r.goes = func(context.Context, func(change.Point)) (change.Outcome, error) {
+		return change.Outcome{Result: history.Worked, Say: "Fixed."}, nil
+	}
+	r.Desk = &desk.Desk{
+		Password: file, Life: t.Context(), Now: func() time.Time { return r.now },
+		Make: func(_ context.Context, ask api.Ask) (desk.Work, error) {
+			if ask.Of == "gone" {
+				return desk.Work{}, nil
+			}
+			if ask.Of == "fixed" {
+				return desk.Work{}, engine.Refusal("films is fixed to one exact image")
+			}
+			p := plan(unmount, start)
+			return desk.Work{Plan: p, Title: p.Say, Why: p.Title, Again: func(context.Context) (change.Plan, error) { return p, nil }}, nil
+		},
+		Apply: func(ctx context.Context, id string, _ func(context.Context) (change.Plan, error), yes *approval.Approval, reach func(change.Point)) (change.Outcome, error) {
+			if err := yes.Use(id); err != nil {
+				return change.Outcome{}, err
+			}
+			r.ran = append(r.ran, id)
+			return r.goes(ctx, reach)
+		},
+	}
+	return r
+}
+
+func (r *room) ask(t *testing.T) api.Plan {
+	t.Helper()
+	p, err := r.Plan(t.Context(), api.Ask{Kind: api.KindFix, Of: "films/running"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestPlanSaysWhatCannotBeUndone(t *testing.T) {
+	p := newRoom(t).ask(t)
+	var got []string
+	for _, s := range p.Steps {
+		got = append(got, s.Effect)
+	}
+	if want := []string{"Can't be undone", "", "Changes nothing"}; !slices.Equal(got, want) {
+		t.Errorf("the steps warn %q, want %q", got, want)
+	}
+	if !strings.HasPrefix(p.Steps[0].Command, "docker run") || p.Title != "Start it." || p.Why != "Films stopped." {
+		t.Errorf("got %+v", p)
+	}
+}
+
+func TestApprove(t *testing.T) {
+	r := newRoom(t)
+	p := r.ask(t)
+	if r.Job() != nil {
+		t.Error("there is a job before anyone approved one")
+	}
+	if err := r.Approve(p.ID, "a guess"); !errors.Is(err, api.ErrWrongPassword) || r.Job() != nil || len(r.ran) > 0 {
+		t.Fatalf("a wrong password: %v, job %+v, ran %q", err, r.Job(), r.ran)
+	}
+	if err := r.Approve(p.ID, password); err != nil {
+		t.Fatal(err)
+	}
+	r.Wait()
+	if job := r.Job(); job.Running || !job.Worked || job.Say != "Fixed." {
+		t.Errorf("got %+v", job)
+	}
+	// One approval, one run.
+	var no api.Refusal
+	if err := r.Approve(p.ID, password); !errors.As(err, &no) || len(r.ran) != 1 {
+		t.Errorf("the same plan again: %v, ran %d times", err, len(r.ran))
+	}
+}
+
+// "croft undo" takes back the last change that it can. After a change that has
+// no way back, that would be an older one, which nobody asked about.
+func TestOnlyAChangeWithAWayBackCanBePutBack(t *testing.T) {
+	setting := plan(start)
+	setting.Back = []engine.Return{{Step: start, From: 1}}
+	for name, tt := range map[string]struct {
+		kind   string
+		plan   change.Plan
+		result history.Result
+		want   bool
+	}{
+		"no way back":     {api.KindFix, plan(unmount, start), history.Worked, false},
+		"a way back":      {api.KindFix, change.Build(setting), history.Worked, true},
+		"it didn't work":  {api.KindFix, change.Build(setting), history.Undone, false},
+		"an undo already": {api.KindUndo, change.Build(setting), history.Worked, false},
+	} {
+		r := newRoom(t)
+		r.Make = func(context.Context, api.Ask) (desk.Work, error) { return desk.Work{Plan: tt.plan}, nil }
+		r.goes = func(context.Context, func(change.Point)) (change.Outcome, error) {
+			return change.Outcome{Result: tt.result}, nil
+		}
+		p, err := r.Plan(t.Context(), api.Ask{Kind: tt.kind})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := r.Approve(p.ID, password); err != nil {
+			t.Fatal(err)
+		}
+		r.Wait()
+		if got := r.Job().CanUndo; got != tt.want {
+			t.Errorf("%s: the page offers to put it back: %v, want %v", name, got, tt.want)
+		}
+	}
+}
+
+func TestApproveRefuses(t *testing.T) {
+	tests := map[string]struct {
+		spoil func(r *room, id string)
+		want  string
+	}{
+		"a plan nobody made": {func(r *room, id string) {}, "too old"},
+		"an old plan":        {func(r *room, _ string) { r.now = r.now.Add(11 * time.Minute) }, "too old"},
+		"no password yet":    {func(r *room, _ string) { r.Password += ".none" }, "no Croft password yet"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			r := newRoom(t)
+			id := r.ask(t).ID
+			tt.spoil(r, id)
+			if strings.Contains(name, "nobody") {
+				id = "0123456789ab"
+			}
+			var no api.Refusal
+			if err := r.Approve(id, password); !errors.As(err, &no) || !strings.Contains(string(no), tt.want) || len(r.ran) > 0 {
+				t.Errorf("got %v and ran %q, want %q", err, r.ran, tt.want)
+			}
+		})
+	}
+}
+
+// Guessing must be slow, even for a program on this machine.
+func TestGuessing(t *testing.T) {
+	r := newRoom(t)
+	id := r.ask(t).ID
+	for range 5 {
+		if err := r.Approve(id, "a guess"); !errors.Is(err, api.ErrWrongPassword) {
+			t.Fatal(err)
+		}
+	}
+	var no api.Refusal
+	if err := r.Approve(id, password); !errors.As(err, &no) {
+		t.Errorf("after five guesses, the right one gives %v", err)
+	}
+	r.now = r.now.Add(31 * time.Second)
+	if err := r.Approve(id, password); err != nil {
+		t.Errorf("after a wait: %v", err)
+	}
+	r.Wait()
+}
+
+func TestOnePlanAtATime(t *testing.T) {
+	r := newRoom(t)
+	let := make(chan struct{})
+	r.goes = func(context.Context, func(change.Point)) (change.Outcome, error) {
+		<-let
+		return change.Outcome{Result: history.Worked}, nil
+	}
+	if err := r.Approve(r.ask(t).ID, password); err != nil {
+		t.Fatal(err)
+	}
+	var no api.Refusal
+	if err := r.Approve(r.ask(t).ID, password); !errors.As(err, &no) || !strings.Contains(string(no), "busy") {
+		t.Errorf("a second plan: %v", err)
+	}
+	close(let)
+	r.Wait()
+}
+
+// states writes the steps down as a person sees them.
+func states(job *api.Job) []string {
+	var list []string
+	for _, s := range job.Steps {
+		list = append(list, string(s.State)+": "+s.Say)
+	}
+	return list
+}
+
+func TestSteps(t *testing.T) {
+	const first, second, last = "Clear the mount at /mnt/films. This uses a throwaway container that can see /mnt and may change its mounts", "Start container films", "Check that everything works"
+	doing := func(i int) change.Point { return change.Point{Stage: change.Doing, Step: i} }
+	checking := change.Point{Stage: change.Checking}
+	back := func(say string) change.Point { return change.Point{Stage: change.GoingBack, Say: say} }
+	tests := map[string]struct {
+		points []change.Point
+		result history.Result
+		err    error
+		want   []string
+	}{
+		"all goes well":  {[]change.Point{doing(0), doing(1), checking}, history.Worked, nil, []string{"done: " + first, "done: " + second, "done: " + last}},
+		"it didn't help": {[]change.Point{doing(0), doing(1), checking}, history.NotFixed, nil, []string{"done: " + first, "done: " + second, "failed: " + last}},
+		"a step fails":   {[]change.Point{doing(0)}, history.Failed, nil, []string{"failed: " + first, "todo: " + second, "todo: " + last}},
+		"a step fails and Croft goes back": {[]change.Point{doing(0), doing(1), back("Stop it."), back("Put it back."), checking}, history.Undone, nil,
+			[]string{"done: " + first, "failed: " + second, "put back: Stop it", "put back: Put it back", "done: Check again"}},
+		"the check fails and Croft goes back": {[]change.Point{doing(0), doing(1), checking, back("Stop it."), checking}, history.Undone, nil,
+			[]string{"done: " + first, "done: " + second, "failed: " + last, "put back: Stop it", "done: Check again"}},
+		"nothing happened": {nil, "", change.ErrChanged, []string{"todo: " + first, "todo: " + second, "todo: " + last}},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			r := newRoom(t)
+			r.goes = func(_ context.Context, reach func(change.Point)) (change.Outcome, error) {
+				for _, p := range tt.points {
+					reach(p)
+				}
+				return change.Outcome{Result: tt.result, Worse: []engine.Result{{Say: "Shows stopped."}}}, tt.err
+			}
+			if err := r.Approve(r.ask(t).ID, password); err != nil {
+				t.Fatal(err)
+			}
+			r.Wait()
+			job := r.Job()
+			if got := states(job); !slices.Equal(got, tt.want) {
+				t.Errorf("got %q\nwant %q", got, tt.want)
+			}
+			if job.Worked != (tt.result == history.Worked) {
+				t.Errorf("worked is %t", job.Worked)
+			}
+			if tt.err != nil && !strings.HasPrefix(job.Say, "Croft didn't change anything.") {
+				t.Errorf("Croft says %q", job.Say)
+			}
+			if tt.err == nil && !slices.Contains(job.More, "This worked before and doesn't now. Shows stopped.") {
+				t.Errorf("Croft leaves out what broke: %q", job.More)
+			}
+		})
+	}
+}
+
+func TestNothingToDo(t *testing.T) {
+	r := newRoom(t)
+	for _, of := range []string{"gone", "fixed"} {
+		var no api.Refusal
+		if _, err := r.Plan(t.Context(), api.Ask{Of: of}); !errors.As(err, &no) {
+			t.Errorf("%s: got %v, want a reason to show", of, err)
+		}
+	}
+}

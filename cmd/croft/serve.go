@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"os/signal"
 	"strconv"
-	"syscall"
 	"time"
 
 	"github.com/jackellisw/croft/internal/api"
@@ -45,8 +44,13 @@ func serve(ctx context.Context, args []string, out, errOut io.Writer) int {
 		_, _ = fmt.Fprintf(errOut, "Croft can't use port %d: %v\nChoose another with --port.\n", *port, err)
 		return 2
 	}
-	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
+	ctx, stop := signal.NotifyContext(ctx, stops...)
 	defer stop()
+	work, err := newDesk(ctx, *keysFile)
+	if err != nil {
+		_, _ = fmt.Fprintln(errOut, "Croft can't start:", err)
+		return 2
+	}
 	server := &http.Server{
 		Handler: api.Handler(func(ctx context.Context, readMedia bool) (overview.Overview, error) {
 			report, err := look(ctx, *keysFile, readMedia)
@@ -54,7 +58,7 @@ func serve(ctx context.Context, args []string, out, errOut io.Writer) int {
 				return overview.Overview{}, err
 			}
 			return overview.Build(report, time.Now()), nil
-		}, page),
+		}, work, page),
 		ReadHeaderTimeout: 5 * time.Second,
 		// Stopping Croft also stops a check that is under way.
 		BaseContext: func(net.Listener) context.Context { return ctx },
@@ -70,6 +74,8 @@ func serve(ctx context.Context, args []string, out, errOut io.Writer) int {
 		defer cancel()
 		err = server.Shutdown(grace)
 	}
+	stop()
+	work.Wait() // A plan that is running finishes its step and puts things back.
 	if err != nil && !errors.Is(err, http.ErrServerClosed) {
 		_, _ = fmt.Fprintln(errOut, "Croft stopped:", err)
 		return 1

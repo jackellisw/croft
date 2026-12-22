@@ -37,10 +37,37 @@ type Changer struct {
 	Files string
 	// Tell hears about each step as it starts.
 	Tell func(string)
+	// Reach hears how far a plan is, for a page that draws it. It can be nil.
+	Reach func(Point)
 	// Settle is how long the apps get to start working again. Pause is the
 	// time between looks. Down is how long an app may stay down before Croft
 	// stops waiting for it.
 	Settle, Pause, Down time.Duration
+}
+
+// A Stage is a part of carrying out a plan.
+type Stage string
+
+// The stages come in this order, and going back ends with another check.
+const (
+	Doing     Stage = "doing"
+	Checking  Stage = "checking"
+	GoingBack Stage = "going back"
+)
+
+// A Point is how far a plan is. Say describes a step that puts something back,
+// because that isn't one of the plan's own steps.
+type Point struct {
+	Stage Stage
+	// Step counts from 0.
+	Step int
+	Say  string
+}
+
+func (c Changer) reach(p Point) {
+	if c.Reach != nil {
+		c.Reach(p)
+	}
 }
 
 // An Outcome is what a plan did.
@@ -154,6 +181,7 @@ func (c Changer) run(ctx, whole context.Context, entry int64, plan Plan) progres
 			return progress{i, i, fmt.Sprintf("You stopped Croft after %d of %d steps.", i, all)}
 		}
 		c.Tell(step.Say())
+		c.reach(Point{Stage: Doing, Step: i})
 		if err := c.do(whole, step); err != nil {
 			wrong := fmt.Sprintf("Step %d of %d didn't work. %v.", i+1, all, err)
 			if _, nothing := errors.AsType[unchanged](err); nothing {
@@ -174,6 +202,7 @@ func (c Changer) goBack(ctx context.Context, plan Plan, started int, before engi
 	back := applies(plan.Back, started)
 	for i, step := range back {
 		c.Tell(step.Say())
+		c.reach(Point{Stage: GoingBack, Step: i, Say: step.Say()})
 		if err := c.do(ctx, step); err != nil && !errors.Is(err, engine.ErrAlready) {
 			return Outcome{Result: history.Failed, Say: fmt.Sprintf("%s Croft couldn't put everything back: %v. These commands are left to do:\n%s", why, err, commands(back[i:]))}
 		}
@@ -261,6 +290,7 @@ func (c Changer) do(ctx context.Context, step engine.Step) error {
 // still lists what the last look found.
 func (c Changer) settle(ctx context.Context, plan Plan, before engine.Report) (Outcome, error) {
 	c.Tell("Check that everything works.")
+	c.reach(Point{Stage: Checking})
 	deadline := time.Now().Add(c.Settle)
 	var down, since time.Time
 	var last Outcome

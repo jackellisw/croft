@@ -71,6 +71,21 @@ func TestUpdate(t *testing.T) {
 	if len(tags) != 0 {
 		t.Errorf("Radarr still has what it learned after the update: %v", tags)
 	}
+
+	// The same, there and back, on the page.
+	p := s.opens(t)
+	if code, text := p.ask(t, "POST", "/api/updates", p.address, `{}`); code != 200 || !strings.Contains(text, `{"container":"rig-radarr","app":"Radarr","newer":true,"why":""}`) {
+		t.Errorf("the page's updates: %d %s", code, text)
+	}
+	p.does(t, "update", "rig-radarr")
+	if got := s.image(t); got != updated {
+		t.Errorf("Radarr runs %s after the page's update, want %s", got, updated)
+	}
+	p.does(t, "undo", "")
+	if got := s.image(t); got != old {
+		t.Errorf("Radarr runs %s after the page's undo, want %s", got, old)
+	}
+	s.works(t, "after the page's undo")
 }
 
 // release puts a new version of Radarr behind the tag, and leaves the old one on this machine.

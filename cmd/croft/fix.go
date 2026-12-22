@@ -80,31 +80,7 @@ func carryOut(ctx context.Context, plan change.Plan, again func(context.Context)
 		if err != nil {
 			return change.Outcome{}, err
 		}
-		log, err := openHistory(ctx)
-		if err != nil {
-			return change.Outcome{}, err
-		}
-		defer func() { _ = log.Close() }()
-		dir, err := stateDir()
-		if err != nil {
-			return change.Outcome{}, err
-		}
-		socket, err := docker.SocketFromEnv()
-		if err != nil {
-			return change.Outcome{}, err
-		}
-		return change.Changer{
-			Look: func(ctx context.Context, reads bool) (engine.Report, error) { return look(ctx, keysFile, reads) },
-			Open: func(ctx context.Context, container string) (engine.Door, error) {
-				cfg, err := configure(keysFile, false)
-				if err != nil {
-					return engine.Door{}, err
-				}
-				return engine.Open(ctx, cfg, container)
-			},
-			Docker: change.CLI(socket), Log: log, Files: filepath.Join(dir, "files"), Settle: 3 * time.Minute, Pause: 2 * time.Second, Down: 30 * time.Second,
-			Tell: func(step string) { _, _ = fmt.Fprintln(out, step) },
-		}.Apply(ctx, plan.ID, again, yes)
+		return apply(ctx, keysFile, plan.ID, again, yes, func(step string) { _, _ = fmt.Fprintln(out, step) }, nil)
 	}()
 	if err != nil {
 		_, _ = fmt.Fprintf(errOut, "Croft didn't change anything: %v.\n", err)
@@ -115,6 +91,35 @@ func carryOut(ctx context.Context, plan change.Plan, again func(context.Context)
 		return 1
 	}
 	return 0
+}
+
+// apply carries out an approved plan on this machine.
+func apply(ctx context.Context, keysFile, id string, again func(context.Context) (change.Plan, error), yes *approval.Approval, tell func(string), reach func(change.Point)) (change.Outcome, error) {
+	log, err := openHistory(ctx)
+	if err != nil {
+		return change.Outcome{}, err
+	}
+	defer func() { _ = log.Close() }()
+	dir, err := stateDir()
+	if err != nil {
+		return change.Outcome{}, err
+	}
+	socket, err := docker.SocketFromEnv()
+	if err != nil {
+		return change.Outcome{}, err
+	}
+	return change.Changer{
+		Look: func(ctx context.Context, reads bool) (engine.Report, error) { return look(ctx, keysFile, reads) },
+		Open: func(ctx context.Context, container string) (engine.Door, error) {
+			cfg, err := configure(keysFile, false)
+			if err != nil {
+				return engine.Door{}, err
+			}
+			return engine.Open(ctx, cfg, container)
+		},
+		Docker: change.CLI(socket), Log: log, Files: filepath.Join(dir, "files"), Settle: 3 * time.Minute, Pause: 2 * time.Second, Down: 30 * time.Second,
+		Tell: tell, Reach: reach,
+	}.Apply(ctx, id, again, yes)
 }
 
 // choose picks the plan for one problem. If it can't, it says why.

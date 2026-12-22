@@ -3,11 +3,12 @@
 package rig
 
 // People look at a stack with croft check, on the page, or through an AI agent.
-// These two test the page and the agent.
+// These test the page and the agent.
 
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -22,9 +23,14 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// serves runs croft serve, asks it the way the page does, and looks at how much
-// memory it holds on to afterwards.
-func (s *stack) serves(t *testing.T) {
+// A page is a running croft serve.
+type page struct {
+	address string
+	pid     int
+}
+
+// opens runs croft serve until the test ends.
+func (s *stack) opens(t *testing.T) page {
 	t.Helper()
 	index, err := filepath.Abs("../web/dist/index.html")
 	if err != nil {
@@ -48,46 +54,103 @@ func (s *stack) serves(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = cmd.Process.Signal(os.Interrupt); _ = cmd.Wait() }()
+	t.Cleanup(func() { _ = cmd.Process.Signal(os.Interrupt); _ = cmd.Wait() })
 	line, err := bufio.NewReader(out).ReadString('\n')
 	address := regexp.MustCompile(`http://localhost:\d+`).FindString(line)
 	if err != nil || address == "" {
 		t.Fatalf("croft serve says %q, %v", line, err)
 	}
+	return page{address, cmd.Process.Pid}
+}
 
-	ask := func(method, path, origin, body string) (int, string) {
-		t.Helper()
-		req, err := http.NewRequestWithContext(t.Context(), method, address+path, strings.NewReader(body))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if origin != "" {
-			req.Header.Set("Origin", origin)
-		}
-		res, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer func() { _ = res.Body.Close() }()
-		text, err := io.ReadAll(res.Body)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return res.StatusCode, string(text)
+func (p page) ask(t *testing.T, method, path, origin, body string) (int, string) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), method, p.address+path, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
 	}
-	if code, text := ask("GET", "/", "", ""); code != 200 || text != "the page" {
+	if origin != "" {
+		req.Header.Set("Origin", origin)
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	text, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res.StatusCode, string(text)
+}
+
+// plan asks for a plan and returns its ID.
+func (p page) plan(t *testing.T, kind, of string) string {
+	t.Helper()
+	ask, err := json.Marshal(object{"kind": kind, "of": of, "reads": true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var plan struct{ ID string }
+	code, text := p.ask(t, "POST", "/api/plan", p.address, string(ask))
+	if err := json.Unmarshal([]byte(text), &plan); err != nil || code != 200 || plan.ID == "" {
+		t.Fatalf("the page asked for a plan to %s %s: %d %s", kind, of, code, text)
+	}
+	if strings.Contains(text, rigKey) {
+		t.Errorf("the plan to %s %s holds a key: %s", kind, of, text)
+	}
+	return plan.ID
+}
+
+func (p page) approve(t *testing.T, plan, password, origin string) (int, string) {
+	t.Helper()
+	yes, err := json.Marshal(object{"plan": plan, "password": password})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p.ask(t, "POST", "/api/approve", origin, string(yes))
+}
+
+// does makes a plan, approves it, and waits until it has worked.
+func (p page) does(t *testing.T, kind, of string) {
+	t.Helper()
+	if code, text := p.approve(t, p.plan(t, kind, of), rigCroftPassword, p.address); code != 200 {
+		t.Fatalf("the page approved a plan to %s %s: %d %s", kind, of, code, text)
+	}
+	eventually(t, "the plan to end", func() error {
+		var job struct{ Running, Worked bool }
+		_, text := p.ask(t, "GET", "/api/job", "", "")
+		if err := json.Unmarshal([]byte(text), &job); err != nil {
+			t.Fatalf("%v in %s", err, text)
+		}
+		if job.Running {
+			return errors.New(text)
+		}
+		if t.Logf("the page's plan to %s %s: %s", kind, of, text); !job.Worked {
+			t.Fatal("it didn't work")
+		}
+		return nil
+	})
+}
+
+// serves asks croft serve for checks the way the page does, and looks at how
+// much memory it holds on to afterwards.
+func (s *stack) serves(t *testing.T) {
+	t.Helper()
+	p := s.opens(t)
+	if code, text := p.ask(t, "GET", "/", "", ""); code != 200 || text != "the page" {
 		t.Errorf("the page: %d %q", code, text)
 	}
-	if code, text := ask("POST", "/api/check", "https://example.test", `{}`); code != 403 {
+	if code, text := p.ask(t, "POST", "/api/check", "https://example.test", `{}`); code != 403 {
 		t.Errorf("another website asked for a check, and got %d %q", code, text)
 	}
 	for range 20 {
-		if code, text := ask("POST", "/api/check", address, `{}`); code != 200 || !strings.Contains(text, `"headline"`) || strings.Contains(text, rigKey) {
+		if code, text := p.ask(t, "POST", "/api/check", p.address, `{}`); code != 200 || !strings.Contains(text, `"headline"`) || strings.Contains(text, rigKey) {
 			t.Fatalf("a check from the page: %d %s", code, text)
 		}
 	}
 
-	status, err := os.ReadFile(fmt.Sprintf("/proc/%d/status", cmd.Process.Pid))
+	status, err := os.ReadFile(fmt.Sprintf("/proc/%d/status", p.pid))
 	if err != nil {
 		t.Fatal(err)
 	}

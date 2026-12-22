@@ -39,7 +39,7 @@ func TestHandler(t *testing.T) {
 			handler := api.Handler(func(_ context.Context, readMedia bool) (overview.Overview, error) {
 				checks += map[bool]string{false: "free", true: "media"}[readMedia]
 				return overview.Overview{Headline: []string{"All good."}}, nil
-			}, page)
+			}, nil, page)
 			r := httptest.NewRequestWithContext(t.Context(), tt.method, tt.path, strings.NewReader(tt.body))
 			r.Host = "localhost:4747"
 			for name, value := range tt.header {
@@ -67,7 +67,7 @@ func TestHandler(t *testing.T) {
 func TestHandlerReportsAFailedCheck(t *testing.T) {
 	handler := api.Handler(func(context.Context, bool) (overview.Overview, error) {
 		return overview.Overview{}, errors.New("can't reach Docker")
-	}, fstest.MapFS{})
+	}, nil, fstest.MapFS{})
 	r := httptest.NewRequestWithContext(t.Context(), "POST", "/api/check", strings.NewReader(`{}`))
 	r.Host = "127.0.0.1:4747"
 	w := httptest.NewRecorder()

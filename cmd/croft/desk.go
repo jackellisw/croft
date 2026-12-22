@@ -1,0 +1,88 @@
+package main
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/jackellisw/croft/internal/api"
+	"github.com/jackellisw/croft/internal/approval"
+	"github.com/jackellisw/croft/internal/change"
+	"github.com/jackellisw/croft/internal/desk"
+	"github.com/jackellisw/croft/internal/engine"
+	"github.com/jackellisw/croft/internal/pack"
+)
+
+// newDesk lets a person approve on the page what they can approve in a terminal.
+func newDesk(ctx context.Context, keysFile string) (*desk.Desk, error) {
+	password, err := passwordFile()
+	if err != nil {
+		return nil, err
+	}
+	return &desk.Desk{
+		Make: func(ctx context.Context, ask api.Ask) (desk.Work, error) { return makeWork(ctx, keysFile, ask) },
+		List: func(ctx context.Context) ([]api.Update, error) {
+			cfg, err := configure(keysFile, false)
+			if err != nil {
+				return nil, err
+			}
+			return findUpdates(ctx, cfg)
+		},
+		Apply: func(ctx context.Context, id string, again func(context.Context) (change.Plan, error), yes *approval.Approval, reach func(change.Point)) (change.Outcome, error) {
+			return apply(ctx, keysFile, id, again, yes, func(string) {}, reach)
+		},
+		Password: password, Life: ctx, Now: time.Now,
+	}, nil
+}
+
+// makeWork makes the plan that a person asks for on the page.
+func makeWork(ctx context.Context, keysFile string, ask api.Ask) (desk.Work, error) {
+	var work desk.Work
+	switch ask.Kind {
+	case api.KindFix:
+		work.Again = func(ctx context.Context) (change.Plan, error) {
+			report, err := look(ctx, keysFile, false)
+			if err != nil {
+				return change.Plan{}, err
+			}
+			work.CanRead = slices.ContainsFunc(report.Apps, func(a engine.App) bool { return a.Job == pack.MediaServer })
+			plan, _, ok := choose(report, ask.Of)
+			if ok && ask.Reads {
+				plan = plan.Reading()
+			}
+			return plan, nil
+		}
+	case api.KindUpdate:
+		work.CanRead = true
+		work.Again = func(ctx context.Context) (change.Plan, error) {
+			cfg, err := configure(keysFile, false)
+			if err != nil {
+				return change.Plan{}, err
+			}
+			u, err := planUpdate(ctx, cfg, ask.Of)
+			if err != nil {
+				return change.Plan{}, err
+			}
+			return change.Update(u, ask.Reads), nil
+		}
+	case api.KindUndo:
+		again, err := planUndo(ctx, keysFile)
+		if err != nil {
+			return desk.Work{}, err
+		}
+		work.Again = again
+	default:
+		return desk.Work{}, api.Refusal("Croft doesn't know how to do that.")
+	}
+	plan, err := work.Again(ctx)
+	if err != nil {
+		return desk.Work{}, err
+	}
+	work.Plan, work.Title, work.Why = plan, plan.Title, plan.Say
+	if ask.Kind == api.KindFix {
+		// For a fix, the title is what is wrong, and Say what to do about it.
+		work.Title, work.Why = strings.TrimSpace(plan.Say), plan.Title
+	}
+	return work, nil
+}

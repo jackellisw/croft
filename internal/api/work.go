@@ -1,0 +1,165 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log"
+	"net/http"
+	"time"
+)
+
+// A Desk makes plans, and carries out the one that a person approves. This
+// package can't change anything itself. See docs/decisions/0019-the-page-can-approve.md.
+type Desk interface {
+	// Plan says what Croft would do. It changes nothing.
+	Plan(ctx context.Context, ask Ask) (Plan, error)
+	// Updates lists the apps, and which of them have a newer image.
+	Updates(ctx context.Context) ([]Update, error)
+	// Approve checks the password and starts the plan with this ID.
+	Approve(plan, password string) error
+	// Job is the plan that is running, or the last one that ran. It is nil if
+	// there was none since Croft started.
+	Job() *Job
+}
+
+// The kinds of plan that a person can ask for.
+const (
+	KindFix    = "fix"
+	KindUpdate = "update"
+	KindUndo   = "undo"
+)
+
+// An Ask names the plan that a person wants to see.
+type Ask struct {
+	Kind string `json:"kind"`
+	// Of is the problem to fix, or the container to update.
+	Of string `json:"of"`
+	// Reads means that Croft may read part of a film to test playback.
+	Reads bool `json:"reads"`
+}
+
+// A Plan is what a person reads before the password.
+type Plan struct {
+	ID   string `json:"id"`
+	Kind string `json:"kind"`
+	Of   string `json:"of"`
+	// Title is what Croft will do, and Why the reason.
+	Title string `json:"title"`
+	Why   string `json:"why"`
+	Steps []Step `json:"steps"`
+	// Stops names the containers that stop for a while.
+	Stops []string `json:"stops"`
+	Undo  string   `json:"undo"`
+	// Back holds the commands that Croft may use to put things back.
+	Back []string `json:"back"`
+	// CanRead means that the test at the end can also read part of a film.
+	CanRead bool      `json:"can_read"`
+	Reads   bool      `json:"reads"`
+	Expires time.Time `json:"expires"`
+}
+
+// A Step is one line of a plan, or of a plan that runs.
+type Step struct {
+	Say     string `json:"say"`
+	Command string `json:"command"`
+	// Effect warns about the step, such as "Can't be undone".
+	Effect string `json:"effect"`
+	State  State  `json:"state"`
+}
+
+// A State says how far a step is.
+type State string
+
+// The states of a step.
+const (
+	Todo   State = "todo"
+	Now    State = "now"
+	Done   State = "done"
+	Failed State = "failed"
+	// PutBack marks a step that took something back.
+	PutBack State = "put back"
+)
+
+// A Job is a plan that runs or ran.
+type Job struct {
+	Plan    string    `json:"plan"`
+	Kind    string    `json:"kind"`
+	Of      string    `json:"of"`
+	Title   string    `json:"title"`
+	Started time.Time `json:"started"`
+	Running bool      `json:"running"`
+	// Worked is true if the plan did what it was for.
+	Worked bool `json:"worked"`
+	// CanUndo means that it worked, and that Croft can take it back.
+	CanUndo bool   `json:"can_undo"`
+	Steps   []Step `json:"steps"`
+	// Say is one or two sentences about how it went, and More what else a person should know.
+	Say  string   `json:"say"`
+	More []string `json:"more"`
+}
+
+// An Update says whether an app has a newer image.
+type Update struct {
+	Container string `json:"container"`
+	App       string `json:"app"`
+	Newer     bool   `json:"newer"`
+	// Why says why Croft can't update it. It is empty if there is just nothing newer.
+	Why string `json:"why"`
+}
+
+// A Refusal is a reason that the person has to read. Any other error is a fault.
+type Refusal string
+
+func (r Refusal) Error() string { return string(r) }
+
+// ErrWrongPassword is the one refusal that the page shows next to the password.
+var ErrWrongPassword = errors.New("wrong password")
+
+// work adds the calls about changes.
+func work(mux *http.ServeMux, desk Desk) {
+	mux.HandleFunc("POST /api/plan", func(w http.ResponseWriter, r *http.Request) {
+		var ask Ask
+		if read(w, r, &ask) {
+			plan, err := desk.Plan(r.Context(), ask)
+			answer(w, plan, err)
+		}
+	})
+	mux.HandleFunc("POST /api/updates", func(w http.ResponseWriter, r *http.Request) {
+		list, err := desk.Updates(r.Context())
+		answer(w, list, err)
+	})
+	mux.HandleFunc("POST /api/approve", func(w http.ResponseWriter, r *http.Request) {
+		var yes struct{ Plan, Password string }
+		if read(w, r, &yes) {
+			err := desk.Approve(yes.Plan, yes.Password)
+			answer(w, desk.Job(), err)
+		}
+	})
+	mux.HandleFunc("GET /api/job", func(w http.ResponseWriter, _ *http.Request) {
+		reply(w, http.StatusOK, desk.Job())
+	})
+}
+
+func read(w http.ResponseWriter, r *http.Request, into any) bool {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(into); err != nil {
+		reply(w, http.StatusBadRequest, map[string]string{"error": "Croft didn't understand the request."})
+		return false
+	}
+	return true
+}
+
+func answer(w http.ResponseWriter, body any, err error) {
+	var no Refusal
+	switch {
+	case err == nil:
+		reply(w, http.StatusOK, body)
+	case errors.Is(err, ErrWrongPassword):
+		reply(w, http.StatusForbidden, map[string]string{"error": "That isn't the Croft password. Nothing has changed."})
+	case errors.As(err, &no):
+		reply(w, http.StatusConflict, map[string]string{"error": string(no)})
+	default:
+		log.Print("croft couldn't answer: ", err)
+		reply(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+	}
+}

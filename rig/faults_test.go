@@ -151,6 +151,24 @@ func TestMountKilled(t *testing.T) {
 	if _, r, code := s.check(t); code != 0 || !strings.HasPrefix(r.says(), "Everything") {
 		t.Errorf("after croft fix, Croft says %q", r.says())
 	}
+
+	// The third time, a person approves it on the page. Nobody else can.
+	s.compose(t, "kill", "--signal", "SIGKILL", "mount")
+	p := s.opens(t)
+	plan := p.plan(t, "fix", cause)
+	if code, text := p.approve(t, plan, rigCroftPassword, "https://example.test"); code != 403 {
+		t.Errorf("another website approved a plan, and got %d %s", code, text)
+	}
+	if code, text := p.approve(t, plan, "a guess", p.address); code != 403 {
+		t.Errorf("a guess approved a plan, and got %d %s", code, text)
+	}
+	if results, _, _ := s.check(t); results[cause].Status != "broken" {
+		t.Errorf("%s is %s before anyone approved the plan, want broken", cause, results[cause].Status)
+	}
+	p.does(t, "fix", cause)
+	if _, r, code := s.check(t); code != 0 || !strings.HasPrefix(r.says(), "Everything") {
+		t.Errorf("after the page's fix, Croft says %q", r.says())
+	}
 }
 
 // The faults below share one stack. Each is undone before the next, so this

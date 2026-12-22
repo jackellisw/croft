@@ -92,6 +92,13 @@ func For(problem engine.Result) (Plan, bool) {
 	return sign(p), true
 }
 
+// Reading returns the same plan, with a test at the end that reads part of a
+// film. That can cost money, so it is part of what the person approves.
+func (p Plan) Reading() Plan {
+	p.Reads = true
+	return sign(p)
+}
+
 // Plans returns a plan for each problem that Croft can fix.
 func Plans(r engine.Report) []Plan {
 	var plans []Plan

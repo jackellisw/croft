@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/jackellisw/croft/internal/api"
 	"github.com/jackellisw/croft/internal/change"
 	"github.com/jackellisw/croft/internal/docker"
 	"github.com/jackellisw/croft/internal/engine"
@@ -128,26 +129,47 @@ func copiesFor(container string) (fresh string, old []string, err error) {
 }
 
 func listUpdates(ctx context.Context, cfg engine.Config, out, errOut io.Writer) int {
-	report, err := engine.Check(ctx, cfg)
+	list, err := findUpdates(ctx, cfg)
 	if err != nil {
 		_, _ = fmt.Fprintln(errOut, "Croft couldn't check your stack:", err)
 		return 2
 	}
+	for _, u := range list {
+		switch {
+		case u.Newer:
+			_, _ = fmt.Fprintf(out, "%s has a newer image. To update it, run: croft update %s\n", u.App, u.Container)
+		case u.Why == "":
+			_, _ = fmt.Fprintf(out, "%s is up to date.\n", u.App)
+		default:
+			_, _ = fmt.Fprintln(out, u.Why)
+		}
+	}
+	return 0
+}
+
+// findUpdates looks for a newer image for each app.
+func findUpdates(ctx context.Context, cfg engine.Config) ([]api.Update, error) {
+	report, err := engine.Check(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+	list := []api.Update{}
 	for _, a := range report.Apps {
+		u := api.Update{Container: a.Container, App: a.Name}
 		_, err := planUpdate(ctx, cfg, a.Container)
 		var no engine.Refusal
 		switch {
 		case err == nil:
-			_, _ = fmt.Fprintf(out, "%s has a newer image. To update it, run: croft update %s\n", a.Name, a.Container)
+			u.Newer = true
 		case errors.Is(err, engine.UpToDate):
-			_, _ = fmt.Fprintf(out, "%s is up to date.\n", a.Name)
 		case errors.As(err, &no):
-			_, _ = fmt.Fprintf(out, "Croft can't update %s. %v.\n", a.Name, no)
+			u.Why = fmt.Sprintf("Croft can't update %s. %v.", a.Name, no)
 		default:
-			_, _ = fmt.Fprintf(out, "Croft couldn't find out about %s: %v.\n", a.Name, err)
+			u.Why = fmt.Sprintf("Croft couldn't find out about %s: %v.", a.Name, err)
 		}
+		list = append(list, u)
 	}
-	return 0
+	return list, nil
 }
 
 // undo takes back the last change that can be undone.
@@ -165,12 +187,26 @@ func undo(ctx context.Context, args []string, in *os.File, out, errOut io.Writer
 	}
 	ctx, stop := signal.NotifyContext(ctx, stops...)
 	defer stop()
-	entries, err := readHistory(ctx)
+	again, err := planUndo(ctx, *keysFile)
 	if err != nil {
 		_, _ = fmt.Fprintf(errOut, "Croft can't read its history: %v.\n", err)
 		return 2
 	}
-	again := func(ctx context.Context) (change.Plan, error) {
+	plan, err := again(ctx)
+	if err != nil {
+		_, _ = fmt.Fprintf(errOut, "Croft can't undo anything. %v.\n", err)
+		return 2
+	}
+	return carryOut(ctx, plan, again, *keysFile, in, out, errOut)
+}
+
+// planUndo returns what makes the plan to take back the last change.
+func planUndo(ctx context.Context, keysFile string) (func(context.Context) (change.Plan, error), error) {
+	entries, err := readHistory(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return func(ctx context.Context) (change.Plan, error) {
 		plan, err := change.TakeBack(entries, time.Now())
 		if err != nil {
 			return change.Plan{}, err
@@ -178,7 +214,7 @@ func undo(ctx context.Context, args []string, in *os.File, out, errOut io.Writer
 		if err := plan.Ready(); err != nil {
 			return change.Plan{}, err
 		}
-		cfg, err := configure(*keysFile, false)
+		cfg, err := configure(keysFile, false)
 		if err != nil {
 			return change.Plan{}, err
 		}
@@ -190,11 +226,5 @@ func undo(ctx context.Context, args []string, in *os.File, out, errOut io.Writer
 			return plan, engine.CanMakeAgain(ctx, cfg, docker.Hash, plan.Steps)
 		}
 		return plan, engine.CanUndo(ctx, cfg, docker.Hash, plan.App, plan.Newest, plan.Affects)
-	}
-	plan, err := again(ctx)
-	if err != nil {
-		_, _ = fmt.Fprintf(errOut, "Croft can't undo anything. %v.\n", err)
-		return 2
-	}
-	return carryOut(ctx, plan, again, *keysFile, in, out, errOut)
+	}, nil
 }
