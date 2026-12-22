@@ -281,7 +281,7 @@ func (c Changer) settle(ctx context.Context, plan Plan, before engine.Report) (O
 		}
 		last = out
 		// Some things in a new stack are left to the user, so they stay a problem.
-		steady := plan.New && len(out.Worse) == 0 && now.Sub(since) >= c.Down
+		steady := plan.New && sure && len(out.Worse) == 0 && now.Sub(since) >= c.Down
 		if !slices.ContainsFunc(after.Problems(), func(r engine.Result) bool { return plan.App != "" && r.ID == plan.App+"/running" }) {
 			down = time.Time{}
 		} else if down.IsZero() {
@@ -334,6 +334,8 @@ func compare(plan Plan, before, after engine.Report) (out Outcome, sure bool) {
 	}
 	out = Outcome{Result: history.Worked, Say: "Fixed."}
 	switch {
+	case plan.New && slices.ContainsFunc(after.Problems(), func(r engine.Result) bool { return strings.HasSuffix(r.ID, "/running") }):
+		out.Say = "Croft did every step, but not every app is running."
 	case plan.New:
 		out.Say = plan.Done
 	case plan.Undoes != 0 && plan.App == "":
@@ -346,11 +348,13 @@ func compare(plan Plan, before, after engine.Report) (out Outcome, sure bool) {
 	sure = true
 	for _, r := range after.Results {
 		if r.Status == pack.Unknown && !r.NeedsYes && was[r.ID] != pack.Unknown {
-			sure = plan.New // Croft can't look inside some new apps before a person has used them.
-			if was[r.ID] == pack.OK {
-				out.Unsure = append(out.Unsure, r)
-			} else if plan.New {
+			switch {
+			case was[r.ID] == pack.OK:
+				out.Unsure, sure = append(out.Unsure, r), false
+			case plan.New: // Croft can't look inside some new apps before a person has used them.
 				out.Untold = append(out.Untold, r)
+			default:
+				sure = false
 			}
 		}
 	}

@@ -96,7 +96,7 @@ func (s *stack) build(t *testing.T, folder string, app *newcomer) (change.Outcom
 		steps, back := newStack(folder)
 		return change.Build(change.Plan{
 			Title: "Build a new stack.", Steps: steps, Back: []engine.Return{{Step: back, From: 4}},
-			Undo: "Everything stays.", Done: "Your apps are running.", Undone: "The apps are gone.",
+			Undo: "Everything stays.", Done: "Your apps are running.", Undone: "The apps are gone.", Costs: "Some films stop playing.",
 		}), nil
 	}
 	out, entry, err := s.apply(t, t.Context())
@@ -142,6 +142,9 @@ func TestBuild(t *testing.T) {
 
 	// Undo takes the containers away and leaves the files.
 	undo, err := change.TakeBack([]history.Entry{entry}, time.Now())
+	if undo.Say != "Some films stop playing." {
+		t.Errorf("undo doesn't say what it costs: %q", undo.Say)
+	}
 	if err != nil || len(undo.Steps) != 1 || undo.Steps[0].Do != engine.ComposeDown || undo.Done != "Undone. The apps are gone." {
 		t.Errorf("undo: %+v, %v", undo, err)
 	}
@@ -360,6 +363,23 @@ func TestWhatCroftSaysAfterwards(t *testing.T) {
 		out := apply(t, &stack{looks: append(looks, report(ok("player/answers"))), settle: time.Minute, down: 10 * time.Millisecond})
 		if out.Result != history.Worked {
 			t.Errorf("Croft gave up too early: %+v", out)
+		}
+	})
+	// The first look after a change can find an app that Compose has just replaced.
+	t.Run("an app that worked is still starting", func(t *testing.T) {
+		looks := []engine.Report{report(ok("player/answers"), ok("player/films"))}
+		for range 60 {
+			looks = append(looks, report(starting("player/answers"), starting("player/films")))
+		}
+		out := apply(t, &stack{looks: append(looks, report(ok("player/answers"), ok("player/films"), broken("player/links"))), settle: time.Minute, down: 10 * time.Millisecond})
+		if out.Result != history.Worked || len(out.Unsure) != 0 || len(out.Next) != 1 {
+			t.Errorf("Croft didn't wait for it: %+v", out)
+		}
+	})
+	t.Run("an app doesn't run", func(t *testing.T) {
+		out := apply(t, &stack{looks: []engine.Report{report(), report(ok("player/running"), broken("keeper/running"))}, settle: time.Minute, down: 10 * time.Millisecond})
+		if out.Say != "Croft did every step, but not every app is running." || len(out.Next) != 1 {
+			t.Errorf("got %+v", out)
 		}
 	})
 	t.Run("Croft can't check a new app", func(t *testing.T) {

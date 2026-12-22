@@ -39,7 +39,7 @@ type Setting struct {
 	At   string `json:"at"`
 	From string `json:"old,omitempty"`
 	To   string `json:"new,omitempty"`
-	// KeyOf is the container whose own API key is the new value.
+	// KeyOf is the container whose key for other apps is the new value.
 	KeyOf string `json:"key_of,omitempty"`
 }
 
@@ -209,7 +209,8 @@ type Door struct {
 	URL string
 	// Header and Value are what the app wants to see before it answers.
 	Header, Value string
-	// Key is the key in the app's own settings. It is empty if Croft can't read it.
+	// Key is the key that other apps send to this one, from its own settings. It
+	// is empty if Croft can't read it.
 	Key string
 }
 
@@ -229,10 +230,7 @@ func Open(ctx context.Context, cfg Config, container string) (Door, error) {
 		return Door{}, err
 	}
 	key := p.findKey(ctx, a)
-	door := Door{URL: "http://" + address}
-	if key.own {
-		door.Key = key.key
-	}
+	door := Door{URL: "http://" + address, Key: p.keyForApps(ctx, a)}
 	if a.pack.API.Header != "" && key.key != "" {
 		door.Header, door.Value = a.pack.API.Header, strings.ReplaceAll(a.pack.API.Value, "{key}", key.key)
 	}

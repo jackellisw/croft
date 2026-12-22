@@ -69,6 +69,8 @@ type Work struct {
 	Back       []engine.Return
 	// Undo says what going back does. Done and Undone are true after each.
 	Undo, Done, Undone string
+	// Costs is what the user loses by going back, if anything.
+	Costs string
 	// Finish lists what is left for the user to do.
 	Finish []string
 }
@@ -186,6 +188,7 @@ func (s Stack) Work(old *Stack, now Now) (Work, error) {
 		if slices.ContainsFunc(w.Steps, func(step engine.Step) bool { return step.Do == engine.Remove }) {
 			w.Undo += " What Croft removes from an app comes back with Croft's own settings, not with yours."
 		}
+		w.Costs = noFilms(streaming(without(s.Apps, old)))
 		w.Undone = "The stack is as it was. Your croft.yaml still asks for the change, so take it out there too."
 	}
 	return w, nil
@@ -220,6 +223,9 @@ func (s Stack) differs(old Stack, text string) (title, say string) {
 	}
 	if removed := without(old.Apps, &s); len(removed) > 0 {
 		parts = append(parts, "remove "+names(removed))
+		if streams := streaming(removed); len(streams) > 0 {
+			notes = append(notes, noFilms(streams))
+		}
 		notes = append(notes, "The settings of "+names(removed)+" stay in "+s.Folder+"/settings.")
 	}
 	stopped := slices.DeleteFunc(slices.Clone(s.Apps), func(p pack.Pack) bool {
@@ -228,11 +234,31 @@ func (s Stack) differs(old Stack, text string) (title, say string) {
 	if len(stopped) > 0 {
 		parts = append(parts, "send no new downloads to "+names(stopped))
 		notes = append(notes, "What "+names(stopped)+" already has stays there. Croft doesn't delete anything from your library.")
+		if streams := streaming(stopped); len(streams) > 0 {
+			notes = append(notes, "Films that come through "+names(streams)+" still play until you take "+names(streams)+" out of apps.")
+		}
 	}
 	if len(parts) == 0 {
 		return "Change the stack in " + s.Folder + ".", ""
 	}
 	return "Change the stack in " + s.Folder + ": " + strings.Join(parts, ", ") + ".", strings.Join(notes, " ")
+}
+
+// streaming returns the apps whose films are never on this machine.
+func streaming(apps []pack.Pack) []pack.Pack {
+	return slices.DeleteFunc(slices.Clone(apps), func(p pack.Pack) bool {
+		return p.Source != pack.UsenetStreamed && p.Source != pack.Debrid && !slices.Contains(p.Provides, pack.Streams)
+	})
+}
+
+// noFilms says what it means to lose apps that stream films.
+func noFilms(apps []pack.Pack) string {
+	if len(apps) == 0 {
+		return ""
+	}
+	return "Films that come through " + names(apps) + " stop playing, because they were never saved on this machine. " +
+		"Croft deletes nothing from your library, so the links to them stay there and lead nowhere, and your other apps can still list them as films that you have. " +
+		"They play again if you add " + names(apps) + " again."
 }
 
 func names(apps []pack.Pack) string {

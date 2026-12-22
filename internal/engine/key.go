@@ -26,8 +26,25 @@ func (p planner) findKey(ctx context.Context, a app) foundKey {
 	if key := p.cfg.Keys[a.container.Name]; key != "" {
 		return foundKey{key: key}
 	}
+	return p.readKey(ctx, a, a.pack.API.Key)
+}
+
+// keyForApps looks for the key that other apps send to a. It is the one in a's
+// own settings, never one that the user gave Croft.
+func (p planner) keyForApps(ctx context.Context, a app) string {
+	if len(a.pack.API.KeyForApps) > 0 {
+		return p.readKey(ctx, a, a.pack.API.KeyForApps).key
+	}
+	if found := p.findKey(ctx, a); found.own {
+		return found.key
+	}
+	return ""
+}
+
+// readKey goes through the places where a's settings can hold a key.
+func (p planner) readKey(ctx context.Context, a app, sources []pack.KeySource) foundKey {
 	var why []string
-	for _, source := range a.pack.API.Key {
+	for _, source := range sources {
 		if source.Env != "" {
 			if key := a.container.Env[source.Env]; key != "" {
 				return foundKey{key: key, own: true}
@@ -114,7 +131,7 @@ func variables(packs []pack.Pack) []string {
 		if p.API == nil {
 			continue
 		}
-		for _, source := range slices.Concat(p.API.Key, p.API.PortIn) {
+		for _, source := range slices.Concat(p.API.Key, p.API.KeyForApps, p.API.PortIn) {
 			if source.Env != "" {
 				names = append(names, source.Env)
 			}

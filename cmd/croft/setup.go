@@ -110,7 +110,7 @@ func setUp(ctx context.Context, args []string, in *os.File, out, errOut io.Write
 		}
 		finish = work.Finish
 		return change.Build(change.Plan{
-			Title: work.Title, Say: work.Say, Steps: work.Steps, Back: work.Back, Undo: work.Undo, Done: work.Done, Undone: work.Undone,
+			Title: work.Title, Say: work.Say, Steps: work.Steps, Back: work.Back, Undo: work.Undo, Done: work.Done, Undone: work.Undone, Costs: work.Costs,
 		}), nil
 	}
 	plan, err := again(ctx)

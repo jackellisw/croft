@@ -121,26 +121,30 @@ func (s *stack) makeFilm(t *testing.T) {
 	s.must(t, "go", "build", "-o", s.croft, "../cmd/croft")
 
 	t.Cleanup(func() { s.stop(t) })
+	s.record(t, 60, 24)
+	s.must(t, "cp", filepath.Join(s.dir, "media/film.mkv"), filepath.Join(s.dir, "library/films/Disk Film (2021)/Disk Film (2021).mkv"))
+}
+
+// record makes the test video, media/film.mkv.
+func (s *stack) record(t *testing.T, seconds, rate int) {
+	t.Helper()
 	s.compose(t, "run", "--rm", "--no-deps", "--user", strconv.Itoa(os.Getuid()),
 		"--volume", filepath.Join(s.dir, "media")+":/out",
 		"--entrypoint", "/usr/lib/jellyfin-ffmpeg/ffmpeg", "jellyfin",
-		"-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=24",
-		"-f", "lavfi", "-i", "sine=frequency=440", "-t", "60", // Radarr refuses a film without sound.
+		"-loglevel", "error", "-f", "lavfi", "-i", fmt.Sprintf("testsrc2=size=1280x720:rate=%d", rate),
+		"-f", "lavfi", "-i", "sine=frequency=440", "-t", strconv.Itoa(seconds), // Radarr refuses a film without sound.
 		"-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "/out/film.mkv")
-	s.must(t, "cp", filepath.Join(s.dir, "media/film.mkv"), filepath.Join(s.dir, "library/films/Disk Film (2021)/Disk Film (2021).mkv"))
 }
 
 // setUpPlayback sets up Jellyfin, and gives Croft its key and a password.
 func (s *stack) setUpPlayback(t *testing.T) {
 	t.Helper()
-	keys, err := json.Marshal(map[string]string{"rig-jellyfin": setUpJellyfin(t)})
+	keys, err := json.Marshal(map[string]string{"rig-jellyfin": setUpJellyfin(t, jellyfin, "/library/films", 2)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	s.write(t, "keys.json", string(keys))
-	if out, err := s.terminal(rigCroftPassword+"\n"+rigCroftPassword+"\n", "password"); err != nil {
-		t.Fatalf("croft password: %v\n%s", err, out)
-	}
+	s.setPassword(t)
 }
 
 func smallDisk(dir string) string { return filepath.Join(dir, "small") }

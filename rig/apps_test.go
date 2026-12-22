@@ -126,9 +126,15 @@ func (s *stack) connect(t *testing.T) {
 // sonarr returns Sonarr's API. Sonarr makes up its key when it first starts.
 func (s *stack) sonarr(t *testing.T) service {
 	t.Helper()
-	var settings struct{ ApiKey string } //nolint:revive // Sonarr's name for it.
-	eventually(t, "Sonarr to make a key", func() error {
-		data, err := os.ReadFile(filepath.Join(s.dir, "config/sonarr/config.xml"))
+	return withKey("http://127.0.0.1:18989/api/v3", madeKey(t, filepath.Join(s.dir, "config/sonarr/config.xml")))
+}
+
+// madeKey reads the key that Sonarr or Radarr made up, once it is there.
+func madeKey(t *testing.T, file string) string {
+	t.Helper()
+	var settings struct{ ApiKey string } //nolint:revive // The apps' name for it.
+	eventually(t, "a key in "+file, func() error {
+		data, err := os.ReadFile(file) //nolint:gosec // Only the tests choose the file.
 		if err != nil {
 			return err
 		}
@@ -140,7 +146,7 @@ func (s *stack) sonarr(t *testing.T) service {
 		}
 		return nil
 	})
-	return withKey("http://127.0.0.1:18989/api/v3", settings.ApiKey)
+	return settings.ApiKey
 }
 
 type object = map[string]any

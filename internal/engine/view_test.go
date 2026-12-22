@@ -87,6 +87,18 @@ func TestLinksLeadSomewhere(t *testing.T) {
 	if got := find(s.check(t), "films/links"); got.Status != "broken" {
 		t.Errorf("a link to a deleted file: %+v", got)
 	}
+
+	// The app that streamed these films can still be there, or the user removed it.
+	s = healthy()
+	s.links["/srv/library/a"] = "/mnt/elsewhere/a"
+	const gone = "add that app again"
+	if got := find(s.check(t), "films/links"); got.Fix == nil || strings.Contains(got.Fix.Say, gone) {
+		t.Errorf("with an app that streams: %+v", got.Fix)
+	}
+	s.containers = s.containers[:1]
+	if got := find(s.check(t), "films/links"); got.Fix == nil || !strings.Contains(got.Fix.Say, gone) {
+		t.Errorf("without one: %+v", got.Fix)
+	}
 }
 
 func TestAppCanSaveFiles(t *testing.T) {

@@ -133,9 +133,10 @@ func (p planner) reach(ctx context.Context, a app, l pack.Link, b app) answer {
 				evidence: append(evidence, fmt.Sprintf("Nothing answers on port %d. %s normally uses %d.", r.port, b.name, b.port)), fix: p.rightPort(a, l, c, b)}
 		}
 		// The key in b's settings can be out of date, so it proves something only
-		// if b has accepted it.
+		// if b has accepted it. Croft never uses a separate key for apps, so it
+		// can't tell whether b accepts that one.
 		peer := p.clients[b.container.Name]
-		if own := peer.key(ctx); own.own && peer.proved.Load() && !peer.denied.Load() && c.key != "" && !masked(c.key) && c.key != own.key {
+		if own := peer.key(ctx); len(b.pack.API.KeyForApps) == 0 && own.own && peer.proved.Load() && !peer.denied.Load() && c.key != "" && !masked(c.key) && c.key != own.key {
 			return answer{status: pack.Broken, say: fmt.Sprintf("%s's key for %s is wrong.", a.name, b.name), evidence: evidence,
 				fix: &Fix{
 					Say:   fmt.Sprintf("Copy the API key from %s's settings into %s's settings for %s.", b.name, a.name, clean(c.name)),

@@ -482,7 +482,7 @@ func (t tracer) saved(ctx context.Context, a app, file, label string) answer {
 	case lost != "":
 		return answer{
 			status: Stopped, say: fmt.Sprintf("%s can't open %s, because its file is a link that leads nowhere.", a.name, label),
-			evidence: []string{a.leadsNowhere(file, lost)}, fix: a.shareTargets(),
+			evidence: []string{a.leadsNowhere(file, lost)}, fix: t.shareTargets(a),
 		}
 	case place == Disk:
 		return answer{status: pack.OK, say: "Its file is on disk."}

@@ -43,13 +43,17 @@ var (
 	mounter  = made("mounter", "stream-mount", "provides: [streams]\n"+run("mounter", "  folders: {config: /config}\n"))
 	streamer = made("streamer", "download-client", "source: usenet-streamed\n"+run("streamer", "  ports: {web: 3000}\n  folders: {config: /config}\n")+
 		"needs:\n  - {folder: streams, access: read}\n"+api)
+	// The fountain streams films and mounts them itself.
+	fountain = made("fountain", "download-client", "source: usenet-streamed\nprovides: [streams]\noffers: [loading]\n"+
+		run("fountain", "  user_env: [PUID, PGID]\n  ports: {web: 3000}\n  folders: {config: /config}\n  env: {PLACE: \"{streams}/fountain\"}\n"+
+			"  permissions: {capabilities: [SYS_ADMIN], devices: [/dev/fuse], security: [\"apparmor:unconfined\"], why: Fountain mounts its films.}\n")+api)
 	watcher = made("watcher", "stream-mount", "provides: [streams]\n")
 )
 
 func packs(t *testing.T) []pack.Pack {
 	t.Helper()
 	var all []pack.Pack
-	for _, text := range []string{keeper, loader, mounter, player, sharer, streamer, tunnel, watcher} {
+	for _, text := range []string{fountain, keeper, loader, mounter, player, sharer, streamer, tunnel, watcher} {
 		p, err := pack.Parse([]byte(text))
 		if err != nil {
 			t.Fatal(err)
@@ -91,6 +95,10 @@ func TestComposeDetails(t *testing.T) {
 		Volumes     []string          `yaml:"volumes"`
 		Environment map[string]string `yaml:"environment"`
 		NetworkMode string            `yaml:"network_mode"`
+		CapAdd      []string          `yaml:"cap_add"`
+		Devices     []string          `yaml:"devices"`
+		Security    []string          `yaml:"security_opt"`
+		DependsOn   map[string]any    `yaml:"depends_on"`
 	}
 	services := func(t *testing.T, text string) map[string]service {
 		t.Helper()
@@ -129,6 +137,25 @@ func TestComposeDetails(t *testing.T) {
 			t.Errorf("got %q", got.Volumes)
 		}
 	})
+	t.Run("an app mounts its films itself", func(t *testing.T) {
+		all := services(t, wanted("keeper, fountain, player", ""))
+		got := all["fountain"]
+		// Its mount goes in a folder inside the shared one. A container that starts
+		// after the mount would otherwise share the mount itself, and lose it with
+		// the next restart.
+		if got.Environment["PLACE"] != "/data/streams/fountain" || !slices.Contains(got.Volumes, "/srv/media/data/streams:/data/streams:rshared") {
+			t.Errorf("the mount: %+v", got)
+		}
+		if !slices.Equal(got.CapAdd, []string{"SYS_ADMIN"}) || !slices.Equal(got.Devices, []string{"/dev/fuse"}) || !slices.Equal(got.Security, []string{"apparmor:unconfined"}) {
+			t.Errorf("the permissions: %+v", got)
+		}
+		for name, share := range map[string]string{"keeper": "/srv/media/data:/data:rslave", "player": "/srv/media/data/streams:/data/streams:ro,rslave"} {
+			// An app that waits for the mount would also keep films on disk from playing.
+			if app := all[name]; !slices.Contains(app.Volumes, share) || len(app.DependsOn) > 0 {
+				t.Errorf("%s: %+v", name, app)
+			}
+		}
+	})
 	t.Run("the user says what others can open", func(t *testing.T) {
 		got := services(t, wanted("player, loader", "open: [loader]"))
 		if got["player"].Ports[0] != "127.0.0.1:8096:8096" || got["loader"].Ports[0] != "8080:8080" {
@@ -154,10 +181,10 @@ func TestReadSaysWhatIsWrong(t *testing.T) {
 		"a name for a user":           {strings.Replace(wanted("player", ""), "1000:1001", "me:me", 1), "ordinary user"},
 		"no such time zone":           {strings.Replace(wanted("player", ""), "Europe/London", "Mars/Base", 1), "timezone must be"},
 		"no apps":                     {wanted("", ""), "apps is empty"},
-		"an unknown app":              {wanted("nobody", ""), `doesn't know the app "nobody". It can start keeper, loader,`},
+		"an unknown app":              {wanted("nobody", ""), `doesn't know the app "nobody". It can start fountain, keeper, loader,`},
 		"an app twice":                {wanted("player, player", ""), "player is in the list twice"},
 		"only checked":                {wanted("watcher", ""), "Croft can check Watcher, but it can't start it yet"},
-		"nothing to fetch":            {wanted("keeper", ""), "Keeper needs one of these apps: loader, sharer, streamer"},
+		"nothing to fetch":            {wanted("keeper", ""), "Keeper needs one of these apps: fountain, loader, sharer, streamer"},
 		"no mount":                    {wanted("streamer", ""), "Streamer needs an app that provides a mount"},
 		"stops what isn't there":      {wanted("keeper, loader", "no_new_downloads: [sharer]"), `no_new_downloads names "sharer"`},
 		"stops what doesn't download": {wanted("keeper, loader", "no_new_downloads: [keeper]"), `no_new_downloads names "keeper"`},
@@ -333,6 +360,8 @@ func TestChange(t *testing.T) {
 	tests := []struct {
 		name, before, after    string
 		title, say, does, back string
+		// costs is what going back takes away.
+		costs string
 	}{
 		{
 			name: "one more app", before: wanted("keeper, loader", ""), after: wanted("keeper, loader, player", ""),
@@ -359,6 +388,27 @@ func TestChange(t *testing.T) {
 			title: "Change the stack in /srv/media: remove Loader.",
 			say:   "The settings of Loader stay in /srv/media/settings. Sharer doesn't go through a VPN. A VPN hides you.",
 			does:  "make folders, settings sharer, write file, compose up all, keep its library folder, keep Sharer",
+			back:  "write file, compose up all",
+		},
+		{
+			name: "a source that streams", before: wanted("keeper, loader", ""), after: wanted("keeper, loader, fountain", ""),
+			title: "Change the stack in /srv/media: add Fountain.",
+			does:  "make folders, pull fountain:1, write file, compose up all, keep its library folder, keep Loader, add Fountain",
+			back:  "remove Fountain, write file, compose up all",
+			costs: "Films that come through Fountain stop playing, because they were never saved on this machine. Croft deletes nothing from your library, so the links to them stay there and lead nowhere, and your other apps can still list them as films that you have. They play again if you add Fountain again.",
+		},
+		{
+			name: "no new downloads for a source that streams", before: wanted("keeper, loader, fountain", ""), after: wanted("keeper, loader, fountain", "no_new_downloads: [fountain]"),
+			title: "Change the stack in /srv/media: send no new downloads to Fountain.",
+			say:   "What Fountain already has stays there. Croft doesn't delete anything from your library. Films that come through Fountain still play until you take Fountain out of apps.",
+			does:  "make folders, remove Fountain, write file, compose up all, keep its library folder, keep Loader",
+			back:  "write file, compose up all, add Fountain",
+		},
+		{
+			name: "a source that streams goes away", before: wanted("keeper, loader, fountain", "no_new_downloads: [fountain]"), after: wanted("keeper, loader", ""),
+			title: "Change the stack in /srv/media: remove Fountain.",
+			say:   "Films that come through Fountain stop playing, because they were never saved on this machine. Croft deletes nothing from your library, so the links to them stay there and lead nowhere, and your other apps can still list them as films that you have. They play again if you add Fountain again. The settings of Fountain stay in /srv/media/settings.",
+			does:  "make folders, write file, compose up all, keep its library folder, keep Loader",
 			back:  "write file, compose up all",
 		},
 		{
@@ -403,6 +453,9 @@ func TestChange(t *testing.T) {
 			}
 			if w.Title != tt.title || w.Say != tt.say {
 				t.Errorf("title %q and %q", w.Title, w.Say)
+			}
+			if w.Costs != tt.costs {
+				t.Errorf("going back costs %q, want %q", w.Costs, tt.costs)
 			}
 			if got := told(w.Steps); got != tt.does {
 				t.Errorf("Croft would\n%s, want\n%s", got, tt.does)

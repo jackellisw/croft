@@ -48,6 +48,8 @@ type Plan struct {
 	New    bool   `json:"new,omitempty"`
 	Done   string `json:"done,omitempty"`
 	Undone string `json:"undone,omitempty"`
+	// Costs is what the user loses by taking this plan back, if anything.
+	Costs string `json:"costs,omitempty"`
 	// Stays is the step after which a failure leaves everything as it is,
 	// because the same plan can go on from there.
 	Stays int `json:"stays,omitempty"`
@@ -167,7 +169,7 @@ func TakeBack(entries []history.Entry, now time.Time) (Plan, error) {
 			gone = fmt.Sprintf("The copy of the old data is %s old. Everything that %s accepted since then is lost, and Croft can't get it back.", age(now.Sub(e.Started)), p.App)
 		}
 		if p.New {
-			return sign(Plan{Title: "Take this back: " + p.Title, Steps: back, Undo: "After this, you can run croft setup again.", Undoes: e.ID, New: true, Done: "Undone. " + p.Undone}), nil
+			return sign(Plan{Title: "Take this back: " + p.Title, Say: p.Costs, Steps: back, Undo: "After this, you can run croft setup again.", Undoes: e.ID, New: true, Done: "Undone. " + p.Undone}), nil
 		}
 		if p.App == "" {
 			return sign(Plan{

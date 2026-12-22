@@ -127,6 +127,10 @@ func TestParseRejects(t *testing.T) {
 		{"a stop that looks in no list", "- {call: items, each: queue, ", "- {call: items, ", "call and each go together"},
 		{"a film with no year", "  year: year\n", "", "id, titles and year are required"},
 		{"a stop explained by a check that isn't there", "after: [answers]}\n    - {say", "after: [weather]}\n    - {say", `"weather" must name a check or a link`},
+		{"a variable that Croft sets itself", "  ports: {web: 80}\n", "  ports: {web: 80}\n  env: {TZ: Etc/UTC}\n", `run.env: Croft can't set "TZ"`},
+		{"a variable that Docker Compose would change", "  ports: {web: 80}\n", "  ports: {web: 80}\n  env: {PLACE: $HOME}\n", "run.env.PLACE"},
+		{"a permission with no reason", "  ports: {web: 80}\n", "  ports: {web: 80}\n  permissions: {security: [\"apparmor:unconfined\"]}\n", "run.permissions"},
+		{"a key for apps that have nothing to use", "  key:\n", "  key_for_apps: [{env: OTHER_KEY}]\n  key:\n", "api.key_for_apps needs offers"},
 		{"a check with a name that the engine uses", "- id: tunnel", "- id: network", "id is taken"},
 	}
 	for _, tt := range tests {

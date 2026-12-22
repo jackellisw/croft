@@ -60,6 +60,7 @@ func Parse(data []byte) (Pack, error) {
 
 var (
 	idPattern     = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+	envPattern    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 	digestPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 	keyFormats    = []string{"xml", "ini", "json", "yaml", "sqlite"}
 )
@@ -147,6 +148,11 @@ func (c *checker) runSection() {
 	c.require(r.Image != "" && r.Version != "", "run: image and version are required")
 	c.require(digestPattern.MatchString(r.Digest), "run.digest must be sha256: and 64 hex digits")
 	c.require(len(r.UserEnv) == 0 || len(r.UserEnv) == 2, "run.user_env must name the user and group variables")
+	for _, name := range slices.Sorted(maps.Keys(r.Env)) {
+		ours := name == "TZ" || name == r.PortEnv || slices.Contains(r.UserEnv, name)
+		c.require(envPattern.MatchString(name) && !ours, "run.env: Croft can't set %q", name)
+		c.require(!strings.ContainsAny(r.Env[name], "$\n"), "run.env.%s: Docker Compose gives $ and a line break a meaning", name)
+	}
 	for _, name := range slices.Sorted(maps.Keys(r.Ports)) {
 		c.require(r.Ports[name] > 0 && r.Ports[name] < 65536, "run.ports.%s is not a port", name)
 	}
@@ -165,7 +171,7 @@ func (c *checker) runSection() {
 	c.require(r.PortEnv == "" || c.pack.API != nil, "run.port_env needs an api section, which says which port it moves")
 	c.require(!r.AnyUser || len(r.UserEnv) == 0, "run: set user_env or any_user, not both")
 	if m := r.Permissions; m != nil {
-		c.require(len(m.Capabilities)+len(m.Devices) > 0 && m.Why != "" && !strings.Contains(m.Why, "\n"), "run.permissions needs capabilities or devices, and one sentence that says why")
+		c.require(len(m.Capabilities)+len(m.Devices)+len(m.Security) > 0 && m.Why != "" && !strings.Contains(m.Why, "\n"), "run.permissions needs capabilities, devices or security, and one sentence that says why")
 	}
 }
 
@@ -197,6 +203,8 @@ func (c *checker) api() {
 	c.require(a.Value == "" || strings.Contains(a.Value, "{key}"), "api: value must contain {key}")
 	c.require(a.Header == "" || len(a.Key) > 0 || a.Ask != "", "api: say where to read the key, or what to ask")
 	c.sources("api.key", a.Key)
+	c.sources("api.key_for_apps", a.KeyForApps)
+	c.require(len(a.KeyForApps) == 0 || len(c.pack.Offers) > 0, "api.key_for_apps needs offers, which says what the other apps use")
 	c.sources("api.port_in", a.PortIn)
 }
 

@@ -7,6 +7,7 @@ import (
 
 	"go.yaml.in/yaml/v4"
 
+	"github.com/jackellisw/croft/internal/engine"
 	"github.com/jackellisw/croft/internal/pack"
 	"github.com/jackellisw/croft/internal/setup"
 	"github.com/jackellisw/croft/packs"
@@ -123,5 +124,62 @@ func TestTrySecondServer(t *testing.T) {
 	}
 	if len(work.Finish) != 1 || !strings.Contains(work.Finish[0], "Open Emby at http://localhost:8097 ") {
 		t.Errorf("left to do: %q", work.Finish)
+	}
+}
+
+// A new stack that streams films from usenet, and saves none.
+func TestNewStreamingStack(t *testing.T) {
+	all, err := pack.Load(packs.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := setup.Read([]byte(`
+format: 1
+folder: /srv/media
+user: "1000:1000"
+timezone: Europe/London
+apps: [seerr, sonarr, radarr, prowlarr, infinidysk-v2, jellyfin]
+`), all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	work, err := s.Work(nil, setup.Now{Used: func(string) bool { return false }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	clients := map[string]string{}
+	for _, step := range work.Steps {
+		if step.Do == engine.Add && step.Entry.KeyOf == "infinidysk-v2" {
+			clients[step.Container] = string(step.Entry.Body)
+		}
+	}
+	for app, category := range map[string]string{"radarr": `{"name":"movieCategory","value":"movies"}`, "sonarr": `{"name":"tvCategory","value":"tv"}`} {
+		for _, want := range []string{`"value":"infinidysk-v2"`, `"value":3000`, `"value":"{peer.key}"`, category} {
+			if !strings.Contains(clients[app], want) {
+				t.Errorf("%s gets the download client %s, without %s", app, clients[app], want)
+			}
+		}
+	}
+	if !slices.ContainsFunc(work.Finish, func(say string) bool {
+		return strings.HasPrefix(say, "Open InfiniDysk at http://localhost:3000 to make your account")
+	}) {
+		t.Errorf("finish: %q", work.Finish)
+	}
+	data, err := s.Compose()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"  # InfiniDysk needs these to mount its films as a folder.",
+		"INFINIDYSK__MOUNT__DIR: /data/streams/infinidysk\n",
+		"- apparmor:unconfined\n",
+		"- /srv/media/data/streams:/data/streams:rshared\n",
+		"- /srv/media/data:/data:rslave\n",
+		"- /srv/media/data/streams:/data/streams:ro,rslave\n",
+		`- "127.0.0.1:3000:3000"`,
+	} {
+		if !strings.Contains(string(data), want) {
+			t.Errorf("%q isn't in\n%s", want, data)
+		}
 	}
 }

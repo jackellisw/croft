@@ -80,10 +80,12 @@ type Recognise struct {
 
 // Run says how to start the app in a stack Croft creates.
 type Run struct {
-	Image   string            `yaml:"image"`
-	Version string            `yaml:"version"`
-	Digest  string            `yaml:"digest"`
-	UserEnv []string          `yaml:"user_env"`
+	Image   string   `yaml:"image"`
+	Version string   `yaml:"version"`
+	Digest  string   `yaml:"digest"`
+	UserEnv []string `yaml:"user_env"`
+	// Env are variables with a fixed value. It can have the placeholders of a File, except a new key.
+	Env     map[string]string `yaml:"env"`
 	Ports   map[string]int    `yaml:"ports"`
 	Folders map[string]string `yaml:"folders"`
 	// PortEnv is the variable that moves the API's port inside the container.
@@ -118,7 +120,9 @@ type File struct {
 type Permissions struct {
 	Capabilities []string `yaml:"capabilities"`
 	Devices      []string `yaml:"devices"`
-	Why          string   `yaml:"why"`
+	// Security are options such as "apparmor:unconfined".
+	Security []string `yaml:"security"`
+	Why      string   `yaml:"why"`
 }
 
 // A Need is one thing the app uses. Exactly one of Job and Folder is set.
@@ -189,6 +193,9 @@ type API struct {
 	Header string      `yaml:"header"`
 	Value  string      `yaml:"value"`
 	Key    []KeySource `yaml:"key"`
+	// KeyForApps is where to read the key that other apps send to this one, if
+	// it isn't Key.
+	KeyForApps []KeySource `yaml:"key_for_apps"`
 	// Ask is the question for the user when no key source works.
 	Ask string `yaml:"ask"`
 	// PortIn lists places that can hold another port than the usual one.

@@ -12,15 +12,15 @@ import (
 const jellyfin = "http://127.0.0.1:18096"
 
 // setUpJellyfin does what a person does on first start, waits for the films to
-// appear, and returns an API key.
+// appear, and returns an API key. folder is where the container has them.
 //
 // Source, read 21 December 2026:
 // https://github.com/jellyfin/jellyfin/tree/v12.4/Jellyfin.Api/Controllers
-func setUpJellyfin(t *testing.T) string {
+func setUpJellyfin(t *testing.T, address, folder string, films int) string {
 	t.Helper()
 	login := `MediaBrowser Client="Rig", Device="Rig", DeviceId="rig", Version="1"`
 	call := func(method, path string, body, into any) error {
-		return service{url: jellyfin, header: "Authorization", login: login}.call(t, method, path, body, into)
+		return service{url: address, header: "Authorization", login: login}.call(t, method, path, body, into)
 	}
 	must := func(err error) {
 		t.Helper()
@@ -42,7 +42,7 @@ func setUpJellyfin(t *testing.T) string {
 	must(call("POST", "/Users/AuthenticateByName", map[string]string{"Username": user["Name"], "Pw": user["Password"]}, &session))
 	login += fmt.Sprintf(`, Token="%s"`, session.AccessToken)
 
-	library := url.Values{"name": {"Films"}, "collectionType": {"movies"}, "paths": {"/library/films"}, "refreshLibrary": {"false"}}
+	library := url.Values{"name": {"Films"}, "collectionType": {"movies"}, "paths": {folder}, "refreshLibrary": {"false"}}
 	must(call("POST", "/Library/VirtualFolders?"+library.Encode(), map[string]any{
 		"LibraryOptions": map[string]any{"EnableInternetProviders": false},
 	}, nil))
@@ -58,7 +58,7 @@ func setUpJellyfin(t *testing.T) string {
 	eventually(t, "the films to appear", func() error {
 		var found struct{ TotalRecordCount int }
 		err := call("GET", "/Items?Recursive=true&IncludeItemTypes=Movie", nil, &found)
-		if err == nil && found.TotalRecordCount != 2 {
+		if err == nil && found.TotalRecordCount != films {
 			err = fmt.Errorf("found %d films", found.TotalRecordCount)
 		}
 		return err

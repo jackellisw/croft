@@ -8,6 +8,7 @@ import (
 
 	"go.yaml.in/yaml/v4"
 
+	"github.com/jackellisw/croft/internal/engine"
 	"github.com/jackellisw/croft/internal/pack"
 )
 
@@ -28,6 +29,7 @@ type service struct {
 	DependsOn     map[string]dependency `yaml:"depends_on,omitempty"`
 	CapAdd        []string              `yaml:"cap_add,omitempty"`
 	Devices       []string              `yaml:"devices,omitempty"`
+	SecurityOpt   []string              `yaml:"security_opt,omitempty"`
 	EnvFile       []string              `yaml:"env_file,omitempty"`
 	Environment   map[string]string     `yaml:"environment,omitempty"`
 	Ports         []quoted              `yaml:"ports,omitempty"`
@@ -54,7 +56,10 @@ func (s Stack) Compose() ([]byte, error) {
 	index := map[string]int{}
 	for i, p := range s.Apps {
 		index[p.ID] = i
-		services[i] = s.service(p)
+		var err error
+		if services[i], err = s.service(p); err != nil {
+			return nil, err
+		}
 	}
 	ports := s.ports()
 	for i, p := range s.Apps {
@@ -148,13 +153,20 @@ func (s Stack) image(p pack.Pack) string {
 	return fmt.Sprintf("%s:%s@%s", p.Run.Image, p.Run.Version, p.Run.Digest)
 }
 
-func (s Stack) service(p pack.Pack) service {
+func (s Stack) service(p pack.Pack) (service, error) {
 	r := p.Run
 	made := service{
 		Image:         s.image(p),
 		ContainerName: p.ID,
 		Restart:       "unless-stopped",
 		Environment:   map[string]string{"TZ": s.Timezone},
+	}
+	for name, value := range r.Env {
+		filled, err := engine.Fill(value, s.values(p, nil))
+		if err != nil {
+			return service{}, fmt.Errorf("%s, %s: %w", p.Name, name, err)
+		}
+		made.Environment[name] = fmt.Sprint(filled)
 	}
 	switch {
 	case len(r.UserEnv) == 2:
@@ -163,7 +175,7 @@ func (s Stack) service(p pack.Pack) service {
 		made.User = quoted(fmt.Sprintf("%d:%d", s.UID, s.GID))
 	}
 	if r.Permissions != nil {
-		made.CapAdd, made.Devices = r.Permissions.Capabilities, r.Permissions.Devices
+		made.CapAdd, made.Devices, made.SecurityOpt = r.Permissions.Capabilities, r.Permissions.Devices, r.Permissions.Security
 	}
 	if r.Details != "" {
 		made.EnvFile = []string{s.detailsFile(p)}
@@ -172,7 +184,7 @@ func (s Stack) service(p pack.Pack) service {
 		made.Volumes = append(made.Volumes, s.settings(p, name)+":"+r.Folders[name])
 	}
 	made.Volumes = append(made.Volumes, s.shares(p)...)
-	return made
+	return made, nil
 }
 
 // settings is where the machine keeps one of the app's own folders.
@@ -197,7 +209,9 @@ func (s Stack) shares(p pack.Pack) []string {
 			option = ":ro"
 		}
 		if n.Folder == pack.Streams {
-			// The mount can come back while the app runs, and the app has to see that.
+			// The mount can come, or come back, while the app runs, and the app has
+			// to see that. So it doesn't wait for the mount, and films on disk play
+			// without it.
 			option, streams = option+",rslave", ":rslave"
 		}
 		if n.Access == pack.Write {

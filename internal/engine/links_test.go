@@ -72,6 +72,8 @@ type pair struct {
 	extra   []map[string]any
 	silent  bool // the fetcher doesn't answer
 	deaf    bool // no port accepts a connection
+	// forApps means that the fetcher has another key for the apps that use it.
+	forApps bool
 }
 
 func onNetwork(name, network string) map[string]any {
@@ -83,6 +85,19 @@ func onNetwork(name, network string) map[string]any {
 }
 
 func (p *pair) check(t *testing.T) map[string]engine.Result {
+	t.Helper()
+	report, err := engine.Check(t.Context(), p.config(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := map[string]engine.Result{}
+	for _, r := range report.Results {
+		found[r.ID] = r
+	}
+	return found
+}
+
+func (p *pair) config(t *testing.T) engine.Config {
 	t.Helper()
 	happy := &stack{answers: map[string]string{}, key: "right"}
 	fetcher := &stack{answers: map[string]string{"/info": `{"name":"fetcher"}`}, noApp: p.silent}
@@ -97,10 +112,15 @@ func (p *pair) check(t *testing.T) map[string]engine.Result {
 	if p.byURL {
 		how = "url: url"
 	}
+	fetches := fetcherPackAt(fetcherPort)
+	if p.forApps {
+		fetches = strings.Replace(fetches, "{env: FETCHER_KEY}]", "{env: FETCHER_KEY}], key_for_apps: [{env: APPS_KEY}]", 1) + "offers: [fetching]\n"
+		p.fetcher["Config"].(map[string]any)["Env"] = []string{"FETCHER_KEY=right", "APPS_KEY=other"}
+	}
 	d := &stack{containers: append([]map[string]any{p.asker, p.fetcher}, p.extra...)}
-	report, err := engine.Check(t.Context(), engine.Config{
+	return engine.Config{
 		Space:      lotsOfRoom,
-		Packs:      []pack.Pack{parse(t, strings.ReplaceAll(asks, "HOW", how)), parse(t, fetcherPackAt(fetcherPort))},
+		Packs:      []pack.Pack{parse(t, strings.ReplaceAll(asks, "HOW", how)), parse(t, fetches)},
 		Docker:     docker.New(d.serveDocker(t)),
 		Keys:       map[string]string{"asker": "right"},
 		HostMounts: noMounts,
@@ -118,15 +138,28 @@ func (p *pair) check(t *testing.T) map[string]engine.Result {
 		ReadKey: func(context.Context, string, string, pack.KeySource) (string, appkey.State) {
 			return "", appkey.Missing
 		},
-	})
-	if err != nil {
-		t.Fatal(err)
 	}
-	found := map[string]engine.Result{}
-	for _, r := range report.Results {
-		found[r.ID] = r
+}
+
+// Some apps have one key for their own API and another for the apps that use them.
+func TestKeyForApps(t *testing.T) {
+	for name, tt := range map[string]struct {
+		forApps bool
+		want    string
+	}{"one key": {false, "right"}, "a key for apps": {true, "other"}} {
+		t.Run(name, func(t *testing.T) {
+			p := &pair{client: `{"id":3,"name":"Fetcher","on":true,"host":"fetcher","port":PORT,"key":"other"}`, happy: true,
+				asker: onNetwork("asker", "media"), fetcher: onNetwork("fetcher", "media"), forApps: tt.forApps}
+			door, err := engine.Open(t.Context(), p.config(t), "fetcher")
+			if err != nil || door.Key != tt.want || door.Value != "right" {
+				t.Errorf("Croft logs in with %q and gives apps %q, %v, want %q", door.Value, door.Key, err, tt.want)
+			}
+			// Without this, Croft would replace the right key with the wrong one.
+			if got := p.check(t)["asker/reaches-download-client@fetcher"]; (got.Status == pack.OK) != tt.forApps {
+				t.Errorf("the link is %s: %s", got.Status, got.Say)
+			}
+		})
 	}
-	return found
 }
 
 func TestLinks(t *testing.T) {

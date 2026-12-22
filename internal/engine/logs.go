@@ -29,7 +29,7 @@ func Logs(ctx context.Context, cfg Config, container string, lines int) ([]strin
 	keys := slices.Collect(maps.Values(cfg.Keys))
 	for _, a := range p.apps {
 		if a.pack.API != nil {
-			keys = append(keys, p.findKey(ctx, a).key)
+			keys = append(keys, p.findKey(ctx, a).key, p.keyForApps(ctx, a))
 		}
 	}
 	replace := hider(keys)

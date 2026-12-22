@@ -187,7 +187,7 @@ func (p planner) linksLead(ctx context.Context, a app, c *client, k pack.Check) 
 	return answer{
 		status: pack.Broken, down: lost == len(items), evidence: append(evidence, fmt.Sprintf("Croft looked at the newest %d files. %d of them have this problem.", len(items), lost)),
 		say: a.name + "'s library has links to files that it can't see.",
-		fix: a.shareTargets(),
+		fix: p.shareTargets(a),
 	}
 }
 
@@ -195,8 +195,13 @@ func (a app) leadsNowhere(file, target string) string {
 	return fmt.Sprintf("%s in the container is a link to %s. There is nothing at that path in container %s.", clean(file), clean(target), a.container.Name)
 }
 
-func (a app) shareTargets() *Fix {
-	return &Fix{Say: "Share the folder that those links point to with container " + a.container.Name + ", at the same path."}
+// shareTargets is the advice about links that lead nowhere in a's container.
+func (p planner) shareTargets(a app) *Fix {
+	fix := &Fix{Say: "Share the folder that those links point to with container " + a.container.Name + ", at the same path."}
+	if !slices.ContainsFunc(p.apps, func(other app) bool { return other.provides() }) {
+		fix.Say += " If they point to films from an app that you removed, add that app again, or get those films another way."
+	}
+	return fix
 }
 
 // placeOf returns where a file lives, or "" if Croft can't tell.

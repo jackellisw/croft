@@ -19,16 +19,26 @@ run:
   image: ghcr.io/infinidysk/infinidysk-next
   version: v2.3.0
   digest: sha256:fdcdf2c3e5a14c641a71cf327e242701931e1ee7d66bc10c6ab9019db93a87b2
+  finish: "Open InfiniDysk at {page} to make your account, and then add your usenet provider. Films can't play before that."
   user_env: [PUID, PGID]
+  # The mount goes in a folder inside the shared one. A container that starts
+  # after InfiniDysk would otherwise share the mount itself, and lose it for good
+  # when InfiniDysk restarts. InfiniDysk makes this folder.
+  env: {INFINIDYSK__MOUNT__DIR: "{streams}/infinidysk"}
   ports: {web: 3000}
   folders: {config: /config}
+  permissions:
+    capabilities: [SYS_ADMIN]
+    devices: [/dev/fuse]
+    security: ["apparmor:unconfined"]
+    why: InfiniDysk needs these to mount its films as a folder. SYS_ADMIN lets it do much of what root can do on this machine, so only give it to an app you trust.
 
-# It makes its own mount, at /mnt/infinidysk unless the user changes that.
+# It makes its own mount, at /mnt/infinidysk unless something changes that.
 provides: [streams]
 offers: [sabnzbd, webdav]
 
-# This is the key for its own API. The apps that send it downloads use another
-# one, in the row "sab". So this key can't show that such an app has a wrong key.
+# It makes both keys when it first starts. One is for its own API. The apps that
+# send it downloads use the other.
 api:
   port: web
   header: X-Api-Key
@@ -39,6 +49,14 @@ api:
       format: sqlite
       table: config
       where: {key: auth}
+      at: value
+      inside: api_key
+  key_for_apps:
+    - {env: INFINIDYSK__SAB__API_KEY}
+    - file: /config/infinidysk.sqlite
+      format: sqlite
+      table: config
+      where: {key: sab}
       at: value
       inside: api_key
   ask: Open InfiniDysk's settings and copy the key under Admin API. The key for Sonarr and Radarr is a different one.
