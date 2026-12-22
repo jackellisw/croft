@@ -125,45 +125,47 @@ func (s Stack) address(p pack.Pack) (host string, port int) {
 }
 
 // entries lists what to add to the apps once they run: first what each app
-// needs itself, then the apps that it uses.
+// needs itself, then the apps that it uses. An app that gets no new downloads
+// has the step Hold, and not Add.
 func (s Stack) entries() ([]engine.Step, error) {
 	var steps []engine.Step
-	add := func(p pack.Pack, call, undo, what, list, each string, same []pack.Test, peer *pack.Pack) error {
+	entry := func(p pack.Pack, call, undo, what, list, each string, same []pack.Test, peer *pack.Pack) (engine.Entry, error) {
 		values := s.values(p, peer)
 		c := p.Calls[call]
 		body, err := engine.Fill(c.Body, values)
 		if err != nil {
-			return fmt.Errorf("%s, %s: %w", p.Name, call, err)
+			return engine.Entry{}, fmt.Errorf("%s, %s: %w", p.Name, call, err)
 		}
 		text, err := json.Marshal(body)
 		if err != nil {
-			return err
+			return engine.Entry{}, err
 		}
 		e := engine.Entry{App: p.Name, What: what, Post: c.Post, Query: c.Query, Body: text, Delete: p.Calls[undo].Delete, List: p.Calls[list].Get, Each: each}
 		for _, t := range same {
 			if t.Is, err = engine.Fill(t.Is, values); err != nil {
-				return fmt.Errorf("%s, %s: %w", p.Name, call, err)
+				return engine.Entry{}, fmt.Errorf("%s, %s: %w", p.Name, call, err)
 			}
 			e.Same = append(e.Same, t)
 		}
 		if peer != nil {
 			e.KeyOf = peer.ID
 		}
-		steps = append(steps, engine.Step{Do: engine.Add, Container: p.ID, Entry: &e})
-		return nil
+		return e, nil
 	}
 	for _, p := range s.Apps {
 		for _, f := range p.First {
-			if err := add(p, f.Call, "", f.What, f.List, f.Each, f.Same, nil); err != nil {
+			e, err := entry(p, f.Call, "", f.What, f.List, f.Each, f.Same, nil)
+			if err != nil {
 				return nil, err
 			}
+			steps = append(steps, engine.Step{Do: engine.Add, Container: p.ID, Entry: &e})
 		}
 	}
 	for _, p := range s.Apps {
 		for _, peer := range s.Apps {
 			i := slices.IndexFunc(p.Links, func(l pack.Link) bool { return l.Job == peer.Job })
 			offer := slices.IndexFunc(peer.Offers, func(api string) bool { return p.Connect[api].Call != "" })
-			if i < 0 || offer < 0 || slices.Contains(s.paused, peer.ID) {
+			if i < 0 || offer < 0 {
 				continue
 			}
 			connect := p.Connect[peer.Offers[offer]]
@@ -173,13 +175,24 @@ func (s Stack) entries() ([]engine.Step, error) {
 			if l.URL != "" {
 				same = []pack.Test{{At: l.URL, Is: fmt.Sprintf("http://%s:%d", host, port)}}
 			}
-			if err := add(p, connect.Call, connect.Undo, peer.Name, l.Call, l.Each, same, &peer); err != nil {
+			e, err := entry(p, connect.Call, connect.Undo, peer.Name, l.Call, l.Each, same, &peer)
+			if err != nil {
 				return nil, err
 			}
+			e.Named = &pack.Test{At: l.Name, Is: peer.Name}
 			if l.Save != nil {
-				e, save := steps[len(steps)-1].Entry, p.Calls[l.Save.Call]
+				save := p.Calls[l.Save.Call]
 				e.Put, e.PutQuery, e.Without = save.Put, save.Query, l.Save.Without
 			}
+			step := engine.Step{Do: engine.Add, Container: p.ID, Entry: &e}
+			if slices.Contains(s.paused, peer.ID) {
+				tag, err := entry(p, l.Hold.Call, "", l.Hold.What, l.Hold.List, l.Hold.Each, l.Hold.Same, nil)
+				if err != nil {
+					return nil, err
+				}
+				step.Do, e.Hold = engine.Hold, &engine.Label{Entry: tag, At: l.Hold.At, ID: l.Hold.ID}
+			}
+			steps = append(steps, step)
 		}
 	}
 	return steps, nil

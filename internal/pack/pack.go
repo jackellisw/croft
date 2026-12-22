@@ -334,6 +334,8 @@ type Link struct {
 	Key string `yaml:"key"`
 	// Save says how to change an entry. Without it, only the user can.
 	Save *Save `yaml:"save"`
+	// Hold says how the app keeps an entry and gives it nothing new to do.
+	Hold *Hold `yaml:"hold"`
 	// Elsewhere is true when an entry can rightly lead away from this machine.
 	Elsewhere bool `yaml:"elsewhere"`
 }
@@ -343,6 +345,15 @@ type Save struct {
 	Call string `yaml:"call"`
 	// Without names fields that the app returns but doesn't take back.
 	Without []string `yaml:"without"`
+}
+
+// A Hold is a tag that no film has. An entry with that tag gets nothing new,
+// and the app still takes in what it has. The call makes the tag.
+type Hold struct {
+	First `yaml:",inline"`
+	// At is where an entry lists its tags, and ID what a tag is called there.
+	At string `yaml:"at"`
+	ID string `yaml:"id"`
 }
 
 // ReachID is the name of the result that a link gives.

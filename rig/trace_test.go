@@ -71,6 +71,22 @@ func (s *stack) followFilm(t *testing.T) {
 		return says("Radarr is looking for Sintel (2010), but hasn't found a download yet.")
 	})
 
+	// With this tag, Radarr sends a client nothing new. It must still follow what
+	// the client has, or no_new_downloads would lose it.
+	tagClients := func(tags ...any) {
+		t.Helper()
+		var clients []object
+		radarr.must(t, "GET", "/downloadclient", nil, &clients)
+		for _, client := range clients {
+			client["tags"] = append([]any{}, tags...)
+			radarr.must(t, "PUT", fmt.Sprintf("/downloadclient/%v?forceSave=true", client["id"]), client, nil)
+		}
+	}
+	var tags []struct{ ID int }
+	radarr.must(t, "POST", "/tag", object{"label": "croft-no-new-downloads"}, nil)
+	radarr.must(t, "GET", "/tag", nil, &tags)
+	tagClients(tags[0].ID)
+
 	// Nobody has this torrent, so it can't move.
 	const release = "Sintel.2010.720p.WEB-DL.x264-RIG.mkv"
 	s.addTorrent(t, release, bytes.Repeat([]byte("Nobody has this. "), 1<<16), "movies")
@@ -78,6 +94,7 @@ func (s *stack) followFilm(t *testing.T) {
 		return errors.Join(radarr.call(t, "POST", "/command", object{"name": "RefreshMonitoredDownloads"}, nil),
 			says("The download of Sintel (2010) has a problem."))
 	})
+	tagClients()
 	var torrents []struct{ Hash, Name string }
 	if err := qbittorrent.call(t, "GET", "/torrents/info", nil, &torrents); err != nil {
 		t.Fatal(err)

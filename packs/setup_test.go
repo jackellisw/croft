@@ -183,3 +183,49 @@ apps: [seerr, sonarr, radarr, prowlarr, infinidysk-v2, jellyfin]
 		}
 	}
 }
+
+// Sonarr and Radarr follow only the clients that they have and that are switched on.
+// So the entry has to stay, or what SABnzbd still downloads never gets into the library.
+func TestNoNewDownloads(t *testing.T) {
+	all, err := pack.Load(packs.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func(more string) setup.Stack {
+		t.Helper()
+		s, err := setup.Read([]byte("format: 1\nfolder: /srv/media\nuser: \"1000:1000\"\ntimezone: Europe/London\napps: [sonarr, radarr, prowlarr, sabnzbd, qbittorrent]\n"+more), all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	text, err := read("").Compose()
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, err := setup.Written(text, all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := setup.Now{Containers: map[string]bool{"sonarr": true, "radarr": true, "prowlarr": true, "sabnzbd": true, "qbittorrent": true}, Used: func(string) bool { return false }}
+	work, err := read("no_new_downloads: [sabnzbd]\n").Work(&old, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var held []string
+	for _, step := range work.Steps {
+		if step.Do == engine.Remove {
+			t.Errorf("Croft would do this: %s", step.Say())
+		}
+		if step.Do != engine.Hold {
+			continue
+		}
+		held = append(held, step.Container)
+		if tag := step.Entry.Hold; string(tag.Body) != `{"label":"croft-no-new-downloads"}` || tag.Post != "/api/v3/tag" || tag.List != "/api/v3/tag" || tag.At != "tags" {
+			t.Errorf("%s gets %+v", step.Container, tag)
+		}
+	}
+	if !slices.Equal(held, []string{"sonarr", "radarr"}) {
+		t.Errorf("Croft tells only %q", held)
+	}
+}

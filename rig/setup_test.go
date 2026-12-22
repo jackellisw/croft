@@ -98,6 +98,28 @@ func (s *stack) setUp(t *testing.T, home, apps, more string) string {
 	return out
 }
 
+// held says whether Radarr or Sonarr keeps a download client and sends it nothing new.
+func held(t *testing.T, home, app, client string) bool {
+	t.Helper()
+	port := map[string]string{"radarr": "7878", "sonarr": "8989"}[app]
+	var clients []struct {
+		Name   string
+		Enable bool
+		Tags   []int
+	}
+	withKey("http://127.0.0.1:"+port+"/api/v3", madeKey(t, home+"/settings/"+app+"/config/config.xml")).must(t, "GET", "/downloadclient", nil, &clients)
+	for _, c := range clients {
+		if c.Name == client {
+			if !c.Enable {
+				t.Errorf("%s has %s switched off, so it forgets what is downloading", app, client)
+			}
+			return len(c.Tags) == 1
+		}
+	}
+	t.Errorf("%s has no %s", app, client)
+	return false
+}
+
 // expect waits until these results are ok, and those aren't there any more.
 func (s *stack) expect(t *testing.T, what string, there, gone []string) {
 	t.Helper()
@@ -215,15 +237,35 @@ VERSION_INFORMATION=off
 		t.Errorf("croft undo of the update: %v, and it runs %s\n%s", err, image(), out)
 	}
 
-	// One way to download less, and two more media servers. The apps that stay keep their ports.
-	s.setUp(t, home, "seerr, sonarr, radarr, prowlarr, qbittorrent, gluetun, jellyfin, emby, plex", "")
 	usenet := []string{"sabnzbd/answers", "radarr/reaches-download-client@sabnzbd", "sonarr/reaches-download-client@sabnzbd"}
 	torrents := []string{"radarr/reaches-download-client@qbittorrent", "sonarr/reaches-download-client@qbittorrent", "qbittorrent/through-vpn"}
+	s.setUp(t, home, "seerr, sonarr, radarr, prowlarr, sabnzbd, qbittorrent, gluetun, jellyfin", "no_new_downloads: [sabnzbd]")
+	for _, app := range []string{"radarr", "sonarr"} {
+		if held(t, home, app, "SABnzbd") != true {
+			t.Errorf("no new downloads: %s has the wrong tags for SABnzbd", app)
+		}
+	}
+	s.expect(t, "SABnzbd to get nothing new, and still be followed", append(usenet, torrents...), nil)
+	// One way to download less, and two more media servers. The apps that stay keep their ports.
+	s.setUp(t, home, "seerr, sonarr, radarr, prowlarr, qbittorrent, gluetun, jellyfin, emby, plex", "")
 	s.expect(t, "SABnzbd to be gone, torrents to work and two more media servers", append(torrents, "emby/answers", "plex/answers", "jellyfin/answers"), usenet)
 	if out, err := s.terminal(rigCroftPassword+"\n", "undo"); err != nil || !strings.Contains(out, "The stack is as it was.") {
 		t.Errorf("croft undo of a change: %v\n%s", err, out)
 	}
 	s.expect(t, "SABnzbd to be back, and the new servers gone", append(usenet, torrents...), []string{"emby/answers", "plex/answers"})
+	for _, app := range []string{"radarr", "sonarr"} {
+		if held(t, home, app, "SABnzbd") != true {
+			t.Errorf("SABnzbd is back: %s has the wrong tags for SABnzbd", app)
+		}
+	}
+	if out, err := s.terminal(rigCroftPassword+"\n", "undo"); err != nil || !strings.Contains(out, "The stack is as it was.") {
+		t.Errorf("croft undo of no new downloads: %v\n%s", err, out)
+	}
+	for _, app := range []string{"radarr", "sonarr"} {
+		if held(t, home, app, "SABnzbd") != false {
+			t.Errorf("new downloads again: %s has the wrong tags for SABnzbd", app)
+		}
+	}
 
 	if out, err := s.terminal(rigCroftPassword+"\n", "undo"); err != nil || !strings.Contains(out, "The apps are gone.") {
 		t.Errorf("croft undo: %v\n%s", err, out)

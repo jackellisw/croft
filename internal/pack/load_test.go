@@ -105,6 +105,7 @@ func TestParseRejects(t *testing.T) {
 		{"a playback test that can't tell where a file is", "    must: {at: state, not_in: [bad]}\n", "    read: file\n", "read and file go together"},
 		{"a test with two conditions", "{at: ready, is: true}", "{at: ready, is: true, exists: true}", "set one of is"},
 		{"a link that can't be undone", "{call: add, undo: remove}", "{call: add}", "connect.other.undo"},
+		{"no way to stop new downloads", "connect:\n", "links: [{job: download-client, call: items, each: ., name: name, url: url}]\nconnect:\n", "needs hold and save"},
 		{"a key outside the app's folders", "/config/app.json", "/etc/shadow", "not inside run.folders"},
 		{"a place inside a value of a file", "format: json, at: key}", "format: json, at: key, inside: key}", "inside is only for sqlite"},
 		{"a key path that climbs out", "/config/app.json", "/config/../etc/shadow", "not inside run.folders"},

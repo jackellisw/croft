@@ -213,7 +213,7 @@ func (c Changer) do(ctx context.Context, step engine.Step) error {
 		return makeFolders(*step.Folders)
 	case engine.WriteFile:
 		return writeFile(*step.File)
-	case engine.Add, engine.Remove, engine.Move:
+	case engine.Add, engine.Remove, engine.Move, engine.Hold, engine.Release:
 		ctx, cancel := context.WithTimeout(ctx, c.Settle)
 		defer cancel()
 		return c.entry(ctx, step)

@@ -132,13 +132,15 @@ func TakeBack(entries []history.Entry, now time.Time) (Plan, error) {
 	stuck := ""                  // the newest update that can't be undone
 	deleted := map[string]bool{} // The copies that a newer update started to delete.
 	since := versions{ran: map[string]string{}, restored: map[string]bool{}}
-	for _, e := range entries { // The newest comes first.
+	resumed := map[string]bool{} // The Compose files that a newer croft setup went on with.
+	for _, e := range entries {  // The newest comes first.
 		var p Plan
 		if err := json.Unmarshal(e.Plan, &p); err != nil {
 			return Plan{}, fmt.Errorf("croft can't read its own history: %w", err)
 		}
 		if p.Undoes != 0 && didAll(e, p) {
 			undone[p.Undoes] = true
+			since.restored[p.App] = p.App != ""
 		}
 		started := len(p.Steps)
 		if e.Result == history.Running {
@@ -146,6 +148,14 @@ func TakeBack(entries []history.Entry, now time.Time) (Plan, error) {
 		}
 		if e.Result == history.Failed {
 			started = min(e.Step+1, started)
+		}
+		if at := slices.IndexFunc(p.Steps, writesCompose); p.New && at >= 0 {
+			switch file := p.Steps[at].File.Text; {
+			case p.Undoes == 0 && len(p.Back) == 0:
+				resumed[file] = true
+			case resumed[file] && started > at:
+				started = len(p.Steps) // The newer run did what was left.
+			}
 		}
 		back := applies(p.Back, started)
 		lost := slices.ContainsFunc(back, func(s engine.Step) bool { return s.Do == engine.Empty && deleted[s.From.String()] })
@@ -213,8 +223,6 @@ type versions struct {
 // whether something newer took it back.
 func (v versions) pass(p Plan, started int, undone bool) {
 	switch {
-	case p.App != "" && p.Undoes != 0:
-		v.restored[p.App] = true
 	case p.App != "" && undone:
 		delete(v.restored, p.App)
 	case p.Stays > 0 && started >= p.Stays:
@@ -240,7 +248,7 @@ func (v versions) newer(back []engine.Step) string {
 func images(steps []engine.Step) map[string]string {
 	found := map[string]string{}
 	for _, s := range steps {
-		if s.Do != engine.WriteFile || s.File.Settings {
+		if !writesCompose(s) {
 			continue
 		}
 		var file struct {
@@ -257,6 +265,8 @@ func images(steps []engine.Step) map[string]string {
 	}
 	return found
 }
+
+func writesCompose(s engine.Step) bool { return s.Do == engine.WriteFile && !s.File.Settings }
 
 // Ready makes sure that every copy the plan would put back is there, and that
 // nobody has changed the Compose file that it would replace.

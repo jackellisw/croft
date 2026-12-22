@@ -1,6 +1,7 @@
 package change_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -33,6 +34,15 @@ type newcomer struct {
 	deleted []string
 }
 
+// taken reports whether the app has an entry with that name. The real ones refuse a second one.
+func (n *newcomer) taken(r *http.Request) bool {
+	var entry map[string]any
+	body, _ := io.ReadAll(r.Body)
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	_ = json.Unmarshal(body, &entry)
+	return entry["name"] != nil && slices.ContainsFunc(n.entries, func(e map[string]any) bool { return e["name"] == entry["name"] })
+}
+
 func (n *newcomer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case n.busy > 0:
@@ -55,7 +65,7 @@ func (n *newcomer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodDelete:
 		n.deleted = append(n.deleted, r.URL.Path)
 		n.entries = slices.DeleteFunc(n.entries, func(e map[string]any) bool { return fmt.Sprintf("/clients/%v", e["id"]) == r.URL.Path })
-	case n.refuse:
+	case n.refuse || n.taken(r):
 		n.posts++
 		w.WriteHeader(http.StatusBadRequest)
 		_, _ = io.WriteString(w, `[{"errorMessage":"fetcher-key is no good"}]`)
@@ -271,6 +281,40 @@ func TestChangeAStack(t *testing.T) {
 			t.Errorf("got %+v, %q, and the app has %s", out, text(), hosts(app))
 		}
 	})
+	t.Run("a change that needed two runs is undone as a whole", func(t *testing.T) {
+		app := start(t, "one\n")
+		app.refuse = true
+		first := plan
+		first.Steps = append(slices.Clone(plan.Steps), engine.Step{Do: engine.Add, Container: "keeper", Entry: client("player")})
+		first.Back = append([]engine.Return{{Step: engine.Step{Do: engine.Remove, Container: "keeper", Entry: client("player")}, From: 5}}, plan.Back...)
+		out, failed := run(t, app, change.Build(first), nil)
+		if out.Result != history.Failed || !strings.Contains(out.Say, "Step 4 of 5") {
+			t.Fatalf("got %+v", out)
+		}
+		app.refuse = false
+		second := change.Build(change.Plan{Title: "Make sure of it.", Steps: append([]engine.Step{write("two\n", "two\n")}, first.Steps[2:]...)})
+		_, finished := run(t, app, second, nil)
+		if hosts(app) != "mine loader player" {
+			t.Fatalf("the app has %s", hosts(app))
+		}
+		failed.ID, finished.ID = 1, 2
+		undo, err := change.TakeBack([]history.Entry{finished, failed}, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out, _ := run(t, app, undo, nil); out.Say != "Undone. It is as it was." || text() != "one\n" || hosts(app) != "mine fetcher" {
+			t.Errorf("got %+v, %q, and the app has %s", out, text(), hosts(app))
+		}
+		// Without the second run, there is nothing more to take back than what the first one began.
+		if undo, err := change.TakeBack([]history.Entry{failed}, time.Now()); err != nil || len(undo.Steps) != 4 {
+			t.Errorf("Croft would do %d steps, %v", len(undo.Steps), err)
+		}
+		// A try that never got to the Compose file has nothing to take back, whatever came later.
+		failed.Step = 0
+		if undo, err := change.TakeBack([]history.Entry{finished, failed}, time.Now()); err != nil || len(undo.Steps) != 1 {
+			t.Errorf("Croft would do %d steps, %v", len(undo.Steps), err)
+		}
+	})
 	t.Run("the new app doesn't start", func(t *testing.T) {
 		app := start(t, "one\n")
 		if out, _ := run(t, app, plan, errors.New("no")); out.Result == history.Worked || text() != "one\n" {
@@ -340,6 +384,103 @@ func TestMove(t *testing.T) {
 		if e := app.entries[0]; err != nil || out.Result != history.Worked || e["host"] != tt.host || e["category"] != "mine" || app.puts != tt.puts {
 			t.Errorf("%+v %v, and the app has %v after %d changes", out, err, e, app.puts)
 		}
+	}
+}
+
+// Somebody deleted the entry or changed its address. Both ways of the move still work.
+func TestMoveWhatSomebodyChanged(t *testing.T) {
+	host := func(name string) []pack.Test { return []pack.Test{{At: "host", Is: name}} }
+	entry := engine.Entry{
+		App: "Keeper", What: "Sharer", List: "/clients", Each: ".", Post: "/clients", Put: "/clients/{id}", Body: json.RawMessage(`{"name":"Sharer","host":"tunnel"}`),
+		Same: host("tunnel"), Named: &pack.Test{At: "name", Is: "Sharer"}, Again: true,
+	}
+	move := entry
+	move.Same, move.To = host("sharer"), host("tunnel")
+	for name, tt := range map[string]struct {
+		has               []map[string]any
+		after, back, says string
+	}{
+		"deleted": {nil, "tunnel", "sharer", "Keeper has nothing for Sharer at sharer any more."},
+		"changed": {[]map[string]any{{"id": 7, "name": "Sharer", "host": "192.0.2.1"}}, "192.0.2.1", "192.0.2.1", "Keeper has another address for Sharer. Croft leaves it as it is."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			app := &newcomer{entries: tt.has}
+			server := httptest.NewServer(app)
+			t.Cleanup(server.Close)
+			var told []string
+			run := func(steps ...engine.Step) string {
+				out, _ := carry(t, t.Context(), change.Build(change.Plan{Steps: steps}), change.Changer{
+					Look: inTurn(report()), Tell: func(say string) { told = append(told, say) },
+					Open: func(context.Context, string) (engine.Door, error) { return engine.Door{URL: server.URL}, nil },
+				})
+				if out.Result != history.Worked || len(app.entries) != 1 {
+					t.Fatalf("got %+v, and the app has %v", out, app.entries)
+				}
+				return fmt.Sprint(app.entries[0]["host"])
+			}
+			if got := run(engine.Step{Do: engine.Move, Container: "keeper", Entry: &move}, engine.Step{Do: engine.Add, Container: "keeper", Entry: &entry}); got != tt.after {
+				t.Errorf("there: %s", got)
+			}
+			if !slices.Contains(told, tt.says) {
+				t.Errorf("Croft says only %q", told)
+			}
+			if got := run(engine.Step{Do: engine.Move, Container: "keeper", Entry: new(move.Back())}); got != tt.back {
+				t.Errorf("back: %s", got)
+			}
+		})
+	}
+}
+
+// An entry with a tag that nothing else has gets no new downloads, but the app still follows it.
+func TestHold(t *testing.T) {
+	entry := engine.Entry{
+		App: "Keeper", What: "Loader", List: "/clients", Each: ".", Put: "/clients/{id}",
+		Same: []pack.Test{{At: "host", Is: "loader"}}, Named: &pack.Test{At: "name", Is: "Loader"},
+		Hold: &engine.Label{At: "tags", ID: "id", Entry: engine.Entry{
+			App: "Keeper", What: "the tag wait", Post: "/tags", Body: json.RawMessage(`{"label":"wait"}`), List: "/tags", Each: ".", Same: []pack.Test{{At: "label", Is: "wait"}},
+		}},
+	}
+	for name, tt := range map[string]struct {
+		clients []map[string]any
+		tags    []map[string]any
+		do      []engine.Action
+		want    string
+		puts    int
+	}{
+		"hold":                       {[]map[string]any{{"id": 7, "host": "loader", "tags": []int{3}}}, nil, []engine.Action{engine.Hold}, "[1234568]", 1},
+		"hold twice":                 {[]map[string]any{{"id": 7, "host": "loader", "tags": []int{}}}, nil, []engine.Action{engine.Hold, engine.Hold}, "[1234568]", 1},
+		"the tag is there":           {[]map[string]any{{"id": 7, "host": "loader", "tags": []int{}}}, []map[string]any{{"id": 2, "label": "wait"}}, []engine.Action{engine.Hold}, "[2]", 1},
+		"somebody changed the entry": {[]map[string]any{{"id": 7, "name": "Loader", "host": "192.0.2.1", "tags": []int{}}}, nil, []engine.Action{engine.Hold}, "[1234568]", 1},
+		"there and back":             {[]map[string]any{{"id": 7, "host": "loader", "tags": []int{}}}, nil, []engine.Action{engine.Hold, engine.Release}, "[]", 2},
+		"release leaves other tags":  {[]map[string]any{{"id": 7, "host": "loader", "tags": []int{2, 3}}}, []map[string]any{{"id": 2, "label": "wait"}}, []engine.Action{engine.Release}, "[3]", 1},
+		"release without the tag":    {[]map[string]any{{"id": 7, "host": "loader", "tags": []int{3}}}, nil, []engine.Action{engine.Release}, "[3]", 0},
+		"the entry is gone":          {nil, nil, []engine.Action{engine.Hold, engine.Release}, "", 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			clients, tags := &newcomer{entries: tt.clients}, &newcomer{entries: tt.tags}
+			mux := http.NewServeMux()
+			mux.Handle("/clients", clients)
+			mux.Handle("/clients/", clients)
+			mux.Handle("/tags", tags)
+			server := httptest.NewServer(mux)
+			t.Cleanup(server.Close)
+			var steps []engine.Step
+			for _, do := range tt.do {
+				steps = append(steps, engine.Step{Do: do, Container: "keeper", Entry: &entry})
+			}
+			out, _ := carry(t, t.Context(), change.Build(change.Plan{Steps: steps}), change.Changer{
+				Look: inTurn(report()),
+				Open: func(context.Context, string) (engine.Door, error) { return engine.Door{URL: server.URL}, nil },
+			})
+			got := ""
+			if len(clients.entries) > 0 {
+				text, _ := json.Marshal(clients.entries[0]["tags"])
+				got = string(text)
+			}
+			if out.Result != history.Worked || got != tt.want || clients.puts != tt.puts {
+				t.Errorf("got %+v, and the tags %s after %d changes, want %s after %d", out, got, clients.puts, tt.want, tt.puts)
+			}
+		})
 	}
 }
 

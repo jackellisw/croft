@@ -143,6 +143,10 @@ func (s Step) Say() string {
 		return "Remove " + s.Entry.What + " from " + s.Entry.App + ". What you changed about it in " + s.Entry.App + ", such as a category, goes too."
 	case Move:
 		return fmt.Sprintf("In %s, change the address of %s from %s to %s.", s.Entry.App, s.Entry.What, s.Entry.at(s.Entry.Same), s.Entry.at(s.Entry.To))
+	case Hold:
+		return fmt.Sprintf("In %[1]s, give %[2]s %[3]s and no other. %[1]s then sends it nothing new, and still takes in what it has. Undo doesn't bring back other tags.", s.Entry.App, s.Entry.What, s.Entry.Hold.What)
+	case Release:
+		return fmt.Sprintf("In %s, take %s away from %s, so that it gets new downloads again.", s.Entry.App, s.Entry.Hold.What, s.Entry.What)
 	case Forget:
 		return "Delete the copy in " + s.To.String() + ", which is from before the last update. There is a newer one now."
 	default:
@@ -232,7 +236,11 @@ func (s Step) Command() string {
 	case Remove:
 		return "DELETE " + s.Entry.Delete + " to container " + s.Container + ", with the number that " + s.Entry.App + " gave it."
 	case Move:
-		return "PUT " + withQuery(s.Entry.Put, s.Entry.PutQuery) + " to container " + s.Container + ". This sends the whole entry back, with only the address changed."
+		return "PUT " + withQuery(s.Entry.Put, s.Entry.PutQuery) + " to container " + s.Container + ". This sends the whole entry back, with only the address changed. Croft skips this if the entry isn't at the first address any more."
+	case Hold:
+		return s.Entry.Hold.command(s.Container) + "\n   PUT " + withQuery(s.Entry.Put, s.Entry.PutQuery) + " to container " + s.Container + ". This sends the whole entry back, with only the tags changed. Croft skips what is done already."
+	case Release:
+		return "PUT " + withQuery(s.Entry.Put, s.Entry.PutQuery) + " to container " + s.Container + ". This sends the whole entry back, without that tag. Croft skips this if it doesn't have the tag."
 	case Set:
 		return fmt.Sprintf("PUT %s to container %s. This sends the whole entry back, with only the %s changed.", s.Setting.path(), s.Container, s.Setting.Field)
 	}

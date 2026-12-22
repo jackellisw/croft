@@ -141,6 +141,8 @@ func TestCanTakeBack(t *testing.T) {
 	}
 	down := engine.Step{Do: engine.ComposeDown, File: &engine.File{Old: string(text), Text: string(text)}}
 	forget := engine.Step{Do: engine.Remove, Container: "keeper", Entry: &engine.Entry{What: "Loader"}}
+	release := forget
+	release.Do = engine.Release
 	for _, tt := range []struct {
 		name  string
 		there []string
@@ -150,6 +152,7 @@ func TestCanTakeBack(t *testing.T) {
 		{"as Croft left it", []string{inspected(player, "/srv")}, []engine.Step{down}, ""},
 		{"somebody added a container", []string{inspected(player, "/srv"), inspected("mine", "/srv")}, []engine.Step{down}, "Croft didn't put them there: mine"},
 		{"an app that Croft has to ask is gone", []string{inspected(player, "/srv")}, []engine.Step{forget, down}, "Container keeper isn't running"},
+		{"an app that Croft has to ask for new downloads is gone", []string{inspected(player, "/srv")}, []engine.Step{release, down}, "Container keeper isn't running"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			err := canTakeBack(t.Context(), engine.Config{Docker: serveContainers(t, tt.there...)}, change.Plan{Steps: tt.steps})

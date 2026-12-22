@@ -3,6 +3,8 @@
 #   Health   https://github.com/Radarr/Radarr/tree/af772b051ac27a0615c7f8b7f78622b6dc183be0/src/NzbDrone.Core/HealthCheck/Checks
 #   Folders  https://github.com/Radarr/Radarr/blob/af772b051ac27a0615c7f8b7f78622b6dc183be0/src/NzbDrone.Core/RootFolders/RootFolderService.cs
 #   Clients  https://github.com/Radarr/Radarr/tree/af772b051ac27a0615c7f8b7f78622b6dc183be0/src/NzbDrone.Core/Download/Clients
+#   Tags     https://github.com/Radarr/Radarr/blob/af772b051ac27a0615c7f8b7f78622b6dc183be0/src/NzbDrone.Core/Download/DownloadClientProvider.cs
+#            https://github.com/Radarr/Radarr/blob/af772b051ac27a0615c7f8b7f78622b6dc183be0/src/NzbDrone.Core/Download/TrackedDownloads/DownloadMonitoringService.cs
 #   Films    https://github.com/Radarr/Radarr/blob/af772b051ac27a0615c7f8b7f78622b6dc183be0/src/Radarr.Api.V3/Movies/MovieController.cs
 #   Queue    https://github.com/Radarr/Radarr/blob/af772b051ac27a0615c7f8b7f78622b6dc183be0/src/Radarr.Api.V3/Queue/QueueDetailsController.cs
 format: 1
@@ -118,6 +120,12 @@ calls:
     delete: /api/v3/downloadclient/{id}
     effect: change
     why: Removes a download client that Croft added.
+  tags: {get: /api/v3/tag, effect: none}
+  add-tag:
+    post: /api/v3/tag
+    body: {label: croft-no-new-downloads}
+    effect: change
+    why: Makes a tag for a download client that gets nothing new.
 
 checks:
   - id: answers
@@ -216,6 +224,10 @@ links:
     host: "fields[name=host].value"
     port: "fields[name=port].value"
     save: {call: save-download-client}
+    # Radarr gives a client with tags only films that have one of them, and still
+    # imports what the client has. It forgets the downloads of a client that is
+    # switched off or removed.
+    hold: {call: add-tag, what: the tag croft-no-new-downloads, list: tags, each: ., same: [{at: label, is: croft-no-new-downloads}], at: tags, id: id}
   # People also add indexers directly, so an address can lead to the internet.
   - job: indexer-manager
     call: indexers

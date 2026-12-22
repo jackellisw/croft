@@ -121,6 +121,11 @@ func (c *checker) run() {
 			c.uses(where+".save.call", l.Save.Call, Change)
 			c.require(strings.Count(c.pack.Calls[l.Save.Call].Put, "{") == 1, "%s: save needs a put call with one placeholder, which says which entry it is", where)
 		}
+		if l.Hold != nil {
+			c.first(where+".hold", l.Hold.First)
+			c.require(l.Hold.At != "" && l.Hold.ID != "", "%s.hold needs at and id", where)
+		}
+		c.require(l.Job != DownloadClient || len(p.Connect) == 0 || l.Hold != nil && l.Save != nil, "%s: an app that Croft connects to download clients needs hold and save, or no_new_downloads can't work", where)
 	}
 	if p.Film != nil {
 		c.film()
@@ -130,11 +135,7 @@ func (c *checker) run() {
 		c.uses("connect."+api+".undo", p.Connect[api].Undo, Change)
 	}
 	for i, f := range p.First {
-		where := fmt.Sprintf("first[%d]", i)
-		c.uses(where+".call", f.Call, Change)
-		c.uses(where+".list", f.List, None)
-		c.require(p.Calls[f.Call].Post != "" && f.What != "" && f.Each != "" && len(f.Same) > 0, "%s needs a post call, what, each and same", where)
-		c.tests(where+".same", f.Same)
+		c.first(fmt.Sprintf("first[%d]", i), f)
 	}
 	if p.Backup != nil {
 		c.backup()
@@ -142,6 +143,13 @@ func (c *checker) run() {
 	for i, b := range p.Breaking {
 		c.require(b.Version != "" && b.Say != "", "breaking[%d]: version and say are required", i)
 	}
+}
+
+func (c *checker) first(where string, f First) {
+	c.uses(where+".call", f.Call, Change)
+	c.uses(where+".list", f.List, None)
+	c.require(c.pack.Calls[f.Call].Post != "" && f.What != "" && f.Each != "" && len(f.Same) > 0, "%s needs a post call, what, each and same", where)
+	c.tests(where+".same", f.Same)
 }
 
 func (c *checker) runSection() {

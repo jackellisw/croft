@@ -137,21 +137,41 @@ func (s Stack) Work(old *Stack, now Now) (Work, error) {
 	// The apps that stay learn first what goes away or moves, while they still answer.
 	var restore []engine.Return
 	moved := map[string]bool{}
-	for _, step := range gone(before, links, s) {
-		if !now.Containers[step.Container] {
-			return Work{}, fmt.Errorf("container %s isn't running, and Croft has to change its settings for %s. Start it first", step.Container, step.Entry.What)
+	tell := func(there engine.Step, back ...engine.Step) error {
+		if !now.Containers[there.Container] {
+			return fmt.Errorf("container %s isn't running, and Croft has to change its settings for %s. Start it first", there.Container, there.Entry.What)
 		}
-		there, back := step, step
-		there.Do = engine.Remove
+		do(there)
+		for _, step := range back {
+			restore = append(restore, engine.Return{Step: step, From: len(w.Steps)})
+		}
+		return nil
+	}
+	for _, step := range gone(before, links, s) {
+		there, back, again := step, step, *step.Entry
+		there.Do, back.Do, again.Again, back.Entry = engine.Remove, engine.Add, true, &again
+		all := []engine.Step{back}
+		if step.Do == engine.Hold {
+			all = append(all, step)
+		}
 		if to := successor(links, step); to != nil {
 			move := *step.Entry
 			move.To = to.Entry.Same
 			back.Entry = new(move.Back())
 			there.Do, back.Do, there.Entry = engine.Move, engine.Move, &move
 			moved[step.Container+" "+step.Entry.KeyOf] = true
+			all = []engine.Step{back}
 		}
-		do(there)
-		restore = append(restore, engine.Return{Step: back, From: len(w.Steps)})
+		if err := tell(there, all...); err != nil {
+			return Work{}, err
+		}
+	}
+	for _, step := range links {
+		if there, back, ok := held(before, step); ok {
+			if err := tell(there, back); err != nil {
+				return Work{}, err
+			}
+		}
 	}
 	write := func(old, text string) engine.Step {
 		return engine.Step{Do: engine.WriteFile, File: &engine.File{Path: s.File(), Old: old, Text: text, UID: s.UID, GID: s.GID}}
@@ -164,6 +184,9 @@ func (s Stack) Work(old *Stack, now Now) (Work, error) {
 	for _, step := range links {
 		if same(before, step) || moved[step.Container+" "+step.Entry.KeyOf] {
 			step.Entry.Again = true
+		}
+		if was := earlier(before, step); step.Do == engine.Hold && (was == nil || was.Do != engine.Hold) {
+			continue // It has the tag now, or was never there.
 		}
 		do(step)
 	}
@@ -227,16 +250,28 @@ func (s Stack) differs(old Stack, text string) (title, say string) {
 			notes = append(notes, noFilms(streams))
 		}
 		notes = append(notes, "The settings of "+names(removed)+" stay in "+s.Folder+"/settings.")
+		if loaders := slices.DeleteFunc(removed, func(p pack.Pack) bool { return p.Job != pack.DownloadClient }); len(loaders) > 0 {
+			notes = append(notes, "What "+names(loaders)+" hasn't finished doesn't get into your library any more.")
+		}
 	}
-	stopped := slices.DeleteFunc(slices.Clone(s.Apps), func(p pack.Pack) bool {
-		return !slices.Contains(s.paused, p.ID) || slices.Contains(old.paused, p.ID)
-	})
-	if len(stopped) > 0 {
-		parts = append(parts, "send no new downloads to "+names(stopped))
-		notes = append(notes, "What "+names(stopped)+" already has stays there. Croft doesn't delete anything from your library.")
-		if streams := streaming(stopped); len(streams) > 0 {
+	// stopped returns the apps that get no new downloads in a, and did in b.
+	stopped := func(a, b Stack) []pack.Pack {
+		return slices.DeleteFunc(slices.Clone(s.Apps), func(p pack.Pack) bool {
+			return !slices.Contains(a.paused, p.ID) || slices.Contains(b.paused, p.ID)
+		})
+	}
+	if apps := stopped(s, old); len(apps) > 0 {
+		users := slices.DeleteFunc(slices.Clone(s.Apps), func(p pack.Pack) bool {
+			return !slices.ContainsFunc(p.Needs, func(n pack.Need) bool { return n.Job == pack.DownloadClient })
+		})
+		parts = append(parts, "send no new downloads to "+names(apps))
+		notes = append(notes, "What "+names(apps)+" already has finishes, and still goes into your library. It is done when nothing from it is left in the queue of "+names(users)+".")
+		if streams := streaming(apps); len(streams) > 0 {
 			notes = append(notes, "Films that come through "+names(streams)+" still play until you take "+names(streams)+" out of apps.")
 		}
+	}
+	if apps := stopped(old, s); len(apps) > 0 {
+		parts = append(parts, "send new downloads to "+names(apps)+" again")
 	}
 	if len(parts) == 0 {
 		return "Change the stack in " + s.Folder + ".", ""
@@ -290,6 +325,36 @@ func gone(before, after []engine.Step, s Stack) []engine.Step {
 	return slices.DeleteFunc(slices.Clone(before), func(step engine.Step) bool {
 		return !s.has(step.Container) || step.Entry.Delete == "" || same(after, step)
 	})
+}
+
+// held returns the step that stops or allows new downloads, if that changes for
+// an entry that is there, and the step back. The entry can move in between, so
+// each step looks for it at its address of that moment.
+func held(before []engine.Step, step engine.Step) (there, back engine.Step, ok bool) {
+	was := earlier(before, step)
+	if was == nil || was.Do == step.Do {
+		return there, back, false
+	}
+	there, back = step, *was
+	now, then := *step.Entry, *was.Entry
+	if step.Do == engine.Hold {
+		back.Do, then.Hold = engine.Release, now.Hold
+	} else {
+		there.Do, now.Hold = engine.Release, then.Hold
+	}
+	there.Entry, back.Entry = &now, &then
+	return there, back, true
+}
+
+// earlier returns the step for the same two apps in the stack from before.
+func earlier(before []engine.Step, step engine.Step) *engine.Step {
+	i := slices.IndexFunc(before, func(other engine.Step) bool {
+		return step.Entry.KeyOf != "" && other.Container == step.Container && other.Entry.KeyOf == step.Entry.KeyOf
+	})
+	if i < 0 {
+		return nil
+	}
+	return &before[i]
 }
 
 // successor returns the entry for the same app at its new address, if the app's pack says how to move one.

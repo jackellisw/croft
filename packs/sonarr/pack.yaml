@@ -2,6 +2,8 @@
 #   API      https://github.com/Sonarr/Sonarr/blob/v4.0.20.3014/src/Sonarr.Api.V3/openapi.json
 #   Health   https://github.com/Sonarr/Sonarr/tree/v4.0.20.3014/src/NzbDrone.Core/HealthCheck/Checks
 #   Clients  https://github.com/Sonarr/Sonarr/tree/develop/src/NzbDrone.Core/Download/Clients
+#   Tags     https://github.com/Sonarr/Sonarr/blob/v4.0.20.3014/src/NzbDrone.Core/Download/DownloadClientProvider.cs
+#            https://github.com/Sonarr/Sonarr/blob/v4.0.20.3014/src/NzbDrone.Core/Download/TrackedDownloads/DownloadMonitoringService.cs
 format: 1
 id: sonarr
 name: Sonarr
@@ -111,6 +113,12 @@ calls:
     delete: /api/v3/downloadclient/{id}
     effect: change
     why: Removes a download client that Croft added.
+  tags: {get: /api/v3/tag, effect: none}
+  add-tag:
+    post: /api/v3/tag
+    body: {label: croft-no-new-downloads}
+    effect: change
+    why: Makes a tag for a download client that gets nothing new.
 
 checks:
   - id: answers
@@ -209,6 +217,10 @@ links:
     host: "fields[name=host].value"
     port: "fields[name=port].value"
     save: {call: save-download-client}
+    # Sonarr gives a client with tags only series that have one of them, and still
+    # imports what the client has. It forgets the downloads of a client that is
+    # switched off or removed.
+    hold: {call: add-tag, what: the tag croft-no-new-downloads, list: tags, each: ., same: [{at: label, is: croft-no-new-downloads}], at: tags, id: id}
   # People also add indexers directly, so an address can lead to the internet.
   - job: indexer-manager
     call: indexers

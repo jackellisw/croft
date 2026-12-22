@@ -28,6 +28,10 @@ const (
 	Remove Action = "remove"
 	// Move gives such an entry another address, and leaves the rest of it as it is.
 	Move Action = "move"
+	// Hold gives such an entry a tag that keeps new downloads away from it.
+	// Release takes the tag away.
+	Hold    Action = "hold"
+	Release Action = "release"
 )
 
 // Folders are the folders to make, and who they belong to.
@@ -107,10 +111,22 @@ type Entry struct {
 	Put      string            `json:"put,omitempty"`
 	PutQuery map[string]string `json:"put_query,omitempty"`
 	Without  []string          `json:"without,omitempty"`
+	// Named finds the entry by its name, whatever address somebody gave it.
+	Named *pack.Test `json:"named,omitempty"`
 	// To is Same at the new address.
 	To []pack.Test `json:"to,omitempty"`
+	// Hold is the tag for Hold and Release.
+	Hold *Label `json:"hold,omitempty"`
 	// Again means that Croft added it before, and only makes sure that it is there.
 	Again bool `json:"again,omitempty"`
+}
+
+// A Label is an entry in the app's list of tags.
+type Label struct {
+	Entry
+	// At is where another entry lists its tags, and ID what a tag is called there.
+	At string `json:"at"`
+	ID string `json:"id"`
 }
 
 const peerKey = "{peer.key}"
@@ -118,6 +134,9 @@ const peerKey = "{peer.key}"
 var errNotUnderstood = errors.New("croft doesn't understand the answer")
 
 func (e Entry) say() string {
+	if e.Again && e.Named != nil {
+		return fmt.Sprintf("Add %s to %s, unless %s still has something with that name.", e.What, e.App, e.App)
+	}
 	if e.Again {
 		return fmt.Sprintf("Add %s to %s if it isn't there any more.", e.What, e.App)
 	}
@@ -148,6 +167,19 @@ func withQuery(path string, values map[string]string) string {
 
 // Find looks for the entry in the app's answer to List. It returns nil if it isn't there.
 func (e Entry) Find(answer any) (any, error) { return e.find(answer, e.Same) }
+
+// FindNamed looks for the entry by its name. It returns nil if there is none.
+func (e Entry) FindNamed(answer any) (any, error) {
+	if e.Named == nil {
+		return nil, nil
+	}
+	return e.find(answer, []pack.Test{*e.Named})
+}
+
+// Missing says that the entry isn't where Croft expected it.
+func (e Entry) Missing() string {
+	return fmt.Sprintf("%s has nothing for %s at %s any more.", e.App, e.What, e.at(e.Same))
+}
 
 // Moved reports whether the entry has its new address.
 func (e Entry) Moved(answer any) (bool, error) {
@@ -187,11 +219,41 @@ func (e Entry) Change(item any) (path string, body []byte, err error) {
 		}
 		put(place, field, fmt.Sprint(t.Is))
 	}
+	return e.save(path, entry)
+}
+
+func (e Entry) save(path string, entry map[string]any) (string, []byte, error) {
 	for _, name := range e.Without {
 		delete(entry, name)
 	}
-	body, err = json.Marshal(entry)
+	body, err := json.Marshal(entry)
 	return withQuery(path, e.PutQuery), body, err
+}
+
+// Tagged is the call that leaves an entry with only this tag, or without it.
+// It returns no path if the entry is like that already.
+func (e Entry) Tagged(item, tag any, only bool) (path string, body []byte, err error) {
+	entry, ok := item.(map[string]any)
+	id, known := lookup(tag, e.Hold.ID)
+	if !ok || !known {
+		return "", nil, errNotUnderstood
+	}
+	now, ok := entry[e.Hold.At].([]any)
+	if !ok && entry[e.Hold.At] != nil {
+		return "", nil, errNotUnderstood
+	}
+	want := []any{id}
+	if !only {
+		want = slices.DeleteFunc(slices.Clone(now), func(other any) bool { return other == id })
+	}
+	if slices.Equal(now, want) {
+		return "", nil, nil
+	}
+	if path, err = fillPath(e.Put, item); err != nil {
+		return "", nil, err
+	}
+	entry[e.Hold.At] = want
+	return e.save(path, entry)
 }
 
 // Back is the entry that moves this one to its old address again.

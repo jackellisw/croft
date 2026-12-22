@@ -221,7 +221,11 @@ func linked(t *testing.T) []pack.Pack {
 				"name": "{peer.name}", "port": "{peer.port}", "fields": []any{map[string]any{"value": "http://{peer.host}/?key={peer.key}"}},
 			}}
 			known[i].First = []pack.First{{Call: "add-folder", What: "its library folder", List: "folders", Each: ".", Same: []pack.Test{{At: "path", Is: "{library}/films"}}}}
-			known[i].Links = []pack.Link{{Job: pack.DownloadClient, Call: "clients", Each: ".", Host: "host", Port: "port", Save: &pack.Save{Call: "save-client", Without: []string{"kind"}}}}
+			known[i].Links = []pack.Link{{Job: pack.DownloadClient, Call: "clients", Each: ".", Name: "name", Host: "host", Port: "port", Save: &pack.Save{Call: "save-client", Without: []string{"kind"}}, Hold: &pack.Hold{
+				First: pack.First{Call: "add-tag", What: "the tag wait", List: "tags", Each: ".", Same: []pack.Test{{At: "label", Is: "wait"}}}, At: "tags", ID: "id",
+			}}}
+			known[i].Calls["tags"] = pack.Call{Get: "/tags"}
+			known[i].Calls["add-tag"] = pack.Call{Post: "/tags", Body: map[string]any{"label": "wait"}}
 			known[i].Calls["save-client"] = pack.Call{Put: "/clients/{id}", Query: map[string]string{"force": "1"}}
 			known[i].Calls["remove-client"] = pack.Call{Delete: "/clients/{id}"}
 			known[i].Connect = map[string]pack.Connect{"sharing": {Call: "add-client", Undo: "remove-client"}, "loading": {Call: "add-client", Undo: "remove-client"}}
@@ -379,16 +383,44 @@ func TestChange(t *testing.T) {
 		{
 			name: "no new downloads", before: wanted("keeper, loader, sharer", ""), after: wanted("keeper, loader, sharer", "no_new_downloads: [loader]"),
 			title: "Change the stack in /srv/media: send no new downloads to Loader.",
-			say:   "What Loader already has stays there. Croft doesn't delete anything from your library. Sharer doesn't go through a VPN. A VPN hides you.",
+			say:   "What Loader already has finishes, and still goes into your library. It is done when nothing from it is left in the queue of Keeper. Sharer doesn't go through a VPN. A VPN hides you.",
+			does:  "make folders, settings sharer, hold Loader, write file, compose up all, keep its library folder, keep Sharer",
+			back:  "write file, compose up all, release Loader",
+		},
+		{
+			name: "nothing, while one gets no new downloads", before: wanted("keeper, loader, sharer", "no_new_downloads: [loader]"), after: wanted("keeper, loader, sharer", "no_new_downloads: [loader]"),
+			title: "Make sure that the stack in /srv/media is as croft.yaml says.",
+			say:   "Sharer doesn't go through a VPN. A VPN hides you.",
+			does:  "make folders, pull keeper:1, pull loader:1, pull sharer:1, settings sharer, write file, compose up all, keep its library folder, keep Loader, keep Sharer",
+		},
+		{
+			name: "new downloads again", before: wanted("keeper, loader, sharer", "no_new_downloads: [loader]"), after: wanted("keeper, loader, sharer", ""),
+			title: "Change the stack in /srv/media: send new downloads to Loader again.",
+			say:   "Sharer doesn't go through a VPN. A VPN hides you.",
+			does:  "make folders, settings sharer, release Loader, write file, compose up all, keep its library folder, keep Loader, keep Sharer",
+			back:  "write file, compose up all, hold Loader",
+		},
+		{
+			name: "no new downloads, and another address", before: wanted("keeper, loader, sharer", ""), after: wanted("keeper, loader, sharer, tunnel", "no_new_downloads: [sharer]"),
+			title: "Change the stack in /srv/media: add Tunnel, send no new downloads to Sharer.",
+			say:   "What Sharer already has finishes, and still goes into your library. It is done when nothing from it is left in the queue of Keeper.",
+			does:  "make folders, pull tunnel:1, settings sharer, move Sharer, hold Sharer, write file, compose up all, keep its library folder, keep Loader",
+			back:  "write file, compose up all, move Sharer, release Sharer",
+		},
+		{
+			// If somebody changed the entry, it is still there, and the app refuses a second one on the way back.
+			name: "one app less at once", before: wanted("keeper, loader, sharer", ""), after: wanted("keeper, sharer", ""),
+			title: "Change the stack in /srv/media: remove Loader.",
+			say:   "The settings of Loader stay in /srv/media/settings. What Loader hasn't finished doesn't get into your library any more. Sharer doesn't go through a VPN. A VPN hides you.",
 			does:  "make folders, settings sharer, remove Loader, write file, compose up all, keep its library folder, keep Sharer",
-			back:  "write file, compose up all, add Loader",
+			back:  "write file, compose up all, keep Loader",
 		},
 		{
 			name: "one app less, after that", before: wanted("keeper, loader, sharer", "no_new_downloads: [loader]"), after: wanted("keeper, sharer", ""),
 			title: "Change the stack in /srv/media: remove Loader.",
-			say:   "The settings of Loader stay in /srv/media/settings. Sharer doesn't go through a VPN. A VPN hides you.",
-			does:  "make folders, settings sharer, write file, compose up all, keep its library folder, keep Sharer",
-			back:  "write file, compose up all",
+			say:   "The settings of Loader stay in /srv/media/settings. What Loader hasn't finished doesn't get into your library any more. Sharer doesn't go through a VPN. A VPN hides you.",
+			does:  "make folders, settings sharer, remove Loader, write file, compose up all, keep its library folder, keep Sharer",
+			back:  "write file, compose up all, keep Loader, hold Loader",
 		},
 		{
 			name: "a source that streams", before: wanted("keeper, loader", ""), after: wanted("keeper, loader, fountain", ""),
@@ -400,16 +432,16 @@ func TestChange(t *testing.T) {
 		{
 			name: "no new downloads for a source that streams", before: wanted("keeper, loader, fountain", ""), after: wanted("keeper, loader, fountain", "no_new_downloads: [fountain]"),
 			title: "Change the stack in /srv/media: send no new downloads to Fountain.",
-			say:   "What Fountain already has stays there. Croft doesn't delete anything from your library. Films that come through Fountain still play until you take Fountain out of apps.",
-			does:  "make folders, remove Fountain, write file, compose up all, keep its library folder, keep Loader",
-			back:  "write file, compose up all, add Fountain",
+			say:   "What Fountain already has finishes, and still goes into your library. It is done when nothing from it is left in the queue of Keeper. Films that come through Fountain still play until you take Fountain out of apps.",
+			does:  "make folders, hold Fountain, write file, compose up all, keep its library folder, keep Loader",
+			back:  "write file, compose up all, release Fountain",
 		},
 		{
 			name: "a source that streams goes away", before: wanted("keeper, loader, fountain", "no_new_downloads: [fountain]"), after: wanted("keeper, loader", ""),
 			title: "Change the stack in /srv/media: remove Fountain.",
-			say:   "Films that come through Fountain stop playing, because they were never saved on this machine. Croft deletes nothing from your library, so the links to them stay there and lead nowhere, and your other apps can still list them as films that you have. They play again if you add Fountain again. The settings of Fountain stay in /srv/media/settings.",
-			does:  "make folders, write file, compose up all, keep its library folder, keep Loader",
-			back:  "write file, compose up all",
+			say:   "Films that come through Fountain stop playing, because they were never saved on this machine. Croft deletes nothing from your library, so the links to them stay there and lead nowhere, and your other apps can still list them as films that you have. They play again if you add Fountain again. The settings of Fountain stay in /srv/media/settings. What Fountain hasn't finished doesn't get into your library any more.",
+			does:  "make folders, remove Fountain, write file, compose up all, keep its library folder, keep Loader",
+			back:  "write file, compose up all, keep Fountain, hold Fountain",
 		},
 		{
 			name: "the app that has the links goes away", before: wanted("keeper, loader, player", ""), after: wanted("loader, player", ""),
@@ -592,12 +624,35 @@ func TestMove(t *testing.T) {
 	if err != nil || item == nil {
 		t.Fatal(item, err)
 	}
+	after := w.Steps[len(w.Steps)-1]
+	if named := after.Entry.Named; named == nil || named.At != "name" || named.Is != "Sharer" || after.Say() != "Add Sharer to Keeper, unless Keeper still has something with that name." {
+		t.Errorf("Croft wouldn't leave a changed entry as it is: %q, %+v", after.Say(), named)
+	}
 	path, body, err := e.Change(item)
 	if err != nil || path != "/clients/1000000?force=1" || string(body) != `{"host":"tunnel","id":1000000,"port":8080,"tags":[3]}` {
 		t.Errorf("%s %s %v", path, body, err)
 	}
 	if want := "In Keeper, change the address of Sharer from sharer:8080 to tunnel:8080."; w.Steps[i].Say() != want {
 		t.Errorf("got %q", w.Steps[i].Say())
+	}
+}
+
+// The app that gets nothing new also moves, so each step has to look for it where it is by then.
+func TestHoldAtTheRightAddress(t *testing.T) {
+	w := plan(t, linked(t), wanted("keeper, loader, sharer", ""), wanted("keeper, loader, sharer, tunnel", "no_new_downloads: [sharer]"))
+	at := func(steps []engine.Step, do engine.Action) any {
+		i := slices.IndexFunc(steps, func(s engine.Step) bool { return s.Do == do })
+		if i < 0 {
+			return nil
+		}
+		return steps[i].Entry.Same[0].Is
+	}
+	var back []engine.Step
+	for _, b := range w.Back {
+		back = append(back, b.Step)
+	}
+	if there, after := at(w.Steps, engine.Hold), at(back, engine.Release); there != "tunnel" || after != "sharer" {
+		t.Errorf("Croft would look at %v, and at %v on the way back", there, after)
 	}
 }
 

@@ -94,7 +94,10 @@ func TestSetupStreamed(t *testing.T) {
 	if want := "Films that come through InfiniDysk 2.x still play until you take InfiniDysk 2.x out of apps."; !strings.Contains(out, want) {
 		t.Errorf("croft setup doesn't say %q", want)
 	}
-	s.expect(t, "the film to play without new downloads", append([]string{"radarr/reaches-download-client@sabnzbd"}, works...), []string{client})
+	s.expect(t, "the film to play without new downloads", append([]string{client, "radarr/reaches-download-client@sabnzbd"}, works...), nil)
+	if !held(t, home, "radarr", "InfiniDysk 2.x") {
+		t.Error("Radarr would still send InfiniDysk new downloads")
+	}
 
 	// Then the source goes, and the film with it. Croft says so before it asks.
 	out = s.setUp(t, home, apps+", sabnzbd", "")
@@ -126,14 +129,18 @@ func TestSetupStreamed(t *testing.T) {
 	for _, back := range []struct {
 		what        string
 		there, gone []string
+		held        bool
 	}{
-		{"the film to play again", works, []string{client}},
-		{"new downloads to go to InfiniDysk again", append([]string{client}, works...), []string{"sabnzbd/running"}},
+		{"the film to play again", append([]string{client}, works...), nil, true},
+		{"new downloads to go to InfiniDysk again", append([]string{client}, works...), []string{"sabnzbd/running"}, false},
 	} {
 		if out, err := s.terminal(rigCroftPassword+"\n", "undo"); err != nil || !strings.Contains(out, "The stack is as it was.") {
 			t.Fatalf("croft undo: %v\n%s", err, out)
 		}
 		s.expect(t, back.what, back.there, back.gone)
+		if got := held(t, home, "radarr", "InfiniDysk 2.x"); got != back.held {
+			t.Errorf("%s: Radarr keeps new downloads away from it: %v", back.what, got)
+		}
 	}
 	if out, err := s.terminal(rigCroftPassword+"\n", "undo"); err != nil || !strings.Contains(out, "The apps are gone.") {
 		t.Errorf("croft undo: %v\n%s", err, out)

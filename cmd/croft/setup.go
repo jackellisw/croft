@@ -230,7 +230,7 @@ func canTakeBack(ctx context.Context, cfg engine.Config, plan change.Plan) error
 	}
 	var known []string
 	for _, step := range plan.Steps {
-		if (step.Do == engine.Remove || step.Do == engine.Move) &&
+		if slices.Contains([]engine.Action{engine.Remove, engine.Move, engine.Hold, engine.Release}, step.Do) &&
 			!slices.ContainsFunc(containers, func(c docker.Container) bool { return c.Name == step.Container && c.State.Running }) {
 			return engine.Refusal(fmt.Sprintf("Container %s isn't running, and Croft has to change its settings for %s. Start it first", step.Container, step.Entry.What))
 		}

@@ -110,6 +110,7 @@ func TestInfiniDyskUpdateStaysOnItsVersion(t *testing.T) {
 		"/networks":                                   []m{},
 		"/containers/json":                            []m{c},
 		"/containers/id-films/json":                   c,
+		"/images/" + streamer1 + ":latest/json":       m{"Id": "sha256:old"},
 		"/images/sha256:old/json":                     m{"RepoDigests": []string{streamer1 + "@sha256:first"}},
 		"/distribution/" + streamer1 + ":latest/json": m{"Descriptor": m{"digest": "sha256:second"}},
 	}

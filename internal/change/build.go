@@ -187,19 +187,9 @@ func (c Changer) entryOnce(ctx context.Context, step engine.Step) error {
 			return err
 		}
 	}
-	res, err := send(ctx, client, door, http.MethodGet, door.URL+e.List, nil)
+	answer, app, err := list(ctx, client, door, *e)
 	if err != nil {
 		return err
-	}
-	defer func() { _ = res.Body.Close() }()
-	if res.StatusCode != http.StatusOK {
-		return fmt.Errorf("%s answered with HTTP status %d", e.App, res.StatusCode)
-	}
-	var answer any
-	numbers := json.NewDecoder(io.LimitReader(res.Body, maxAnswer))
-	numbers.UseNumber() // A large ID must not turn into 1e+06.
-	if err := numbers.Decode(&answer); err != nil {
-		return fmt.Errorf("croft doesn't understand the answer from %s", e.App)
 	}
 	there, err := e.Find(answer)
 	if err != nil {
@@ -209,7 +199,8 @@ func (c Changer) entryOnce(ctx context.Context, step engine.Step) error {
 	switch step.Do {
 	case engine.Remove:
 		if there == nil {
-			return nil // It has gone already.
+			c.Tell(e.Missing())
+			return nil
 		}
 		method = http.MethodDelete
 		address, err = e.Gone(there)
@@ -218,20 +209,52 @@ func (c Changer) entryOnce(ctx context.Context, step engine.Step) error {
 			return err
 		}
 		if there == nil {
-			return fmt.Errorf("%s has no settings for %s any more", e.App, e.What)
+			// Somebody removed it or gave it another address. Neither is a reason to stop.
+			c.Tell(e.Missing())
+			return nil
 		}
 		method = http.MethodPut
 		address, body, err = e.Change(there)
+	case engine.Hold, engine.Release:
+		if there == nil {
+			there, err = e.FindNamed(answer)
+		}
+		if there == nil || err != nil {
+			return err // Without an entry, it gets no downloads at all.
+		}
+		if step.Do == engine.Hold {
+			if err := c.entryOnce(ctx, engine.Step{Do: engine.Add, Container: step.Container, Entry: &e.Hold.Entry}); err != nil {
+				return err
+			}
+		}
+		tags, _, err := list(ctx, client, door, e.Hold.Entry)
+		if err != nil {
+			return err
+		}
+		tag, err := e.Hold.Find(tags)
+		if err != nil || tag == nil && step.Do == engine.Release {
+			return err // Nothing has a tag that isn't there.
+		}
+		method = http.MethodPut
+		if address, body, err = e.Tagged(there, tag, step.Do == engine.Hold); err != nil || address == "" {
+			return err
+		}
 	default:
 		if there != nil {
 			return nil // It is there already.
+		}
+		if other, err := e.FindNamed(answer); err != nil {
+			return err
+		} else if e.Again && other != nil {
+			c.Tell(fmt.Sprintf("%s has another address for %s. Croft leaves it as it is.", e.App, e.What))
+			return nil // The app would refuse a second one with that name.
 		}
 	}
 	if err != nil {
 		return err
 	}
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	made, err := send(ctx, client, door, method, base(res, e.List)+address, body)
+	made, err := send(ctx, client, door, method, app+address, body)
 	if err != nil {
 		return err
 	}
@@ -240,4 +263,22 @@ func (c Changer) entryOnce(ctx context.Context, step engine.Step) error {
 		return fmt.Errorf("%s didn't accept it, and answered with HTTP status %d%s", e.App, made.StatusCode, complaint(made.Body, door.Key, door.Value, key))
 	}
 	return nil
+}
+
+// list asks an app for its entries. It also returns the app's address.
+func list(ctx context.Context, client http.Client, door engine.Door, e engine.Entry) (answer any, app string, err error) {
+	res, err := send(ctx, client, door, http.MethodGet, door.URL+e.List, nil)
+	if err != nil {
+		return nil, "", err
+	}
+	defer func() { _ = res.Body.Close() }()
+	if res.StatusCode != http.StatusOK {
+		return nil, "", fmt.Errorf("%s answered with HTTP status %d", e.App, res.StatusCode)
+	}
+	numbers := json.NewDecoder(io.LimitReader(res.Body, maxAnswer))
+	numbers.UseNumber() // A large ID must not turn into 1e+06.
+	if err := numbers.Decode(&answer); err != nil {
+		return nil, "", fmt.Errorf("croft doesn't understand the answer from %s", e.App)
+	}
+	return answer, base(res, e.List), nil
 }
