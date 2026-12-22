@@ -19,6 +19,9 @@ var version = "dev"
 
 const usage = `Usage:
   croft check [--json] [--read-media] [--keys FILE]
+  croft fix [--keys FILE] [PROBLEM]
+  croft history
+  croft password
   croft serve [--port 4747] [--keys FILE]
   croft key [--keys FILE] CONTAINER
   croft mcp [--keys FILE]
@@ -42,6 +45,12 @@ func run(args []string, out, errOut io.Writer) int {
 		return 0
 	case len(args) >= 1 && args[0] == "check":
 		return check(args[1:], out, errOut)
+	case len(args) >= 1 && args[0] == "fix":
+		return fix(context.Background(), args[1:], os.Stdin, out, errOut)
+	case len(args) >= 1 && args[0] == "history":
+		return showHistory(context.Background(), args[1:], out, errOut)
+	case len(args) >= 1 && args[0] == "password":
+		return setPassword(args[1:], os.Stdin, out, errOut)
 	case len(args) >= 1 && args[0] == "serve":
 		return serve(context.Background(), args[1:], out, errOut)
 	case len(args) >= 1 && args[0] == "key":

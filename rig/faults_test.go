@@ -90,6 +90,19 @@ func TestMountKilled(t *testing.T) {
 		}
 		return nil
 	})
+
+	// The second time, Croft does it itself. A wrong password changes nothing.
+	s.compose(t, "kill", "--signal", "SIGKILL", "mount")
+	if out, err := s.terminal("a guess\na guess\na guess\n", "fix", "--keys", s.keys, cause); err == nil || !strings.Contains(out, "Croft didn't change anything") {
+		t.Fatalf("a wrong password: %v\n%s", err, out)
+	}
+	if results, _, _ := s.check(t); results[cause].Status != "broken" {
+		t.Errorf("%s is %s after a wrong password, want broken", cause, results[cause].Status)
+	}
+	s.fix(t, cause)
+	if _, r, code := s.check(t); code != 0 || !strings.HasPrefix(r.says(), "Everything") {
+		t.Errorf("after croft fix, Croft says %q", r.says())
+	}
 }
 
 // The faults below share one stack. Each is undone before the next, so this
@@ -140,14 +153,14 @@ func TestFaults(t *testing.T) {
 		{
 			name:     "4: mount reads hang",
 			sabotage: func(t *testing.T) { s.compose(t, "kill", "--signal", "SIGSTOP", "mount") },
-			repair:   func(t *testing.T) { s.compose(t, "kill", "--signal", "SIGCONT", "mount") },
+			repair:   func(t *testing.T) { s.fix(t, "rig-mount/mount") },
 			want:     map[string]string{"rig-mount/mount": "The mount isn't responding."},
 			waiting:  []string{"rig-jellyfin/plays-a-file@rig-mount"},
 		},
 		{
 			name:     "5: Radarr stops",
 			sabotage: func(t *testing.T) { s.compose(t, "stop", "radarr") },
-			repair:   func(t *testing.T) { s.compose(t, "start", "radarr") },
+			repair:   func(t *testing.T) { s.fix(t, "rig-radarr/running") },
 			want:     map[string]string{"rig-radarr/running": "Radarr stopped."},
 			waiting:  []string{"rig-seerr/reaches-film-manager@rig-radarr", "rig-prowlarr/reaches-film-manager@rig-radarr"},
 		},

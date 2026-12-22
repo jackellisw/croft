@@ -2,8 +2,42 @@ package main
 
 import (
 	"bytes"
+	"os"
 	"testing"
+
+	"github.com/jackellisw/croft/internal/appkey"
+	"github.com/jackellisw/croft/internal/helper"
+	"github.com/jackellisw/croft/internal/mounts"
 )
+
+// TestMain keeps these tests away from any real stack on this machine. Croft
+// also starts copies of itself, and here a copy would run all the tests again.
+func TestMain(m *testing.M) {
+	if helped, _ := helper.Serve(os.Args[1:], os.Stdout, mounts.Commands, appkey.Commands); helped {
+		return
+	}
+	home, err := os.MkdirTemp("", "croft-test-*")
+	if err != nil {
+		panic(err)
+	}
+	for name, value := range map[string]string{
+		"DOCKER_HOST": "unix://" + home + "/no-docker.sock", "HOME": home, "XDG_CONFIG_HOME": home, "XDG_STATE_HOME": home,
+	} {
+		if err := os.Setenv(name, value); err != nil {
+			panic(err)
+		}
+	}
+	code := m.Run()
+	_ = os.RemoveAll(home)
+	os.Exit(code)
+}
+
+// If a test ever gets as far as looking at a stack, it must find none.
+func TestNoRealStack(t *testing.T) {
+	if _, err := look(t.Context(), "", false); err == nil {
+		t.Fatal("this test looked at a real Docker daemon")
+	}
+}
 
 func TestRun(t *testing.T) {
 	tests := []struct {
@@ -14,7 +48,7 @@ func TestRun(t *testing.T) {
 	}{
 		{"version", []string{"version"}, 0, "dev\n", ""},
 		{"no command", nil, 2, "", usage},
-		{"unknown command", []string{"fix"}, 2, "", usage},
+		{"unknown command", []string{"dance"}, 2, "", usage},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

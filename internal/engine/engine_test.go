@@ -653,6 +653,7 @@ func TestAdviceForADeadMount(t *testing.T) {
 		{"it left a dead mount", stopped, nil, mounts.Dead, "Clear the dead mount, then start Provider again.", "sudo umount -l /srv/mnt/remote && docker restart source", []string{"unmount /srv/mnt/remote", "restart "}},
 		{"it can't start over a dead mount", map[string]any{"Running": true, "Restarting": true, "ExitCode": 1}, nil, mounts.Dead, "Clear the dead mount, then start Provider again.", "sudo umount -l /srv/mnt/remote && docker restart source", []string{"unmount /srv/mnt/remote", "restart "}},
 		{"only the mount died", map[string]any{"Running": true}, nil, mounts.Dead, "Clear the dead mount, then start Provider again.", "sudo umount -l /srv/mnt/remote && docker restart source", []string{"unmount /srv/mnt/remote", "restart "}},
+		{"it hangs", map[string]any{"Running": true}, nil, mounts.Stuck, "Clear the stuck mount, then start Provider again.", "sudo umount -l /srv/mnt/remote && docker restart source", []string{"unmount /srv/mnt/remote", "restart "}},
 		{"it left nothing", stopped, []mounts.Entry{}, mounts.Missing, "Start it again.", "docker start source", []string{"start "}},
 		{"something else is mounted there and works", stopped, nil, mounts.Live, "Start it again.", "docker start source", []string{"start "}},
 		{"it left two, one inside the other", stopped, []mounts.Entry{{Path: "/srv/mnt/a", Type: "fuse"}, {Path: "/srv/mnt/a/b", Type: "fuse"}}, mounts.Dead,

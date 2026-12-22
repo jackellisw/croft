@@ -4,7 +4,7 @@
 
 Croft looks after the apps in a home media stack. It shows whether a request can get all the way to playback. When something breaks, it names the cause.
 
-Croft is at an early stage. It can look at a stack, but it can't change one yet. There is no release to download. Read [the plan](docs/plan.md) and [the decisions](docs/decisions/) to see where it's going.
+Croft is at an early stage, and there is no release to download. It can look at a stack and fix a few problems. The branch `milestone-1` holds a version that can only look. Read [the plan](docs/plan.md) and [the decisions](docs/decisions/) to see where it's going.
 
 ## What it knows
 
@@ -23,9 +23,14 @@ go build -o croft ./cmd/croft
 |---|---|
 | `./croft check` | Checks the stack and prints what it found |
 | `./croft check --read-media` | Also reads about 1 MB of a real film from each source. Your provider can charge for that |
+| `./croft fix` | Shows how Croft would fix a problem, and does it once you type your Croft password |
+| `./croft password` | Sets that password |
+| `./croft history` | Lists what Croft changed |
 | `./croft serve` | Shows the same on a page at `http://localhost:4747` |
 | `./croft key CONTAINER` | Saves an API key that Croft couldn't find by itself |
 | `./croft mcp` | Lets an AI agent look at the stack |
+
+Nothing changes without your password, and every plan shows the exact commands first. Don't give the password to an AI agent. The password can't stop a program that already runs as you and can use Docker, because that program doesn't need Croft.
 
 Croft reads API keys from the apps' own settings where it can. It never writes a key to its output.
 

@@ -13,7 +13,7 @@ const (
 	Start   Action = "start"
 	Unpause Action = "unpause"
 	Restart Action = "restart"
-	// Unmount clears a mount that has no program behind it any more.
+	// Unmount clears a mount that is dead or stuck.
 	Unmount Action = "unmount"
 )
 
@@ -25,7 +25,7 @@ type Step struct {
 	// with the same name has another ID.
 	ID    string `json:"container_id"`
 	Image string `json:"image,omitempty"`
-	// Path is the dead mount, for Unmount.
+	// Path is the mount to clear, for Unmount.
 	Path string `json:"path,omitempty"`
 }
 
@@ -39,7 +39,7 @@ func (s Step) Say() string {
 	case Restart:
 		return "Restart container " + s.Container + "."
 	case Unmount:
-		return "Clear the dead mount at " + s.Path + ". This uses a throwaway container that can see " + path.Dir(s.Path) + " and may change its mounts."
+		return "Clear the mount at " + s.Path + ". This uses a throwaway container that can see " + path.Dir(s.Path) + " and may change its mounts."
 	default:
 		return ""
 	}

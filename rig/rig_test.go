@@ -96,7 +96,36 @@ func healthy(t *testing.T) *stack {
 	}
 	s.write(t, "keys.json", string(keys))
 	s.connect(t)
+	if out, err := s.terminal(rigCroftPassword+"\n"+rigCroftPassword+"\n", "password"); err != nil {
+		t.Fatalf("croft password: %v\n%s", err, out)
+	}
 	return s
+}
+
+// rigCroftPassword approves changes in the rig. It isn't a real secret.
+const rigCroftPassword = "rig-only-yes"
+
+// fix lets Croft repair a problem, the way a person would in a terminal.
+func (s *stack) fix(t *testing.T, problem string) {
+	t.Helper()
+	out, err := s.terminal(rigCroftPassword+"\n", "fix", "--keys", s.keys, problem)
+	if err != nil || !strings.Contains(out, "Fixed.") {
+		t.Fatalf("croft fix %s: %v\n%s", problem, err, out)
+	}
+	t.Logf("croft fix %s:\n%s", problem, out)
+}
+
+// terminal runs Croft in a terminal of its own, and types into it.
+func (s *stack) terminal(typed string, args ...string) (string, error) {
+	line := "exec " + s.croft
+	for _, arg := range args {
+		line += " '" + arg + "'"
+	}
+	cmd := exec.Command("script", "--quiet", "--return", "--command", line, "/dev/null") //nolint:gosec,noctx // Only the tests choose the arguments.
+	cmd.Env = append(os.Environ(), "XDG_CONFIG_HOME="+s.dir+"/home", "XDG_STATE_HOME="+s.dir+"/home")
+	cmd.Stdin = strings.NewReader(typed)
+	out, err := cmd.CombinedOutput()
+	return string(out), err
 }
 
 func (s *stack) write(t *testing.T, file, text string) {

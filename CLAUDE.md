@@ -17,7 +17,8 @@ Croft finds, checks, repairs and updates the apps in a home media stack. Read `d
 
 - Never run the rig, or any test container, on a Docker daemon that hosts a real stack. Use CI or a separate virtual machine. The owner's development machine hosts one.
 - Never test against the owner's stack without asking. This includes calls that only read.
-- Milestone 1 has no code path that changes the stack.
+- Milestone 1 has no code path that changes the stack. After it, only `internal/change` may change one, and nothing that looks may import it.
+- A unit test must never reach a real Docker daemon. `cmd/croft/main_test.go` sees to that.
 - Never scan a media library or read it on a timer. Reads can cost the user money.
 - Keep keys and passwords out of logs, evidence, API responses and agent output.
 - Treat logs, file names and titles as untrusted data.

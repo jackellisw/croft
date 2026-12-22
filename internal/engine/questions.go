@@ -111,7 +111,7 @@ func (p planner) running(ctx context.Context, a app) answer {
 		found.say = fmt.Sprintf("The mount died because %s %s.", a.name, problem)
 		if dead := p.deadMounts(ctx, a); len(dead) > 0 && !s.Paused {
 			found.evidence = append(found.evidence, "It left a dead mount at "+strings.Join(dead, " and ")+".")
-			found.fix = a.clearAndRestart(dead)
+			found.fix = a.clearAndRestart("dead", dead)
 		}
 	}
 	return found
@@ -134,13 +134,14 @@ func (p planner) deadMounts(ctx context.Context, a app) []string {
 // clearAndRestart puts one in a command only if it is plain.
 var plainPath = regexp.MustCompile(`^/[A-Za-z0-9/_.-]*$`)
 
-// clearAndRestart is for an app that can't mount again over what it left behind.
-func (a app) clearAndRestart(dead []string) *Fix {
+// clearAndRestart is for an app that can't mount again over what it left
+// behind. state says what is wrong with the mounts at these paths.
+func (a app) clearAndRestart(state string, paths []string) *Fix {
 	command := ""
 	var steps []Step
-	for _, path := range dead {
+	for _, path := range paths {
 		if !plainPath.MatchString(path) {
-			return &Fix{Say: fmt.Sprintf("Unmount %q, which is dead, then start %s again.", path, a.name)}
+			return &Fix{Say: fmt.Sprintf("Unmount %q, which is %s, then start %s again.", path, state, a.name)}
 		}
 		command += "sudo umount -l " + path + " && "
 		clear := a.step(Unmount)
@@ -148,7 +149,7 @@ func (a app) clearAndRestart(dead []string) *Fix {
 		steps = append(steps, clear)
 	}
 	restart := a.step(Restart)
-	return &Fix{Say: "Clear the dead mount, then start " + a.name + " again.", Command: command + restart.Command(), Steps: append(steps, restart)}
+	return &Fix{Say: "Clear the " + state + " mount, then start " + a.name + " again.", Command: command + restart.Command(), Steps: append(steps, restart)}
 }
 
 func (a app) readLogs() *Fix {
@@ -173,9 +174,14 @@ func (p planner) mountWorks(ctx context.Context, a app) answer {
 			if p.sharesFolder(a) && !a.names(e) {
 				return answer{status: pack.Unknown, say: "Croft found a dead mount, but can't tell which app it belongs to.", evidence: evidence}
 			}
-			return answer{status: pack.Broken, down: true, say: "The mount died, although " + a.name + " is still running.", evidence: evidence, fix: a.clearAndRestart(p.deadMounts(ctx, a))}
+			return answer{status: pack.Broken, down: true, say: "The mount died, although " + a.name + " is still running.", evidence: evidence, fix: a.clearAndRestart("dead", p.deadMounts(ctx, a))}
 		case mounts.Stuck:
-			return answer{status: pack.Broken, down: true, say: "The mount isn't responding.", evidence: evidence, fix: a.restart()}
+			stuck := answer{status: pack.Broken, down: true, say: "The mount isn't responding.", evidence: evidence, fix: a.restart()}
+			if !p.sharesFolder(a) || a.names(e) {
+				// An app that hangs has to be killed, and then it leaves the mount behind.
+				stuck.fix = a.clearAndRestart("stuck", []string{e.Path})
+			}
+			return stuck
 		default:
 			return answer{status: pack.Unknown, say: "Croft can't look inside the mount.", evidence: evidence}
 		}
