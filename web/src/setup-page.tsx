@@ -6,13 +6,19 @@ import { Stages } from "@/components/stages";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { cn } from "@/lib/utils";
 import { Approve } from "@/plan-page";
 import {
+	type Account,
+	answer,
+	asked,
+	type Choice,
 	type Choices,
 	choices,
 	chosen,
 	type Draft,
 	type From,
+	filled,
 	needed,
 	options,
 	picked,
@@ -292,23 +298,42 @@ function Accounts({ found, draft, onChange }: Props) {
 				: others,
 		});
 	};
-	const sites = [
-		draft.from !== "torrents" && "your usenet provider",
-		draft.from !== "torrents" && "your indexer",
+	const accounts = asked(found, draft);
+	const has = (id: string) => accounts.some((a) => a.id === id);
+	const later = [
+		draft.from !== "torrents" &&
+			!has("usenet-provider") &&
+			"your usenet provider",
+		draft.from !== "torrents" && !has("usenet-indexer") && "your indexer",
 		draft.from !== "usenet" && "your torrent site",
 	].filter((s) => s !== false);
 	return (
 		<Frame
 			at={2}
 			title={
-				takers.length > 0 ? "Hand over one file." : "Nothing to enter yet."
+				accounts.length > 0
+					? "Enter your accounts."
+					: takers.length > 0
+						? "Hand over one file."
+						: "Nothing to enter yet."
 			}
 			note={
-				takers.length > 0
-					? "Croft keeps it on this server, and puts it only where the app reads it."
-					: undefined
+				accounts.length > 0
+					? "Croft puts what you type in the apps on this server, and keeps no copy. You can leave a part empty and add it later."
+					: takers.length > 0
+						? "Croft keeps it on this server, and puts it only where the app reads it."
+						: undefined
 			}
 		>
+			{accounts.map((a) => (
+				<Typing
+					key={a.id}
+					account={a}
+					apps={apps.filter((app) => app.accounts.includes(a.id))}
+					draft={draft}
+					onChange={onChange}
+				/>
+			))}
 			{takers.map(({ id, takes }) => (
 				<section key={id} className="mb-10 max-w-[36em]">
 					<h2 className="mb-1 text-xl leading-[1.3] font-bold tracking-[-0.01em]">
@@ -343,17 +368,86 @@ function Accounts({ found, draft, onChange }: Props) {
 					What you enter later
 				</h2>
 				<p className="text-pretty">
-					Croft can’t enter {list(sites)} for you yet, or make your logins. You
-					do that in the apps once they run. Croft then shows you where.
+					{later.length > 0 && `Croft can’t enter ${list(later)} for you yet. `}
+					Some apps want a login of their own. You make it once they run, and
+					Croft then shows you where.
 				</p>
 			</section>
 			<Next
 				next="review"
 				back="apps"
 				name="See the plan"
-				ready={takers.every((a) => draft.typed[a.id])}
+				ready={
+					takers.every((a) => draft.typed[a.id]) &&
+					accounts.every((a) => filled(draft, a) !== "some")
+				}
 			/>
 		</Frame>
+	);
+}
+
+/** Typing is one account. An empty one is fine, and half of one isn't. */
+function Typing(props: {
+	account: Account;
+	apps: Choice[];
+	draft: Draft;
+	onChange: Props["onChange"];
+}) {
+	const { account, draft } = props;
+	const how = filled(draft, account);
+	return (
+		<section className="mb-10 max-w-[36em]">
+			<h2 className="mb-1 text-xl leading-[1.3] font-bold tracking-[-0.01em]">
+				{account.name}
+			</h2>
+			<p className="text-pretty">
+				{curly(account.say)} For {list(props.apps.map((a) => a.name))}.
+			</p>
+			<div className="mt-4 grid grid-cols-2 gap-x-5 gap-y-3.5 narrow:grid-cols-1">
+				{answer(draft, account).map(([id, value], i) => {
+					const field = account.fields[i];
+					if (!field) return null;
+					return (
+						<div
+							key={id}
+							className={cn(field.note && !field.secret && "col-span-full")}
+						>
+							<label htmlFor={id} className="block max-w-[26em]">
+								<b>{field.name}</b>
+								<Input
+									id={id}
+									type={field.secret ? "password" : "text"}
+									value={value}
+									autoComplete={field.secret ? "new-password" : "off"}
+									autoCapitalize="none"
+									spellCheck={false}
+									aria-describedby={field.note ? `about-${id}` : undefined}
+									onChange={(e) =>
+										props.onChange({
+											answers: {
+												...draft.answers,
+												[id]: e.currentTarget.value,
+											},
+										})
+									}
+								/>
+							</label>
+							{field.note && (
+								<p
+									id={`about-${id}`}
+									className="mt-1.5 text-[15px] text-pretty text-muted-foreground"
+								>
+									{curly(field.note)}
+								</p>
+							)}
+						</div>
+					);
+				})}
+			</div>
+			<p role="status" className="mt-2 text-[15px] font-bold empty:hidden">
+				{how === "some" && "Fill in the rest too, or empty all of it."}
+			</p>
+		</section>
 	);
 }
 
@@ -429,12 +523,17 @@ function ReviewPlan({ found, draft }: Props) {
 						</Fact>
 						{review.links && (
 							<Fact name="Connections">
-								Croft connects the apps to each other.
+								Croft connects the apps to each other
+								{review.accounts
+									? ", and puts in the accounts you entered."
+									: "."}
 								<Actions>
 									<More name="See each connection">
-										{review.links.map((link) => (
-											<div key={link}>{link}</div>
-										))}
+										{[...review.links, ...(review.accounts ?? [])].map(
+											(link) => (
+												<div key={link}>{link}</div>
+											),
+										)}
 									</More>
 								</Actions>
 							</Fact>

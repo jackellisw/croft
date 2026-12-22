@@ -42,7 +42,8 @@ jobs:
       - name: Test the page in a browser
         working-directory: web
         run: |
-          npx playwright install --with-deps --only-shell chromium
+          # The runner has Chrome, and with it everything that this one needs.
+          npx playwright install --only-shell chromium
           npm test
       - name: Build for both supported platforms, the way a release does
         run: |
@@ -99,6 +100,9 @@ jobs:
             sleep $((attempt * 10))
           done
           exit 1
+      # The rig is its own usenet provider. Croft encrypts every port but 119.
+      - name: Let the rig answer on port 119
+        run: sudo sysctl -w net.ipv4.ip_unprivileged_port_start=119
       - name: Break a real stack and check that Croft names the cause
         env:
           CROFT_RIG: "1"

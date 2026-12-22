@@ -45,12 +45,16 @@ func (s Stack) Details() []Detail {
 func (s Stack) finish(apps []pack.Pack) ([]string, error) {
 	var list []string
 	for _, p := range apps {
-		if p.Run.Finish == "" {
+		say := p.Run.Finish
+		if len(p.Run.Accounts) > 0 && !slices.ContainsFunc(p.Run.Accounts, func(a pack.Account) bool { return !s.answered(a.Ask) }) {
+			say = p.Run.Left
+		}
+		if say == "" {
 			continue
 		}
 		values := s.values(p, nil)
 		values["page"] = fmt.Sprintf("http://localhost:%d", s.ports()[p.ID+"/"+p.API.Port].outside)
-		text, err := engine.Fill(p.Run.Finish, values)
+		text, err := engine.Fill(say, values)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", p.Name, err)
 		}
@@ -104,6 +108,7 @@ func (s Stack) onMachine(p pack.Pack, inside string) string {
 // values are what a pack can fill in about the stack. peer is the other app, if there is one.
 func (s Stack) values(p pack.Pack, peer *pack.Pack) map[string]any {
 	values := map[string]any{}
+	maps.Copy(values, s.answers)
 	for _, folder := range []string{pack.Library, pack.Downloads, pack.Streams} {
 		values[folder] = shared + "/" + folder
 	}
@@ -132,32 +137,9 @@ func (s Stack) address(p pack.Pack) (host string, port int) {
 // has the step Hold, and not Add.
 func (s Stack) entries() ([]engine.Step, error) {
 	var steps []engine.Step
-	entry := func(p pack.Pack, call, undo, what, list, each string, same []pack.Test, peer *pack.Pack) (engine.Entry, error) {
-		values := s.values(p, peer)
-		c := p.Calls[call]
-		body, err := engine.Fill(c.Body, values)
-		if err != nil {
-			return engine.Entry{}, fmt.Errorf("%s, %s: %w", p.Name, call, err)
-		}
-		text, err := json.Marshal(body)
-		if err != nil {
-			return engine.Entry{}, err
-		}
-		e := engine.Entry{App: p.Name, What: what, Post: c.Post, Query: c.Query, Body: text, Delete: p.Calls[undo].Delete, List: p.Calls[list].Get, Each: each}
-		for _, t := range same {
-			if t.Is, err = engine.Fill(t.Is, values); err != nil {
-				return engine.Entry{}, fmt.Errorf("%s, %s: %w", p.Name, call, err)
-			}
-			e.Same = append(e.Same, t)
-		}
-		if peer != nil {
-			e.KeyOf = peer.ID
-		}
-		return e, nil
-	}
 	for _, p := range s.Apps {
 		for _, f := range p.First {
-			e, err := entry(p, f.Call, "", f.What, f.List, f.Each, f.Same, nil)
+			e, err := s.entry(p, f.Call, "", f.What, f.List, f.Each, f.Same, nil)
 			if err != nil {
 				return nil, err
 			}
@@ -178,7 +160,7 @@ func (s Stack) entries() ([]engine.Step, error) {
 			if l.URL != "" {
 				same = []pack.Test{{At: l.URL, Is: fmt.Sprintf("http://%s:%d", host, port)}}
 			}
-			e, err := entry(p, connect.Call, connect.Undo, peer.Name, l.Call, l.Each, same, &peer)
+			e, err := s.entry(p, connect.Call, connect.Undo, peer.Name, l.Call, l.Each, same, &peer)
 			if err != nil {
 				return nil, err
 			}
@@ -189,7 +171,7 @@ func (s Stack) entries() ([]engine.Step, error) {
 			}
 			step := engine.Step{Do: engine.Add, Container: p.ID, Entry: &e}
 			if slices.Contains(s.paused, peer.ID) {
-				tag, err := entry(p, l.Hold.Call, "", l.Hold.What, l.Hold.List, l.Hold.Each, l.Hold.Same, nil)
+				tag, err := s.entry(p, l.Hold.Call, "", l.Hold.What, l.Hold.List, l.Hold.Each, l.Hold.Same, nil)
 				if err != nil {
 					return nil, err
 				}
@@ -198,5 +180,35 @@ func (s Stack) entries() ([]engine.Step, error) {
 			steps = append(steps, step)
 		}
 	}
-	return steps, nil
+	// The apps are connected by now, so they pass an account on to each other.
+	accounts, err := s.typedAccounts()
+	return append(steps, accounts...), err
+}
+
+// entry fills in one of p's calls. list, each and same find what it adds.
+func (s Stack) entry(p pack.Pack, call, undo, what, list, each string, same []pack.Test, peer *pack.Pack) (engine.Entry, error) {
+	body, err := s.body(p, call, peer)
+	if err != nil {
+		return engine.Entry{}, err
+	}
+	c := p.Calls[call]
+	e := engine.Entry{App: p.Name, What: what, Post: c.Post, Query: c.Query, Body: body, Delete: p.Calls[undo].Delete, List: p.Calls[list].Get, Each: each}
+	for _, t := range same {
+		if t.Is, err = engine.Fill(t.Is, s.values(p, peer)); err != nil {
+			return engine.Entry{}, fmt.Errorf("%s, %s: %w", p.Name, call, err)
+		}
+		e.Same = append(e.Same, t)
+	}
+	if peer != nil {
+		e.KeyOf = peer.ID
+	}
+	return e, nil
+}
+
+func (s Stack) body(p pack.Pack, call string, peer *pack.Pack) (json.RawMessage, error) {
+	body, err := engine.Fill(p.Calls[call].Body, s.values(p, peer))
+	if err != nil {
+		return nil, fmt.Errorf("%s, %s: %w", p.Name, call, err)
+	}
+	return json.Marshal(body)
 }

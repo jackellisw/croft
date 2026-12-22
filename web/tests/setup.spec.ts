@@ -53,6 +53,15 @@ test("a new stack goes from Home to running apps", async ({ page }) => {
 	await page.getByLabel("WireGuard file").setInputFiles(wireGuard);
 	await expect(page.getByText("Croft has home.conf.")).toBeVisible();
 	await expect(page.getByText("a-secret")).toHaveCount(0);
+	// Half an account is no use, and an empty one is fine.
+	await expect(page.getByLabel("Connections allowed")).toHaveValue("10");
+	await page.getByLabel("Server address").fill("news.example.com");
+	await expect(button(page, "See the plan")).toBeDisabled();
+	await expect(page.getByText("Fill in the rest too")).toBeVisible();
+	await page.getByLabel("Username").fill("sam");
+	const password = page.getByLabel("Password", { exact: true });
+	await expect(password).toHaveAttribute("type", "password");
+	await password.fill("not for you");
 	await button(page, "See the plan").click();
 
 	await expect(title(page)).toHaveText("Here is everything Croft will create.");
@@ -72,7 +81,13 @@ test("a new stack goes from Home to running apps", async ({ page }) => {
 				"qbittorrent",
 				"gluetun",
 			],
-			typed: { gluetun: wireGuard.buffer.toString() },
+			typed: {
+				gluetun: wireGuard.buffer.toString(),
+				"usenet-provider.address": "news.example.com",
+				"usenet-provider.name": "sam",
+				"usenet-provider.password": "not for you",
+				"usenet-provider.connections": "10",
+			},
 		},
 	});
 	await expect(page.getByText("name: croft")).toBeHidden();
@@ -100,8 +115,8 @@ test("a new stack goes from Home to running apps", async ({ page }) => {
 test("usenet needs no VPN, and no file", async ({ page }) => {
 	const asked = await pretend(page, all);
 	await walk(page, "Usenet", "accounts");
-	await expect(title(page)).toHaveText("Nothing to enter yet.");
-	await expect(page.getByText("your usenet provider")).toBeVisible();
+	await expect(title(page)).toHaveText("Enter your accounts.");
+	await expect(page.getByLabel("WireGuard file")).toHaveCount(0);
 	await button(page, "See the plan").click();
 	await expect(button(page, "Approve this plan")).toBeVisible();
 	expect(asked.at(-1)?.body).toMatchObject({
@@ -117,6 +132,18 @@ test("usenet needs no VPN, and no file", async ({ page }) => {
 			typed: {},
 		},
 	});
+});
+
+test("Croft says what it can't enter", async ({ page }) => {
+	await pretend(page, all);
+	await walk(page, "Usenet", "apps");
+	await button(page, "Change: Get from usenet").click();
+	await page.getByRole("radio", { name: /^SABnzbd/ }).click();
+	await button(page, "Continue").click();
+	await expect(
+		page.getByText("can’t enter your usenet provider for you yet"),
+	).toBeVisible();
+	await expect(page.getByLabel("Server address")).toHaveCount(0);
 });
 
 test("a person who drops the VPN hears what that means", async ({ page }) => {

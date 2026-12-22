@@ -11,6 +11,22 @@ export type Choice = {
 	say: string;
 	usual: boolean;
 	takes: { name: string; say: string; file: string } | null;
+	/** accounts names what Croft can put in the app. */
+	accounts: string[];
+};
+
+/** An Account is something to type once, for every app that needs it. */
+export type Account = {
+	id: string;
+	name: string;
+	say: string;
+	fields: {
+		id: string;
+		name: string;
+		note: string;
+		secret: boolean;
+		usual: string;
+	}[];
 };
 
 export type Choices = {
@@ -18,6 +34,7 @@ export type Choices = {
 	folder: string;
 	room: string;
 	apps: Choice[];
+	accounts: Account[];
 };
 
 export type Review = {
@@ -25,6 +42,7 @@ export type Review = {
 	folders: { path: string; say: string }[];
 	compose: string;
 	links: string[] | null;
+	accounts: string[] | null;
 	access: string[] | null;
 	open: string[] | null;
 };
@@ -61,9 +79,11 @@ export type Draft = {
 	folder?: string;
 	/** typed holds the files that the person handed over, by app. */
 	typed: Record<string, { name: string; text: string }>;
+	/** answers holds what they typed for the accounts, by a name such as "login.password". */
+	answers: Record<string, string>;
 };
 
-export const empty: Draft = { picks: {}, typed: {} };
+export const empty: Draft = { picks: {}, typed: {}, answers: {} };
 
 export function needed({ from }: Draft): [Way, string][] {
 	return ways.filter(([way]) => {
@@ -98,6 +118,30 @@ export function chosen(apps: Choice[], draft: Draft): Choice[] {
 	return needed(draft).flatMap(([way]) => picked(apps, draft, way) ?? []);
 }
 
+/** asked lists the accounts that the chosen apps can use. */
+export function asked(found: Choices, draft: Draft): Account[] {
+	const apps = chosen(found.apps, draft);
+	return found.accounts.filter((a) =>
+		apps.some((app) => app.accounts.includes(a.id)),
+	);
+}
+
+/** answer is what stands in each field of an account. */
+export const answer = (draft: Draft, a: Account): [string, string][] =>
+	a.fields.map((f) => {
+		const id = `${a.id}.${f.id}`;
+		return [id, draft.answers[id] ?? f.usual];
+	});
+
+/** filled says how much of an account the person typed. What was there already doesn't count. */
+export function filled(draft: Draft, a: Account): "all" | "some" | "none" {
+	const typed = answer(draft, a).filter(
+		([, value], i) => value && value !== a.fields[i]?.usual,
+	);
+	if (typed.length === 0) return "none";
+	return answer(draft, a).every(([, value]) => value) ? "all" : "some";
+}
+
 export const choices = () => call<Choices>("setup");
 
 export function planSetup(found: Choices, draft: Draft): Promise<Plan> {
@@ -107,6 +151,9 @@ export function planSetup(found: Choices, draft: Draft): Promise<Plan> {
 			.filter(([id]) => apps.includes(id))
 			.map(([id, file]) => [id, file.text]),
 	);
+	for (const a of asked(found, draft))
+		if (filled(draft, a) === "all")
+			Object.assign(typed, Object.fromEntries(answer(draft, a)));
 	const ask: Ask = {
 		kind: "setup",
 		of: "",

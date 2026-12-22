@@ -204,6 +204,20 @@ func (c *checker) runSection() {
 			c.require(envPattern.MatchString(name) && !strings.ContainsAny(t.Env[name], "$#'\"\\\n"), "run.takes.env: Croft can't set %q", name)
 		}
 	}
+	for i, a := range r.Accounts {
+		where := fmt.Sprintf("run.accounts[%d]", i)
+		c.require(slices.Contains(Asks, a.Ask), "%s: ask must be one of %v", where, Asks)
+		c.uses(where+".call", a.Call, Change)
+		c.uses(where+".list", a.List, None)
+		call := c.pack.Calls[a.Call]
+		c.require(call.Post+call.Patch != "" && a.Each != "", "%s needs a post or patch call, and each", where)
+		c.tests(where+".same", a.Same)
+		if a.Try != nil {
+			c.uses(where+".try", a.Try.Call, None)
+			c.require(c.pack.Calls[a.Try.Call].Post != "" && a.Try.Wrong != "", "%s.try needs a post call and wrong", where)
+		}
+	}
+	c.require(r.Left == "" || len(r.Accounts) > 0, "run.left is only for an app with accounts")
 	c.require(r.Finish == "" || c.pack.API != nil, "run.finish needs an api section, which says which port has the page")
 	c.require(r.PortEnv == "" || c.pack.API != nil, "run.port_env needs an api section, which says which port it moves")
 	c.require(!r.AnyUser || len(r.UserEnv) == 0, "run: set user_env or any_user, not both")
@@ -268,12 +282,12 @@ func (c *checker) sources(where string, sources []KeySource) {
 
 func (c *checker) call(name string, call Call) {
 	where := "calls." + name
-	paths := slices.DeleteFunc([]string{call.Get, call.Post, call.Put, call.Delete}, func(s string) bool { return s == "" })
-	c.require(len(paths) == 1, "%s: set one of get, post, put and delete", where)
+	paths := slices.DeleteFunc([]string{call.Get, call.Post, call.Put, call.Patch, call.Delete}, func(s string) bool { return s == "" })
+	c.require(len(paths) == 1, "%s: set one of get, post, put, patch and delete", where)
 	for _, p := range paths {
 		c.require(strings.HasPrefix(p, "/") && !strings.ContainsAny(p, "?#"), "%s: the path must start with / and leave parameters to query", where)
 	}
-	c.require(call.Body == nil || call.Post != "", "%s: only post can have a body", where)
+	c.require(call.Body == nil || call.Post+call.Patch != "", "%s: only post and patch can have a body", where)
 	c.require(!call.ReadsMedia || call.Get != "", "%s: only get can read media", where)
 	c.test(where+".none", call.None)
 	c.require((call.Done != nil) == (call.Effect == Refresh), "%s: done belongs to a call with effect refresh, and each needs one", where)
@@ -282,7 +296,7 @@ func (c *checker) call(name string, call Call) {
 		c.require(call.Post != "" && call.Done.Must != nil, "%s: a refresh needs post and done.must", where)
 		c.test(where+".done.must", call.Done.Must)
 	}
-	c.require(call.Put == "" || call.Effect == Change, "%s: put must have effect change", where)
+	c.require(call.Put+call.Patch == "" || call.Effect == Change, "%s: put and patch must have effect change", where)
 	switch call.Effect {
 	case None:
 		c.require(call.Delete == "", "%s: delete can't have effect none", where)

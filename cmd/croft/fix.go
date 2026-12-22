@@ -191,6 +191,9 @@ func describeOutcome(o change.Outcome) string {
 	var text strings.Builder
 	line := func(format string, args ...any) { _, _ = fmt.Fprintf(&text, format+"\n", args...) }
 	line("%s", o.Say)
+	for _, say := range o.Left {
+		line("%s", say)
+	}
 	for _, r := range o.Worse {
 		line("This worked before and doesn't now. %s", r.Say)
 	}

@@ -1,5 +1,5 @@
 {
-	"id": "46d4d8309063",
+	"id": "ebef6d6b0fb6",
 	"kind": "setup",
 	"of": "",
 	"title": "Build a new stack in /srv/media.",
@@ -144,6 +144,24 @@
 			"state": "todo"
 		},
 		{
+			"say": "Add your usenet provider to InfiniDysk 2.x, once it answers",
+			"command": "POST /api/v1/providers/check to container infinidysk-v2, with {\"hostname\":\"news.example.com\",\"id\":\"00000000-0000-4000-8000-000000000001\",\"max_connections\":10,\"password\":\"{typed usenet-provider.password}\",\"port\":563,\"tls\":true,\"username\":\"sam\"}. This only tests what you typed.\n   PATCH /api/v1/settings to container infinidysk-v2, with {\"changes\":{\"providers\":[{\"hostname\":\"news.example.com\",\"id\":\"00000000-0000-4000-8000-000000000001\",\"max_connections\":10,\"password\":\"{typed usenet-provider.password}\",\"port\":563,\"tls\":true,\"username\":\"sam\"}]},\"revision\":\"{answer revision}\"}. Croft fills in the passwords and keys that you typed. It doesn't show them, or keep them in its history.",
+			"effect": "",
+			"state": "todo"
+		},
+		{
+			"say": "Add your usenet indexer to Prowlarr, once it answers",
+			"command": "POST /api/v1/indexer to container prowlarr, with {\"appProfileId\":1,\"configContract\":\"NewznabSettings\",\"enable\":true,\"fields\":[{\"name\":\"baseUrl\",\"value\":\"https://indexer.example.com\"},{\"name\":\"apiPath\",\"value\":\"/api\"},{\"name\":\"apiKey\",\"value\":\"{typed usenet-indexer.key}\"}],\"implementation\":\"Newznab\",\"name\":\"indexer.example.com\",\"priority\":25}. Croft fills in the passwords and keys that you typed. It doesn't show them, or keep them in its history.",
+			"effect": "",
+			"state": "todo"
+		},
+		{
+			"say": "Add your login to InfiniDysk 2.x, once it answers",
+			"command": "POST /api/v1/auth/setup to container infinidysk-v2, with {\"password\":\"{typed login.password}\",\"username\":\"sam\"}. Croft fills in the passwords and keys that you typed. It doesn't show them, or keep them in its history.",
+			"effect": "",
+			"state": "todo"
+		},
+		{
 			"say": "Check that everything works",
 			"command": "",
 			"effect": "Changes nothing",
@@ -195,6 +213,11 @@
 			"Sonarr to qBittorrent",
 			"Prowlarr to Radarr",
 			"Prowlarr to Sonarr"
+		],
+		"accounts": [
+			"InfiniDysk 2.x gets your usenet provider",
+			"Prowlarr gets your usenet indexer",
+			"InfiniDysk 2.x gets your login"
 		],
 		"access": [
 			"InfiniDysk 2.x gets SYS_ADMIN, /dev/fuse, apparmor:unconfined. InfiniDysk needs these to mount its films as a folder. SYS_ADMIN lets it do much of what root can do on this machine, so only give it to an app you trust.",

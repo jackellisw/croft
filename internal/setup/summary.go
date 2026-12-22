@@ -53,6 +53,8 @@ type Summary struct {
 	Folders []Place
 	// Links are the pairs of apps that Croft connects, in words.
 	Links []string
+	// Accounts says which app gets which account.
+	Accounts []string
 	// Access says which apps get more than an ordinary container, and why.
 	Access []string
 	// Open names the apps that other devices at home can reach.
@@ -88,6 +90,9 @@ func (s Stack) Summary() (Summary, error) {
 	for _, step := range links {
 		if step.Entry.KeyOf != "" {
 			sum.Links = append(sum.Links, step.Entry.App+" to "+step.Entry.What)
+		}
+		if step.Entry.Asked {
+			sum.Accounts = append(sum.Accounts, step.Entry.App+" gets "+step.Entry.What)
 		}
 	}
 	return sum, nil

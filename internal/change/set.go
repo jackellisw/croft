@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -124,16 +125,22 @@ func complaint(body io.Reader, keys ...string) string {
 		answer = many[0]
 	}
 	about, _ := answer.(map[string]any)
-	for _, name := range []string{"errorMessage", "message"} {
-		text, _ := about[name].(string)
-		for _, key := range keys {
-			if key != "" {
-				text = strings.ReplaceAll(text, key, "(hidden)")
-			}
-		}
-		if text != "" {
-			return fmt.Sprintf(" and %.200q", text)
+	for _, name := range []string{"errorMessage", "message", "error"} {
+		if text, _ := about[name].(string); text != "" {
+			return " and " + quote(text, keys...)
 		}
 	}
 	return ""
+}
+
+// quote repeats what an app said, without the keys.
+func quote(text string, keys ...string) string {
+	// The longest goes first, because it can have another one in it.
+	slices.SortFunc(keys, func(a, b string) int { return len(b) - len(a) })
+	for _, key := range keys {
+		if key != "" {
+			text = strings.ReplaceAll(text, key, "(hidden)")
+		}
+	}
+	return fmt.Sprintf("%.200q", text)
 }

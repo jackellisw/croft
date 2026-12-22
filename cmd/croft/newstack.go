@@ -29,7 +29,7 @@ func findChoices(ctx context.Context, keysFile string) (api.Choices, error) {
 	if err != nil {
 		return api.Choices{}, err
 	}
-	found := api.Choices{Folder: usualFolder(), Apps: []api.Choice{}}
+	found := api.Choices{Folder: usualFolder()}
 	found.Room = room(found.Folder)
 	switch i := slices.IndexFunc(containers, func(c docker.Container) bool { return c.Compose != nil && c.Compose.Project == setup.Project }); {
 	case i >= 0:
@@ -38,19 +38,7 @@ func findChoices(ctx context.Context, keysFile string) (api.Choices, error) {
 	case os.Getuid() == 0:
 		found.Why = "Croft runs as root now, and root would then own your films. Stop Croft, and start it as an ordinary user who can use Docker."
 	}
-	for _, p := range cfg.Packs {
-		if !p.Starts() {
-			continue
-		}
-		c := api.Choice{ID: p.ID, Name: p.Name, Job: string(p.Job), Source: string(p.Source)}
-		if p.Run.Choice != nil {
-			c.Short, c.Say, c.Usual = p.Run.Choice.Short, p.Run.Choice.Say, p.Run.Choice.Usual
-		}
-		if t := p.Run.Takes; t != nil {
-			c.Takes = &api.Takes{Name: t.Name, Say: t.Say, File: t.File}
-		}
-		found.Apps = append(found.Apps, c)
-	}
+	found.Apps, found.Accounts = desk.Offers(cfg.Packs)
 	return found, nil
 }
 
@@ -75,20 +63,9 @@ func planNew(ctx context.Context, keysFile string, wanted api.Wanted) (desk.Work
 		if err != nil {
 			return change.Plan{}, no(err)
 		}
-		file, err := stack.Compose()
-		if err != nil {
-			return change.Plan{}, err
-		}
-		sum, err := stack.Summary()
-		if err != nil {
-			return change.Plan{}, err
-		}
 		work.Finish = finish
-		work.Review = &api.Review{Apps: sum.Apps, Compose: string(file), Links: sum.Links, Access: sum.Access, Open: sum.Open}
-		for _, f := range sum.Folders {
-			work.Review.Folders = append(work.Review.Folders, api.Place(f))
-		}
-		return plan, nil
+		work.Review, err = desk.Review(stack)
+		return plan, err
 	}
 	plan, err := work.Again(ctx)
 	if err != nil {

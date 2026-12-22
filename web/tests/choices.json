@@ -11,7 +11,8 @@
 			"short": "",
 			"say": "",
 			"usual": false,
-			"takes": null
+			"takes": null,
+			"accounts": []
 		},
 		{
 			"id": "emby",
@@ -21,7 +22,8 @@
 			"short": "Some features cost money",
 			"say": "You make your own login on your own server. Some features cost money.",
 			"usual": false,
-			"takes": null
+			"takes": null,
+			"accounts": []
 		},
 		{
 			"id": "gluetun",
@@ -35,7 +37,8 @@
 				"name": "Your VPN",
 				"say": "On your VPN's website, download a WireGuard file. It ends in .conf and holds everything Croft needs.",
 				"file": "WireGuard file"
-			}
+			},
+			"accounts": []
 		},
 		{
 			"id": "infinidysk-v1",
@@ -45,7 +48,8 @@
 			"short": "",
 			"say": "",
 			"usual": false,
-			"takes": null
+			"takes": null,
+			"accounts": []
 		},
 		{
 			"id": "infinidysk-v2",
@@ -55,7 +59,11 @@
 			"short": "Plays without storing",
 			"say": "Films play straight from your provider. They take up no room, but need your provider every time.",
 			"usual": true,
-			"takes": null
+			"takes": null,
+			"accounts": [
+				"login",
+				"usenet-provider"
+			]
 		},
 		{
 			"id": "jellyfin",
@@ -65,7 +73,8 @@
 			"short": "Free",
 			"say": "Free. You make your own login on your own server.",
 			"usual": true,
-			"takes": null
+			"takes": null,
+			"accounts": []
 		},
 		{
 			"id": "plex",
@@ -75,7 +84,8 @@
 			"short": "Needs a Plex account",
 			"say": "Needs a Plex account. Some features cost money.",
 			"usual": false,
-			"takes": null
+			"takes": null,
+			"accounts": []
 		},
 		{
 			"id": "prowlarr",
@@ -85,7 +95,10 @@
 			"short": "",
 			"say": "",
 			"usual": false,
-			"takes": null
+			"takes": null,
+			"accounts": [
+				"usenet-indexer"
+			]
 		},
 		{
 			"id": "qbittorrent",
@@ -95,7 +108,8 @@
 			"short": "Saves to your disk",
 			"say": "Films are saved on your disk, and shared from there.",
 			"usual": true,
-			"takes": null
+			"takes": null,
+			"accounts": []
 		},
 		{
 			"id": "radarr",
@@ -105,7 +119,8 @@
 			"short": "",
 			"say": "",
 			"usual": false,
-			"takes": null
+			"takes": null,
+			"accounts": []
 		},
 		{
 			"id": "sabnzbd",
@@ -115,7 +130,8 @@
 			"short": "Saves to your disk",
 			"say": "Films are saved on your disk. They still play if you leave your provider.",
 			"usual": false,
-			"takes": null
+			"takes": null,
+			"accounts": []
 		},
 		{
 			"id": "seerr",
@@ -125,7 +141,8 @@
 			"short": "",
 			"say": "",
 			"usual": false,
-			"takes": null
+			"takes": null,
+			"accounts": []
 		},
 		{
 			"id": "sonarr",
@@ -135,7 +152,87 @@
 			"short": "",
 			"say": "",
 			"usual": false,
-			"takes": null
+			"takes": null,
+			"accounts": []
+		}
+	],
+	"accounts": [
+		{
+			"id": "usenet-provider",
+			"name": "Your usenet provider",
+			"say": "These are in the welcome email from your provider, or on its website under your account.",
+			"fields": [
+				{
+					"id": "address",
+					"name": "Server address",
+					"note": "Croft uses an encrypted connection, on port 563. For another port, add it, as in news.example.com:443. Port 119 has no encryption.",
+					"secret": false,
+					"usual": ""
+				},
+				{
+					"id": "name",
+					"name": "Username",
+					"note": "",
+					"secret": false,
+					"usual": ""
+				},
+				{
+					"id": "password",
+					"name": "Password",
+					"note": "",
+					"secret": true,
+					"usual": ""
+				},
+				{
+					"id": "connections",
+					"name": "Connections allowed",
+					"note": "A number your provider gives you. If you can't find it, leave 10.",
+					"secret": false,
+					"usual": "10"
+				}
+			]
+		},
+		{
+			"id": "usenet-indexer",
+			"name": "Your usenet indexer",
+			"say": "The site you search. Look on your account page there for something called an API key.",
+			"fields": [
+				{
+					"id": "address",
+					"name": "Web address",
+					"note": "",
+					"secret": false,
+					"usual": ""
+				},
+				{
+					"id": "key",
+					"name": "API key",
+					"note": "",
+					"secret": true,
+					"usual": ""
+				}
+			]
+		},
+		{
+			"id": "login",
+			"name": "Your login",
+			"say": "Make one up. Croft makes this account in the apps that need one before they work.",
+			"fields": [
+				{
+					"id": "name",
+					"name": "Name",
+					"note": "",
+					"secret": false,
+					"usual": ""
+				},
+				{
+					"id": "password",
+					"name": "New password",
+					"note": "At least 8 characters.",
+					"secret": true,
+					"usual": ""
+				}
+			]
 		}
 	]
 }

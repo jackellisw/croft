@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -295,6 +296,43 @@ VERSION_INFORMATION=off
 	s.setsUpOnThePage(t)
 }
 
+// hasAccounts signs in to InfiniDysk with the login from the page, and looks for the provider.
+func hasAccounts(t *testing.T, host string) {
+	t.Helper()
+	const page = "http://127.0.0.1:3000/api/v1"
+	account, err := json.Marshal(object{"username": rigUser, "password": rigPassword})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, page+"/auth/login", bytes.NewReader(account))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusNoContent || len(res.Cookies()) != 1 {
+		t.Fatalf("InfiniDysk doesn't know the login from the page: %s", res.Status)
+	}
+	cookie := res.Cookies()[0]
+	var found struct {
+		Settings struct {
+			Providers []struct {
+				Hostname    string
+				Port        int
+				Connections int `json:"max_connections"`
+			}
+		}
+	}
+	service{url: page, header: "Cookie", login: cookie.Name + "=" + cookie.Value}.must(t, "GET", "/settings", nil, &found)
+	if got := found.Settings.Providers; len(got) != 1 || got[0].Hostname != host || got[0].Port != 119 || got[0].Connections != 4 {
+		t.Errorf("InfiniDysk has the providers %+v", got)
+	}
+}
+
 // setsUpOnThePage builds a stack with nothing but the page, and takes it away again.
 func (s *stack) setsUpOnThePage(t *testing.T) {
 	t.Helper()
@@ -306,9 +344,45 @@ func (s *stack) setsUpOnThePage(t *testing.T) {
 	if code, text := p.ask(t, "GET", "/api/setup", "", ""); code != 200 || json.Unmarshal([]byte(text), &choices) != nil || choices.Why != "" || len(choices.Apps) < 9 {
 		t.Fatalf("what a new stack can have: %d %s", code, text)
 	}
+	// Croft encrypts what it sends to a provider on any port but this one.
+	host := s.gateway(t)
+	serveNewsAt(t, ":119")
+	serveIndexer(t)
 	folder := s.dir + "/media/page"
-	p.carriesOut(t, p.planFor(t, object{"kind": "setup", "setup": object{"folder": folder, "apps": []string{"radarr", "prowlarr", "sabnzbd", "jellyfin"}}}))
-	s.expect(t, "the stack from the page to work", []string{"radarr/reaches-download-client@sabnzbd", "prowlarr/reaches-film-manager@radarr", "jellyfin/answers"}, nil)
+	typed := object{
+		"login.name": rigUser, "login.password": rigPassword,
+		"usenet-provider.address": host + ":119", "usenet-provider.name": newsUser, "usenet-provider.password": "not-the-password", "usenet-provider.connections": "4",
+	}
+	job := func() string {
+		_, text := p.ask(t, "GET", "/api/job", "", "")
+		return text
+	}
+	builds := func(apps ...string) {
+		p.carriesOut(t, p.planFor(t, object{"kind": "setup", "setup": object{"folder": folder, "apps": apps, "typed": typed}}))
+		for _, secret := range []string{rigPassword, newsPassword, "not-the-password"} {
+			if strings.Contains(job(), secret) {
+				t.Errorf("what Croft did holds %q", secret)
+			}
+		}
+	}
+	// The provider refuses the password. The stack stays, and InfiniDysk doesn't keep it.
+	builds("infinidysk-v2")
+	if text := job(); !strings.Contains(text, "InfiniDysk 2.x didn't accept your usenet provider") {
+		t.Errorf("with a wrong password: %s", text)
+	}
+	p.does(t, "undo", "")
+	s.allGone(t)
+
+	typed["usenet-provider.password"] = newsPassword
+	typed["usenet-indexer.address"], typed["usenet-indexer.key"] = "http://"+host+indexerPort, "rig"
+	builds("radarr", "prowlarr", "sabnzbd", "jellyfin", "infinidysk-v2")
+	if text := job(); strings.Contains(text, "didn't accept") || strings.Contains(text, "couldn't add") {
+		t.Errorf("an app refused an account: %s", text)
+	}
+	s.expect(t, "the stack from the page to work", []string{
+		"radarr/reaches-download-client@sabnzbd", "prowlarr/reaches-film-manager@radarr", "prowlarr/has-indexers", "jellyfin/answers",
+	}, nil)
+	hasAccounts(t, host)
 	if code, text := p.ask(t, "GET", "/api/setup", "", ""); code != 200 || !strings.Contains(text, "Croft built a stack in "+folder+" already.") {
 		t.Errorf("what a new stack can have, with one there: %d %s", code, text)
 	}

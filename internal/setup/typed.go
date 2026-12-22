@@ -13,13 +13,19 @@ import (
 	"github.com/jackellisw/croft/internal/pack"
 )
 
-// Take checks a file that the user gave Croft for each of these apps, such as
-// the one from their VPN provider. The stack then asks for no details about
-// those apps. It doesn't keep the files, because they hold keys, and a plan
-// must not.
+// Take checks what the user typed or handed over. By an app's ID it is a file,
+// such as the one from their VPN provider. The stack then asks for no details
+// about that app. By a name such as "login.password" it is part of an account.
+// The stack keeps no file and no secret, because a plan must not hold them.
 func (s *Stack) Take(typed map[string]string) error {
-	var errs []error
+	accounts := map[string]string{}
+	maps.Copy(accounts, typed)
+	maps.DeleteFunc(accounts, func(name, _ string) bool { return !strings.Contains(name, ".") }) // An app's ID has no dot.
+	errs := []error{s.accounts(accounts)}
 	for id, text := range typed {
+		if _, ok := accounts[id]; ok {
+			continue
+		}
 		i := slices.IndexFunc(s.Apps, func(p pack.Pack) bool { return p.ID == id && p.Run.Takes != nil })
 		if i < 0 {
 			errs = append(errs, fmt.Errorf("croft has no use for a file for %q", id))

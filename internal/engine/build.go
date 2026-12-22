@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -124,6 +126,21 @@ type Entry struct {
 	Hold *Label `json:"hold,omitempty"`
 	// Again means that Croft added it before, and only makes sure that it is there.
 	Again bool `json:"again,omitempty"`
+	// Patch changes the app's settings, in place of Post.
+	Patch string `json:"patch,omitempty"`
+	// Asked marks an account that the person typed. The app can refuse it, and
+	// that is no reason to stop. Without Same, any account counts as this one.
+	Asked bool `json:"asked,omitempty"`
+	// Try is a call that tests the account before Croft adds it.
+	Try *Try `json:"try,omitempty"`
+}
+
+// A Try is a call that tests an account and changes nothing. The account doesn't
+// work if there is something at Wrong in the answer.
+type Try struct {
+	Post  string          `json:"post"`
+	Body  json.RawMessage `json:"body"`
+	Wrong string          `json:"wrong"`
 }
 
 // A Label is an entry in the app's list of tags.
@@ -137,6 +154,27 @@ type Label struct {
 const peerKey = "{peer.key}"
 
 var errNotUnderstood = errors.New("croft doesn't understand the answer")
+
+// typedText and answerText are placeholders for a whole text. The first stands
+// for a password or key that the person typed, and the second for a value from
+// the app's answer to List.
+var (
+	typedText  = regexp.MustCompile(`^\{typed ([a-z.-]+)\}$`)
+	allTyped   = regexp.MustCompile(`"\{typed ([a-z.-]+)\}"`)
+	answerText = regexp.MustCompile(`^\{answer ([A-Za-z_.]+)\}$`)
+)
+
+// Typed is the placeholder for something that the person typed and that a plan must not hold.
+func Typed(name string) string { return "{typed " + name + "}" }
+
+// Secrets names the passwords and keys in the entry that the person typed.
+func (e Entry) Secrets() []string {
+	var names []string
+	for _, m := range allTyped.FindAllSubmatch(e.Body, -1) {
+		names = append(names, string(m[1]))
+	}
+	return names
+}
 
 func (e Entry) say() string {
 	if e.Again && e.Named != nil {
@@ -156,11 +194,26 @@ func (e Entry) command(container string) string {
 	if e.KeyOf != "" {
 		key = " Croft fills in the key from the settings of container " + e.KeyOf + "."
 	}
-	return fmt.Sprintf("POST %s to container %s, with %s.%s", e.Address(), container, e.Body, key)
+	try := ""
+	if e.Asked {
+		key = " Croft fills in the passwords and keys that you typed. It doesn't show them, or keep them in its history."
+	}
+	if e.Try != nil {
+		try = fmt.Sprintf("POST %s to container %s, with %s. This only tests what you typed.\n   ", e.Try.Post, container, e.Try.Body)
+	}
+	return fmt.Sprintf("%s%s %s to container %s, with %s.%s", try, e.Method(), e.Address(), container, e.Body, key)
 }
 
 // Address is the call that adds the entry, without the app's own address.
-func (e Entry) Address() string { return withQuery(e.Post, e.Query) }
+func (e Entry) Address() string { return withQuery(e.Post+e.Patch, e.Query) } // Only one of the two is set.
+
+// Method goes with Address.
+func (e Entry) Method() string {
+	if e.Patch != "" {
+		return http.MethodPatch
+	}
+	return http.MethodPost
+}
 
 func withQuery(path string, values map[string]string) string {
 	if len(values) == 0 {
@@ -197,8 +250,11 @@ func (e Entry) Moved(answer any) (bool, error) {
 
 func (e Entry) find(answer any, same []pack.Test) (any, error) {
 	items, ok := list(answer, e.Each)
-	if !ok {
-		return nil, errNotUnderstood
+	if one, _ := lookup(answer, e.Each); !ok {
+		if _, ok = one.(map[string]any); !ok {
+			return nil, errNotUnderstood
+		}
+		items = []any{one} // An app can have room for only one, such as its first login.
 	}
 	for _, item := range items {
 		if all(same, item) == yes {
@@ -293,13 +349,57 @@ func (e Entry) Request(key string) ([]byte, error) {
 	return json.Marshal(replaceIn(body, func(text string) any { return strings.ReplaceAll(text, peerKey, key) }))
 }
 
+// Fill puts what the person typed, and values from the app's answer to List,
+// into a body that has placeholders for them. The app can refuse an empty value
+// itself, but one that Croft doesn't have must not get that far.
+func (e Entry) Fill(body []byte, typed map[string]string, answer any) ([]byte, error) {
+	if !e.Asked {
+		return body, nil
+	}
+	var bad error
+	var decoded any
+	if err := json.Unmarshal(body, &decoded); err != nil {
+		return nil, err
+	}
+	filled := replaceIn(decoded, func(text string) any {
+		if m := typedText.FindStringSubmatch(text); m != nil {
+			value, ok := typed[m[1]]
+			if !ok {
+				bad = fmt.Errorf("croft doesn't have %s any more", e.What)
+			}
+			return value
+		}
+		if m := answerText.FindStringSubmatch(text); m != nil {
+			value, ok := lookup(answer, m[1])
+			if !ok {
+				bad = errNotUnderstood
+			}
+			return value
+		}
+		return text
+	})
+	if bad != nil {
+		return nil, bad
+	}
+	return json.Marshal(filled)
+}
+
+// Fault is the app's reason why an account doesn't work, from its answer to Try. It is empty if the account works.
+func (t Try) Fault(answer any) string {
+	value, ok := lookup(answer, t.Wrong)
+	if !ok || value == nil {
+		return ""
+	}
+	return fmt.Sprint(value)
+}
+
 // Fill puts values into every text in body. The value of a text that is only
 // one placeholder keeps its type. Keys stay placeholders.
 func Fill(body any, values map[string]any) (any, error) {
 	var bad error
 	value := func(name string) (any, bool) {
 		v, ok := values[name]
-		if !ok && "{"+name+"}" != peerKey && !strings.HasPrefix(name, "random ") {
+		if !ok && "{"+name+"}" != peerKey && !strings.HasPrefix(name, "random ") && !strings.HasPrefix(name, "answer ") {
 			bad = fmt.Errorf("there is no value for {%s}. There is %v", name, slices.Sorted(maps.Keys(values)))
 		}
 		return v, ok

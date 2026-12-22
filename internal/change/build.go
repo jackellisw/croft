@@ -167,16 +167,74 @@ func (c Changer) entry(ctx context.Context, step engine.Step) error {
 		if err == nil {
 			return nil
 		}
+		if _, no := errors.AsType[refused](err); no {
+			return err // The same login again would only get the same answer.
+		}
 		if last != nil && ctx.Err() != nil {
-			return last // It says more than that the time is up.
+			return asked(step, last) // It says more than that the time is up.
 		}
 		last = err
 		select {
 		case <-ctx.Done():
-			return err
+			return asked(step, err)
 		case <-time.After(c.Pause):
 		}
 	}
+}
+
+// refused is an error about an account that a person typed. The rest of the
+// stack works without it, so it is no reason to stop.
+type refused struct{ error }
+
+// asked returns err as a refusal if the step is about such an account.
+func asked(step engine.Step, err error) error {
+	if step.Entry.Asked {
+		return refused{fmt.Errorf("croft couldn't add %s to %s: %w", step.Entry.What, step.Entry.App, err)}
+	}
+	return err
+}
+
+// try tests an account before Croft adds it.
+func (c Changer) try(ctx context.Context, client http.Client, door engine.Door, app string, e engine.Entry, answer any) error {
+	body, err := e.Fill(e.Try.Body, c.Typed, answer)
+	if err != nil {
+		return refused{err}
+	}
+	res, err := send(ctx, client, door, http.MethodPost, app+e.Try.Post, body)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = res.Body.Close() }()
+	if res.StatusCode != http.StatusOK {
+		return c.no(e, res, door)
+	}
+	var said any
+	if err := json.NewDecoder(io.LimitReader(res.Body, maxAnswer)).Decode(&said); err != nil {
+		return fmt.Errorf("croft doesn't understand the answer from %s", e.App)
+	}
+	if fault := e.Try.Fault(said); fault != "" {
+		return refused{fmt.Errorf("%s didn't accept %s, and said %s", e.App, e.What, quote(fault, c.keys(e, door)...))}
+	}
+	return nil
+}
+
+// no says that an app didn't accept an entry. A busy app, or one whose settings
+// changed in the meantime, can accept it later.
+func (c Changer) no(e engine.Entry, res *http.Response, door engine.Door, more ...string) error {
+	said := complaint(res.Body, append(c.keys(e, door), more...)...)
+	if e.Asked && res.StatusCode >= 400 && res.StatusCode < 500 && res.StatusCode != http.StatusConflict {
+		return refused{fmt.Errorf("%s didn't accept %s, and answered with HTTP status %d%s", e.App, e.What, res.StatusCode, said)}
+	}
+	return fmt.Errorf("%s didn't accept it, and answered with HTTP status %d%s", e.App, res.StatusCode, said)
+}
+
+// keys lists what must never be in a message.
+func (c Changer) keys(e engine.Entry, door engine.Door) []string {
+	keys := []string{door.Key, door.Value}
+	for _, name := range e.Secrets() {
+		keys = append(keys, c.Typed[name])
+	}
+	return keys
 }
 
 func (c Changer) entryOnce(ctx context.Context, step engine.Step) error {
@@ -213,7 +271,7 @@ func (c Changer) entryOnce(ctx context.Context, step engine.Step) error {
 	if err != nil {
 		return err
 	}
-	method, address := http.MethodPost, e.Address()
+	method, address := e.Method(), e.Address()
 	switch step.Do {
 	case engine.Remove:
 		if there == nil {
@@ -261,6 +319,14 @@ func (c Changer) entryOnce(ctx context.Context, step engine.Step) error {
 		if there != nil {
 			return nil // It is there already.
 		}
+		if body, err = e.Fill(body, c.Typed, answer); err != nil {
+			return refused{err}
+		}
+		if e.Try != nil {
+			if err := c.try(ctx, client, door, app, *e, answer); err != nil {
+				return err
+			}
+		}
 		if other, err := e.FindNamed(answer); err != nil {
 			return err
 		} else if e.Again && other != nil {
@@ -278,7 +344,7 @@ func (c Changer) entryOnce(ctx context.Context, step engine.Step) error {
 	}
 	defer func() { _ = made.Body.Close() }()
 	if made.StatusCode < 200 || made.StatusCode > 299 {
-		return fmt.Errorf("%s didn't accept it, and answered with HTTP status %d%s", e.App, made.StatusCode, complaint(made.Body, door.Key, door.Value, key))
+		return c.no(*e, made, door, key)
 	}
 	return nil
 }

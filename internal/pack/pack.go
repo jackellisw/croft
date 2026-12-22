@@ -114,12 +114,49 @@ type Run struct {
 	// Finish is what the user has to do in the app after its first start.
 	// {page} is the address of its page.
 	Finish string `yaml:"finish"`
+	// Accounts are what a person can type on the page, for Croft to put in the app.
+	Accounts []Account `yaml:"accounts"`
+	// Left takes the place of Finish if the person typed all of them.
+	Left string `yaml:"left"`
 	// Permissions are what the app needs beyond an ordinary container.
 	Permissions *Permissions `yaml:"permissions"`
 }
 
 // Starts reports whether Croft can start the app, and not only check it.
 func (p Pack) Starts() bool { return p.Run != nil && p.Run.Image != "" }
+
+// An Ask is an account that a person has, or makes up. Several apps can use the same one.
+type Ask string
+
+// The accounts that Croft asks for. A call can use what was typed as {login.name},
+// {usenet-provider.host} and so on.
+const (
+	Login          Ask = "login"           // name, password
+	UsenetProvider Ask = "usenet-provider" // host, port, encrypted, name, password, connections
+	UsenetIndexer  Ask = "usenet-indexer"  // address, host, key
+)
+
+// Asks lists all of them.
+var Asks = []Ask{Login, UsenetProvider, UsenetIndexer}
+
+// An Account says how to put what a person typed in the app. Croft leaves the
+// app as it is if there is an entry that passes the tests in Same. Without
+// Same, any entry will do.
+type Account struct {
+	Ask  Ask    `yaml:"ask"`
+	Call string `yaml:"call"`
+	List string `yaml:"list"`
+	Each string `yaml:"each"`
+	Same []Test `yaml:"same"`
+	// Try tests the account first. It must not change anything.
+	Try *Try `yaml:"try"`
+}
+
+// A Try is a call whose answer has something at Wrong if the account doesn't work.
+type Try struct {
+	Call  string `yaml:"call"`
+	Wrong string `yaml:"wrong"`
+}
 
 // A File is a settings file for an app that has never run. Text can have
 // placeholders. {library} and {downloads} are the shared folders, {self.host}
@@ -286,6 +323,7 @@ type Call struct {
 	Get    string            `yaml:"get"`
 	Post   string            `yaml:"post"`
 	Put    string            `yaml:"put"`
+	Patch  string            `yaml:"patch"`
 	Delete string            `yaml:"delete"`
 	Query  map[string]string `yaml:"query"`
 	Body   map[string]any    `yaml:"body"`

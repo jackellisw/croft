@@ -6,8 +6,9 @@ import "net/http"
 type Wanted struct {
 	Folder string   `json:"folder"`
 	Apps   []string `json:"apps"`
-	// Typed holds the files that the person hands over, by app. They can hold
-	// keys. So they must not get into a log, a plan or an answer.
+	// Typed holds the files that the person hands over, by app, and the accounts,
+	// by a name such as "login.password". They hold keys and passwords. So they
+	// must not get into a log, a plan or an answer.
 	Typed map[string]string `json:"typed"`
 }
 
@@ -19,6 +20,26 @@ type Choices struct {
 	Folder string   `json:"folder"`
 	Room   string   `json:"room"`
 	Apps   []Choice `json:"apps"`
+	// Accounts are what Croft can put in the apps for the person.
+	Accounts []Account `json:"accounts"`
+}
+
+// An Account is something to type once.
+type Account struct {
+	ID     string  `json:"id"`
+	Name   string  `json:"name"`
+	Say    string  `json:"say"`
+	Fields []Field `json:"fields"`
+}
+
+// A Field is one part of an account.
+type Field struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Note   string `json:"note"`
+	Secret bool   `json:"secret"`
+	// Usual is what the field holds at first.
+	Usual string `json:"usual"`
 }
 
 // A Choice is one app.
@@ -33,6 +54,8 @@ type Choice struct {
 	// Usual is true for the app that Croft suggests for the job.
 	Usual bool   `json:"usual"`
 	Takes *Takes `json:"takes"`
+	// Accounts names the ones that the app can use.
+	Accounts []string `json:"accounts"`
 }
 
 // Takes is a file that the app needs from the person.
@@ -48,8 +71,10 @@ type Review struct {
 	Folders []Place  `json:"folders"`
 	Compose string   `json:"compose"`
 	Links   []string `json:"links"`
-	Access  []string `json:"access"`
-	Open    []string `json:"open"`
+	// Accounts says which app gets which account.
+	Accounts []string `json:"accounts"`
+	Access   []string `json:"access"`
+	Open     []string `json:"open"`
 }
 
 // A Place is a folder, and what it is for.

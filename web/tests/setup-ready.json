@@ -1,5 +1,5 @@
 {
-	"plan": "46d4d8309063",
+	"plan": "ebef6d6b0fb6",
 	"kind": "setup",
 	"of": "",
 	"title": "Build a new stack in /srv/media.",
@@ -147,6 +147,24 @@
 			"state": "done"
 		},
 		{
+			"say": "Add your usenet provider to InfiniDysk 2.x, once it answers",
+			"command": "POST /api/v1/providers/check to container infinidysk-v2, with {\"hostname\":\"news.example.com\",\"id\":\"00000000-0000-4000-8000-000000000001\",\"max_connections\":10,\"password\":\"{typed usenet-provider.password}\",\"port\":563,\"tls\":true,\"username\":\"sam\"}. This only tests what you typed.\n   PATCH /api/v1/settings to container infinidysk-v2, with {\"changes\":{\"providers\":[{\"hostname\":\"news.example.com\",\"id\":\"00000000-0000-4000-8000-000000000001\",\"max_connections\":10,\"password\":\"{typed usenet-provider.password}\",\"port\":563,\"tls\":true,\"username\":\"sam\"}]},\"revision\":\"{answer revision}\"}. Croft fills in the passwords and keys that you typed. It doesn't show them, or keep them in its history.",
+			"effect": "",
+			"state": "done"
+		},
+		{
+			"say": "Add your usenet indexer to Prowlarr, once it answers",
+			"command": "POST /api/v1/indexer to container prowlarr, with {\"appProfileId\":1,\"configContract\":\"NewznabSettings\",\"enable\":true,\"fields\":[{\"name\":\"baseUrl\",\"value\":\"https://indexer.example.com\"},{\"name\":\"apiPath\",\"value\":\"/api\"},{\"name\":\"apiKey\",\"value\":\"{typed usenet-indexer.key}\"}],\"implementation\":\"Newznab\",\"name\":\"indexer.example.com\",\"priority\":25}. Croft fills in the passwords and keys that you typed. It doesn't show them, or keep them in its history.",
+			"effect": "",
+			"state": "done"
+		},
+		{
+			"say": "Add your login to InfiniDysk 2.x, once it answers",
+			"command": "POST /api/v1/auth/setup to container infinidysk-v2, with {\"password\":\"{typed login.password}\",\"username\":\"sam\"}. Croft fills in the passwords and keys that you typed. It doesn't show them, or keep them in its history.",
+			"effect": "",
+			"state": "done"
+		},
+		{
 			"say": "Check that everything works",
 			"command": "",
 			"effect": "Changes nothing",
@@ -160,8 +178,7 @@
 		"Open Seerr at http://localhost:5055 to connect it to your media server, Sonarr and Radarr.",
 		"Open Radarr at http://localhost:7878 to choose a login.",
 		"Open Sonarr at http://localhost:8989 to choose a login.",
-		"Open Prowlarr at http://localhost:9696 to choose a login and add your indexers.",
-		"Open InfiniDysk at http://localhost:3000 to make your account, and then add your usenet provider. Films can't play before that.",
+		"Open Prowlarr at http://localhost:9696 to choose a login. Add any other sites that you search there too.",
 		"Open qBittorrent at http://localhost:8080 to choose a login. Its first password is in its log."
 	]
 }

@@ -275,6 +275,7 @@ func (d *Desk) end(out change.Outcome, err error, was shown) {
 		}
 	}
 	job.Say = out.Say
+	job.More = append(job.More, out.Left...)
 	add := func(text string, results []engine.Result) {
 		for _, r := range results {
 			job.More = append(job.More, text+" "+r.Say)

@@ -52,6 +52,8 @@ type Stack struct {
 	wanted   Wanted
 	// typed names the apps whose details the user gave Croft.
 	typed []string
+	// answers holds the accounts that the user typed, without the secrets.
+	answers map[string]any
 	// list is the croft.yaml to write, if the user has none.
 	list string
 	// These are set if Croft read the stack back from its Compose file. An app

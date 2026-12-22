@@ -85,6 +85,8 @@ type Outcome struct {
 	Unsure []engine.Result
 	// Untold lists what Croft couldn't check in a stack that it just built or changed.
 	Untold []engine.Result
+	// Left lists the accounts that an app didn't take, and why.
+	Left []string
 }
 
 // Apply carries out a plan that a person approved. again makes the plan once
@@ -122,6 +124,8 @@ func (c Changer) Apply(ctx context.Context, id string, again func(context.Contex
 		// What the last look saw still counts if a person stops Croft here.
 		if out, _ = c.settle(ctx, plan, before); len(plan.Back) > 0 && len(out.Worse) > 0 {
 			out = c.goBack(whole, plan, went.started, before, fmt.Sprintf("Afterwards, something that worked was broken. %s", out.Worse[0].Say))
+		} else {
+			out.Left = went.left
 		}
 	case plan.Stays > 0 && went.started > plan.Stays:
 		// The apps run, and only a link between them is missing. Every step can be done twice.
@@ -170,6 +174,8 @@ type progress struct {
 	started, next int
 	// wrong says what went wrong. It is empty if every step worked.
 	wrong string
+	// left lists the accounts that an app didn't take.
+	left []string
 }
 
 // unchanged is an error of a step that certainly changed nothing.
@@ -179,24 +185,30 @@ func (u unchanged) Unwrap() error { return u.error }
 
 func (c Changer) run(ctx, whole context.Context, entry int64, plan Plan) progress {
 	all := len(plan.Steps)
+	var left []string
 	for i, step := range plan.Steps {
 		if ctx.Err() != nil {
-			return progress{i, i, fmt.Sprintf("You stopped Croft after %d of %d steps.", i, all)}
+			return progress{started: i, next: i, wrong: fmt.Sprintf("You stopped Croft after %d of %d steps.", i, all)}
 		}
 		c.Tell(step.Say())
 		c.reach(Point{Stage: Doing, Step: i})
-		if err := c.do(whole, step); err != nil {
+		err := c.do(whole, step)
+		if no, ok := errors.AsType[refused](err); ok {
+			said := no.Error()
+			left = append(left, strings.ToUpper(said[:1])+said[1:]+". You can still add it in "+step.Entry.App+" yourself.")
+			c.Tell(left[len(left)-1])
+		} else if err != nil {
 			wrong := fmt.Sprintf("Step %d of %d didn't work. %v.", i+1, all, err)
 			if _, nothing := errors.AsType[unchanged](err); nothing {
-				return progress{i, i, wrong}
+				return progress{started: i, next: i, wrong: wrong}
 			}
-			return progress{i + 1, i, wrong}
+			return progress{started: i + 1, next: i, wrong: wrong}
 		}
 		if err := c.Log.Did(whole, entry, i+1); err != nil {
-			return progress{i + 1, i + 1, fmt.Sprintf("Croft did %d of %d steps, and then it couldn't write to its history: %v.", i+1, all, err)}
+			return progress{started: i + 1, next: i + 1, wrong: fmt.Sprintf("Croft did %d of %d steps, and then it couldn't write to its history: %v.", i+1, all, err)}
 		}
 	}
-	return progress{all, all, ""}
+	return progress{started: all, next: all, left: left}
 }
 
 // goBack takes the steps back, and says whether everything is as it was.

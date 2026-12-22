@@ -45,8 +45,13 @@ type news struct {
 
 func serveNews(t *testing.T) *news {
 	t.Helper()
+	return serveNewsAt(t, newsPort)
+}
+
+func serveNewsAt(t *testing.T, port string) *news {
+	t.Helper()
 	n := &news{articles: map[string][]byte{}, open: map[net.Conn]bool{}}
-	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", newsPort)
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", port)
 	if err != nil {
 		t.Fatal(err)
 	}

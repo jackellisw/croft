@@ -5,6 +5,7 @@
 #   Providers  https://github.com/infinidysk/infinidysk/blob/6d2fbf00f583d8ffc7e5ee7066d57d13d6b5a623/crates/infinidysk/src/provider_status.rs
 #   Downloads  https://github.com/infinidysk/infinidysk/blob/6d2fbf00f583d8ffc7e5ee7066d57d13d6b5a623/crates/infinidysk/src/sab.rs
 #   Retries    https://github.com/infinidysk/infinidysk/blob/6d2fbf00f583d8ffc7e5ee7066d57d13d6b5a623/crates/infinidysk/src/app.rs
+#   Account    https://github.com/infinidysk/infinidysk/blob/6d2fbf00f583d8ffc7e5ee7066d57d13d6b5a623/crates/infinidysk/src/admin/settings.rs
 #   Mount      https://github.com/infinidysk/infinidysk/blob/6d2fbf00f583d8ffc7e5ee7066d57d13d6b5a623/crates/infinidysk/src/config/mount.rs
 format: 1
 id: infinidysk-v2
@@ -21,6 +22,14 @@ run:
   digest: sha256:fdcdf2c3e5a14c641a71cf327e242701931e1ee7d66bc10c6ab9019db93a87b2
   choice: {short: "Plays without storing", say: "Films play straight from your provider. They take up no room, but need your provider every time.", usual: true}
   finish: "Open InfiniDysk at {page} to make your account, and then add your usenet provider. Films can't play before that."
+  # Until somebody makes the account, anyone who can open the page can do it.
+  accounts:
+    - {ask: login, call: make-account, list: account, each: ., same: [{at: setup_required, is: false}]}
+    - ask: usenet-provider
+      call: add-provider
+      list: settings
+      each: settings.providers
+      try: {call: try-provider, wrong: error}
   user_env: [PUID, PGID]
   # The mount goes in a folder inside the shared one. A container that starts
   # after InfiniDysk would otherwise share the mount itself, and lose it for good
@@ -69,6 +78,34 @@ api:
 calls:
   sab-version: {get: /api, query: {mode: version, output: json}, effect: none, open: true}
   providers: {get: /api/v1/providers/status, effect: none}
+  account: {get: /api/v1/auth, effect: none, open: true}
+  make-account:
+    post: /api/v1/auth/setup
+    body: {username: "{login.name}", password: "{login.password}"}
+    effect: change
+    why: Makes the one account that can open InfiniDysk.
+  # It hides the passwords.
+  settings: {get: /api/v1/settings, effect: none}
+  # It logs in to the provider once, and saves nothing.
+  try-provider:
+    post: /api/v1/providers/check
+    body: &provider
+      id: 00000000-0000-4000-8000-000000000001
+      hostname: "{usenet-provider.host}"
+      port: "{usenet-provider.port}"
+      tls: "{usenet-provider.encrypted}"
+      username: "{usenet-provider.name}"
+      password: "{usenet-provider.password}"
+      max_connections: "{usenet-provider.connections}"
+    effect: none
+  # The list replaces the one that is there, so Croft does this only when it is empty.
+  add-provider:
+    patch: /api/v1/settings
+    body:
+      revision: "{answer revision}"
+      changes: {providers: [*provider]}
+    effect: change
+    why: Lets InfiniDysk fetch films from the provider.
 
 checks:
   - id: answers

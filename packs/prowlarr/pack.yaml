@@ -17,6 +17,13 @@ run:
   version: 3.1.0.5799-ls173
   digest: sha256:1aa1afd6c10534389d0659d61108d9a5a983dff0e7e03e39c93b53a64c2df0e0
   finish: "Open Prowlarr at {page} to choose a login and add your indexers."
+  accounts:
+    - ask: usenet-indexer
+      call: add-newznab
+      list: indexers
+      each: .
+      same: [{at: "fields[name=baseUrl].value", is: "{usenet-indexer.address}"}]
+  left: "Open Prowlarr at {page} to choose a login. Add any other sites that you search there too."
   user_env: [PUID, PGID]
   ports: {web: 9696}
   folders: {config: /config}
@@ -91,6 +98,22 @@ calls:
         - {name: apiKey, value: "{peer.key}"}
     effect: change
     why: Lets Prowlarr pass its indexers on to Sonarr.
+  # Prowlarr tries the indexer before it saves it. 1 is the profile that Prowlarr makes itself.
+  add-newznab:
+    post: /api/v1/indexer
+    body:
+      name: "{usenet-indexer.host}"
+      enable: true
+      priority: 25
+      appProfileId: 1
+      implementation: Newznab
+      configContract: NewznabSettings
+      fields:
+        - {name: baseUrl, value: "{usenet-indexer.address}"}
+        - {name: apiPath, value: /api}
+        - {name: apiKey, value: "{usenet-indexer.key}"}
+    effect: change
+    why: Lets Prowlarr search the indexer, and pass it on to the other apps.
   remove-application:
     delete: /api/v1/applications/{id}
     effect: change

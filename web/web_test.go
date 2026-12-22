@@ -197,19 +197,7 @@ func TestNewStack(t *testing.T) {
 		t.Fatal(err)
 	}
 	choices := api.Choices{Folder: "/srv/media", Room: "3.6 TB free"}
-	for _, p := range all {
-		if !p.Starts() {
-			continue
-		}
-		c := api.Choice{ID: p.ID, Name: p.Name, Job: string(p.Job), Source: string(p.Source)}
-		if o := p.Run.Choice; o != nil {
-			c.Short, c.Say, c.Usual = o.Short, o.Say, o.Usual
-		}
-		if f := p.Run.Takes; f != nil {
-			c.Takes = &api.Takes{Name: f.Name, Say: f.Say, File: f.File}
-		}
-		choices.Apps = append(choices.Apps, c)
-	}
+	choices.Apps, choices.Accounts = desk.Offers(all)
 	compare(t, "choices", choices)
 
 	stack, err := setup.New(setup.Wanted{Folder: "/srv/media", User: "1000:1000", Timezone: "Europe/London", Apps: []string{
@@ -218,24 +206,21 @@ func TestNewStack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := stack.Take(map[string]string{"gluetun": "[Interface]\nPrivateKey = a\nAddress = 10.0.0.2/32\n[Peer]\nPublicKey = b\nEndpoint = 203.0.113.7:51820\n"}); err != nil {
+	if err := stack.Take(map[string]string{
+		"gluetun":    "[Interface]\nPrivateKey = a\nAddress = 10.0.0.2/32\n[Peer]\nPublicKey = b\nEndpoint = 203.0.113.7:51820\n",
+		"login.name": "sam", "login.password": "a good one",
+		"usenet-provider.address": "news.example.com", "usenet-provider.name": "sam", "usenet-provider.password": "a good one", "usenet-provider.connections": "10",
+		"usenet-indexer.address": "https://indexer.example.com", "usenet-indexer.key": "a good one",
+	}); err != nil {
 		t.Fatal(err)
 	}
 	work, err := stack.Work(nil, setup.Now{Used: func(string) bool { return false }, Read: func(string) ([]byte, error) { return nil, nil }})
 	if err != nil {
 		t.Fatal(err)
 	}
-	file, err := stack.Compose()
+	review, err := desk.Review(stack)
 	if err != nil {
 		t.Fatal(err)
-	}
-	sum, err := stack.Summary()
-	if err != nil {
-		t.Fatal(err)
-	}
-	review := &api.Review{Apps: sum.Apps, Compose: string(file), Links: sum.Links, Access: sum.Access, Open: sum.Open}
-	for _, f := range sum.Folders {
-		review.Folders = append(review.Folders, api.Place(f))
 	}
 	password := filepath.Join(t.TempDir(), "password.json")
 	approvaltest.Save(t, password, "a good one")
