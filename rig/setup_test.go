@@ -111,6 +111,48 @@ VERSION_INFORMATION=off
 		t.Errorf("croft setup, again: %v\n%s", err, out)
 	}
 
+	// Another way to download, and one less. The app that stays keeps its port.
+	change := func(apps string) string {
+		t.Helper()
+		text, err := os.ReadFile(s.dir + "/croft.yaml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := strings.Split(strings.TrimSpace(string(text)), "\n")
+		s.write(t, "croft.yaml", strings.Join(append(lines[:4], "apps: ["+apps+"]", ""), "\n"))
+		out, err := s.terminal(rigCroftPassword+"\n", "setup", s.dir+"/croft.yaml")
+		if err != nil {
+			t.Fatalf("croft setup with %s: %v\n%s", apps, err, out)
+		}
+		return out
+	}
+	t.Log(change("seerr, sonarr, radarr, prowlarr, qbittorrent, gluetun, jellyfin"))
+	expect := func(what string, there, gone []string) {
+		t.Helper()
+		eventually(t, what, func() error {
+			results, _, _ := s.check(t)
+			var wrong []error
+			for _, id := range there {
+				if got := results[id]; got.Status != "ok" {
+					wrong = append(wrong, fmt.Errorf("%s is %q (%s %q)", id, got.Status, got.Say, got.Evidence))
+				}
+			}
+			for _, id := range gone {
+				if got, still := results[id]; still {
+					wrong = append(wrong, fmt.Errorf("%s is still there: %s", id, got.Say))
+				}
+			}
+			return errors.Join(wrong...)
+		})
+	}
+	usenet := []string{"sabnzbd/answers", "radarr/reaches-download-client@sabnzbd", "sonarr/reaches-download-client@sabnzbd"}
+	torrents := []string{"radarr/reaches-download-client@qbittorrent", "sonarr/reaches-download-client@qbittorrent", "qbittorrent/through-vpn"}
+	expect("SABnzbd to be gone, and torrents to work", torrents, usenet)
+	if out, err := s.terminal(rigCroftPassword+"\n", "undo"); err != nil || !strings.Contains(out, "The stack is as it was.") {
+		t.Errorf("croft undo of a change: %v\n%s", err, out)
+	}
+	expect("SABnzbd to be back", append(usenet, torrents...), nil)
+
 	if out, err := s.terminal(rigCroftPassword+"\n", "undo"); err != nil || !strings.Contains(out, "The apps are gone.") {
 		t.Errorf("croft undo: %v\n%s", err, out)
 	}

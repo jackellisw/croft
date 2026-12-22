@@ -1,4 +1,4 @@
-# Croft wrote this file from croft.yaml.
+# Croft wrote this file. To change it, change croft.yaml and run croft setup again.
 name: croft
 services:
   player:
@@ -85,3 +85,22 @@ services:
     volumes:
       - /srv/media/settings/mounter/config:/config
       - /srv/media/data/streams:/data/streams:rshared
+x-croft:
+  format: 1
+  folder: /srv/media
+  user: 1000:1001
+  timezone: Europe/London
+  apps:
+    - player
+    - keeper
+    - loader
+    - sharer
+    - tunnel
+    - mounter
+  ports:
+    keeper/web: 7000
+    loader/web: 8080
+    player/web: 8096
+    sharer/web: 8081
+    tunnel/web: 8000
+# Croft checks with this that it wrote the file: 4602bf383e5b92500c9e035f1742df42129386ebddf44f51d2b39d63ff982e22

@@ -59,8 +59,21 @@ func makeFolder(in, folder string, uid, gid int) error {
 // randomText is a placeholder for a new key, such as "{random 32}".
 var randomText = regexp.MustCompile(`\{random (\d+)\}`)
 
-// writeFile writes a new file. It never writes over one.
+// writeFile writes a new file, or replaces the one that Croft wrote before. It
+// never writes over anything else.
 func writeFile(f engine.File) error {
+	if f.Old != "" {
+		now, err := os.ReadFile(f.Path)
+		switch {
+		case err != nil:
+			return unchanged{err}
+		case string(now) == f.Text:
+			return nil
+		case string(now) != f.Old:
+			return unchanged{fmt.Errorf("someone changed %s in the meantime", f.Path)}
+		}
+		return overwrite(f.Path, []byte(f.Text))
+	}
 	mode := os.FileMode(0o644)
 	text := f.Text
 	if f.Settings {
@@ -77,7 +90,7 @@ func writeFile(f engine.File) error {
 		if f.Settings {
 			return nil // The app has run before.
 		}
-		return SameFile(f.Path, f.Text)
+		return sameFile(f.Path, f.Text)
 	}
 	if err != nil {
 		return err
@@ -86,8 +99,8 @@ func writeFile(f engine.File) error {
 	return errors.Join(err, file.Chown(f.UID, f.GID), file.Close())
 }
 
-// SameFile returns an error if there is a file at path with another text.
-func SameFile(path, text string) error {
+// sameFile returns an error if there is a file at path with another text.
+func sameFile(path, text string) error {
 	there, err := os.ReadFile(path) //nolint:gosec // The plan names the file.
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -101,13 +114,13 @@ func SameFile(path, text string) error {
 	return nil
 }
 
-// add adds an entry to an app. A new app needs a while before it answers, and
-// some test the other app first. So Croft tries until the time is up. It looks
-// before each try, so the entry can't end up there twice.
-func (c Changer) add(ctx context.Context, step engine.Step) error {
+// entry adds an entry to an app, or removes one. A new app needs a while before
+// it answers, and some test the other app first. So Croft tries until the time
+// is up. It looks before each try, so the entry can't end up there twice.
+func (c Changer) entry(ctx context.Context, step engine.Step) error {
 	var last error
 	for {
-		err := c.addOnce(ctx, step)
+		err := c.entryOnce(ctx, step)
 		if err == nil {
 			return nil
 		}
@@ -123,7 +136,7 @@ func (c Changer) add(ctx context.Context, step engine.Step) error {
 	}
 }
 
-func (c Changer) addOnce(ctx context.Context, step engine.Step) error {
+func (c Changer) entryOnce(ctx context.Context, step engine.Step) error {
 	e := step.Entry
 	ctx, cancel := context.WithTimeout(ctx, settingTime)
 	defer cancel()
@@ -136,16 +149,18 @@ func (c Changer) addOnce(ctx context.Context, step engine.Step) error {
 		return err
 	}
 	key := ""
-	if e.KeyOf != "" {
+	var body []byte
+	if step.Do == engine.Add && e.KeyOf != "" {
 		other, err := c.Open(ctx, e.KeyOf)
 		if err != nil {
 			return err
 		}
 		key = other.Key
 	}
-	body, err := e.Request(key)
-	if err != nil {
-		return err
+	if step.Do == engine.Add {
+		if body, err = e.Request(key); err != nil {
+			return err
+		}
 	}
 	res, err := send(ctx, client, door, http.MethodGet, door.URL+e.List, nil)
 	if err != nil {
@@ -156,13 +171,23 @@ func (c Changer) addOnce(ctx context.Context, step engine.Step) error {
 		return fmt.Errorf("%s answered with HTTP status %d", e.App, res.StatusCode)
 	}
 	var answer any
-	if err := json.NewDecoder(io.LimitReader(res.Body, maxAnswer)).Decode(&answer); err != nil {
+	numbers := json.NewDecoder(io.LimitReader(res.Body, maxAnswer))
+	numbers.UseNumber() // A large ID must not turn into 1e+06.
+	if err := numbers.Decode(&answer); err != nil {
 		return fmt.Errorf("croft doesn't understand the answer from %s", e.App)
 	}
-	if there, err := e.There(answer); err != nil || there {
-		return err
+	there, err := e.Find(answer)
+	if err != nil || (there != nil) == (step.Do == engine.Add) {
+		return err // It is how it should be already, if there is no error.
 	}
-	made, err := send(ctx, client, door, http.MethodPost, door.URL+e.Address(), body)
+	method, address := http.MethodPost, e.Address()
+	if step.Do == engine.Remove {
+		method = http.MethodDelete
+		if address, err = e.Gone(there); err != nil {
+			return err
+		}
+	}
+	made, err := send(ctx, client, door, method, door.URL+address, body)
 	if err != nil {
 		return err
 	}

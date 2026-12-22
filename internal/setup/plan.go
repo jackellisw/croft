@@ -7,21 +7,15 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/jackellisw/croft/internal/docker"
 	"github.com/jackellisw/croft/internal/engine"
 	"github.com/jackellisw/croft/internal/pack"
 )
 
-// project is the name of the new stack in Docker.
-const project = "croft"
+// Project is the name of the stack in Docker Compose.
+const Project = "croft"
 
 // File is where the Compose file goes.
 func (s Stack) File() string { return s.Folder + "/compose.yaml" }
-
-// Compose says how the docker program finds the new stack.
-func (s Stack) compose() *docker.Compose {
-	return &docker.Compose{Project: project, Dir: s.Folder, Files: []string{s.File()}}
-}
 
 // Containers names the containers of the new stack.
 func (s Stack) Containers() []string {
@@ -47,10 +41,10 @@ func (s Stack) Details() []Detail {
 	return list
 }
 
-// Finish says what the user still has to do in each app once the stack runs.
-func (s Stack) Finish() ([]string, error) {
+// finish says what the user still has to do in each of the apps.
+func (s Stack) finish(apps []pack.Pack) ([]string, error) {
 	var list []string
-	for _, p := range s.Apps {
+	for _, p := range apps {
 		if p.Run.Finish == "" {
 			continue
 		}
@@ -64,37 +58,6 @@ func (s Stack) Finish() ([]string, error) {
 	}
 	return list, nil
 }
-
-// Steps lists everything it takes to build the stack.
-func (s Stack) Steps() ([]engine.Step, error) {
-	text, err := s.Compose()
-	if err != nil {
-		return nil, err
-	}
-	steps := []engine.Step{{Do: engine.MakeFolders, Folders: &engine.Folders{In: s.Folder, Paths: s.folders(), UID: s.UID, GID: s.GID}}}
-	for _, p := range s.Apps {
-		steps = append(steps, engine.Step{Do: engine.Pull, Image: image(p)})
-	}
-	for _, p := range s.Apps {
-		for _, f := range p.Run.Files {
-			filled, err := engine.Fill(f.Text, s.values(p, nil))
-			if err != nil {
-				return nil, fmt.Errorf("%s: %w", p.Name, err)
-			}
-			steps = append(steps, engine.Step{Do: engine.WriteFile, Container: p.ID, File: &engine.File{
-				Path: s.onMachine(p, f.Path), Text: fmt.Sprint(filled), UID: s.UID, GID: s.GID, Settings: true,
-			}})
-		}
-	}
-	steps = append(steps,
-		engine.Step{Do: engine.WriteFile, File: &engine.File{Path: s.File(), Text: string(text), UID: s.UID, GID: s.GID}},
-		engine.Step{Do: engine.ComposeAll, Compose: s.compose()})
-	entries, err := s.entries()
-	return append(steps, entries...), err
-}
-
-// Back is how to take the stack away again.
-func (s Stack) Back() engine.Step { return engine.Step{Do: engine.ComposeDown, Compose: s.compose()} }
 
 // folders lists every folder of the stack. Docker would make the ones that are
 // missing itself, but they would belong to root.
@@ -165,7 +128,7 @@ func (s Stack) address(p pack.Pack) (host string, port int) {
 // needs itself, then the apps that it uses.
 func (s Stack) entries() ([]engine.Step, error) {
 	var steps []engine.Step
-	add := func(p pack.Pack, call, what, list, each string, same []pack.Test, peer *pack.Pack) error {
+	add := func(p pack.Pack, call, undo, what, list, each string, same []pack.Test, peer *pack.Pack) error {
 		values := s.values(p, peer)
 		c := p.Calls[call]
 		body, err := engine.Fill(c.Body, values)
@@ -176,7 +139,7 @@ func (s Stack) entries() ([]engine.Step, error) {
 		if err != nil {
 			return err
 		}
-		e := engine.Entry{App: p.Name, What: what, Post: c.Post, Query: c.Query, Body: text, List: p.Calls[list].Get, Each: each}
+		e := engine.Entry{App: p.Name, What: what, Post: c.Post, Query: c.Query, Body: text, Delete: p.Calls[undo].Delete, List: p.Calls[list].Get, Each: each}
 		for _, t := range same {
 			if t.Is, err = engine.Fill(t.Is, values); err != nil {
 				return fmt.Errorf("%s, %s: %w", p.Name, call, err)
@@ -191,7 +154,7 @@ func (s Stack) entries() ([]engine.Step, error) {
 	}
 	for _, p := range s.Apps {
 		for _, f := range p.First {
-			if err := add(p, f.Call, f.What, f.List, f.Each, f.Same, nil); err != nil {
+			if err := add(p, f.Call, "", f.What, f.List, f.Each, f.Same, nil); err != nil {
 				return nil, err
 			}
 		}
@@ -200,16 +163,17 @@ func (s Stack) entries() ([]engine.Step, error) {
 		for _, peer := range s.Apps {
 			i := slices.IndexFunc(p.Links, func(l pack.Link) bool { return l.Job == peer.Job })
 			offer := slices.IndexFunc(peer.Offers, func(api string) bool { return p.Connect[api].Call != "" })
-			if i < 0 || offer < 0 {
+			if i < 0 || offer < 0 || slices.Contains(s.paused, peer.ID) {
 				continue
 			}
+			connect := p.Connect[peer.Offers[offer]]
 			l, host, port := p.Links[i], "", 0
 			host, port = s.address(peer)
 			same := []pack.Test{{At: l.Host, Is: host}, {At: l.Port, Is: port}}
 			if l.URL != "" {
 				same = []pack.Test{{At: l.URL, Is: fmt.Sprintf("http://%s:%d", host, port)}}
 			}
-			if err := add(p, p.Connect[peer.Offers[offer]].Call, peer.Name, l.Call, l.Each, same, &peer); err != nil {
+			if err := add(p, connect.Call, connect.Undo, peer.Name, l.Call, l.Each, same, &peer); err != nil {
 				return nil, err
 			}
 		}

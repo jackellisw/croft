@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -33,16 +34,16 @@ func TestCanBuild(t *testing.T) {
 		uid        int
 		// there is a container's name and compose its folder, if there is one.
 		there, compose string
-		file           string
 		want           string
 	}{
 		{name: "an empty machine", apps: player},
 		{name: "somebody else's container", apps: player, there: player, want: "there are containers with these names already: " + player},
+		{name: "the same name in another folder", apps: player, there: player, compose: "/elsewhere", want: "there are containers with these names already: " + player},
+		{name: "a container that Compose would remove", apps: player, there: "stranger", compose: "/elsewhere", want: "Croft didn't put them there: stranger"},
 		{name: "its own container from the last try", apps: player, there: player, compose: "FOLDER"},
 		{name: "an unrelated container", apps: player, there: "stranger"},
 		{name: "another user", apps: player, uid: os.Getuid() + 1, want: "Croft can't make files for user"},
 		{name: "details are missing", apps: vpn, want: "FOLDER/" + vpn + ".env, one NAME=value on each line"},
-		{name: "another Compose file", apps: player, file: "mine", want: "there is another file at FOLDER/compose.yaml"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -50,11 +51,6 @@ func TestCanBuild(t *testing.T) {
 			in := func(text string) string { return strings.ReplaceAll(text, "FOLDER", dir) }
 			if tt.uid == 0 {
 				tt.uid = os.Getuid()
-			}
-			if tt.file != "" {
-				if err := os.WriteFile(dir+"/compose.yaml", []byte(tt.file), 0o600); err != nil {
-					t.Fatal(err)
-				}
 			}
 			stack, err := setup.Read(fmt.Appendf(nil, "format: 1\nfolder: %s\nuser: \"%d:%d\"\ntimezone: Etc/UTC\napps: [%s]\n", dir, tt.uid, os.Getgid(), tt.apps), known)
 			if err != nil {
@@ -84,10 +80,23 @@ func TestCanBuild(t *testing.T) {
 			daemon.Start()
 			defer daemon.Close()
 
-			err = canBuild(t.Context(), engine.Config{Docker: docker.New(socket)}, stack)
+			err = canBuild(t.Context(), engine.Config{Docker: docker.New(socket)}, stack, nil)
 			if tt.want == "" && err != nil || tt.want != "" && (err == nil || !strings.Contains(err.Error(), in(tt.want))) {
 				t.Errorf("got %v, want %q", err, in(tt.want))
 			}
 		})
+	}
+}
+
+func TestReadBuilt(t *testing.T) {
+	file := t.TempDir() + "/compose.yaml"
+	if built, err := readBuilt(file); built != nil || err != nil {
+		t.Errorf("no file: %v, %v", built, err)
+	}
+	if err := os.WriteFile(file, []byte("services: {}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readBuilt(file); !errors.Is(err, setup.ErrNotOurs) || !strings.Contains(err.Error(), file) {
+		t.Errorf("somebody else's file: %v", err)
 	}
 }

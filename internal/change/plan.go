@@ -43,8 +43,14 @@ type Plan struct {
 	Undoes int64 `json:"undoes,omitempty"`
 	// Returns is the ID of the problem that comes back with it.
 	Returns string `json:"returns,omitempty"`
-	// New means that this plan builds a new stack, or takes one away.
-	New bool `json:"new,omitempty"`
+	// New means that this plan builds a stack from croft.yaml, changes one, or
+	// takes that back. Done and Undone say what is true after each.
+	New    bool   `json:"new,omitempty"`
+	Done   string `json:"done,omitempty"`
+	Undone string `json:"undone,omitempty"`
+	// Stays is the step after which a failure leaves everything as it is,
+	// because the same plan can go on from there.
+	Stays int `json:"stays,omitempty"`
 }
 
 // sign gives the plan its ID.
@@ -108,13 +114,12 @@ func Update(u engine.Update, reads bool) Plan {
 	})
 }
 
-// Build makes the plan for a new stack in a folder. back takes the containers away again.
-func Build(folder string, steps []engine.Step, back engine.Step) Plan {
-	from := slices.IndexFunc(steps, func(s engine.Step) bool { return s.Do == engine.ComposeAll }) + 1
-	return sign(Plan{
-		Title: "Build a new stack in " + folder + ".", Steps: steps, Back: []engine.Return{{Step: back, From: from}}, New: true,
-		Undo: "Everything in " + folder + " stays, with the settings and films in it.",
-	})
+// Build makes the plan for a new stack, or for a change to one that Croft
+// built. from fills in the words.
+func Build(from Plan) Plan {
+	from.New = true
+	from.Stays = slices.IndexFunc(from.Steps, func(s engine.Step) bool { return s.Do == engine.ComposeAll }) + 1
+	return sign(from)
 }
 
 // TakeBack makes the plan that undoes the last change that can be undone. It returns why not if it can't.
@@ -155,7 +160,7 @@ func TakeBack(entries []history.Entry, now time.Time) (Plan, error) {
 			gone = fmt.Sprintf("The copy of the old data is %s old. Everything that %s accepted since then is lost, and Croft can't get it back.", age(now.Sub(e.Started)), p.App)
 		}
 		if p.New {
-			return sign(Plan{Title: "Take away the stack that Croft built.", Steps: back, Undo: p.Undo, Undoes: e.ID, New: true}), nil
+			return sign(Plan{Title: "Take this back: " + p.Title, Steps: back, Undo: "After this, you can run croft setup again.", Undoes: e.ID, New: true, Done: "Undone. " + p.Undone}), nil
 		}
 		if p.App == "" {
 			return sign(Plan{

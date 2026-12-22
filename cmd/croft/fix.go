@@ -162,7 +162,7 @@ func describePlan(p change.Plan) string {
 	if len(p.Affects) > 0 {
 		line("\nThis stops %s for a while.", strings.Join(p.Affects, " and "))
 	}
-	if p.Say != "" && p.App != "" {
+	if p.Say != "" && (p.App != "" || p.New) {
 		line("\n%s", p.Say)
 	}
 	if p.Reads {

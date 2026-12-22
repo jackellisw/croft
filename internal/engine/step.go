@@ -124,18 +124,23 @@ func (s Step) Say() string {
 	case EditFile:
 		return s.Edit.say()
 	case MakeFolders:
-		return "Make the folders for the new stack in " + s.Folders.In + "."
+		return "Make the folders that aren't there yet in " + s.Folders.In + "."
 	case WriteFile:
 		if s.File.Settings {
 			return "Write the first settings for " + s.Container + ", unless it has some."
 		}
+		if s.File.Old != "" {
+			return "Replace " + s.File.Path + " with a new one. Croft wrote the old one."
+		}
 		return "Write " + s.File.Path + "."
 	case ComposeAll:
-		return "Start all the apps."
+		return "Start all the apps in the Compose file, and remove the containers of any others that it had."
 	case ComposeDown:
 		return "Stop the apps, and remove their containers and their network."
 	case Add:
 		return s.Entry.say()
+	case Remove:
+		return "Remove " + s.Entry.What + " from " + s.Entry.App + "."
 	case Forget:
 		return "Delete the copy in " + s.To.String() + ", which is from before the last update. There is a newer one now."
 	default:
@@ -179,7 +184,7 @@ func (s Step) Docker() []string {
 	case ComposeUp:
 		return s.Compose.Args(append([]string{"up", "--detach", "--no-deps", "--no-build", "--pull", "never"}, s.Services...)...)
 	case ComposeAll:
-		return s.Compose.Args("up", "--detach", "--no-build", "--pull", "never")
+		return s.Compose.Args("up", "--detach", "--no-build", "--pull", "missing", "--remove-orphans")
 	case ComposeDown:
 		return s.Compose.Args("down")
 	default:
@@ -216,9 +221,14 @@ func (s Step) Command() string {
 	case MakeFolders:
 		return strings.Join(s.Folders.Paths, "\n   ")
 	case WriteFile:
+		if s.File.Old != "" {
+			return s.File.Path + "\n     " + strings.Join(s.File.change(), "\n     ")
+		}
 		return s.File.Path + "\n     | " + strings.ReplaceAll(strings.TrimSuffix(s.File.Text, "\n"), "\n", "\n     | ")
 	case Add:
 		return s.Entry.command(s.Container)
+	case Remove:
+		return "DELETE " + s.Entry.Delete + " to container " + s.Container + ", with the number that " + s.Entry.App + " gave it."
 	case Set:
 		return fmt.Sprintf("PUT %s to container %s. This sends the whole entry back, with only the %s changed.", s.Setting.path(), s.Container, s.Setting.Field)
 	}

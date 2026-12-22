@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -27,6 +29,7 @@ type newcomer struct {
 	refuse  bool
 	entries []map[string]any
 	posts   int
+	deleted []string
 }
 
 func (n *newcomer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -39,6 +42,9 @@ func (n *newcomer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			n.entries = []map[string]any{}
 		}
 		_ = json.NewEncoder(w).Encode(n.entries)
+	case r.Method == http.MethodDelete:
+		n.deleted = append(n.deleted, r.URL.Path)
+		n.entries = slices.DeleteFunc(n.entries, func(e map[string]any) bool { return fmt.Sprintf("/clients/%v", e["id"]) == r.URL.Path })
 	case n.refuse:
 		n.posts++
 		w.WriteHeader(http.StatusBadRequest)
@@ -47,6 +53,7 @@ func (n *newcomer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		n.posts++
 		var entry map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&entry)
+		entry["id"] = 1234567 + n.posts
 		n.entries = append(n.entries, entry)
 		w.WriteHeader(http.StatusCreated)
 	}
@@ -77,7 +84,10 @@ func (s *stack) build(t *testing.T, folder string, app *newcomer) (change.Outcom
 	}
 	s.again = func(context.Context) (change.Plan, error) {
 		steps, back := newStack(folder)
-		return change.Build(folder, steps, back), nil
+		return change.Build(change.Plan{
+			Title: "Build a new stack.", Steps: steps, Back: []engine.Return{{Step: back, From: 4}},
+			Undo: "Everything stays.", Done: "Your apps are running.", Undone: "The apps are gone.",
+		}), nil
 	}
 	out, entry, err := s.apply(t, t.Context())
 	if err != nil {
@@ -107,7 +117,7 @@ func TestBuild(t *testing.T) {
 	if saved := string(entry.Plan); strings.Contains(saved, "fetcher-key") || !strings.Contains(saved, "{random 9}") {
 		t.Errorf("the history holds a key: %s", saved)
 	}
-	if want := "compose --project-name croft --project-directory " + folder + " --file " + folder + "/compose.yaml up --detach --no-build --pull never"; s.ran[len(s.ran)-1] != want {
+	if want := "compose --project-name croft --project-directory " + folder + " --file " + folder + "/compose.yaml up --detach --no-build --pull missing --remove-orphans"; s.ran[len(s.ran)-1] != want {
 		t.Errorf("Croft ran %q, want %q", s.ran, want)
 	}
 
@@ -122,7 +132,7 @@ func TestBuild(t *testing.T) {
 
 	// Undo takes the containers away and leaves the files.
 	undo, err := change.TakeBack([]history.Entry{entry}, time.Now())
-	if err != nil || len(undo.Steps) != 1 || undo.Steps[0].Do != engine.ComposeDown || !strings.Contains(undo.Undo, folder+" stays") {
+	if err != nil || len(undo.Steps) != 1 || undo.Steps[0].Do != engine.ComposeDown || undo.Done != "Undone. The apps are gone." {
 		t.Errorf("undo: %+v, %v", undo, err)
 	}
 }
@@ -168,6 +178,96 @@ func TestBuildFails(t *testing.T) {
 		out, _ := s.build(t, folder, &newcomer{})
 		if made, _ := os.ReadDir(outside); out.Result != history.Failed || len(made) != 0 {
 			t.Errorf("got %+v, and Croft made %v", out, made)
+		}
+	})
+}
+
+// Another app takes the place of the fetcher, and then Croft takes that back.
+func TestChangeAStack(t *testing.T) {
+	folder := t.TempDir()
+	file := folder + "/compose.yaml"
+	text := func() string {
+		data, err := os.ReadFile(file) //nolint:gosec // The test made it.
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	client := func(name string) *engine.Entry {
+		return &engine.Entry{
+			App: "Keeper", What: name, Post: "/clients", Delete: "/clients/{id}", Body: json.RawMessage(`{"host":"` + name + `"}`),
+			List: "/clients", Each: ".", Same: []pack.Test{{At: "host", Is: name}},
+		}
+	}
+	compose := &docker.Compose{Project: "croft", Dir: folder, Files: []string{file}}
+	write := func(old, text string) engine.Step {
+		return engine.Step{Do: engine.WriteFile, File: &engine.File{Path: file, Old: old, Text: text}}
+	}
+	up := engine.Step{Do: engine.ComposeAll, Compose: compose}
+	plan := change.Build(change.Plan{
+		Title: "Swap them.", Done: "Your apps are running.", Undone: "It is as it was.",
+		Steps: []engine.Step{
+			{Do: engine.Remove, Container: "keeper", Entry: client("fetcher")}, write("one\n", "two\n"), up,
+			{Do: engine.Add, Container: "keeper", Entry: client("loader")},
+		},
+		Back: []engine.Return{
+			{Step: engine.Step{Do: engine.Remove, Container: "keeper", Entry: client("loader")}, From: 4},
+			{Step: write("two\n", "one\n"), From: 2}, {Step: up, From: 2},
+			{Step: engine.Step{Do: engine.Add, Container: "keeper", Entry: client("fetcher")}, From: 1},
+		},
+	})
+	run := func(t *testing.T, app *newcomer, plan change.Plan, fail error) (change.Outcome, history.Entry) {
+		t.Helper()
+		server := httptest.NewServer(app)
+		t.Cleanup(server.Close)
+		s := &stack{looks: []engine.Report{report(), report(ok("keeper/answers"))}, fail: fail, failAt: " up "}
+		s.open = func(context.Context, string) (engine.Door, error) { return engine.Door{URL: server.URL}, nil }
+		s.again = func(context.Context) (change.Plan, error) { return plan, nil }
+		out, entry, err := s.apply(t, t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out, entry
+	}
+	start := func(t *testing.T, was string) *newcomer {
+		t.Helper()
+		if err := os.WriteFile(file, []byte(was), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return &newcomer{entries: []map[string]any{{"id": 1234567, "host": "fetcher"}, {"id": 2, "host": "mine"}}}
+	}
+	hosts := func(app *newcomer) string {
+		var list []string
+		for _, e := range app.entries {
+			list = append(list, fmt.Sprint(e["host"]))
+		}
+		return strings.Join(list, " ")
+	}
+
+	t.Run("there and back", func(t *testing.T) {
+		app := start(t, "one\n")
+		out, entry := run(t, app, plan, nil)
+		if out.Result != history.Worked || text() != "two\n" || hosts(app) != "mine loader" || app.deleted[0] != "/clients/1234567" {
+			t.Errorf("got %+v, %q, and the app has %s after %q", out, text(), hosts(app), app.deleted)
+		}
+		undo, err := change.TakeBack([]history.Entry{entry}, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out, _ := run(t, app, undo, nil); out.Say != "Undone. It is as it was." || text() != "one\n" || hosts(app) != "mine fetcher" {
+			t.Errorf("got %+v, %q, and the app has %s", out, text(), hosts(app))
+		}
+	})
+	t.Run("the new app doesn't start", func(t *testing.T) {
+		app := start(t, "one\n")
+		if out, _ := run(t, app, plan, errors.New("no")); out.Result == history.Worked || text() != "one\n" {
+			t.Errorf("got %+v and %q", out, text())
+		}
+	})
+	t.Run("someone changed the file in the meantime", func(t *testing.T) {
+		app := start(t, "mine\n")
+		if out, _ := run(t, app, plan, nil); out.Result != history.Undone || text() != "mine\n" || hosts(app) != "mine fetcher" || !strings.Contains(out.Say, "someone changed") {
+			t.Errorf("got %+v and %q, and the app has %s", out, text(), hosts(app))
 		}
 	})
 }

@@ -91,9 +91,9 @@ func (c Changer) Apply(ctx context.Context, id string, again func(context.Contex
 		if out, _ = c.settle(ctx, plan, before); len(plan.Back) > 0 && len(out.Worse) > 0 {
 			out = c.goBack(whole, plan, went.started, before, fmt.Sprintf("Afterwards, something that worked was broken. %s", out.Worse[0].Say))
 		}
-	case plan.New && len(plan.Back) > 0 && went.started > plan.Back[0].From:
+	case plan.Stays > 0 && went.started > plan.Stays:
 		// The apps run, and only a link between them is missing. Every step can be done twice.
-		out = Outcome{Result: history.Failed, Say: went.wrong + " The apps are running, and Croft left them as they are. To go on, run the same command again. To take them away, run: croft undo"}
+		out = Outcome{Result: history.Failed, Say: went.wrong + " The apps are running, and Croft left them as they are. To go on, run the same command again. To go back, run: croft undo"}
 	case len(applies(plan.Back, went.started)) > 0:
 		out = c.goBack(whole, plan, went.started, before, went.wrong)
 	default:
@@ -208,10 +208,10 @@ func (c Changer) do(ctx context.Context, step engine.Step) error {
 		return makeFolders(*step.Folders)
 	case engine.WriteFile:
 		return writeFile(*step.File)
-	case engine.Add:
+	case engine.Add, engine.Remove:
 		ctx, cancel := context.WithTimeout(ctx, c.Settle)
 		defer cancel()
-		return c.add(ctx, step)
+		return c.entry(ctx, step)
 	}
 	limit := 5 * time.Minute
 	switch step.Do {
@@ -329,10 +329,8 @@ func compare(plan Plan, before, after engine.Report) (out Outcome, sure bool) {
 	}
 	out = Outcome{Result: history.Worked, Say: "Fixed."}
 	switch {
-	case plan.New && plan.Undoes != 0:
-		out.Say = "Undone. The apps are gone. " + plan.Undo
 	case plan.New:
-		out.Say = "Your apps are running."
+		out.Say = plan.Done
 	case plan.Undoes != 0 && plan.App == "":
 		out.Say = "Undone. The setting is as it was."
 	case plan.Undoes != 0:

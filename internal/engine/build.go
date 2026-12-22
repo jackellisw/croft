@@ -12,7 +12,7 @@ import (
 	"github.com/jackellisw/croft/internal/pack"
 )
 
-// The actions that a new stack needs.
+// The actions that build a stack from croft.yaml, or change one.
 const (
 	// MakeFolders makes folders that aren't there yet.
 	MakeFolders Action = "make folders"
@@ -24,6 +24,8 @@ const (
 	ComposeDown Action = "compose down"
 	// Add adds an entry to an app through its API, such as another app's address.
 	Add Action = "add"
+	// Remove takes such an entry away again.
+	Remove Action = "remove"
 )
 
 // Folders are the folders to make, and who they belong to.
@@ -41,10 +43,44 @@ type File struct {
 	// Text can have placeholders such as {random 32}. Croft makes those up when
 	// it writes the file, so a plan never holds a key.
 	Text string `json:"text"`
-	UID  int    `json:"uid"`
-	GID  int    `json:"gid"`
+	// Old is what the file must hold now, if Croft replaces one of its own.
+	Old string `json:"old,omitempty"`
+	UID int    `json:"uid"`
+	GID int    `json:"gid"`
 	// Settings means that an app owns the file. If it is there, Croft leaves it as it is.
 	Settings bool `json:"settings,omitempty"`
+}
+
+// change shows the whole new text, and the lines that go away.
+func (f File) change() []string {
+	before, after := strings.Split(strings.TrimSuffix(f.Old, "\n"), "\n"), strings.Split(strings.TrimSuffix(f.Text, "\n"), "\n")
+	// same[i][j] is how many lines two texts share from line i and line j on.
+	same := make([][]int, len(before)+1)
+	for i := range same {
+		same[i] = make([]int, len(after)+1)
+	}
+	for i := len(before) - 1; i >= 0; i-- {
+		for j := len(after) - 1; j >= 0; j-- {
+			if same[i][j] = max(same[i+1][j], same[i][j+1]); before[i] == after[j] {
+				same[i][j] = same[i+1][j+1] + 1
+			}
+		}
+	}
+	var list []string
+	for i, j := 0, 0; i < len(before) || j < len(after); {
+		switch {
+		case i < len(before) && j < len(after) && before[i] == after[j]:
+			list = append(list, "| "+after[j])
+			i, j = i+1, j+1
+		case j == len(after) || i < len(before) && same[i+1][j] >= same[i][j+1]:
+			list = append(list, "- "+before[i])
+			i++
+		default:
+			list = append(list, "+ "+after[j])
+			j++
+		}
+	}
+	return list
 }
 
 // An Entry is something to add to an app. Like a Setting, it never holds a key.
@@ -55,6 +91,8 @@ type Entry struct {
 	Post  string            `json:"post"`
 	Query map[string]string `json:"query,omitempty"`
 	Body  json.RawMessage   `json:"body"`
+	// Delete is the call that removes it. Its placeholder is filled from the entry.
+	Delete string `json:"delete,omitempty"`
 	// KeyOf is the container whose key goes in place of {peer.key}.
 	KeyOf string `json:"key_of,omitempty"`
 	// List is the call that lists the entries, and Each where they are in its
@@ -62,11 +100,18 @@ type Entry struct {
 	List string      `json:"list"`
 	Each string      `json:"each"`
 	Same []pack.Test `json:"same"`
+	// Again means that Croft added it before, and only makes sure that it is there.
+	Again bool `json:"again,omitempty"`
 }
 
 const peerKey = "{peer.key}"
 
-func (e Entry) say() string { return fmt.Sprintf("Add %s to %s, once both answer.", e.What, e.App) }
+func (e Entry) say() string {
+	if e.Again {
+		return fmt.Sprintf("Add %s to %s if it isn't there any more.", e.What, e.App)
+	}
+	return fmt.Sprintf("Add %s to %s, once both answer.", e.What, e.App)
+}
 
 func (e Entry) command(container string) string {
 	key := ""
@@ -88,14 +133,22 @@ func (e Entry) Address() string {
 	return e.Post + "?" + query.Encode()
 }
 
-// There reports whether the entry is in the app's answer to List.
-func (e Entry) There(answer any) (bool, error) {
+// Find looks for the entry in the app's answer to List. It returns nil if it isn't there.
+func (e Entry) Find(answer any) (any, error) {
 	items, ok := list(answer, e.Each)
 	if !ok {
-		return false, errors.New("croft doesn't understand the answer")
+		return nil, errors.New("croft doesn't understand the answer")
 	}
-	return slices.ContainsFunc(items, func(item any) bool { return all(e.Same, item) == yes }), nil
+	for _, item := range items {
+		if all(e.Same, item) == yes {
+			return item, nil
+		}
+	}
+	return nil, nil
 }
+
+// Gone is the call that removes an entry that Find found.
+func (e Entry) Gone(item any) (string, error) { return fillPath(e.Delete, item) }
 
 // Request returns the body of the call, with the key filled in.
 func (e Entry) Request(key string) ([]byte, error) {

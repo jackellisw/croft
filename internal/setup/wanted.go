@@ -34,7 +34,10 @@ type Wanted struct {
 	Apps []string `yaml:"apps"`
 	// Open names the apps that other devices at home can open. Without it,
 	// those are the apps that people use themselves.
-	Open *[]string `yaml:"open"`
+	Open *[]string `yaml:"open,omitempty"`
+	// NoNewDownloads names download clients that keep what they have and get
+	// nothing new. This is the step before removing one.
+	NoNewDownloads []string `yaml:"no_new_downloads,omitempty"`
 }
 
 // A Stack is what somebody wants, with the packs that go with it. It has been
@@ -45,6 +48,13 @@ type Stack struct {
 	Timezone string
 	Apps     []pack.Pack
 	open     []string
+	paused   []string
+	wanted   Wanted
+	// These are set if Croft read the stack back from its Compose file. An app
+	// that is there keeps its image, and its ports on this machine.
+	text    string
+	images  map[string]string
+	outside map[string]int
 }
 
 // plainFolder keeps out what has a meaning in a Compose file, such as ":" and "$".
@@ -56,9 +66,13 @@ func Read(data []byte, packs []pack.Pack) (Stack, error) {
 	if err := yaml.Load(data, &w, yaml.WithKnownFields()); err != nil {
 		return Stack{}, err
 	}
+	return check(w, packs)
+}
+
+func check(w Wanted, packs []pack.Pack) (Stack, error) {
 	var errs []error
 	wrong := func(format string, args ...any) { errs = append(errs, fmt.Errorf(format, args...)) }
-	s := Stack{Folder: w.Folder, Timezone: w.Timezone}
+	s := Stack{Folder: w.Folder, Timezone: w.Timezone, paused: w.NoNewDownloads, wanted: w}
 	if w.Format != Format {
 		wrong("format must be %d", Format)
 	}
@@ -89,6 +103,11 @@ func Read(data []byte, packs []pack.Pack) (Stack, error) {
 			wrong("Croft can check %s, but it can't start it yet", packs[at].Name)
 		default:
 			s.Apps = append(s.Apps, packs[at])
+		}
+	}
+	for _, id := range w.NoNewDownloads {
+		if !slices.ContainsFunc(s.Apps, func(p pack.Pack) bool { return p.ID == id && p.Job == pack.DownloadClient }) {
+			wrong("no_new_downloads names %q, which isn't a download client in apps", id)
 		}
 	}
 	if len(errs) == 0 { // An app that Croft doesn't know could be the one that is missing.
@@ -141,6 +160,8 @@ func (s Stack) missing(packs []pack.Pack) []error {
 					}
 				}
 				errs = append(errs, fmt.Errorf("%s needs one of these apps: %s", p.Name, strings.Join(able, ", ")))
+			case n.Job == pack.DownloadClient && len(s.doing(n.Job)) == len(s.paused):
+				errs = append(errs, fmt.Errorf("%s needs a download client that takes new downloads", p.Name))
 			case n.Folder == pack.Streams && !s.streams():
 				errs = append(errs, fmt.Errorf("%s needs an app that provides a mount, and there is none in the list", p.Name))
 			}

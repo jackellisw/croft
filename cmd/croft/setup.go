@@ -29,6 +29,26 @@ func readWanted(file string) (setup.Stack, error) {
 	return setup.Read(data, known)
 }
 
+// readBuilt returns the stack that Croft built in the folder before. It is nil if there is none.
+func readBuilt(file string) (*setup.Stack, error) {
+	data, err := os.ReadFile(file) //nolint:gosec // It is in the folder that the user names.
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	known, err := pack.Load(packs.FS)
+	if err != nil {
+		return nil, err
+	}
+	stack, err := setup.Written(data, known)
+	if err != nil {
+		return nil, fmt.Errorf("croft can't build on %s: %w", file, err)
+	}
+	return &stack, nil
+}
+
 // compose prints the Compose file for what a croft.yaml asks for. It changes
 // nothing, and it doesn't talk to Docker.
 func compose(args []string, out, errOut io.Writer) int {
@@ -54,7 +74,7 @@ func compose(args []string, out, errOut io.Writer) int {
 	return 0
 }
 
-// setUp builds the stack that a croft.yaml asks for.
+// setUp builds the stack that a croft.yaml asks for, or changes it if it is there.
 func setUp(ctx context.Context, args []string, in *os.File, out, errOut io.Writer) int {
 	if len(args) != 1 {
 		_, _ = fmt.Fprint(errOut, usage)
@@ -72,17 +92,21 @@ func setUp(ctx context.Context, args []string, in *os.File, out, errOut io.Write
 		if err != nil {
 			return change.Plan{}, err
 		}
-		if err := canBuild(ctx, cfg, stack); err != nil {
-			return change.Plan{}, err
-		}
-		steps, err := stack.Steps()
+		built, err := readBuilt(stack.File())
 		if err != nil {
 			return change.Plan{}, err
 		}
-		if finish, err = stack.Finish(); err != nil {
+		if err := canBuild(ctx, cfg, stack, built); err != nil {
 			return change.Plan{}, err
 		}
-		return change.Build(stack.Folder, steps, stack.Back()), nil
+		work, err := stack.Work(built)
+		if err != nil {
+			return change.Plan{}, err
+		}
+		finish = work.Finish
+		return change.Build(change.Plan{
+			Title: work.Title, Say: work.Say, Steps: work.Steps, Back: work.Back, Undo: work.Undo, Done: work.Done, Undone: work.Undone,
+		}), nil
 	}
 	plan, err := again(ctx)
 	if err != nil {
@@ -93,6 +117,9 @@ func setUp(ctx context.Context, args []string, in *os.File, out, errOut io.Write
 	if code != 0 {
 		return code
 	}
+	if len(finish) == 0 {
+		return 0
+	}
 	_, _ = fmt.Fprintln(out, "\nThis is left for you to do:")
 	for _, say := range finish {
 		_, _ = fmt.Fprintln(out, "  "+say)
@@ -100,8 +127,8 @@ func setUp(ctx context.Context, args []string, in *os.File, out, errOut io.Write
 	return 0
 }
 
-// canBuild makes sure that a new stack gets in nobody's way.
-func canBuild(ctx context.Context, cfg engine.Config, stack setup.Stack) error {
+// canBuild makes sure that the stack gets in nobody's way. built is the one that is there now, if any.
+func canBuild(ctx context.Context, cfg engine.Config, stack setup.Stack, built *setup.Stack) error {
 	var errs []error
 	if me := os.Getuid(); me != 0 {
 		groups, err := os.Getgroups()
@@ -117,26 +144,31 @@ func canBuild(ctx context.Context, cfg engine.Config, stack setup.Stack) error {
 			errs = append(errs, errors.New(d.Say))
 		}
 	}
-	text, err := stack.Compose()
-	if err != nil {
-		return err
-	}
-	if err := change.SameFile(stack.File(), string(text)); err != nil {
-		errs = append(errs, err)
-	}
 	containers, err := cfg.Docker.Containers(ctx)
 	if err != nil {
 		return err
 	}
-	var there []string
+	mine := stack.Containers()
+	if built != nil {
+		mine = append(mine, built.Containers()...)
+	}
+	var there, strangers []string
 	for _, c := range containers {
-		mine := c.Compose != nil && c.Compose.Dir == stack.Folder
-		if slices.Contains(stack.Containers(), c.Name) && !mine {
+		project := c.Compose != nil && c.Compose.Project == setup.Project
+		inFolder := project && c.Compose.Dir == stack.Folder
+		switch known := slices.Contains(mine, c.Name); {
+		case known && !inFolder:
 			there = append(there, c.Name)
+		case project && !known:
+			strangers = append(strangers, c.Name)
 		}
 	}
 	if len(there) > 0 {
-		errs = append(errs, fmt.Errorf("there are containers with these names already: %s. Croft builds only new stacks", strings.Join(there, ", ")))
+		errs = append(errs, fmt.Errorf("there are containers with these names already: %s. Croft doesn't take them over", strings.Join(there, ", ")))
+	}
+	if len(strangers) > 0 {
+		// Compose would remove them, because they aren't in the file.
+		errs = append(errs, fmt.Errorf("these containers are in a Compose project named %s, and Croft didn't put them there: %s", setup.Project, strings.Join(strangers, ", ")))
 	}
 	return errors.Join(errs...)
 }

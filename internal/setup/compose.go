@@ -90,27 +90,47 @@ func (s Stack) Compose() ([]byte, error) {
 		}
 		list.Content = append(list.Content, key, &body)
 	}
-	file := &yaml.Node{Kind: yaml.MappingNode, HeadComment: "# Croft wrote this file from croft.yaml.", Content: []*yaml.Node{
-		{Kind: yaml.ScalarNode, Value: "name"}, {Kind: yaml.ScalarNode, Value: project},
+	notes := written{Wanted: s.wanted, Ports: map[string]int{}}
+	for name, at := range ports {
+		notes.Ports[name] = at.outside
+	}
+	var croft yaml.Node
+	if err := croft.Encode(notes); err != nil {
+		return nil, err
+	}
+	file := &yaml.Node{Kind: yaml.MappingNode, HeadComment: "# Croft wrote this file. To change it, change croft.yaml and run croft setup again.", Content: []*yaml.Node{
+		{Kind: yaml.ScalarNode, Value: "name"}, {Kind: yaml.ScalarNode, Value: Project},
 		{Kind: yaml.ScalarNode, Value: "services"}, list,
+		{Kind: yaml.ScalarNode, Value: "x-croft"}, &croft,
 	}}
-	return yaml.Dump(file, yaml.WithIndent(2), yaml.WithCompactSeqIndent(false))
+	text, err := yaml.Dump(file, yaml.WithIndent(2), yaml.WithCompactSeqIndent(false))
+	return seal(text), err
 }
 
 // A port is where an app answers, in its container and on this machine.
 type port struct{ inside, outside int }
 
 // ports gives every app its ports, by app and name. If two apps want the same
-// one on this machine, the second gets the next that is free.
+// one on this machine, the second gets the next that is free. An app that is
+// there already keeps the ones it has.
 func (s Stack) ports() map[string]port {
 	ports, taken := map[string]port{}, map[int]bool{}
 	for _, p := range s.Apps {
+		for name := range p.Run.Ports {
+			taken[s.outside[p.ID+"/"+name]] = true
+		}
+	}
+	for _, p := range s.Apps {
 		for _, name := range slices.Sorted(maps.Keys(p.Run.Ports)) {
 			at := port{p.Run.Ports[name], p.Run.Ports[name]}
-			for taken[at.outside] {
-				at.outside++
+			if has := s.outside[p.ID+"/"+name]; has != 0 {
+				at.outside = has
+			} else {
+				for taken[at.outside] {
+					at.outside++
+				}
+				taken[at.outside] = true
 			}
-			taken[at.outside] = true
 			if p.Run.PortEnv != "" && name == p.API.Port {
 				at.inside = at.outside
 			}
@@ -120,15 +140,18 @@ func (s Stack) ports() map[string]port {
 	return ports
 }
 
-// image names the image that the rig tested.
-func image(p pack.Pack) string {
+// image names the image that the app has already, or else the one that the rig tested.
+func (s Stack) image(p pack.Pack) string {
+	if has := s.images[p.ID]; has != "" {
+		return has
+	}
 	return fmt.Sprintf("%s:%s@%s", p.Run.Image, p.Run.Version, p.Run.Digest)
 }
 
 func (s Stack) service(p pack.Pack) service {
 	r := p.Run
 	made := service{
-		Image:         image(p),
+		Image:         s.image(p),
 		ContainerName: p.ID,
 		Restart:       "unless-stopped",
 		Environment:   map[string]string{"TZ": s.Timezone},
