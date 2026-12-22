@@ -208,6 +208,7 @@ func (c *checker) sources(where string, sources []KeySource) {
 		c.require(slices.Contains(keyFormats, k.Format), "%s: format must be one of %v", where, keyFormats)
 		c.require(k.At != "", "%s: at is missing", where)
 		c.require((k.Format == "sqlite") == (k.Table != ""), "%s: table is required for sqlite, and only for sqlite", where)
+		c.require(k.Inside == "" || k.Format == "sqlite", "%s: inside is only for sqlite", where)
 	}
 }
 

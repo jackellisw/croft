@@ -103,6 +103,8 @@ type stack struct {
 	noApp bool
 	// checks and extraCalls add to the player's pack.
 	checks, extraCalls string
+	// more is the pack of one more app, which needs no key.
+	more string
 	// inside is the mount table that the player's container sees.
 	inside []mounts.Entry
 	owner  mounts.Owner
@@ -164,9 +166,18 @@ func (s *stack) check(t *testing.T) engine.Report {
 func (s *stack) checkWith(t *testing.T, ctx context.Context) (engine.Report, error) { //nolint:revive // The test comes first.
 	t.Helper()
 	player := strings.NewReplacer("PORT", s.serveApp(t), "checks:\n", s.extraCalls+"checks:\n", "backup:", s.checks+"backup:").Replace(playerPack)
+	packs := []pack.Pack{parse(t, providerPack), parse(t, player)}
+	if s.more != "" {
+		app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = io.WriteString(w, s.answers[r.URL.Path])
+		}))
+		t.Cleanup(app.Close)
+		port := strconv.Itoa(app.Listener.Addr().(*net.TCPAddr).Port)
+		packs = append(packs, parse(t, strings.ReplaceAll(s.more, "PORT", port)))
+	}
 	return engine.Check(ctx, engine.Config{
 		Space:      lotsOfRoom,
-		Packs:      []pack.Pack{parse(t, providerPack), parse(t, player)},
+		Packs:      packs,
 		Docker:     docker.New(s.serveDocker(t)),
 		Keys:       map[string]string{"films": s.key},
 		ReadMedia:  s.media,

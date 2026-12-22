@@ -1,8 +1,9 @@
 # InfiniDysk 1.x. Version 2.x is a different program with a different image, and gets its own pack.
-# Sources, read 21 December 2026, on the v1 branch:
-#   Keys       https://github.com/infinidysk/infinidysk/blob/v1/backend/Auth/ApiKeyValidator.cs
-#   Providers  https://github.com/infinidysk/infinidysk/tree/v1/backend/Api/Controllers/GetOverviewStats
-#   Start      https://github.com/infinidysk/infinidysk/blob/v1/entrypoint.sh
+# Sources, read 22 December 2026, at release 1.7.3:
+#   Keys       https://github.com/infinidysk/infinidysk/blob/0dccb0ecdba26d835786f930e7247d319c30ed75/backend/Auth/ApiKeyValidator.cs
+#   Settings   https://github.com/infinidysk/infinidysk/blob/0dccb0ecdba26d835786f930e7247d319c30ed75/backend/Config/ConfigManager.cs
+#   Providers  https://github.com/infinidysk/infinidysk/blob/0dccb0ecdba26d835786f930e7247d319c30ed75/backend/Services/Metrics/ProviderCircuitOverviewEnricher.cs
+#   Start      https://github.com/infinidysk/infinidysk/blob/0dccb0ecdba26d835786f930e7247d319c30ed75/entrypoint.sh
 format: 1
 id: infinidysk-v1
 name: InfiniDysk 1.x
@@ -15,7 +16,7 @@ recognise:
 
 run:
   image: ghcr.io/infinidysk/infinidysk
-  version: 1.7.3
+  version: v1.7.3
   digest: sha256:1fdb3742ff70f437dbf765febdf7478cc3119936b84846a0b692730db0147168
   user_env: [PUID, PGID]
   ports: {web: 3000}
@@ -33,6 +34,8 @@ api:
   header: X-Api-Key
   value: "{key}"
   key:
+    # A setting in the environment wins over the one in the database.
+    - {env: NZBDAV_CONFIG__API__KEY}
     - file: /config/db.sqlite
       format: sqlite
       table: ConfigItems
@@ -43,7 +46,7 @@ api:
 # This API runs actions on GET as well as POST. For example, a GET to
 # /api/db-backup-create creates a backup. Only the calls listed here are safe.
 calls:
-  sab-version: {get: /api, query: {mode: version, output: json}, effect: none}
+  sab-version: {get: /api, query: {mode: version, output: json}, effect: none, open: true}
   providers: {get: /api/get-overview-stats, query: {sections: window, window: 1h}, effect: none}
 
 checks:
@@ -52,15 +55,19 @@ checks:
     must: {at: version, exists: true}
     ok: InfiniDysk answers.
     broken: InfiniDysk isn't answering.
+  # After repeated failures it pauses a provider ("open"). The pause ends by itself
+  # ("halfOpen"), but only a connection that works makes the provider "closed" again.
   - id: providers
     after: [answers]
     call: providers
     each: providers
+    only: [{at: providerType, not_in: [Disabled]}]
     enough: one
-    must: {at: circuitState, not_in: [open]}
-    empty: {status: unknown, say: InfiniDysk hasn't reported on any usenet provider yet.}
-    ok: InfiniDysk hasn't paused all of its usenet providers.
-    broken: InfiniDysk has paused every usenet provider after repeated failures.
+    must: {at: circuitState, is: closed}
+    down: true
+    empty: {status: broken, say: InfiniDysk has no usenet provider that is switched on.}
+    ok: InfiniDysk reports no problem with at least one usenet provider.
+    broken: Every usenet provider that InfiniDysk uses has failed, and none has worked since.
 
 backup:
   include: [/config]

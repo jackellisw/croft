@@ -67,8 +67,11 @@ func imageName(image string) string {
 	return image
 }
 
-// provides reports whether the app's container shares its mounts with the machine.
-func (a app) provides() bool { return len(a.pack.Provides) > 0 }
+// provides reports whether the app gives the others a mount. For some apps that
+// is optional. Such an app does it only if it shares a folder back to the machine.
+func (a app) provides() bool {
+	return len(a.pack.Provides) > 0 && (a.pack.Job == pack.StreamMount || len(a.sharedFolders()) > 0)
+}
 
 // mountsOf returns the FUSE mounts that a provides. They sit in a folder that a
 // shares back to the machine. Several apps can share one folder. Then a mount

@@ -167,7 +167,8 @@ func newPlanner(ctx context.Context, cfg Config) (p planner, unknown []string, e
 	return p, unknown, nil
 }
 
-// A question is one thing to find out. Its after list may only name earlier questions.
+// A question is one thing to find out. Following its after and first lists must
+// never lead back to it, or both would wait forever.
 type question struct {
 	id, app   string
 	container string
@@ -175,7 +176,7 @@ type question struct {
 	peer      string
 	after     []string
 	ask       func(context.Context) answer
-	// first names earlier questions whose answers this one needs. Unlike the
+	// first names other questions whose answers this one needs. Unlike the
 	// ones in after, a fault there doesn't block it. The answer decides.
 	first   []string
 	askWith func(ctx context.Context, earlier func(id string) Result) answer

@@ -118,6 +118,61 @@ services:
     image: registry:3.1.4@sha256:5899cc96578f6bebce9d7cf8a910ced5f15b42ca5914544d2552ba8e89cfb92a
     ports: ["127.0.0.1:15000:5000"]
 
+  # Only the InfiniDysk tests start the next three. The rig is its own usenet
+  # provider, so no account is needed.
+  infinidysk:
+    <<: *rig
+    container_name: rig-infinidysk
+    profiles: [usenet]
+    image: ghcr.io/infinidysk/infinidysk:v1.7.3@sha256:1fdb3742ff70f437dbf765febdf7478cc3119936b84846a0b692730db0147168
+    environment:
+      PUID: "${RIG_UID:?}"
+      PGID: "${RIG_UID:?}"
+      DISABLE_WEBDAV_AUTH: "true"
+      NZBDAV_CONFIG__RCLONE__MOUNT_DIR: /data/streams
+      # Type 1 is a provider for everything.
+      NZBDAV_CONFIG__USENET__PROVIDERS: >-
+        {"Providers": [{"ProviderId": "00000000-0000-0000-0000-000000000001", "Type": 1, "Host": "news.rig", "Port": 18997,
+        "UseSsl": false, "User": "rig", "Pass": "rig-only-news", "MaxConnections": 4}]}
+    ports: ["127.0.0.1:13000:3000"]
+    extra_hosts: ["news.rig:host-gateway"]
+    volumes: ["${RIG_DIR:?}/config/infinidysk:/config"]
+
+  # InfiniDysk 1.x shows its films as links in files that end in .rclonelink.
+  # It forgets a listing soon, so a fault can't hide behind an old one.
+  streams:
+    <<: *rig
+    container_name: rig-streams
+    profiles: [usenet]
+    image: rclone/rclone:1.75.2@sha256:2687085f718d3c628f7fdfb77c52a1d344332aed543110bb88088f2c70d43eb5
+    command: mount :webdav:/ /data/streams --webdav-url http://infinidysk:3000 --links --read-only --allow-other --dir-cache-time 5s
+    devices: [/dev/fuse]
+    cap_add: [SYS_ADMIN]
+    security_opt: ["apparmor:unconfined"]
+    volumes: ["${RIG_DIR:?}/mnt:/data:rshared"]
+
+  # InfiniDysk 2.x mounts its films itself.
+  infinidysk-next:
+    <<: *rig
+    container_name: rig-infinidysk-next
+    profiles: [usenet]
+    image: ghcr.io/infinidysk/infinidysk-next:v2.3.0@sha256:fdcdf2c3e5a14c641a71cf327e242701931e1ee7d66bc10c6ab9019db93a87b2
+    devices: [/dev/fuse]
+    cap_add: [SYS_ADMIN]
+    security_opt: ["apparmor:unconfined"]
+    environment:
+      PUID: "${RIG_UID:?}"
+      PGID: "${RIG_UID:?}"
+      INFINIDYSK__MOUNT__DIR: /data/streams
+      INFINIDYSK__PROVIDERS: >-
+        [{"name": "Rig", "hostname": "news.rig", "port": 18997, "tls": false,
+        "username": "rig", "password": "rig-only-news", "max_connections": 4}]
+    ports: ["127.0.0.1:13001:3000"]
+    extra_hosts: ["news.rig:host-gateway"]
+    volumes:
+      - "${RIG_DIR:?}/config/infinidysk:/config"
+      - "${RIG_DIR:?}/mnt:/data:rshared"
+
   # The rig is its own VPN provider.
   wireguard:
     <<: *rig

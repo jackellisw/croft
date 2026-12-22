@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"regexp"
@@ -22,7 +23,7 @@ type planner struct {
 	clients map[string]*client
 }
 
-// questions lists what to find out. Anything a question depends on comes before it.
+// questions lists what to find out. Nothing a question depends on may depend on it.
 func (p planner) questions() []question {
 	list := p.rooms()
 	for _, a := range p.apps {
@@ -34,9 +35,12 @@ func (p planner) questions() []question {
 	}
 	for _, a := range p.apps {
 		if a.provides() {
+			behind := p.behind(a)
 			list = append(list, question{
-				id: a.id("mount"), app: a.name, container: a.container.Name, after: []string{a.id("running")},
-				ask: func(ctx context.Context) answer { return p.mountWorks(ctx, a) },
+				id: a.id("mount"), app: a.name, container: a.container.Name, after: []string{a.id("running")}, first: slices.Concat(behind...),
+				askWith: func(ctx context.Context, earlier func(string) Result) answer {
+					return p.mountWorks(ctx, a, faultBehind(behind, earlier))
+				},
 			})
 		}
 	}
@@ -148,6 +152,44 @@ func (p planner) deadMounts(ctx context.Context, a app) []string {
 	return dead
 }
 
+// behind returns, for each app that the films in a's mount can come from, the
+// questions that show whether that app works. An app that streams films and
+// mounts them itself is the only one behind its own mount.
+func (p planner) behind(a app) [][]string {
+	streams := func(b app) bool { return b.pack.Source == pack.UsenetStreamed || b.pack.Source == pack.Debrid }
+	var all [][]string
+	for _, b := range p.apps {
+		if !streams(b) || b.container.ID != a.container.ID && (streams(a) || b.provides()) {
+			continue
+		}
+		ids := []string{b.id("running")}
+		var names []string
+		for _, k := range b.pack.Checks {
+			// Any other check can depend on a mount itself.
+			own := !slices.ContainsFunc(k.After, func(name string) bool { return !slices.Contains(names, name) })
+			if own && k.Read == "" && k.Paths == "" {
+				names, ids = append(names, k.ID), append(ids, b.id(k.ID))
+			}
+		}
+		all = append(all, ids)
+	}
+	return all
+}
+
+// faultBehind returns the fault that keeps films from a mount, or "". While one
+// of the apps behind it works, Croft can't tell which of them the mount uses.
+func faultBehind(behind [][]string, earlier func(string) Result) string {
+	fault := ""
+	for _, ids := range behind {
+		i := slices.IndexFunc(ids, func(id string) bool { return causeOf(earlier(id)) != "" })
+		if i < 0 {
+			return ""
+		}
+		fault = cmp.Or(fault, causeOf(earlier(ids[i])))
+	}
+	return fault
+}
+
 // Docker allows only letters, digits, "_", "." and "-" in a container's name,
 // so the commands below can't hold anything else. A path can, so
 // clearAndRestart puts one in a command only if it is plain.
@@ -190,7 +232,9 @@ func (a app) restart() *Fix {
 	return a.simply("Restart it.", Restart)
 }
 
-func (p planner) mountWorks(ctx context.Context, a app) answer {
+// mountWorks looks at the mounts of a. behind is the fault of the app that the
+// films come from, if there is one. A mount can't answer without that app.
+func (p planner) mountWorks(ctx context.Context, a app, behind string) answer {
 	found := p.mountsOf(a)
 	if len(found) == 0 {
 		return answer{status: pack.Broken, down: true, say: a.name + " is running, but it hasn't mounted anything.", fix: a.readLogs()}
@@ -198,6 +242,9 @@ func (p planner) mountWorks(ctx context.Context, a app) answer {
 	for _, e := range found {
 		state := p.cfg.Probe(ctx, e.Path)
 		evidence := []string{fmt.Sprintf("%s is %s.", e.Path, state)}
+		if behind != "" && state != mounts.Live && state != mounts.Dead {
+			return blocked(behind)
+		}
 		switch state {
 		case mounts.Live:
 		case mounts.Dead:

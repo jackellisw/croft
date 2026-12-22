@@ -2,6 +2,7 @@ package appkey_test
 
 import (
 	"database/sql"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -108,6 +109,76 @@ func TestReadSQLiteLeavesNoTrace(t *testing.T) {
 	if after := names(t, root); !slices.Equal(before, after) {
 		t.Errorf("files were %q, and now they are %q", before, after)
 	}
+}
+
+// An app can keep its newest values in a second file, and leave them there for
+// as long as it runs. Reading them must leave nothing behind either.
+func TestReadSQLiteInUse(t *testing.T) {
+	root := t.TempDir()
+	db, err := sql.Open("sqlite", filepath.Join(root, "db.sqlite")+"?_pragma=journal_mode(wal)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	set := func(statement string) {
+		t.Helper()
+		if _, err := db.ExecContext(t.Context(), statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	source := pack.KeySource{Format: "sqlite", Table: "config", Where: map[string]string{"name": "login"}, At: "value", Inside: "api.key"}
+	expect := func(when, want string, wantState appkey.State) {
+		t.Helper()
+		before := contents(t, root)
+		key, state := appkey.Read(t.Context(), root, "db.sqlite", source, 3*time.Second)
+		if key != want || state != wantState {
+			t.Errorf("%s: got %q, %s, want %q, %s", when, key, state, want, wantState)
+		}
+		if after := contents(t, root); !maps.Equal(before, after) {
+			t.Errorf("%s: reading changed the files beside the database", when)
+		}
+	}
+
+	set("CREATE TABLE config (name TEXT, value TEXT)")
+	expect("no row", "", appkey.Missing)
+	set(`INSERT INTO config VALUES ('login', '{"api":{"key":"right"}}')`)
+	expect("the app has just written it", "right", appkey.Found)
+	set(`UPDATE config SET value = '{"api":{"key":"new"}}'`)
+	expect("the app has changed it", "new", appkey.Found)
+	set("PRAGMA wal_checkpoint(TRUNCATE)")
+	expect("the second file is empty", "new", appkey.Found)
+	set(`UPDATE config SET value = '{"other":1}'`)
+	expect("no such name inside", "", appkey.Missing)
+	set("UPDATE config SET value = 'half'")
+	expect("not JSON", "", appkey.Failed)
+	set(`UPDATE config SET value = '{"api":{"key":"last"}}'`)
+
+	// A database that was copied, or whose app was killed, has no third file.
+	for _, name := range []string{"db.sqlite", "db.sqlite-wal"} {
+		data, err := os.ReadFile(filepath.Join(root, name)) //nolint:gosec // The test made this file.
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, "copy-"+name), data, 0o600); err != nil { //nolint:gosec // The test chooses the name.
+			t.Fatal(err)
+		}
+	}
+	if key, state := appkey.Read(t.Context(), root, "copy-db.sqlite", source, 3*time.Second); key != "new" || state != appkey.Found {
+		t.Errorf("without the third file: got %q, %s, want what is in the database itself", key, state)
+	}
+}
+
+func contents(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	all := map[string]string{}
+	for _, name := range names(t, dir) {
+		data, err := os.ReadFile(filepath.Join(dir, name)) //nolint:gosec // The test made this folder.
+		if err != nil {
+			t.Fatal(err)
+		}
+		all[name] = string(data)
+	}
+	return all
 }
 
 func names(t *testing.T, dir string) []string {

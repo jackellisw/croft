@@ -198,7 +198,9 @@ type KeySource struct {
 	Table  string            `yaml:"table"`
 	Where  map[string]string `yaml:"where"`
 	At     string            `yaml:"at"`
-	Env    string            `yaml:"env"`
+	// Inside is a path in the JSON that a database holds at At.
+	Inside string `yaml:"inside"`
+	Env    string `yaml:"env"`
 }
 
 // Effect is what a call does to the app.

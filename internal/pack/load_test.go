@@ -94,6 +94,7 @@ func TestParseRejects(t *testing.T) {
 		{"a test with two conditions", "{at: ready, is: true}", "{at: ready, is: true, exists: true}", "set one of is"},
 		{"a link that can't be undone", "{call: add, undo: remove}", "{call: add}", "connect.other.undo"},
 		{"a key outside the app's folders", "/config/app.json", "/etc/shadow", "not inside run.folders"},
+		{"a place inside a value of a file", "format: json, at: key}", "format: json, at: key, inside: key}", "inside is only for sqlite"},
 		{"a key path that climbs out", "/config/app.json", "/config/../etc/shadow", "not inside run.folders"},
 		{"a header with no value", "  value: \"{key}\"\n", "", "header and value go together"},
 		{"a login with no key", "  key:\n    - {file: /config/app.json, format: json, at: key}\n", "", "say where to read the key"},

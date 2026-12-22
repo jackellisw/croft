@@ -10,6 +10,7 @@ package rig
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -65,21 +66,31 @@ type stack struct {
 	propagation string
 	vpn         vpn
 	tracker     *tracker
+	// patience is how long a check may take, if that isn't the usual 10 seconds.
+	patience time.Duration
+}
+
+// newStack makes the folders of a new stack. It starts nothing.
+func newStack(t *testing.T, folders ...string) *stack {
+	t.Helper()
+	dir := t.TempDir()
+	s := &stack{dir: dir, croft: filepath.Join(dir, "croft"), keys: filepath.Join(dir, "keys.json"), propagation: "rslave"}
+	for _, folder := range append(folders, "media", "library/films/Disk Film (2021)") {
+		if err := os.MkdirAll(filepath.Join(dir, folder), 0o755); err != nil { //nolint:gosec // The apps run as other users.
+			t.Fatal(err)
+		}
+	}
+	return s
 }
 
 // healthy starts a new stack with every app connected, one film on the mount
 // and one on disk.
 func healthy(t *testing.T) *stack {
 	t.Helper()
-	dir := t.TempDir()
-	s := &stack{dir: dir, croft: filepath.Join(dir, "croft"), keys: filepath.Join(dir, "keys.json"), propagation: "rslave"}
-	for _, folder := range []string{"media", "mnt/remote", "library/films/Test Film (2020)", "library/films/Disk Film (2021)", "library/tv", "library/torrents",
+	s := newStack(t, "mnt/remote", "library/films/Test Film (2020)", "library/tv", "library/torrents",
 		"downloads/complete", "downloads/incomplete", "downloads/torrents",
-		"config/sonarr", "config/sabnzbd", "config/qbittorrent/qBittorrent", "config/wireguard/wg_confs"} {
-		if err := os.MkdirAll(filepath.Join(dir, folder), 0o755); err != nil { //nolint:gosec // The apps run as other users.
-			t.Fatal(err)
-		}
-	}
+		"config/sonarr", "config/sabnzbd", "config/qbittorrent/qBittorrent", "config/wireguard/wg_confs")
+	dir := s.dir
 	if err := os.Symlink("/data/remote/film.mkv", filepath.Join(dir, "library/films/Test Film (2020)/Test Film (2020).mkv")); err != nil {
 		t.Fatal(err)
 	}
@@ -91,15 +102,7 @@ func healthy(t *testing.T) *stack {
 	s.must(t, "mkdir", smallDisk(dir))
 	s.must(t, "sudo", "-n", "mount", "-t", "tmpfs", "-o", "size=64m,mode=0777", "tmpfs", smallDisk(dir))
 	t.Cleanup(func() { s.must(t, "sudo", "-n", "umount", smallDisk(dir)) })
-	s.must(t, "go", "build", "-o", s.croft, "../cmd/croft")
-
-	t.Cleanup(func() { s.stop(t) })
-	s.compose(t, "run", "--rm", "--no-deps", "--user", strconv.Itoa(os.Getuid()),
-		"--volume", filepath.Join(dir, "media")+":/out",
-		"--entrypoint", "/usr/lib/jellyfin-ffmpeg/ffmpeg", "jellyfin",
-		"-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=24", "-t", "60",
-		"-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "/out/film.mkv")
-	s.must(t, "cp", filepath.Join(dir, "media/film.mkv"), filepath.Join(dir, "library/films/Disk Film (2021)/Disk Film (2021).mkv"))
+	s.makeFilm(t)
 	s.write(t, "config/sabnzbd/sabnzbd.ini", sabnzbdSettings)
 	s.write(t, "config/qbittorrent/qBittorrent/qBittorrent.conf", qbittorrentSettings)
 	s.tracker = serveTracker(t) // Gluetun also uses it to see whether the VPN works.
@@ -107,16 +110,36 @@ func healthy(t *testing.T) *stack {
 	_, _ = s.command("sudo", "-n", "modprobe", "wireguard")
 	s.compose(t, "up", "--detach")
 
+	s.setUpPlayback(t)
+	s.connect(t)
+	return s
+}
+
+// makeFilm builds Croft and makes a film. One copy is on disk, in the library.
+func (s *stack) makeFilm(t *testing.T) {
+	t.Helper()
+	s.must(t, "go", "build", "-o", s.croft, "../cmd/croft")
+
+	t.Cleanup(func() { s.stop(t) })
+	s.compose(t, "run", "--rm", "--no-deps", "--user", strconv.Itoa(os.Getuid()),
+		"--volume", filepath.Join(s.dir, "media")+":/out",
+		"--entrypoint", "/usr/lib/jellyfin-ffmpeg/ffmpeg", "jellyfin",
+		"-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=24", "-t", "60",
+		"-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "/out/film.mkv")
+	s.must(t, "cp", filepath.Join(s.dir, "media/film.mkv"), filepath.Join(s.dir, "library/films/Disk Film (2021)/Disk Film (2021).mkv"))
+}
+
+// setUpPlayback sets up Jellyfin, and gives Croft its key and a password.
+func (s *stack) setUpPlayback(t *testing.T) {
+	t.Helper()
 	keys, err := json.Marshal(map[string]string{"rig-jellyfin": setUpJellyfin(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	s.write(t, "keys.json", string(keys))
-	s.connect(t)
 	if out, err := s.terminal(rigCroftPassword+"\n"+rigCroftPassword+"\n", "password"); err != nil {
 		t.Fatalf("croft password: %v\n%s", err, out)
 	}
-	return s
 }
 
 func smallDisk(dir string) string { return filepath.Join(dir, "small") }
@@ -156,10 +179,10 @@ func (s *stack) write(t *testing.T, file, text string) {
 
 func (s *stack) stop(t *testing.T) {
 	if t.Failed() {
-		out, _ := s.command("docker", "compose", "logs", "--tail", "60")
+		out, _ := s.command("docker", "compose", "--profile", "*", "logs", "--tail", "60")
 		t.Log(out)
 	}
-	if out, err := s.command("docker", "compose", "--profile", "registry", "down", "--volumes", "--timeout", "5"); err != nil {
+	if out, err := s.command("docker", "compose", "--profile", "*", "down", "--volumes", "--timeout", "5"); err != nil {
 		t.Errorf("can't remove the rig: %v\n%s", err, out)
 	}
 	// Some apps leave files that belong to another user.
@@ -167,7 +190,9 @@ func (s *stack) stop(t *testing.T) {
 		t.Errorf("can't clean up: %v\n%s", err, out)
 	}
 	// A mount outlives the container that made it. This fails when there is none left.
-	_, _ = s.command("sudo", "-n", "umount", "--lazy", filepath.Join(s.dir, "mnt/remote"))
+	for _, mount := range []string{"mnt/remote", "mnt/streams"} {
+		_, _ = s.command("sudo", "-n", "umount", "--lazy", filepath.Join(s.dir, mount))
+	}
 }
 
 func (s *stack) compose(t *testing.T, args ...string) {
@@ -244,8 +269,8 @@ func (s *stack) check(t *testing.T) (map[string]result, report, int) {
 		t.Fatalf("can't read Croft's report: %v\n%s%s", err, out.String(), errOut.String())
 	}
 	t.Logf("croft check took %s:\n%s", took.Round(time.Millisecond), out.String())
-	if took > 10*time.Second {
-		t.Errorf("it took %s, want under 10s", took)
+	if limit := cmp.Or(s.patience, 10*time.Second); took > limit {
+		t.Errorf("it took %s, want under %s", took, limit)
 	}
 	byID := map[string]result{}
 	for _, one := range r.Results {

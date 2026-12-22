@@ -1,0 +1,76 @@
+# InfiniDysk 2.x. Version 1.x is a different program with a different image, and has its own pack.
+# Sources, read 22 December 2026, at release 2.3.0:
+#   Keys       https://github.com/infinidysk/infinidysk/blob/6d2fbf00f583d8ffc7e5ee7066d57d13d6b5a623/crates/infinidysk/src/auth.rs
+#   Settings   https://github.com/infinidysk/infinidysk/blob/6d2fbf00f583d8ffc7e5ee7066d57d13d6b5a623/crates/infinidysk/src/config.rs
+#   Providers  https://github.com/infinidysk/infinidysk/blob/6d2fbf00f583d8ffc7e5ee7066d57d13d6b5a623/crates/infinidysk/src/provider_status.rs
+#   Downloads  https://github.com/infinidysk/infinidysk/blob/6d2fbf00f583d8ffc7e5ee7066d57d13d6b5a623/crates/infinidysk/src/sab.rs
+#   Retries    https://github.com/infinidysk/infinidysk/blob/6d2fbf00f583d8ffc7e5ee7066d57d13d6b5a623/crates/infinidysk/src/app.rs
+#   Mount      https://github.com/infinidysk/infinidysk/blob/6d2fbf00f583d8ffc7e5ee7066d57d13d6b5a623/crates/infinidysk/src/config/mount.rs
+format: 1
+id: infinidysk-v2
+name: InfiniDysk 2.x
+job: download-client
+source: usenet-streamed
+
+recognise:
+  images: ["infinidysk/infinidysk-next"]
+
+run:
+  image: ghcr.io/infinidysk/infinidysk-next
+  version: v2.3.0
+  digest: sha256:fdcdf2c3e5a14c641a71cf327e242701931e1ee7d66bc10c6ab9019db93a87b2
+  user_env: [PUID, PGID]
+  ports: {web: 3000}
+  folders: {config: /config}
+
+# It makes its own mount, at /mnt/infinidysk unless the user changes that.
+provides: [streams]
+offers: [sabnzbd, webdav]
+
+# This is the key for its own API. The apps that send it downloads use another
+# one, in the row "sab". So this key can't show that such an app has a wrong key.
+api:
+  port: web
+  header: X-Api-Key
+  value: "{key}"
+  key:
+    - {env: INFINIDYSK__AUTH__API_KEY}
+    - file: /config/infinidysk.sqlite
+      format: sqlite
+      table: config
+      where: {key: auth}
+      at: value
+      inside: api_key
+  ask: Open InfiniDysk's settings and copy the key under Admin API. The key for Sonarr and Radarr is a different one.
+  port_in:
+    - {env: INFINIDYSK_LISTEN}
+
+# The API at /api copies SABnzbd's, and it pauses and deletes on GET. The one at
+# /api/v1 only reads on GET.
+calls:
+  sab-version: {get: /api, query: {mode: version, output: json}, effect: none, open: true}
+  providers: {get: /api/v1/providers/status, effect: none}
+
+checks:
+  - id: answers
+    call: sab-version
+    must: {at: version, exists: true}
+    ok: InfiniDysk answers.
+    broken: InfiniDysk isn't answering.
+  # It lists the providers that are switched on. "waiting" means that it hasn't
+  # tried one yet. After a few failures it stops trying until something needs the
+  # provider, so "failing" can be old news.
+  - id: providers
+    after: [answers]
+    call: providers
+    each: .
+    only: [{at: state, not_in: [waiting]}]
+    enough: one
+    must: {at: state, is: connected}
+    down: true
+    empty: {status: unknown, say: "InfiniDysk hasn't connected to a usenet provider yet, so nothing shows that one works."}
+    ok: InfiniDysk can connect to at least one usenet provider.
+    broken: Every usenet provider that InfiniDysk has tried failed the last time.
+
+backup:
+  include: [/config]

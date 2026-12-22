@@ -94,7 +94,11 @@ func (p place) read() (string, error) {
 	}
 	defer func() { _ = f.Close() }()
 	if p.Source.Format == "sqlite" {
-		return fromSQLite(f, p.Source)
+		text, err := p.fromSQLite(f)
+		if err != nil || text == "" || p.Source.Inside == "" {
+			return text, err
+		}
+		return fromJSON([]byte(text), p.Source.Inside)
 	}
 	data, err := io.ReadAll(io.LimitReader(f, maxFile))
 	if err != nil {
@@ -193,25 +197,49 @@ func fromINI(data []byte, at string) string {
 	return ""
 }
 
-// fromSQLite reads one value from a database that its app may have open.
+// fromSQLite reads one value from a database that its app may have open. It
+// must not disturb the app, or leave a file beside the database.
 //
-// "immutable" makes SQLite take no locks and create no files beside the
-// database, so reading can't disturb the app. The cost is that a value the app
-// wrote a moment ago can be missing.
-func fromSQLite(f *os.File, source pack.KeySource) (string, error) {
-	db, err := sql.Open("sqlite", fmt.Sprintf("file:/proc/self/fd/%d?mode=ro&immutable=1", f.Fd()))
+// "immutable" makes SQLite take no locks and create no files. The cost is that
+// it misses what the app wrote last, if the app keeps that in a second file (a
+// "write-ahead log"). There it can stay for as long as the app runs.
+//
+// While the app runs there is also a third file, which says what is in the
+// second. "readonly_shm" reads both and writes to neither. Its lock never keeps
+// an app with such a log from writing.
+func (p place) fromSQLite(f *os.File) (string, error) {
+	const quiet, withLog = "immutable=1", "readonly_shm=1"
+	if p.beside("-wal") && p.beside("-shm") {
+		if value, err := query(f, withLog, p.Source); err == nil {
+			return value, nil
+		}
+	}
+	return query(f, quiet, p.Source)
+}
+
+// beside reports whether the database has a file next to it whose name ends in suffix.
+func (p place) beside(suffix string) bool {
+	f, err := openInRoot(p.Root, p.File+suffix)
+	if err != nil {
+		return false
+	}
+	return f.Close() == nil
+}
+
+func query(f *os.File, how string, source pack.KeySource) (string, error) {
+	db, err := sql.Open("sqlite", fmt.Sprintf("file:/proc/self/fd/%d?mode=ro&%s", f.Fd(), how))
 	if err != nil {
 		return "", err
 	}
 	defer func() { _ = db.Close() }()
-	query := "SELECT " + quote(source.At) + " FROM " + quote(source.Table) + " WHERE 1=1"
+	text := "SELECT " + quote(source.At) + " FROM " + quote(source.Table) + " WHERE 1=1"
 	var values []any
 	for column, value := range source.Where {
-		query += " AND " + quote(column) + " = ?"
+		text += " AND " + quote(column) + " = ?"
 		values = append(values, value)
 	}
 	var key sql.NullString
-	err = db.QueryRow(query, values...).Scan(&key) //nolint:noctx // This process is killed if it takes too long.
+	err = db.QueryRow(text, values...).Scan(&key) //nolint:noctx // This process is killed if it takes too long.
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}

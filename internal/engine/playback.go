@@ -46,6 +46,7 @@ func (p planner) playback(a app, c *client, k pack.Check, after []string) []ques
 		place := provider.container.Name
 		// One film at a time. Two first plays together can make a media server fail.
 		wait := []string{links, list[len(list)-1].id}
+		behind := p.behind(provider)
 		needs := append(slices.Clone(after), provider.id("mount"), a.seesID(provider))
 		for _, earlier := range a.pack.Checks {
 			if earlier.Paths != "" && slices.Contains(k.After, earlier.ID) {
@@ -53,12 +54,20 @@ func (p planner) playback(a app, c *client, k pack.Check, after []string) []ques
 			}
 		}
 		list = append(list, question{
-			id: a.id(k.ID) + "@" + place, app: a.name, container: a.container.Name, place: place, after: needs, first: wait,
+			id: a.id(k.ID) + "@" + place, app: a.name, container: a.container.Name, place: place, after: needs, first: slices.Concat(append(behind, wait)...),
 			askWith: func(ctx context.Context, earlier func(string) Result) answer {
+				fault := faultBehind(behind, earlier)
+				if !p.cfg.ReadMedia && fault != "" {
+					return blocked(fault)
+				}
 				if !p.cfg.ReadMedia {
 					return unless(earlier, answer{status: pack.Unknown, needsYes: true, say: "Croft hasn't tested whether " + a.name + " can play from the mount. The test reads part of a real file, which can use data from your provider."})
 				}
-				return unless(earlier, p.plays(ctx, a, c, k, place))
+				found := p.plays(ctx, a, c, k, place)
+				if fault != "" && found.status == pack.Broken {
+					return blocked(fault) // It can also play from a copy, so Croft tries first.
+				}
+				return unless(earlier, found)
 			},
 		})
 	}
