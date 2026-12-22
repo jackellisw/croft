@@ -128,11 +128,13 @@ func Check(ctx context.Context, cfg Config) (Report, error) {
 	}
 	apps, unknown := recognise(containers, cfg.Packs)
 	p := planner{cfg: cfg, containers: containers, apps: apps, table: table, clients: map[string]*client{}}
+	p.findPorts(ctx)
 	report := Report{Apps: []App{}, Results: ask(ctx, p.questions()), NotChecked: unknown}
 	if err := ctx.Err(); err != nil {
 		return Report{}, err // The calls it cut short would look like faults.
 	}
 	report.Results = slices.DeleteFunc(report.Results, func(r Result) bool { return r.moot })
+	p.hideKeys(report.Results)
 	for _, a := range apps {
 		report.Apps = append(report.Apps, App{a.container.Name, a.name, a.pack.Job, a.pack.Source})
 	}

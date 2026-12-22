@@ -1,12 +1,17 @@
 package engine
 
 import (
+	"cmp"
+	"context"
 	"errors"
+	"fmt"
 	"net"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
+	"github.com/jackellisw/croft/internal/appkey"
 	"github.com/jackellisw/croft/internal/docker"
 )
 
@@ -23,22 +28,84 @@ func (p planner) home(c docker.Container) docker.Container {
 	return c
 }
 
+// findPorts works out where each app's API listens. People can change the port.
+func (p planner) findPorts(ctx context.Context) {
+	var all sync.WaitGroup
+	for i := range p.apps {
+		a := &p.apps[i]
+		if a.pack.API == nil {
+			continue
+		}
+		all.Go(func() { a.port = cmp.Or(p.setPort(ctx, *a), a.pack.Run.Ports[a.pack.API.Port]) })
+	}
+	all.Wait()
+}
+
+// setPort returns the port in the app's own settings, or 0 if there is none.
+func (p planner) setPort(ctx context.Context, a app) int {
+	for _, source := range a.pack.API.PortIn {
+		text := a.container.Env[source.Env]
+		if source.File != "" {
+			root, file, ok := a.settings(source.File)
+			if !ok {
+				continue
+			}
+			found, state := p.cfg.ReadKey(ctx, root, file, source)
+			if state != appkey.Found {
+				continue
+			}
+			text = found
+		}
+		if port, err := strconv.Atoi(text); err == nil && port > 0 && port < 65536 {
+			return port
+		}
+	}
+	return 0
+}
+
 // address returns where Croft can reach a's API from this machine.
-func (p planner) address(a app) (string, error) {
-	port := strconv.Itoa(a.port())
-	home := p.home(a.container)
+func (p planner) address(ctx context.Context, a app) (string, error) {
+	home, port := p.home(a.container), strconv.Itoa(a.port)
+	for _, b := range p.apps {
+		same := p.home(b.container).ID == home.ID || home.HostNetwork && p.home(b.container).HostNetwork
+		if same && b.port == a.port && b.container.ID != a.container.ID && b.container.State.Running {
+			return "", fmt.Errorf("container %s seems to use the same port, so Croft can't tell which one would answer", b.container.Name)
+		}
+	}
 	if home.HostNetwork {
 		return net.JoinHostPort("127.0.0.1", port), nil
 	}
+	var places []string
+	far := ""
 	for _, n := range home.Networks {
-		if n.Address != "" {
-			return net.JoinHostPort(n.Address, port), nil
+		switch {
+		case n.Address == "":
+		case slices.Contains([]string{"macvlan", "ipvlan", "overlay"}, n.Driver):
+			far = n.Name // This machine normally can't reach a container on one of these.
+		default:
+			places = append(places, net.JoinHostPort(n.Address, port))
 		}
 	}
-	return "", errors.New("the container has no network address")
+	for _, o := range home.Published {
+		if o.Inside == a.port {
+			places = append(places, net.JoinHostPort(cmp.Or(o.IP, "127.0.0.1"), strconv.Itoa(o.Outside)))
+		}
+	}
+	switch {
+	case len(places) == 0 && far != "":
+		return "", fmt.Errorf("this machine can't reach a container on network %s directly", far)
+	case len(places) == 0:
+		return "", errors.New("the container has no network address")
+	case len(places) == 1:
+		return places[0], nil
+	}
+	for _, place := range places {
+		if p.cfg.Dial(ctx, place) == nil {
+			return place, nil
+		}
+	}
+	return places[0], nil
 }
-
-func (a app) port() int { return a.pack.Run.Ports[a.pack.API.Port] }
 
 // A route is where an address leads, seen from inside one container.
 type route struct {
@@ -46,22 +113,29 @@ type route struct {
 	to *docker.Container
 	// port is the port inside that container.
 	port int
-	// apart means the two containers share no network, so the address can't work.
-	apart bool
+	// why says why the address can't work, if it can't.
+	why string
 }
 
 // route works out where host and port lead from inside the container from.
 // It asks nothing, so it never touches another machine.
 func (p planner) route(from docker.Container, host string, port int) route {
+	name := from.Name
 	from = p.home(from)
 	host = strings.ToLower(strings.Trim(host, "[]"))
+	if told, ok := from.ExtraHosts[host]; ok {
+		if told == docker.HostGateway {
+			return p.published(name, nil, port)
+		}
+		host = strings.ToLower(strings.Trim(told, "[]"))
+	}
 	ip := net.ParseIP(host)
 	loopback := host == "localhost" || ip != nil && ip.IsLoopback()
 	switch {
 	case loopback && !from.HostNetwork:
 		return route{to: &from, port: port}
-	case loopback || host == "host.docker.internal":
-		return p.published(port)
+	case loopback:
+		return p.published(name, net.IPv4(127, 0, 0, 1), port)
 	}
 	var apart *docker.Container
 	for _, c := range p.containers {
@@ -81,27 +155,50 @@ func (p planner) route(from docker.Container, host string, port int) route {
 		return route{to: apart, port: port}
 	}
 	if apart != nil && ip == nil {
-		return route{to: apart, port: port, apart: true}
+		return route{to: apart, port: port, why: fmt.Sprintf("Containers %s and %s aren't on the same Docker network.", name, apart.Name)}
 	}
 	if ip != nil && p.thisMachine(ip) {
-		return p.published(port)
+		return p.published(name, ip, port)
 	}
 	return route{}
 }
 
-// published finds the container behind a port on this machine.
-func (p planner) published(port int) route {
+// published finds the container behind a port on this machine. The container
+// from uses the address ip, which is nil if Croft doesn't know it.
+func (p planner) published(from string, ip net.IP, port int) route {
+	var usable, unusable []route
 	for _, c := range p.containers {
-		if inside, ok := c.Published[port]; ok {
-			return route{to: &c, port: inside}
+		for _, o := range c.Published {
+			if o.Outside != port {
+				continue
+			}
+			on := net.ParseIP(o.IP)
+			if on == nil || on.Equal(ip) {
+				usable = append(usable, route{to: &c, port: o.Inside})
+			} else if on.IsLoopback() {
+				unusable = append(unusable, route{to: &c, port: o.Inside, why: fmt.Sprintf("Container %s offers port %d only at %s, which nothing but this machine can use. Container %s uses another address.", c.Name, port, o.IP, from)})
+			}
 		}
 	}
+	for _, found := range [][]route{usable, unusable} {
+		// A stopped container keeps its claim to a port, but a running one has it.
+		if i := slices.IndexFunc(found, func(r route) bool { return r.to.State.Running }); i >= 0 {
+			return found[i]
+		}
+		if len(found) > 0 {
+			return found[0]
+		}
+	}
+	found := route{}
 	for _, a := range p.apps {
-		if p.home(a.container).HostNetwork && a.pack.API != nil && a.port() == port {
-			return route{to: &a.container, port: port}
+		if p.home(a.container).HostNetwork && a.port == port && a.pack.API != nil {
+			if found.to != nil {
+				return route{} // Two apps claim this port.
+			}
+			found = route{to: &a.container, port: port}
 		}
 	}
-	return route{}
+	return found
 }
 
 func (p planner) thisMachine(ip net.IP) bool {
@@ -111,5 +208,5 @@ func (p planner) thisMachine(ip net.IP) bool {
 // leadsTo reports whether r ends at a's API. An app that shares another
 // container's network is found by its port.
 func (p planner) leadsTo(r route, a app) bool {
-	return r.to != nil && a.pack.API != nil && p.home(a.container).ID == r.to.ID && (r.port == a.port() || a.container.ID == r.to.ID)
+	return r.to != nil && a.pack.API != nil && p.home(a.container).ID == r.to.ID && (r.port == a.port || a.container.ID == r.to.ID)
 }

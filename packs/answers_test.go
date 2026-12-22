@@ -17,6 +17,9 @@ import (
 	"github.com/jackellisw/croft/packs"
 )
 
+// ownKey is the key that Croft uses in these tests.
+const ownKey = "1111111122222222"
+
 // These answers follow the apps' source code. The rig checks them against the real apps.
 const (
 	noIndexers  = `{"source":"IndexerRssCheck","type":"error","message":"No indexers available"}`
@@ -40,7 +43,7 @@ func TestHealthWarnings(t *testing.T) {
 		{"no download client", noClient, []string{"download-clients ok No download client is available"}},
 		{"an unreachable client", badClient, []string{"download-clients broken NAME says: Unable to communicate with SABnzbd."}},
 		{"a client that is being avoided", resting, []string{"rested-clients ok It is still avoiding a download client that failed earlier. It tries again within an hour."}},
-		{"an old folder warning", lostFolder, nil},
+		{"a missing folder", lostFolder, []string{"used-folders ok Missing root folder: /films. This can be up to six hours old."}},
 		{"small things", newVersion, []string{"own-warnings ok New update is available"}},
 		{"several at once", newVersion + "," + badDatabase + "," + noIndexers, []string{"indexers broken NAME says: No indexers available", "own-warnings broken NAME says: SQLite is too old"}},
 	}
@@ -120,7 +123,7 @@ func check(t *testing.T, id string, answers map[string]string) []engine.Result {
 	t.Cleanup(daemon.Close)
 
 	report, err := engine.Check(t.Context(), engine.Config{
-		Packs: []pack.Pack{p}, Docker: docker.New(socket), Keys: map[string]string{"app": "test"},
+		Packs: []pack.Pack{p}, Docker: docker.New(socket), Keys: map[string]string{"app": ownKey},
 		HostMounts: func() ([]mounts.Entry, error) { return nil, nil },
 	})
 	if err != nil {

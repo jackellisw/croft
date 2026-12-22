@@ -98,11 +98,15 @@ func (p *pair) check(t *testing.T) map[string]engine.Result {
 		Keys:       map[string]string{"asker": "right"},
 		HostMounts: func() ([]mounts.Entry, error) { return nil, nil },
 		Addresses:  []net.IP{net.ParseIP("192.0.2.7")},
-		Dial: func(_ context.Context, address string) error {
-			if address != "127.0.0.1:9" {
-				t.Errorf("connected to %s", address)
+		Dial: func(ctx context.Context, address string) error {
+			if address == "127.0.0.1:9" {
+				return errors.New("refused")
 			}
-			return errors.New("refused")
+			connection, err := (&net.Dialer{}).DialContext(ctx, "tcp", address)
+			if err != nil {
+				return err
+			}
+			return connection.Close()
 		},
 		ReadKey: func(context.Context, string, string, pack.KeySource) (string, appkey.State) {
 			return "", appkey.Missing

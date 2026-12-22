@@ -83,6 +83,14 @@ func fill(sentence string, item any) string {
 
 const maxText = 200
 
+const hidden = "[hidden]"
+
+// secret finds a login inside an address that an app quotes in a message.
+var (
+	secret   = regexp.MustCompile(`(?i)([a-z_-]*(?:api_?key|token|passw(?:or)?d|secret|username))=[^&\s\]"'<>]+`)
+	userinfo = regexp.MustCompile(`://[^/\s@]+@`)
+)
+
 // clean makes text from an app safe to print. Titles and messages can hold
 // anything, including codes that rewrite the terminal.
 func clean(value any) string {
@@ -92,6 +100,7 @@ func clean(value any) string {
 		}
 		return -1
 	}, fmt.Sprint(value))
+	text = userinfo.ReplaceAllString(secret.ReplaceAllString(text, "$1="+hidden), "://"+hidden+"@")
 	if runes := []rune(text); len(runes) > maxText {
 		return string(runes[:maxText]) + "…"
 	}

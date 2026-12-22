@@ -2,6 +2,7 @@
 package docker
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -70,8 +71,12 @@ type Container struct {
 	HostNetwork bool
 	// NetworkOf is the ID or name of the container whose network this one uses, if any.
 	NetworkOf string
-	// Published maps a port on this machine to the port inside the container.
-	Published map[int]int
+	// Published lists the ports the container shares with this machine. It
+	// stays the same while the container is stopped.
+	Published []Port
+	// ExtraHosts maps a name to the address that the container was told to use
+	// for it. The address can also be HostGateway.
+	ExtraHosts map[string]string
 	// Env holds only the variables that Containers was asked to keep.
 	Env map[string]string
 	// ExtraGroups is true when the container's user was given more groups.
@@ -81,10 +86,23 @@ type Container struct {
 // A Network is a container's place on one Docker network.
 type Network struct {
 	Name string
+	// Driver is how Docker made the network, such as "bridge". It is empty if
+	// Docker didn't say.
+	Driver string
 	// Address is empty while the container is stopped.
 	Address string
 	// Names are what other containers on the network can call this one.
 	Names []string
+}
+
+// HostGateway stands for this machine in ExtraHosts.
+const HostGateway = "host-gateway"
+
+// A Port is a port on this machine that leads to one inside a container.
+type Port struct {
+	// IP is the address it listens on. It is empty when that is all of them.
+	IP              string
+	Outside, Inside int
 }
 
 // State says whether a container is running.
@@ -116,13 +134,20 @@ func (c *Client) Containers(ctx context.Context, env ...string) ([]Container, er
 	if err := c.get(ctx, "/containers/json?all=1", &list); err != nil {
 		return nil, err
 	}
+	var networks []struct{ Name, Driver string }
+	// Croft can do without the drivers, so a failure here isn't one.
+	_ = c.get(ctx, "/networks", &networks)
+	drivers := map[string]string{}
+	for _, n := range networks {
+		drivers[n.Name] = n.Driver
+	}
 	containers := make([]Container, 0, len(list))
 	for _, item := range list {
 		var raw inspect
 		if err := c.get(ctx, "/containers/"+url.PathEscape(item.ID)+"/json", &raw); err != nil {
 			return nil, err
 		}
-		containers = append(containers, raw.container(env))
+		containers = append(containers, raw.container(env, drivers))
 	}
 	return containers, nil
 }
@@ -156,8 +181,10 @@ type inspect struct {
 		Env   []string
 	}
 	HostConfig struct {
-		NetworkMode string
-		GroupAdd    []string
+		NetworkMode  string
+		GroupAdd     []string
+		ExtraHosts   []string
+		PortBindings map[string][]binding
 	}
 	Mounts []Mount
 
@@ -167,11 +194,16 @@ type inspect struct {
 			Aliases   []string
 			DNSNames  []string
 		}
-		Ports map[string][]struct{ HostPort string }
+		Ports map[string][]binding
 	}
 }
 
-func (i inspect) container(env []string) Container {
+type binding struct {
+	HostIP   string `json:"HostIp"`
+	HostPort string
+}
+
+func (i inspect) container(env []string, drivers map[string]string) Container {
 	c := Container{
 		ID:          i.ID,
 		Name:        strings.TrimPrefix(i.Name, "/"),
@@ -188,23 +220,23 @@ func (i inspect) container(env []string) Container {
 	}
 	for _, name := range slices.Sorted(maps.Keys(i.NetworkSettings.Networks)) {
 		n := i.NetworkSettings.Networks[name]
-		network := Network{Name: name, Address: n.IPAddress}
-		if name != "bridge" { // Docker's first network has no names.
+		network := Network{Name: name, Driver: drivers[name], Address: n.IPAddress}
+		// Docker gives no names on these.
+		if !slices.Contains([]string{"bridge", "host", "none"}, name) {
 			network.Names = slices.Compact(slices.Sorted(slices.Values(slices.Concat([]string{c.Name}, n.Aliases, n.DNSNames))))
 		}
 		c.Networks = append(c.Networks, network)
 	}
-	for port, bindings := range i.NetworkSettings.Ports {
-		number, _, _ := strings.Cut(port, "/")
-		inside, err := strconv.Atoi(number)
-		for _, b := range bindings {
-			if outside, bad := strconv.Atoi(b.HostPort); err == nil && bad == nil && strings.HasSuffix(port, "/tcp") {
-				if c.Published == nil {
-					c.Published = map[int]int{}
-				}
-				c.Published[outside] = inside
-			}
+	c.Published = published(i.NetworkSettings.Ports, i.HostConfig.PortBindings)
+	for _, entry := range i.HostConfig.ExtraHosts {
+		at := strings.IndexAny(entry, ":=")
+		if at < 0 {
+			continue
 		}
+		if c.ExtraHosts == nil {
+			c.ExtraHosts = map[string]string{}
+		}
+		c.ExtraHosts[strings.ToLower(entry[:at])] = entry[at+1:]
 	}
 	for _, variable := range i.Config.Env {
 		if name, value, _ := strings.Cut(variable, "="); slices.Contains(env, name) {
@@ -215,6 +247,33 @@ func (i inspect) container(env []string) Container {
 		}
 	}
 	return c
+}
+
+// published lists the ports that lead into a container. Docker says which are
+// in use only while the container runs, so a stopped one gives what was asked for.
+func published(inUse, asked map[string][]binding) []Port {
+	var ports []Port
+	for _, set := range []map[string][]binding{inUse, asked} {
+		for port, bindings := range set {
+			number, isTCP := strings.CutSuffix(port, "/tcp")
+			inside, err := strconv.Atoi(number)
+			if !isTCP || err != nil {
+				continue
+			}
+			for _, b := range bindings {
+				if b.HostIP == "0.0.0.0" || b.HostIP == "::" {
+					b.HostIP = ""
+				}
+				if outside, err := strconv.Atoi(b.HostPort); err == nil && outside > 0 {
+					ports = append(ports, Port{b.HostIP, outside, inside})
+				}
+			}
+		}
+	}
+	slices.SortFunc(ports, func(a, b Port) int {
+		return cmp.Or(cmp.Compare(a.Outside, b.Outside), cmp.Compare(a.IP, b.IP), cmp.Compare(a.Inside, b.Inside))
+	})
+	return slices.Compact(ports)
 }
 
 // unreachable says why Docker didn't answer, in words that help.

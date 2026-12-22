@@ -111,6 +111,7 @@ func (c *checker) run() {
 		c.require(l.Name != "", "%s: name is missing", where)
 		c.require((l.Host == "") == (l.Port == "") && (l.Host == "") != (l.URL == ""), "%s: set host and port, or url", where)
 		c.tests(where+".only", l.Only)
+		c.tests(where+".unless", l.Unless)
 	}
 	for _, api := range slices.Sorted(maps.Keys(p.Connect)) {
 		c.uses("connect."+api+".call", p.Connect[api].Call, Change)
@@ -157,8 +158,13 @@ func (c *checker) api() {
 	c.require((a.Header == "") == (a.Value == ""), "api: header and value go together")
 	c.require(a.Value == "" || strings.Contains(a.Value, "{key}"), "api: value must contain {key}")
 	c.require(a.Header == "" || len(a.Key) > 0 || a.Ask != "", "api: say where to read the key, or what to ask")
-	for i, k := range a.Key {
-		where := fmt.Sprintf("api.key[%d]", i)
+	c.sources("api.key", a.Key)
+	c.sources("api.port_in", a.PortIn)
+}
+
+func (c *checker) sources(where string, sources []KeySource) {
+	for i, k := range sources {
+		where := fmt.Sprintf("%s[%d]", where, i)
 		c.require((k.File == "") != (k.Env == ""), "%s: set file or env, not both", where)
 		if k.File == "" {
 			continue

@@ -80,6 +80,9 @@ func (p planner) connections(ctx context.Context, a app, l pack.Link) ([]connect
 	}
 	var found []connection
 	for _, item := range items {
+		if len(l.Unless) > 0 && all(l.Unless, item) == yes {
+			continue
+		}
 		text := func(at string) string {
 			value, ok := lookup(item, at)
 			if at == "" || !ok || value == nil {
@@ -119,14 +122,16 @@ func (p planner) reach(ctx context.Context, a app, l pack.Link, b app) answer {
 		}
 		evidence := []string{fmt.Sprintf("%s has %s. Croft worked this out from their settings.", a.name, c)}
 		switch {
-		case r.apart:
-			return answer{status: pack.Broken, say: a.name + " can't reach " + b.name + ".",
-				evidence: append(evidence, fmt.Sprintf("Containers %s and %s aren't on the same Docker network.", a.container.Name, b.container.Name))}
-		case r.port != b.port() && !p.listens(ctx, b, r.port):
+		case r.why != "":
+			return answer{status: pack.Broken, say: a.name + " can't reach " + b.name + ".", evidence: append(evidence, r.why)}
+		case r.port != b.port && !p.listens(ctx, b, r.port):
 			return answer{status: pack.Broken, say: fmt.Sprintf("%s looks for %s on the wrong port.", a.name, b.name),
-				evidence: append(evidence, fmt.Sprintf("Nothing answers on port %d. %s normally uses %d.", r.port, b.name, b.port()))}
+				evidence: append(evidence, fmt.Sprintf("Nothing answers on port %d. %s normally uses %d.", r.port, b.name, b.port))}
 		}
-		if own := p.clients[b.container.Name].key(ctx); own.own && c.key != "" && !masked(c.key) && c.key != own.key {
+		// The key in b's settings can be out of date, so it proves something only
+		// if b has accepted it.
+		peer := p.clients[b.container.Name]
+		if own := peer.key(ctx); own.own && peer.proved.Load() && !peer.denied.Load() && c.key != "" && !masked(c.key) && c.key != own.key {
 			return answer{status: pack.Broken, say: fmt.Sprintf("%s's key for %s is wrong.", a.name, b.name), evidence: evidence,
 				fix: &Fix{Say: fmt.Sprintf("Copy the API key from %s's settings into %s's settings for %s.", b.name, a.name, clean(c.name))}}
 		}
@@ -163,9 +168,9 @@ func (p planner) strays(ctx context.Context, a app, l pack.Link, peers []app) an
 		}
 		switch {
 		case known:
-		case r.apart:
+		case r.why != "":
 			return answer{status: pack.Broken, say: fmt.Sprintf("%s can't reach %s.", a.name, clean(c.name)),
-				evidence: []string{fmt.Sprintf("%s has %s. Containers %s and %s aren't on the same Docker network.", a.name, c, a.container.Name, r.to.Name)}}
+				evidence: []string{fmt.Sprintf("%s has %s. %s", a.name, c, r.why)}}
 		case r.to != nil && r.to.ID == p.home(a.container).ID && !p.listens(ctx, a, r.port):
 			return answer{status: pack.Broken, say: fmt.Sprintf("%s looks for %s inside its own container.", a.name, clean(c.name)),
 				evidence: []string{fmt.Sprintf("%s has %s. From inside a container, that address leads back to the same container, and nothing there answers on port %d.", a.name, c, r.port)},
@@ -184,7 +189,7 @@ func (p planner) strays(ctx context.Context, a app, l pack.Link, peers []app) an
 
 // listens reports whether anything accepts a connection on a port of b's.
 func (p planner) listens(ctx context.Context, b app, port int) bool {
-	address, err := p.address(b)
+	address, err := p.clients[b.container.Name].address(ctx)
 	if err != nil {
 		return true // Croft can't look, so it doesn't claim a fault.
 	}

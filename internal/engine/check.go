@@ -29,6 +29,9 @@ func (p planner) items(ctx context.Context, a app, c *client, k pack.Check) ([]a
 		if len(k.After) == 0 && a.starting() {
 			return nil, &answer{status: pack.Unknown, say: a.name + " started a moment ago, and it isn't answering yet.", evidence: []string{failed.reason}}
 		}
+		if len(k.After) == 0 && failed.odd {
+			return nil, &answer{status: pack.Unknown, say: "Something answers where " + a.name + " should be, but Croft doesn't understand it.", evidence: []string{failed.reason}}
+		}
 		if len(k.After) == 0 {
 			return nil, &answer{status: pack.Broken, down: true, say: fill(k.Broken, nil), evidence: []string{failed.reason}, fix: a.readLogs()}
 		}

@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/jackellisw/croft/internal/appkey"
@@ -65,6 +66,38 @@ func (a app) settings(inside string) (root, file string, ok bool) {
 	return m.Source, file, true
 }
 
+// hideKeys takes every key that Croft holds out of the results. An app's own
+// messages can quote one.
+func (p planner) hideKeys(results []Result) {
+	const shortest = 8 // A shorter text could be an ordinary word.
+	var pairs []string
+	add := func(key string) {
+		if len(key) >= shortest {
+			pairs = append(pairs, key, hidden)
+		}
+	}
+	for _, key := range p.cfg.Keys {
+		add(key)
+	}
+	for _, c := range p.clients {
+		add(c.found.key)
+	}
+	hide := strings.NewReplacer(pairs...).Replace
+	for i := range results {
+		r := &results[i]
+		r.Say = hide(r.Say)
+		for j := range r.Evidence {
+			r.Evidence[j] = hide(r.Evidence[j])
+		}
+		for j := range r.Notes {
+			r.Notes[j] = hide(r.Notes[j])
+		}
+		if r.Fix != nil {
+			r.Fix = &Fix{hide(r.Fix.Say), hide(r.Fix.Command)}
+		}
+	}
+}
+
 // variables lists the environment variables that Croft reads. They hold a key,
 // or the number of the user that an app runs as.
 func variables(packs []pack.Pack) []string {
@@ -76,7 +109,7 @@ func variables(packs []pack.Pack) []string {
 		if p.API == nil {
 			continue
 		}
-		for _, source := range p.API.Key {
+		for _, source := range slices.Concat(p.API.Key, p.API.PortIn) {
 			if source.Env != "" {
 				names = append(names, source.Env)
 			}

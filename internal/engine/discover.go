@@ -16,6 +16,8 @@ type app struct {
 	pack      pack.Pack
 	// name is what people see. It includes the container's name when the stack has two of the same app.
 	name string
+	// port is where the app's API listens inside its network. It is 0 without an API.
+	port int
 }
 
 func recognise(containers []docker.Container, packs []pack.Pack) (apps []app, unknown []string) {

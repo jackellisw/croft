@@ -41,10 +41,15 @@ api:
   key:
     - {env: RADARR__AUTH__APIKEY} # It wins over the file.
     - {file: /config/config.xml, format: xml, at: Config/ApiKey}
+  port_in:
+    - {env: RADARR__SERVER__PORT}
+    - {file: /config/config.xml, format: xml, at: Config/Port}
 
 calls:
   status: {get: /api/v3/system/status, effect: none}
   health: {get: /api/v3/health, effect: none}
+  # This also makes Radarr list the names in each library folder. It reads no
+  # files, and Croft sends it only when a person asks for a check.
   root-folders: {get: /api/v3/rootfolder, effect: none}
   download-clients: {get: /api/v3/downloadclient, effect: none}
   indexers: {get: /api/v3/indexer, effect: none}
@@ -142,12 +147,24 @@ checks:
     empty: {status: ok, say: Radarr can use its indexers.}
     ok: Radarr has a warning about its indexers.
     broken: "Radarr says: {message}"
+  # Radarr looks here at the folders its library uses, which can differ from the
+  # ones in its settings. The answer can be old, so it isn't a break.
+  - id: used-folders
+    after: [answers, root-folders]
+    call: health
+    refresh: check-health
+    each: .
+    only: [{at: source, is: RootFolderCheck}]
+    must: {at: source, exists: true}
+    note: {only: [{at: source, exists: true}], say: "{message}. This can be up to six hours old."}
+    empty: {status: ok, say: Radarr reports no missing folder.}
+    ok: Radarr reported a missing folder.
+    broken: Radarr reported a missing folder.
   - id: own-warnings
     after: [answers]
     call: health
     refresh: check-health
     each: .
-    # RootFolderCheck can be six hours old. The root-folders check asks now.
     only:
       - at: source
         not_in: [RootFolderCheck, DownloadClientCheck, DownloadClientStatusCheck, IndexerRssCheck, IndexerSearchCheck, IndexerStatusCheck, IndexerLongTermStatusCheck]
@@ -170,6 +187,7 @@ links:
     call: indexers
     each: .
     only: [{at: implementation, in: [Newznab, Torznab]}]
+    unless: [{at: enableRss, is: false}, {at: enableAutomaticSearch, is: false}, {at: enableInteractiveSearch, is: false}]
     name: name
     url: "fields[name=baseUrl].value"
     elsewhere: true

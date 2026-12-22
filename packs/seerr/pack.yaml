@@ -37,12 +37,13 @@ api:
   key:
     - {env: API_KEY} # It wins over the file.
     - {file: /app/config/settings.json, format: json, at: main.apiKey}
+  port_in: [{env: PORT}]
 
 # The settings calls return other apps' keys. Croft compares them in memory and
 # keeps none. In Jellyseerr, a GET to /settings/jellyfin/library turns off every
 # library, so only the calls listed here are safe.
 calls:
-  public: {get: /api/v1/settings/public, effect: none}
+  public: {get: /api/v1/settings/public, effect: none, open: true}
   radarr: {get: /api/v1/settings/radarr, effect: none}
   sonarr: {get: /api/v1/settings/sonarr, effect: none}
   jellyfin: {get: /api/v1/settings/jellyfin, effect: none}

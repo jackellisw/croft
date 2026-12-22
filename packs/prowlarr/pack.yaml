@@ -35,6 +35,9 @@ api:
   key:
     - {env: PROWLARR__AUTH__APIKEY} # It wins over the file.
     - {file: /config/config.xml, format: xml, at: Config/ApiKey}
+  port_in:
+    - {env: PROWLARR__SERVER__PORT}
+    - {file: /config/config.xml, format: xml, at: Config/Port}
 
 # Prowlarr also has /api/v1/indexer. Croft doesn't call it, because the answer
 # can hold the logins for the user's indexers.

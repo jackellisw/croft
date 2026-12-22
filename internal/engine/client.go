@@ -7,11 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackellisw/croft/internal/pack"
@@ -30,8 +32,10 @@ const (
 type client struct {
 	app  app
 	http http.Client
-	// address says where the app's API is.
-	address func() (string, error)
+	// address says where the app's API is. It is asked once.
+	address func(context.Context) (string, error)
+	// proved is set once the app has accepted the key, and denied once it has refused it.
+	proved, denied atomic.Bool
 
 	// The key is found once, the first time something needs it.
 	find  func(context.Context) foundKey
@@ -41,12 +45,25 @@ type client struct {
 
 func (p planner) newClient(a app) *client {
 	find := func(ctx context.Context) foundKey { return p.findKey(ctx, a) }
-	address := func() (string, error) { return p.address(a) }
+	var once sync.Once
+	var at string
+	var failed error
+	address := func(ctx context.Context) (string, error) {
+		once.Do(func() { at, failed = p.address(ctx, a) })
+		return at, failed
+	}
 	return &client{app: a, address: address, find: find, http: http.Client{
 		// A new transport, without a proxy: the app is on this machine.
 		Transport: readonly.Transport{Base: &http.Transport{MaxIdleConnsPerHost: 2, IdleConnTimeout: time.Second}},
-		// Following a redirect could send the key somewhere else.
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		CheckRedirect: func(next *http.Request, before []*http.Request) error {
+			// An app behind a proxy can add a folder to its address, and sends
+			// Croft there. Any other redirect could send the key somewhere else.
+			first := before[0].URL
+			if len(before) == 1 && next.URL.Scheme == first.Scheme && next.URL.Host == first.Host && strings.HasSuffix(next.URL.Path, first.Path) {
+				return nil
+			}
+			return http.ErrUseLastResponse
+		},
 	}}
 }
 
@@ -57,6 +74,9 @@ type failure struct {
 	refused bool
 	// unsent means Croft couldn't make the request, which says nothing about the app.
 	unsent bool
+	// odd means something answered, but not the way Croft expected. That can be
+	// the app with a setting Croft doesn't know, such as HTTPS.
+	odd bool
 }
 
 // unclear returns the answer for a failure that doesn't show whether the app works.
@@ -99,7 +119,14 @@ func (c *client) ask(ctx context.Context, call pack.Call) (any, *failure) {
 	}
 	defer func() { _ = res.Body.Close() }()
 	if res.StatusCode != http.StatusOK {
-		return nil, badStatus(res)
+		failed := badStatus(res)
+		if failed.refused {
+			c.denied.Store(true)
+		}
+		return nil, failed
+	}
+	if !call.Open && c.key(ctx).key != "" {
+		c.proved.Store(true)
 	}
 	body, err := io.ReadAll(io.LimitReader(res.Body, maxAnswer))
 	if err != nil {
@@ -121,6 +148,7 @@ func badStatus(res *http.Response) *failure {
 	return &failure{
 		reason:  "It answered with HTTP status " + strconv.Itoa(res.StatusCode) + ".",
 		refused: res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden,
+		odd:     res.StatusCode >= 300 && res.StatusCode < 500,
 	}
 }
 
@@ -135,7 +163,9 @@ func (c *client) send(ctx context.Context, call pack.Call, item any, byteRange s
 	}
 	res, err := c.http.Do(req)
 	if err != nil {
-		return nil, &failure{reason: reason(err)}
+		var refused *net.OpError
+		notHTTP := !errors.As(err, &refused) || refused.Op != "dial"
+		return nil, &failure{reason: reason(err), odd: notHTTP && !errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil}
 	}
 	return res, nil
 }
@@ -145,7 +175,7 @@ func (c *client) request(ctx context.Context, call pack.Call, item any) (*http.R
 	if call.Get == "" || call.Effect != pack.None {
 		return nil, readonly.ErrNotGet
 	}
-	host, err := c.address()
+	host, err := c.address(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -165,7 +195,7 @@ func (c *client) request(ctx context.Context, call pack.Call, item any) (*http.R
 	if err != nil {
 		return nil, errors.New("the address isn't valid")
 	}
-	if api := c.app.pack.API; api.Header != "" {
+	if api := c.app.pack.API; api.Header != "" && !call.Open {
 		if key := c.key(ctx).key; key != "" {
 			req.Header.Set(api.Header, strings.ReplaceAll(api.Value, "{key}", key))
 		}

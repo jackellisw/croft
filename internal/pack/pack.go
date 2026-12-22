@@ -111,9 +111,11 @@ type API struct {
 	Key    []KeySource `yaml:"key"`
 	// Ask is the question for the user when no key source works.
 	Ask string `yaml:"ask"`
+	// PortIn lists places that can hold another port than the usual one.
+	PortIn []KeySource `yaml:"port_in"`
 }
 
-// A KeySource is one place to read the app's key. Exactly one of File and Env is set.
+// A KeySource is one place to read the app's key, or its port. Exactly one of File and Env is set.
 type KeySource struct {
 	File   string            `yaml:"file"`
 	Format string            `yaml:"format"`
@@ -146,6 +148,8 @@ type Call struct {
 	Body   map[string]any    `yaml:"body"`
 	Effect Effect            `yaml:"effect"`
 	Why    string            `yaml:"why"`
+	// Open marks a call that the app answers without a key.
+	Open bool `yaml:"open"`
 	// Text marks an answer that is plain text instead of JSON.
 	Text bool `yaml:"text"`
 	// ReadsMedia marks a call that may fetch data from a paid provider.
@@ -221,10 +225,12 @@ type Link struct {
 	Call string `yaml:"call"`
 	Each string `yaml:"each"`
 	Only []Test `yaml:"only"`
-	Name string `yaml:"name"`
-	Host string `yaml:"host"`
-	Port string `yaml:"port"`
-	URL  string `yaml:"url"`
+	// Unless skips an entry when it passes all of these tests.
+	Unless []Test `yaml:"unless"`
+	Name   string `yaml:"name"`
+	Host   string `yaml:"host"`
+	Port   string `yaml:"port"`
+	URL    string `yaml:"url"`
 	// Key finds the key that the app holds for the other one.
 	Key string `yaml:"key"`
 	// Elsewhere is true when an entry can rightly lead away from this machine.

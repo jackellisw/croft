@@ -37,7 +37,7 @@ api:
   ask: Open Jellyfin's dashboard and create an API key for Croft.
 
 calls:
-  info: {get: /System/Info/Public, effect: none}
+  info: {get: /System/Info/Public, effect: none, open: true}
   libraries: {get: /Library/VirtualFolders, effect: none}
   newest-video:
     get: /Items
