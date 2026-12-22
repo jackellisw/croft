@@ -4,7 +4,40 @@
 
 Croft looks after the apps in a home media stack. It shows whether a request can get all the way to playback. When something breaks, it names the cause.
 
-Croft is at an early stage, and there is nothing to install yet. Read [the plan](docs/plan.md) and [the decisions](docs/decisions/) to see where it's going.
+Croft is at an early stage. It can look at a stack, but it can't change one yet. There is no release to download. Read [the plan](docs/plan.md) and [the decisions](docs/decisions/) to see where it's going.
+
+## What it knows
+
+Sonarr, Radarr, Prowlarr, Seerr, SABnzbd, Jellyfin and rclone are tested against the real apps on every change. InfiniDysk 1.x and qBittorrent have packs that haven't been tested that way yet. Croft lists every other container as not checked.
+
+## Try it
+
+You need Linux, Go 1.27 and Node.js 26, and a user who can run `docker ps`.
+
+```sh
+cd web && npm ci && npm run build && cd ..
+go build -o croft ./cmd/croft
+```
+
+| Command | What it does |
+|---|---|
+| `./croft check` | Checks the stack and prints what it found |
+| `./croft check --read-media` | Also reads about 1 MB of a real film from each source. Your provider can charge for that |
+| `./croft serve` | Shows the same on a page at `http://localhost:4747` |
+| `./croft key CONTAINER` | Saves an API key that Croft couldn't find by itself |
+| `./croft mcp` | Lets an AI agent look at the stack |
+
+Croft reads API keys from the apps' own settings where it can. It never writes a key to its output.
+
+Only this machine can open the page. To see it from another computer, use an SSH tunnel:
+
+```sh
+ssh -L 4747:localhost:4747 YOUR_SERVER
+```
+
+To add Croft to an agent that supports MCP, give it the command `/path/to/croft mcp`. The agent can look, and it can't change anything.
+
+## What it doesn't do
 
 Croft doesn't supply content, and it doesn't recommend or link to places to get it.
 
