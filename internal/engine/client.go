@@ -54,16 +54,8 @@ func (p planner) newClient(a app) *client {
 	}
 	return &client{app: a, address: address, find: find, http: http.Client{
 		// A new transport, without a proxy: the app is on this machine.
-		Transport: readonly.Transport{Base: &http.Transport{MaxIdleConnsPerHost: 2, IdleConnTimeout: time.Second}},
-		CheckRedirect: func(next *http.Request, before []*http.Request) error {
-			// An app behind a proxy can add a folder to its address, and sends
-			// Croft there. Any other redirect could send the key somewhere else.
-			first := before[0].URL
-			if len(before) == 1 && next.URL.Scheme == first.Scheme && next.URL.Host == first.Host && strings.HasSuffix(next.URL.Path, first.Path) {
-				return nil
-			}
-			return http.ErrUseLastResponse
-		},
+		Transport:     readonly.Transport{Base: &http.Transport{MaxIdleConnsPerHost: 2, IdleConnTimeout: time.Second}},
+		CheckRedirect: SameApp,
 	}}
 }
 

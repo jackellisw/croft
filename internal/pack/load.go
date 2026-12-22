@@ -112,6 +112,10 @@ func (c *checker) run() {
 		c.require((l.Host == "") == (l.Port == "") && (l.Host == "") != (l.URL == ""), "%s: set host and port, or url", where)
 		c.tests(where+".only", l.Only)
 		c.tests(where+".unless", l.Unless)
+		if l.Save != nil {
+			c.uses(where+".save.call", l.Save.Call, Change)
+			c.require(strings.Count(c.pack.Calls[l.Save.Call].Put, "{") == 1, "%s: save needs a put call with one placeholder, which says which entry it is", where)
+		}
 	}
 	for _, api := range slices.Sorted(maps.Keys(p.Connect)) {
 		c.uses("connect."+api+".call", p.Connect[api].Call, Change)
@@ -178,13 +182,14 @@ func (c *checker) sources(where string, sources []KeySource) {
 
 func (c *checker) call(name string, call Call) {
 	where := "calls." + name
-	paths := slices.DeleteFunc([]string{call.Get, call.Post, call.Delete}, func(s string) bool { return s == "" })
-	c.require(len(paths) == 1, "%s: set one of get, post and delete", where)
+	paths := slices.DeleteFunc([]string{call.Get, call.Post, call.Put, call.Delete}, func(s string) bool { return s == "" })
+	c.require(len(paths) == 1, "%s: set one of get, post, put and delete", where)
 	for _, p := range paths {
 		c.require(strings.HasPrefix(p, "/") && !strings.ContainsAny(p, "?#"), "%s: the path must start with / and leave parameters to query", where)
 	}
 	c.require(call.Body == nil || call.Post != "", "%s: only post can have a body", where)
 	c.require(!call.ReadsMedia || call.Get != "", "%s: only get can read media", where)
+	c.require(call.Put == "" || call.Effect == Change, "%s: put must have effect change", where)
 	switch call.Effect {
 	case None:
 		c.require(call.Delete == "", "%s: delete can't have effect none", where)

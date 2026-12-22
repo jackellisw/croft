@@ -92,6 +92,14 @@ calls:
         - {name: movieCategory, value: movies}
     effect: change
     why: Adds the download client to Radarr.
+  # Without forceSave, Radarr refuses a client that doesn't answer yet, and then
+  # Croft couldn't undo a change. Croft checks the connection itself. A key comes
+  # back from the GET as asterisks, and Radarr takes those to mean the key it has.
+  save-download-client:
+    put: /api/v3/downloadclient/{id}
+    query: {forceSave: "true"}
+    effect: change
+    why: Changes how Radarr connects to the download client.
   remove-download-client:
     delete: /api/v3/downloadclient/{id}
     effect: change
@@ -182,6 +190,7 @@ links:
     name: name
     host: "fields[name=host].value"
     port: "fields[name=port].value"
+    save: {call: save-download-client}
   # People also add indexers directly, so an address can lead to the internet.
   - job: indexer-manager
     call: indexers

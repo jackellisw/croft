@@ -169,10 +169,8 @@ func TestFaults(t *testing.T) {
 			sabotage: func(t *testing.T) {
 				seerr.must(t, "PUT", "/settings/radarr/0", seerrServer("Radarr", "radarr", 7878, "wrong", "/library/films"), nil)
 			},
-			repair: func(t *testing.T) {
-				seerr.must(t, "PUT", "/settings/radarr/0", seerrServer("Radarr", "radarr", 7878, rigKey, "/library/films"), nil)
-			},
-			want: map[string]string{"rig-seerr/reaches-film-manager@rig-radarr": "Seerr's key for Radarr is wrong."},
+			repair: func(t *testing.T) { s.fix(t, "rig-seerr/reaches-film-manager@rig-radarr") },
+			want:   map[string]string{"rig-seerr/reaches-film-manager@rig-radarr": "Seerr's key for Radarr is wrong."},
 		},
 		{
 			name:     "8: a library folder is deleted",
@@ -204,8 +202,18 @@ func TestFaults(t *testing.T) {
 		{
 			name:     "7: the download client has the wrong port",
 			sabotage: func(t *testing.T) { setPort(t, sonarr, 8081) },
-			repair:   func(t *testing.T) { setPort(t, sonarr, 8080) },
-			want:     map[string]string{"rig-sonarr/reaches-download-client@rig-sabnzbd": "Sonarr looks for SABnzbd on the wrong port."},
+			repair: func(t *testing.T) {
+				const problem = "rig-sonarr/reaches-download-client@rig-sabnzbd"
+				s.fix(t, problem)
+				if out, err := s.terminal(rigCroftPassword+"\n", "undo", "--keys", s.keys); err != nil || !strings.Contains(out, "Undone.") {
+					t.Errorf("croft undo: %v\n%s", err, out)
+				}
+				if results, _, _ := s.check(t); results[problem].Status != "broken" {
+					t.Errorf("after the undo, %s is %s, want broken", problem, results[problem].Status)
+				}
+				s.fix(t, problem)
+			},
+			want: map[string]string{"rig-sonarr/reaches-download-client@rig-sabnzbd": "Sonarr looks for SABnzbd on the wrong port."},
 		},
 		{
 			// The link still works on this machine, so only the container's view is wrong.

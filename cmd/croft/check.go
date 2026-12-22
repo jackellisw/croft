@@ -211,6 +211,9 @@ func describe(o overview.Overview) string {
 		}
 		if d.Fix != nil {
 			line("  %s", strings.TrimSpace(d.Fix.Say+" "+d.Fix.Command))
+			if len(d.Fix.Steps) > 0 {
+				line("  Croft can do this for you: croft fix")
+			}
 		}
 		if d.Test {
 			line("  To test it, run: croft check --read-media")

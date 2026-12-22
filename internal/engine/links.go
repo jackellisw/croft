@@ -66,6 +66,8 @@ type connection struct {
 	name, host string
 	port       int
 	key        string
+	// entry is the whole entry, as the app returned it.
+	entry any
 }
 
 func (c connection) String() string {
@@ -92,7 +94,7 @@ func (p planner) connections(ctx context.Context, a app, l pack.Link) ([]connect
 			}
 			return fmt.Sprint(value)
 		}
-		c := connection{name: text(l.Name), host: text(l.Host), key: text(l.Key)}
+		c := connection{name: text(l.Name), host: text(l.Host), key: text(l.Key), entry: item}
 		ok := true
 		if l.URL != "" {
 			c.host, c.port, ok = splitURL(text(l.URL))
@@ -128,14 +130,17 @@ func (p planner) reach(ctx context.Context, a app, l pack.Link, b app) answer {
 			return answer{status: pack.Broken, say: a.name + " can't reach " + b.name + ".", evidence: append(evidence, r.why)}
 		case r.port != b.port && !p.listens(ctx, b, r.port):
 			return answer{status: pack.Broken, say: fmt.Sprintf("%s looks for %s on the wrong port.", a.name, b.name),
-				evidence: append(evidence, fmt.Sprintf("Nothing answers on port %d. %s normally uses %d.", r.port, b.name, b.port))}
+				evidence: append(evidence, fmt.Sprintf("Nothing answers on port %d. %s normally uses %d.", r.port, b.name, b.port)), fix: p.rightPort(a, l, c, b)}
 		}
 		// The key in b's settings can be out of date, so it proves something only
 		// if b has accepted it.
 		peer := p.clients[b.container.Name]
 		if own := peer.key(ctx); own.own && peer.proved.Load() && !peer.denied.Load() && c.key != "" && !masked(c.key) && c.key != own.key {
 			return answer{status: pack.Broken, say: fmt.Sprintf("%s's key for %s is wrong.", a.name, b.name), evidence: evidence,
-				fix: &Fix{Say: fmt.Sprintf("Copy the API key from %s's settings into %s's settings for %s.", b.name, a.name, clean(c.name))}}
+				fix: &Fix{
+					Say:   fmt.Sprintf("Copy the API key from %s's settings into %s's settings for %s.", b.name, a.name, clean(c.name)),
+					Steps: p.setting(a, l, c, Setting{Field: "API key", At: l.Key, KeyOf: b.container.Name}),
+				}}
 		}
 		found = answer{status: pack.OK, say: a.name + " can reach " + b.name + ".", evidence: evidence}
 	}
@@ -174,9 +179,12 @@ func (p planner) strays(ctx context.Context, a app, l pack.Link, peers []app) an
 			return answer{status: pack.Broken, say: fmt.Sprintf("%s can't reach %s.", a.name, clean(c.name)),
 				evidence: []string{fmt.Sprintf("%s has %s. %s", a.name, c, r.why)}}
 		case r.to != nil && r.to.ID == p.home(a.container).ID && !p.listens(ctx, a, r.port):
-			return answer{status: pack.Broken, say: fmt.Sprintf("%s looks for %s inside its own container.", a.name, clean(c.name)),
-				evidence: []string{fmt.Sprintf("%s has %s. From inside a container, that address leads back to the same container, and nothing there answers on port %d.", a.name, c, r.port)},
-				fix:      &Fix{Say: fmt.Sprintf("In %s's settings for %s, change %s to the name of the container that runs it.", a.name, clean(c.name), clean(c.host))}}
+			fix := p.rightHost(a, l, c, peers)
+			if fix == nil {
+				fix = &Fix{Say: fmt.Sprintf("In %s's settings for %s, change %s to the name of the container that runs it.", a.name, clean(c.name), clean(c.host))}
+			}
+			return answer{status: pack.Broken, say: fmt.Sprintf("%s looks for %s inside its own container.", a.name, clean(c.name)), fix: fix,
+				evidence: []string{fmt.Sprintf("%s has %s. From inside a container, that address leads back to the same container, and nothing there answers on port %d.", a.name, c, r.port)}}
 		case !l.Elsewhere:
 			why := "No container on this machine has that address."
 			if r.to != nil {

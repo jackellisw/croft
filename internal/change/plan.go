@@ -39,6 +39,8 @@ type Plan struct {
 	Affects []string `json:"affects,omitempty"`
 	// Undoes is the change in the history that this one takes back.
 	Undoes int64 `json:"undoes,omitempty"`
+	// Returns is the ID of the problem that comes back with it.
+	Returns string `json:"returns,omitempty"`
 }
 
 // sign gives the plan its ID.
@@ -58,10 +60,17 @@ func For(problem engine.Result) (Plan, bool) {
 	if problem.Fix == nil || len(problem.Fix.Steps) == 0 {
 		return Plan{}, false
 	}
-	return sign(Plan{
+	p := Plan{
 		Problem: problem.ID, Title: problem.Say, Say: problem.Fix.Say, Steps: problem.Fix.Steps,
 		Undo: "There is nothing to undo. This changes no files and no settings.",
-	}), true
+	}
+	if slices.ContainsFunc(p.Steps, func(s engine.Step) bool { return s.Do == engine.Set }) {
+		p.Undo = "Croft can't undo this, because it doesn't keep the old key. That key doesn't work anyway."
+		if back, ok := engine.Undo(p.Steps); ok {
+			p.Back, p.Undo = back, "To go back, run: croft undo"
+		}
+	}
+	return sign(p), true
 }
 
 // Plans returns a plan for each problem that Croft can fix.
@@ -90,7 +99,7 @@ func Update(u engine.Update, reads bool) Plan {
 	})
 }
 
-// TakeBack makes the plan that undoes the last update. It returns why not if it can't.
+// TakeBack makes the plan that undoes the last change that can be undone. It returns why not if it can't.
 func TakeBack(entries []history.Entry, now time.Time) (Plan, error) {
 	undone := map[int64]bool{}
 	for _, e := range entries { // The newest comes first.
@@ -117,13 +126,19 @@ func TakeBack(entries []history.Entry, now time.Time) (Plan, error) {
 		if slices.ContainsFunc(back, func(s engine.Step) bool { return s.Do == engine.Copy }) {
 			lost = fmt.Sprintf("The copy of the old data is %s old. Everything that %s accepted since then is lost, and Croft can't get it back.", age(now.Sub(e.Started)), p.App)
 		}
+		if p.App == "" {
+			return sign(Plan{
+				Title: fmt.Sprintf("Undo what Croft did at %s.", e.Started.Local().Format("15:04 on 2 January")), Steps: back,
+				Undo: "This puts back the old setting, so the old problem comes back too: " + p.Title, Undoes: e.ID, Returns: p.Problem,
+			}), nil
+		}
 		undo := Plan{Title: title, Steps: back, Undo: lost, App: p.App, Affects: p.Affects, Undoes: e.ID}
 		if e.Result == history.Worked {
 			undo.Newest = p.Newest
 		}
 		return sign(undo), nil
 	}
-	return Plan{}, engine.Refusal("There is no update to undo")
+	return Plan{}, engine.Refusal("There is nothing that Croft can undo")
 }
 
 // Ready makes sure that every copy the plan would put back is there.

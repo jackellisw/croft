@@ -126,7 +126,7 @@ func listUpdates(ctx context.Context, cfg engine.Config, out, errOut io.Writer) 
 	return 0
 }
 
-// undo takes the last update back.
+// undo takes back the last change that can be undone.
 func undo(ctx context.Context, args []string, in *os.File, out, errOut io.Writer) int {
 	flags := flag.NewFlagSet("undo", flag.ContinueOnError)
 	flags.SetOutput(errOut)
@@ -157,6 +157,9 @@ func undo(ctx context.Context, args []string, in *os.File, out, errOut io.Writer
 		cfg, err := configure(*keysFile, false)
 		if err != nil {
 			return change.Plan{}, err
+		}
+		if plan.App == "" {
+			return plan, nil // A setting is compared again just before it changes.
 		}
 		return plan, engine.CanUndo(ctx, cfg, docker.Hash, plan.App, plan.Newest)
 	}

@@ -47,6 +47,8 @@ calls:
   radarr: {get: /api/v1/settings/radarr, effect: none}
   sonarr: {get: /api/v1/settings/sonarr, effect: none}
   jellyfin: {get: /api/v1/settings/jellyfin, effect: none}
+  save-radarr: {put: "/api/v1/settings/radarr/{id}", effect: change, why: Changes how Seerr connects to Radarr.}
+  save-sonarr: {put: "/api/v1/settings/sonarr/{id}", effect: change, why: Changes how Seerr connects to Sonarr.}
 
 checks:
   - id: answers
@@ -69,6 +71,7 @@ links:
     host: hostname
     port: port
     key: apiKey
+    save: {call: save-radarr, without: [id]} # Seerr refuses a body with an ID in it.
   - job: series-manager
     call: sonarr
     each: .
@@ -76,6 +79,7 @@ links:
     host: hostname
     port: port
     key: apiKey
+    save: {call: save-sonarr, without: [id]}
   - job: media-server
     call: jellyfin
     name: name

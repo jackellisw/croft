@@ -31,11 +31,12 @@ api: {port: web, header: X-Key, value: "{key}", ask: Paste a key.}
 calls:
   info: {get: /info, effect: none}
   clients: {get: /clients, effect: none}
+  save-client: {put: "/clients/{id}", effect: change, why: Changes a client.}
 checks:
   - {id: answers, call: info, must: {at: name, exists: true}, ok: Asker answers., broken: Asker isn't answering.}
   - {id: complains, after: [reaches-download-client], call: info, must: {at: happy, is: true}, ok: Asker is happy., broken: Asker complains.}
 links:
-  - {job: download-client, call: clients, each: ., only: [{at: on, is: true}], name: name, HOW, key: key}
+  - {job: download-client, call: clients, each: ., only: [{at: on, is: true}], name: name, HOW, key: key, save: {call: save-client, without: [id]}}
 `
 
 const fetcherPack = `
@@ -66,6 +67,7 @@ type pair struct {
 	fetcher map[string]any
 	extra   []map[string]any
 	silent  bool // the fetcher doesn't answer
+	deaf    bool // no port accepts a connection
 }
 
 func onNetwork(name, network string) map[string]any {
@@ -99,7 +101,7 @@ func (p *pair) check(t *testing.T) map[string]engine.Result {
 		HostMounts: func() ([]mounts.Entry, error) { return nil, nil },
 		Addresses:  []net.IP{net.ParseIP("192.0.2.7")},
 		Dial: func(ctx context.Context, address string) error {
-			if address == "127.0.0.1:9" {
+			if address == "127.0.0.1:9" || p.deaf {
 				return errors.New("refused")
 			}
 			connection, err := (&net.Dialer{}).DialContext(ctx, "tcp", address)

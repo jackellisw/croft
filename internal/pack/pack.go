@@ -139,10 +139,11 @@ const (
 )
 
 // A Call is one request Croft may make. Croft makes no request that a pack doesn't list.
-// Exactly one of Get, Post and Delete is set.
+// Exactly one of Get, Post, Put and Delete is set.
 type Call struct {
 	Get    string            `yaml:"get"`
 	Post   string            `yaml:"post"`
+	Put    string            `yaml:"put"`
 	Delete string            `yaml:"delete"`
 	Query  map[string]string `yaml:"query"`
 	Body   map[string]any    `yaml:"body"`
@@ -233,8 +234,17 @@ type Link struct {
 	URL    string `yaml:"url"`
 	// Key finds the key that the app holds for the other one.
 	Key string `yaml:"key"`
+	// Save says how to change an entry. Without it, only the user can.
+	Save *Save `yaml:"save"`
 	// Elsewhere is true when an entry can rightly lead away from this machine.
 	Elsewhere bool `yaml:"elsewhere"`
+}
+
+// A Save replaces one entry with a changed copy of itself.
+type Save struct {
+	Call string `yaml:"call"`
+	// Without names fields that the app returns but doesn't take back.
+	Without []string `yaml:"without"`
 }
 
 // ReachID is the name of the result that a link gives.

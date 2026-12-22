@@ -25,7 +25,7 @@ go build -o croft ./cmd/croft
 | `./croft check --read-media` | Also reads about 1 MB of a real film from each source. Your provider can charge for that |
 | `./croft fix` | Shows how Croft would fix a problem, and does it once you type your Croft password |
 | `./croft update` | Lists the apps that have a newer image. With a container's name, it copies the app's data, updates it, checks it, and puts everything back if something broke |
-| `./croft undo` | Takes the last update back later. Everything the app accepted since then is lost, and Croft says so first |
+| `./croft undo` | Takes back the last update or changed setting. After an update, everything the app accepted since then is lost, and Croft says so first |
 | `./croft password` | Sets that password |
 | `./croft history` | Lists what Croft changed |
 | `./croft serve` | Shows the same on a page at `http://localhost:4747` |

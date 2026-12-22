@@ -120,27 +120,36 @@ func (r Report) Problems() []Result {
 
 // Check looks at the whole stack once.
 func Check(ctx context.Context, cfg Config) (Report, error) {
-	containers, err := cfg.Docker.Containers(ctx, variables(cfg.Packs)...)
+	p, unknown, err := newPlanner(ctx, cfg)
 	if err != nil {
 		return Report{}, err
 	}
-	table, err := cfg.HostMounts()
-	if err != nil {
-		return Report{}, err
-	}
-	apps, unknown := recognise(containers, cfg.Packs)
-	p := planner{cfg: cfg, containers: containers, apps: apps, table: table, clients: map[string]*client{}}
-	p.findPorts(ctx)
 	report := Report{Apps: []App{}, Results: ask(ctx, p.questions()), NotChecked: unknown}
 	if err := ctx.Err(); err != nil {
 		return Report{}, err // The calls it cut short would look like faults.
 	}
 	report.Results = slices.DeleteFunc(report.Results, func(r Result) bool { return r.moot })
 	p.hideKeys(report.Results)
-	for _, a := range apps {
+	for _, a := range p.apps {
 		report.Apps = append(report.Apps, App{a.container.Name, a.name, a.pack.Job, a.pack.Source})
 	}
 	return report, nil
+}
+
+// newPlanner finds out what is in the stack. unknown names the containers that no pack recognises.
+func newPlanner(ctx context.Context, cfg Config) (p planner, unknown []string, err error) {
+	containers, err := cfg.Docker.Containers(ctx, variables(cfg.Packs)...)
+	if err != nil {
+		return planner{}, nil, err
+	}
+	table, err := cfg.HostMounts()
+	if err != nil {
+		return planner{}, nil, err
+	}
+	apps, unknown := recognise(containers, cfg.Packs)
+	p = planner{cfg: cfg, containers: containers, apps: apps, table: table, clients: map[string]*client{}}
+	p.findPorts(ctx)
+	return p, unknown, nil
 }
 
 // A question is one thing to find out. Its after list may only name earlier questions.

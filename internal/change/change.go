@@ -29,7 +29,9 @@ type Changer struct {
 	Look func(ctx context.Context, reads bool) (engine.Report, error)
 	// Docker runs the docker program with these arguments, and returns what it wrote.
 	Docker func(ctx context.Context, args ...string) (string, error)
-	Log    *history.Log
+	// Open finds the way in to the app in a container.
+	Open func(ctx context.Context, container string) (engine.Door, error)
+	Log  *history.Log
 	// Tell hears about each step as it starts.
 	Tell func(string)
 	// Settle is how long the apps get to start working again. Pause is the
@@ -80,7 +82,7 @@ func (c Changer) Apply(ctx context.Context, id string, again func(context.Contex
 	switch {
 	case failure == "":
 		if out = c.settle(ctx, plan, before); len(plan.Back) > 0 && len(out.Worse) > 0 {
-			out = c.goBack(whole, plan, started, before, fmt.Sprintf("After the update, something that worked was broken. %s", out.Worse[0].Say))
+			out = c.goBack(whole, plan, started, before, fmt.Sprintf("Afterwards, something that worked was broken. %s", out.Worse[0].Say))
 		}
 	case len(applies(plan.Back, started)) > 0:
 		out = c.goBack(whole, plan, started, before, failure)
@@ -140,6 +142,11 @@ func commands(steps []engine.Step) string {
 
 // do runs one step.
 func (c Changer) do(ctx context.Context, step engine.Step) error {
+	if step.Do == engine.Set {
+		ctx, cancel := context.WithTimeout(ctx, settingTime)
+		defer cancel()
+		return c.set(ctx, step)
+	}
 	limit := 5 * time.Minute
 	switch step.Do {
 	case engine.Pull, engine.Measure, engine.Copy, engine.Empty, engine.Forget:
@@ -214,6 +221,8 @@ func compare(plan Plan, before, after engine.Report) (out Outcome, sure bool) {
 	}
 	out = Outcome{Result: history.Worked, Say: "Fixed."}
 	switch {
+	case plan.Undoes != 0 && plan.App == "":
+		out.Say = "Undone. The setting is as it was."
 	case plan.Undoes != 0:
 		out.Say = "Undone. " + plan.App + " is as it was before the update."
 	case plan.App != "":
@@ -250,7 +259,7 @@ func compare(plan Plan, before, after engine.Report) (out Outcome, sure bool) {
 	}
 	for _, r := range after.Problems() {
 		switch {
-		case r.ID == plan.Problem:
+		case r.ID == plan.Problem, r.ID == plan.Returns:
 		// A new problem in an app that was updated comes from the update.
 		case was[r.ID] == pack.OK, was[r.ID] != pack.Broken && slices.Contains(plan.Affects, r.Container):
 			out.Worse = append(out.Worse, r)

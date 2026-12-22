@@ -34,6 +34,7 @@ type stack struct {
 	reads  int
 	// again makes the plan. Without it, the plan is for the first problem.
 	again func(context.Context) (change.Plan, error)
+	open  func(context.Context, string) (engine.Door, error)
 	// during is called while a step runs.
 	during func()
 }
@@ -123,7 +124,7 @@ func (s *stack) apply(t *testing.T, ctx context.Context) (change.Outcome, histor
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := change.Changer{Look: s.look, Docker: s.docker, Log: log, Tell: func(string) {}, Settle: 50 * time.Millisecond, Pause: time.Millisecond, Down: time.Hour}
+	c := change.Changer{Look: s.look, Docker: s.docker, Open: s.open, Log: log, Tell: func(string) {}, Settle: 50 * time.Millisecond, Pause: time.Millisecond, Down: time.Hour}
 	out, failed := c.Apply(ctx, plan.ID, again, yes)
 	entries, err := log.Entries(t.Context())
 	if err != nil {

@@ -82,7 +82,14 @@ func carryOut(ctx context.Context, plan change.Plan, again func(context.Context)
 			return change.Outcome{}, err
 		}
 		return change.Changer{
-			Look:   func(ctx context.Context, reads bool) (engine.Report, error) { return look(ctx, keysFile, reads) },
+			Look: func(ctx context.Context, reads bool) (engine.Report, error) { return look(ctx, keysFile, reads) },
+			Open: func(ctx context.Context, container string) (engine.Door, error) {
+				cfg, err := configure(keysFile, false)
+				if err != nil {
+					return engine.Door{}, err
+				}
+				return engine.Open(ctx, cfg, container)
+			},
 			Docker: change.CLI(socket), Log: log, Settle: 3 * time.Minute, Pause: 2 * time.Second, Down: 30 * time.Second,
 			Tell: func(step string) { _, _ = fmt.Fprintln(out, step) },
 		}.Apply(ctx, plan.ID, again, yes)
