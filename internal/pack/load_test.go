@@ -32,7 +32,8 @@ calls:
   status: {get: /status, effect: none}
   items: {get: /items, effect: none}
   file: {get: "/file/{id}", effect: none, reads_media: true}
-  recheck: {post: /recheck, effect: refresh, why: Looks again.}
+  recheck: {post: /recheck, effect: refresh, why: Looks again., done: {call: progress, must: {at: state, is: over}}}
+  progress: {get: "/recheck/{id}", effect: none}
   add: {post: /links, effect: change, why: Adds a link.}
   remove: {delete: "/links/{id}", effect: change, why: Removes a link.}
 checks:
@@ -95,6 +96,7 @@ func TestParseRejects(t *testing.T) {
 		{"a change with no reason", ", why: Adds a link.", "", "calls.add: effect change needs a why"},
 		{"a delete that claims no effect", `{delete: "/links/{id}", effect: change, why: Removes a link.}`, `{delete: "/links/{id}", effect: none}`, "calls.remove: delete"},
 		{"a check that changes the app", "    call: items\n", "    call: add\n", `"add" must have effect none`},
+		{"a refresh that nobody can see the end of", ", done: {call: progress, must: {at: state, is: over}}", "", "calls.recheck: done"},
 		{"a refresh that changes the app", "refresh: recheck", "refresh: add", `"add" must have effect refresh`},
 		{"a check that uses an unlisted call", "    call: items\n", "    call: secret\n", `no call named "secret"`},
 		{"a check that reads media without asking", "    call: items\n", "    call: file\n", "reads media"},

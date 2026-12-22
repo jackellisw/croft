@@ -23,6 +23,7 @@ go build -o croft ./cmd/croft
 |---|---|
 | `./croft check` | Checks the stack and prints what it found |
 | `./croft check --read-media` | Also reads about 1 MB of a real film from each source. Your provider can charge for that |
+| `./croft check --fresh` | First asks Sonarr, Radarr and Prowlarr to check themselves again. What they say about themselves can be up to six hours old. They may send their own notifications |
 | `./croft trace "A Film (1999)"` | Follows one film from the request to your media server, and says where it stopped |
 | `./croft fix` | Shows how Croft would fix a problem, and does it once you type your Croft password |
 | `./croft update` | Lists the apps that have a newer image. With a container's name, it copies the app's data, updates it, checks it, and puts everything back if something broke |

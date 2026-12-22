@@ -13,9 +13,11 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackellisw/croft/internal/appkey"
+	"github.com/jackellisw/croft/internal/change"
 	"github.com/jackellisw/croft/internal/docker"
 	"github.com/jackellisw/croft/internal/engine"
 	"github.com/jackellisw/croft/internal/mounts"
@@ -33,6 +35,7 @@ func check(args []string, out, errOut io.Writer) int {
 	flags.Usage = func() { _, _ = fmt.Fprint(errOut, usage) }
 	asJSON := flags.Bool("json", false, "")
 	readMedia := flags.Bool("read-media", false, "")
+	fresh := flags.Bool("fresh", false, "")
 	keysFile := flags.String("keys", "", "")
 	if err := flags.Parse(args); err != nil {
 		return 2
@@ -40,6 +43,12 @@ func check(args []string, out, errOut io.Writer) int {
 	if flags.NArg() > 0 {
 		flags.Usage()
 		return 2
+	}
+	if *fresh {
+		if err := recheck(context.Background(), *keysFile, errOut); err != nil {
+			_, _ = fmt.Fprintln(errOut, "Croft couldn't check your stack:", err)
+			return 2
+		}
 	}
 	report, err := look(context.Background(), *keysFile, *readMedia)
 	if err != nil {
@@ -64,6 +73,33 @@ func check(args []string, out, errOut io.Writer) int {
 		return 1
 	}
 	return 0
+}
+
+// recheck makes the apps look at themselves again, all at the same time.
+func recheck(ctx context.Context, keysFile string, errOut io.Writer) error {
+	cfg, err := configure(keysFile, false)
+	if err != nil {
+		return err
+	}
+	list, err := engine.Rechecks(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	failed := make([]error, len(list))
+	open := func(ctx context.Context, container string) (engine.Door, error) {
+		return engine.Open(ctx, cfg, container)
+	}
+	var all sync.WaitGroup
+	for i, r := range list {
+		all.Go(func() { failed[i] = change.Recheck(ctx, open, r, time.Second) })
+	}
+	all.Wait()
+	for i, err := range failed {
+		if err != nil {
+			_, _ = fmt.Fprintf(errOut, "%s didn't check itself again, so what it says about itself can be old: %v.\n", list[i].App, err)
+		}
+	}
+	return nil
 }
 
 func look(ctx context.Context, keysFile string, readMedia bool) (engine.Report, error) {

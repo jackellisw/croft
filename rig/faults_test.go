@@ -52,6 +52,10 @@ func TestNothingBroken(t *testing.T) {
 	if code != 0 {
 		t.Errorf("exit code %d, want 0", code)
 	}
+	// Croft says so if an app didn't look at itself again.
+	if out, err := s.command(s.croft, "check", "--fresh", "--keys", s.keys); err != nil || strings.Contains(out, "itself") {
+		t.Errorf("croft check --fresh: %v\n%s", err, out)
+	}
 }
 
 // Fault 2: the mount's process is killed. That is one problem.

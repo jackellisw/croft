@@ -246,8 +246,17 @@ type Call struct {
 	// None is what the answer looks like when there is nothing to list, for an
 	// app that then leaves the list out.
 	None *Test `yaml:"none"`
+	// Done says how to see that a call with the effect refresh has finished.
+	Done *Done `yaml:"done"`
 	// ReadsMedia marks a call that may fetch data from a paid provider.
 	ReadsMedia bool `yaml:"reads_media"`
+}
+
+// Done is a call that tells how far the app is. The answer to the first call
+// fills its placeholders. Croft asks until Must is true.
+type Done struct {
+	Call string `yaml:"call"`
+	Must *Test  `yaml:"must"`
 }
 
 // Status is the result of a check.

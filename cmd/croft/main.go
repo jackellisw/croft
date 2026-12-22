@@ -18,7 +18,7 @@ import (
 var version = "dev"
 
 const usage = `Usage:
-  croft check [--json] [--read-media] [--keys FILE]
+  croft check [--json] [--fresh] [--read-media] [--keys FILE]
   croft trace [--keys FILE] TITLE
   croft fix [--keys FILE] [PROBLEM]
   croft update [--no-read] [--keys FILE] [CONTAINER]

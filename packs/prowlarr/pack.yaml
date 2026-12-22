@@ -52,6 +52,8 @@ calls:
     body: {name: CheckHealth}
     effect: refresh
     why: Prowlarr's scheduled checks run every six hours. Running them now may send Prowlarr's own notifications.
+    done: {call: command, must: {at: status, is: completed}}
+  command: {get: "/api/v1/command/{id}", effect: none}
   add-radarr:
     post: /api/v1/applications
     body:

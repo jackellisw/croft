@@ -64,6 +64,8 @@ calls:
     body: {name: CheckHealth}
     effect: refresh
     why: Sonarr's scheduled checks run every six hours. Running them now may send Sonarr's own notifications.
+    done: {call: command, must: {at: status, is: completed}}
+  command: {get: "/api/v3/command/{id}", effect: none}
   add-root-folder:
     post: /api/v3/rootfolder
     body: {path: "{library}/tv"}

@@ -242,6 +242,12 @@ func (c *checker) call(name string, call Call) {
 	c.require(call.Body == nil || call.Post != "", "%s: only post can have a body", where)
 	c.require(!call.ReadsMedia || call.Get != "", "%s: only get can read media", where)
 	c.test(where+".none", call.None)
+	c.require((call.Done != nil) == (call.Effect == Refresh), "%s: done belongs to a call with effect refresh, and each needs one", where)
+	if call.Done != nil {
+		c.uses(where+".done", call.Done.Call, None)
+		c.require(call.Post != "" && call.Done.Must != nil, "%s: a refresh needs post and done.must", where)
+		c.test(where+".done.must", call.Done.Must)
+	}
 	c.require(call.Put == "" || call.Effect == Change, "%s: put must have effect change", where)
 	switch call.Effect {
 	case None:
