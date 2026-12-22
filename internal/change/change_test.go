@@ -366,6 +366,50 @@ func TestUpdate(t *testing.T) {
 	}
 }
 
+// A registry that is busy says when to come back. One that wants an account doesn't.
+func TestBusyRegistry(t *testing.T) {
+	const busy = `docker said "toomanyrequests: retry-after: 699.222µs, allowed: 44000/minute"`
+	const limit = `docker said "toomanyrequests: You have reached your unauthenticated pull rate limit."`
+	tests := []struct {
+		name  string
+		say   string
+		times int // The registry refuses this often.
+		pulls int
+		works bool
+	}{
+		{name: "it is busy for a moment", say: busy, times: 3, pulls: 4, works: true},
+		{name: "it stays busy", say: busy, times: 100, pulls: 6},
+		{name: "it wants an account", say: limit, times: 100, pulls: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			pulls := 0
+			s := &stack{looks: []engine.Report{report(ok("films/answers"))}}
+			s.run = func(_ context.Context, args ...string) (string, error) {
+				if args[0] != "pull" {
+					return "0", nil
+				}
+				if pulls++; pulls <= tt.times {
+					return "", errors.New(tt.say)
+				}
+				return "", nil
+			}
+			u := updateOf(t.TempDir(), filepath.Join(t.TempDir(), "1", "1"))
+			s.again = func(context.Context) (change.Plan, error) { return change.Update(u, false), nil }
+			out, _, err := s.apply(t, t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if pulls != tt.pulls || (out.Result == history.Worked) != tt.works {
+				t.Errorf("Croft tried %d times, want %d: %+v", pulls, tt.pulls, out)
+			}
+			if !tt.works && !strings.Contains(out.Say, "toomanyrequests") {
+				t.Errorf("Croft doesn't say why: %s", out.Say)
+			}
+		})
+	}
+}
+
 func TestTakeBack(t *testing.T) {
 	now := time.Date(2026, 12, 22, 5, 0, 0, 0, time.UTC)
 	entry := func(id int64, p change.Plan, r history.Result, step int) history.Entry {

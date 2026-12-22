@@ -288,6 +288,16 @@ func (c Changer) do(ctx context.Context, step engine.Step) error {
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	said, err := c.Docker(ctx, step.Docker()...)
+	for try := range 5 {
+		if step.Do != engine.Pull || !busy(err) {
+			break
+		}
+		if try == 0 {
+			c.Tell("The registry is busy. Croft tries again for about a minute.")
+		}
+		time.Sleep(c.Pause << try)
+		said, err = c.Docker(ctx, step.Docker()...)
+	}
 	switch {
 	case err != nil:
 		return err
@@ -301,6 +311,12 @@ func (c Changer) do(ctx context.Context, step engine.Step) error {
 		}
 	}
 	return nil
+}
+
+// busy reports whether a registry refused a download for now. A registry that
+// refuses more downloads without an account gives no time to come back.
+func busy(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "toomanyrequests") && strings.Contains(err.Error(), "retry-after")
 }
 
 // settle looks at the stack until all is well or the time is up. Apps need a

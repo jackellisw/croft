@@ -85,7 +85,8 @@ jobs:
           sudo rm -rf /usr/local/lib/android
           df -h /
       - name: Download the apps
-        # The registry refuses some downloads when it is busy.
+        # The registry refuses some downloads when it is busy. So this gets a few at
+        # a time, and tries only the refused ones again.
         env:
           RIG_DIR: /tmp
           RIG_UID: "1000"
@@ -95,11 +96,18 @@ jobs:
           RIG_VPN_PUBLIC: none
           COMPOSE_PROFILES: ${{ matrix.profiles }}
         run: |
-          for attempt in 1 2 3 4 5; do
-            docker compose --file rig/compose.yaml pull --quiet && df -h / && exit 0
-            sleep $((attempt * 10))
-          done
-          exit 1
+          set -o pipefail
+          pull() {
+            for attempt in 1 2 3 4 5 6; do
+              docker pull --quiet "$1" && return
+              sleep $((attempt * 10))
+            done
+            return 1
+          }
+          export -f pull
+          docker compose --file rig/compose.yaml config --images | sort -u > /tmp/images
+          xargs --max-args=1 --max-procs=4 bash -c 'pull "$1"' pull < /tmp/images
+          df -h /
       # The rig is its own usenet provider. Croft encrypts every port but 119.
       - name: Let the rig answer on port 119
         run: sudo sysctl -w net.ipv4.ip_unprivileged_port_start=119
