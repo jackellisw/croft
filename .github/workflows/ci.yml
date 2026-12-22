@@ -75,6 +75,8 @@ jobs:
           RIG_UID: "1000"
           RIG_KEY: none
           RIG_PROPAGATION: rslave
+          RIG_VPN_PRIVATE: none
+          RIG_VPN_PUBLIC: none
         run: |
           for attempt in 1 2 3 4 5; do
             docker compose --file rig/compose.yaml --profile registry pull --quiet && exit 0

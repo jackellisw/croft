@@ -136,6 +136,7 @@ type health struct {
 	Problems   []problem `json:"problems"`
 	Unsure     []problem `json:"unsure" jsonschema:"things Croft couldn't check, and why"`
 	Warnings   []string  `json:"warnings" jsonschema:"what working apps say about themselves"`
+	Remarks    []string  `json:"remarks" jsonschema:"things that Croft wants to add. They aren't problems"`
 	NotChecked []string  `json:"not_checked"`
 }
 
@@ -147,7 +148,7 @@ func (t tools) health(ctx context.Context, _ *mcp.CallToolRequest, _ nothing) (*
 	o := overview.Build(r, time.Now())
 	h := health{
 		Note: dataNote, Status: string(o.Status), Headline: strings.TrimSpace(strings.Join(append(o.Headline, o.Note), " ")),
-		CheckedAt: o.CheckedAt.Format(time.RFC3339), Sources: []source{}, Problems: []problem{}, Unsure: []problem{}, Warnings: []string{}, NotChecked: o.NotChecked,
+		CheckedAt: o.CheckedAt.Format(time.RFC3339), Sources: []source{}, Problems: []problem{}, Unsure: []problem{}, Warnings: []string{}, Remarks: []string{}, NotChecked: o.NotChecked,
 	}
 	for _, s := range o.Sources {
 		h.Sources = append(h.Sources, source{s.Name, string(s.Status), s.Summary})
@@ -161,6 +162,9 @@ func (t tools) health(ctx context.Context, _ *mcp.CallToolRequest, _ nothing) (*
 		}
 		for _, note := range result.Notes {
 			h.Warnings = append(h.Warnings, result.App+" says: "+note)
+		}
+		if result.Remark != "" {
+			h.Remarks = append(h.Remarks, result.Say+" "+result.Remark)
 		}
 	}
 	return nil, h, nil

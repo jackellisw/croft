@@ -39,12 +39,20 @@ func (p planner) questions() []question {
 	}
 	for _, a := range p.apps {
 		list = append(list, p.sees(a)...)
+		list = append(list, p.sharesNetwork(a)...)
 	}
-	for _, a := range p.apps {
+	// An app that uses a VPN waits for every check of it, so the VPN comes first.
+	inOrder := slices.Clone(p.apps)
+	slices.SortStableFunc(inOrder, func(a, b app) int { return rankVPN(a) - rankVPN(b) })
+	for _, a := range inOrder {
 		c := p.newClient(a)
 		p.clients[a.container.Name] = c
+		list = append(list, p.throughVPN(a)...)
 		for _, k := range a.pack.Checks {
 			after := []string{a.id("running")}
+			if p.borrows(a) {
+				after = append(after, a.id("network"))
+			}
 			for _, id := range k.After {
 				after = append(after, p.idsFor(a, id)...)
 			}
@@ -65,6 +73,7 @@ func (p planner) questions() []question {
 	for _, a := range p.apps {
 		for _, l := range a.pack.Links {
 			list = append(list, p.reaches(a, l)...)
+			list = append(list, p.linksFiles(a, l)...)
 		}
 	}
 	return list
@@ -81,6 +90,13 @@ func (p planner) idsFor(a app, name string) []string {
 		}
 	}
 	return ids
+}
+
+func rankVPN(a app) int {
+	if a.pack.Job == pack.VPN {
+		return 0
+	}
+	return 1
 }
 
 func (a app) id(check string) string { return a.container.Name + "/" + check }

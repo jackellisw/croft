@@ -64,6 +64,9 @@ var (
 	keyFormats    = []string{"xml", "ini", "json", "sqlite"}
 )
 
+// taken lists the results that the engine gives itself.
+var taken = []string{"running", "network", ThroughVPN, "mount", "sees-mount", "links", "hardlinks"}
+
 type checker struct {
 	pack Pack
 	errs []error
@@ -149,8 +152,15 @@ func (c *checker) needs() {
 		if n.Folder != "" {
 			c.require(n.Access == Read || n.Access == Write, "%s: access must be read or write", where)
 			c.require(!n.Many && !n.Network, "%s: many and network are only for a job", where)
+			if n.Where != nil {
+				c.uses(where+".where", n.Where.Call, None)
+				c.require(n.Where.Paths != "", "%s: where needs paths", where)
+			}
 		} else {
-			c.require(n.Access == "", "%s: access is only for a folder", where)
+			c.require(n.Job == "" || slices.Contains(Jobs, n.Job), "%s: job %q must be one of %v", where, n.Job, Jobs)
+			c.require(n.Access == "" && n.Where == nil, "%s: access and where are only for a folder", where)
+			c.require(!n.Network || n.Job == VPN, "%s: network is only for a vpn", where)
+			c.require(!n.Network || c.pack.Job != VPN, "%s: a vpn can't need another", where)
 		}
 	}
 }
@@ -202,16 +212,19 @@ func (c *checker) call(name string, call Call) {
 
 func (c *checker) checks() {
 	c.require(len(c.pack.Checks) > 0 || len(c.pack.Provides) > 0, "a pack needs checks, or a folder it provides")
-	var seen, reaches []string
+	var seen, given []string
 	for _, l := range c.pack.Links {
-		reaches = append(reaches, l.ReachID())
+		given = append(given, l.ReachID())
+	}
+	if c.pack.VPNNeed() != nil {
+		given = append(given, ThroughVPN)
 	}
 	for _, k := range c.pack.Checks {
 		where := "checks." + k.ID
 		c.require(idPattern.MatchString(k.ID), "%s: id must be lowercase words joined by hyphens", where)
-		c.require(!slices.Contains(seen, k.ID) && !strings.HasPrefix(k.ID, "reaches-"), "%s: id is taken", where)
+		c.require(!slices.Contains(seen, k.ID) && !slices.Contains(taken, k.ID) && !strings.HasPrefix(k.ID, "reaches-"), "%s: id is taken", where)
 		for _, earlier := range k.After {
-			c.require(slices.Contains(seen, earlier) || slices.Contains(reaches, earlier) && len(seen) > 0, "%s: after %q must name an earlier check, or a link", where, earlier)
+			c.require(slices.Contains(seen, earlier) || slices.Contains(given, earlier) && len(seen) > 0, "%s: after %q must name an earlier check, a link, or a vpn that the app needs", where, earlier)
 		}
 		seen = append(seen, k.ID)
 
@@ -238,6 +251,7 @@ func (c *checker) checks() {
 			c.uses(where+".read", k.Read, None)
 			c.require(c.pack.Calls[k.Read].ReadsMedia, "%s: %q must be marked reads_media", where, k.Read)
 		}
+		c.require(!k.Healthy || k.Must != nil && k.Paths == "" && k.Each == "", "%s: healthy needs must, and no paths or each", where)
 		c.require(k.Access == "" || k.Access == Write && asksAboutPaths, "%s: access can only be write, and it needs paths and must", where)
 		c.require((k.Read == "") == (k.File == ""), "%s: read and file go together", where)
 		c.require(k.Read == "" || k.Each != "", "%s: read needs each", where)

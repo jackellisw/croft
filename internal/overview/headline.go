@@ -34,8 +34,9 @@ func (o *Overview) summarise(r engine.Report) {
 	default:
 		o.Status = pack.OK
 		o.Headline = []string{"Everything Croft checked is working."}
-		switch played := slices.DeleteFunc(slices.Clone(o.Sources), func(s Source) bool { return !s.plays() }); {
-		case len(played) < len(o.Sources):
+		films := slices.DeleteFunc(slices.Clone(o.Sources), func(s Source) bool { return s.kind.alone })
+		switch played := slices.DeleteFunc(slices.Clone(films), func(s Source) bool { return !s.plays() }); {
+		case len(played) < len(films) || len(films) == 0:
 			o.Note = "Croft found no media server, so it didn't test playback."
 		case len(played) == 1:
 			o.Note = "That includes reading part of a real film."
@@ -65,7 +66,7 @@ func (o *Overview) worst(r engine.Report) []string {
 		}
 	}
 	cause := worst.Say
-	if !worst.Down {
+	if !worst.Down || hit[0].kind.alone {
 		return []string{cause} // Croft doesn't know what this stops, so it doesn't say.
 	}
 	switch at {
@@ -75,6 +76,9 @@ func (o *Overview) worst(r engine.Report) []string {
 		return []string{finds(r, worst.Container) + " won't be found.", cause}
 	case fetch:
 		if !hit[0].kind.mounted || hit[0].plays() {
+			if from := hit[0].kind.from; from != "" && len(hit) < len(o.Sources) {
+				return []string{"New films from " + from + " won't arrive.", cause}
+			}
 			return []string{"New films won't arrive.", cause}
 		}
 	case mount:

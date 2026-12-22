@@ -1,0 +1,58 @@
+# Sources, read 22 December 2026, at release v3.41.3. The code moved from qdm12/gluetun to passteque/gluetun:
+#   Routes   https://github.com/passteque/gluetun/blob/3d1e20c5551e9cae1f9d938dc7b7214a6987f27e/internal/server/vpn.go
+#   Login    https://github.com/passteque/gluetun/blob/3d1e20c5551e9cae1f9d938dc7b7214a6987f27e/internal/server/middlewares/auth/settings.go
+#   Address  https://github.com/passteque/gluetun/blob/3d1e20c5551e9cae1f9d938dc7b7214a6987f27e/internal/configuration/settings/server.go
+#   Health   https://github.com/passteque/gluetun/blob/3d1e20c5551e9cae1f9d938dc7b7214a6987f27e/internal/healthcheck/checker.go
+#   Guide    https://github.com/qdm12/gluetun-wiki/blob/d117548bb6840b30b306926f436784559142bce6/setup/advanced/control-server.md
+format: 1
+id: gluetun
+name: Gluetun
+job: vpn
+
+recognise:
+  images: ["*/gluetun"]
+
+# Gluetun also needs the NET_ADMIN permission and /dev/net/tun. The format
+# can't say that yet, so Croft can check Gluetun but not start it.
+run:
+  image: qmcgaw/gluetun
+  version: v3.41.3
+  digest: sha256:fa19cc76b2af13d57a8d3dc3066f2ada061b1c761b8aecf989b3877c0486e027
+  ports: {control: 8000}
+  folders: {config: /gluetun}
+
+# This release answers the call below without a key, unless its owner has set up
+# roles. The guide says that a later release will always want one.
+api:
+  port: control
+  header: X-API-Key
+  value: "{key}"
+  ask: In Gluetun's auth/config.toml, add a role with an API key for the route GET /v1/vpn/status.
+  port_in:
+    - {env: HTTP_CONTROL_SERVER_ADDRESS}
+
+# Gluetun restarts parts of itself on some older GET addresses, such as
+# /openvpn/actions/restart. Croft uses only this one. It doesn't ask for the
+# public IP address, because nobody needs that in a report to know the VPN works.
+calls:
+  status: {get: /v1/vpn/status, effect: none}
+
+checks:
+  - id: answers
+    call: status
+    must: {at: status, exists: true}
+    ok: Gluetun answers.
+    broken: Gluetun isn't answering.
+  # Gluetun says "running" as soon as it has set the VPN up, even if the server
+  # is gone. Its health test sends something through the VPN, so both must agree.
+  - id: connected
+    after: [answers]
+    call: status
+    must: {at: status, is: running}
+    healthy: true
+    down: true
+    ok: Gluetun says that the VPN is connected.
+    broken: The VPN is down.
+
+backup:
+  include: [/gluetun]

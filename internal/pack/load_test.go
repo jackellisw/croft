@@ -20,7 +20,8 @@ run:
   ports: {web: 80}
   folders: {config: /config}
 needs:
-  - {folder: library, access: read}
+  - {folder: library, access: read, where: {call: items, each: ., paths: path}}
+  - {job: vpn, network: true, optional: true, why: It hides your address.}
 api:
   port: web
   header: X-Key
@@ -49,6 +50,14 @@ checks:
     empty: {status: skipped, say: Nothing here.}
     ok: Items are fine.
     broken: An item is bad.
+  - id: tunnel
+    after: [answers, through-vpn]
+    call: status
+    must: {at: tunnel, is: up}
+    healthy: true
+    down: true
+    ok: The tunnel is up.
+    broken: The tunnel is down.
 connect:
   other: {call: add, undo: remove}
 backup: {include: [/config]}
@@ -59,7 +68,7 @@ func TestParseAcceptsAGoodPack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.ID != "example" || len(p.Checks) != 2 || p.Calls["recheck"].Effect != pack.Refresh {
+	if p.ID != "example" || len(p.Checks) != 3 || p.Calls["recheck"].Effect != pack.Refresh {
 		t.Errorf("Parse lost data: %+v", p)
 	}
 }
@@ -91,7 +100,15 @@ func TestParseRejects(t *testing.T) {
 		{"a check that reads a file and tests a value", "    must: {at: state, not_in: [bad]}\n", "    must: {at: state, not_in: [bad]}\n    read: file\n    file: path\n", "Only must and paths"},
 		{"calls with no way to reach the app", good[strings.Index(good, "api:"):strings.Index(good, "calls:")], "", "calls need an api"},
 		{"a pack with nothing to check", good[strings.Index(good, "checks:"):strings.Index(good, "connect:")], "", "a pack needs checks"},
-		{"a folder with no access", "{folder: library, access: read}", "{folder: library}", "access must be"},
+		{"a folder with no access", "{folder: library, access: read,", "{folder: library,", "access must be"},
+		{"a need for a job Croft doesn't know", "{job: vpn, network: true", "{job: teapot, network: true", "job \"teapot\""},
+		{"a network from an app that isn't a VPN", "{job: vpn, network: true", "{job: indexer-manager, network: true", "network is only for a vpn"},
+		{"a check that waits for a VPN nothing needs", "  - {job: vpn, network: true, optional: true, why: It hides your address.}\n", "", "earlier check"},
+		{"a VPN that needs another", "job: media-server", "job: vpn", "a vpn can't need another"},
+		{"a folder found with a call that isn't listed", "where: {call: items,", "where: {call: secret,", `no call named "secret"`},
+		{"a folder found with no path", "where: {call: items, each: ., paths: path}", "where: {call: items, each: .}", "where needs paths"},
+		{"a health test on its own", "    must: {at: tunnel, is: up}\n    healthy", "    paths: path\n    healthy", "healthy needs must"},
+		{"a check with a name that the engine uses", "- id: tunnel", "- id: network", "id is taken"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

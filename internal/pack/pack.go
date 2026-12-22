@@ -41,12 +41,13 @@ const (
 	FilmManager    Job = "film-manager"
 	IndexerManager Job = "indexer-manager"
 	DownloadClient Job = "download-client"
+	VPN            Job = "vpn"
 	StreamMount    Job = "stream-mount"
 	MediaServer    Job = "media-server"
 )
 
 // Jobs lists every job, from request to playback.
-var Jobs = []Job{RequestManager, SeriesManager, FilmManager, IndexerManager, DownloadClient, StreamMount, MediaServer}
+var Jobs = []Job{RequestManager, SeriesManager, FilmManager, IndexerManager, DownloadClient, VPN, StreamMount, MediaServer}
 
 // A Source is how films arrive. Only a download client has one.
 type Source string
@@ -84,13 +85,52 @@ type Run struct {
 
 // A Need is one thing the app uses. Exactly one of Job and Folder is set.
 type Need struct {
-	Job      string `yaml:"job"`
-	Folder   string `yaml:"folder"`
-	Access   Access `yaml:"access"`
-	Many     bool   `yaml:"many"`
+	Job    Job    `yaml:"job"`
+	Folder string `yaml:"folder"`
+	Access Access `yaml:"access"`
+	// Where says how to ask the app where it has the folder.
+	Where *Where `yaml:"where"`
+	Many  bool   `yaml:"many"`
+	// Network means the app's traffic goes through the app that does Job.
 	Network  bool   `yaml:"network"`
 	Optional bool   `yaml:"optional"`
 	Why      string `yaml:"why"`
+}
+
+// Where finds folders in the answer to a call. Each and Paths work as in a Check.
+type Where struct {
+	Call  string `yaml:"call"`
+	Each  string `yaml:"each"`
+	Paths string `yaml:"paths"`
+}
+
+// The shared folders that the engine compares.
+const (
+	Library   = "library"
+	Downloads = "downloads"
+)
+
+// WhereIs returns how to find a shared folder, or nil if the pack doesn't say.
+func (p Pack) WhereIs(folder string) *Where {
+	for _, n := range p.Needs {
+		if n.Folder == folder {
+			return n.Where
+		}
+	}
+	return nil
+}
+
+// ThroughVPN is the name of the result about whether the app uses a VPN's network.
+const ThroughVPN = "through-vpn"
+
+// VPNNeed returns what the pack says about a VPN, or nil if it says nothing.
+func (p Pack) VPNNeed() *Need {
+	for i, n := range p.Needs {
+		if n.Network {
+			return &p.Needs[i]
+		}
+	}
+	return nil
 }
 
 // Access is what an app does with a folder.
@@ -181,6 +221,11 @@ type Check struct {
 	// Enough is "one" when a single passing item is enough.
 	Enough string `yaml:"enough"`
 	Must   *Test  `yaml:"must"`
+	// Healthy means that the health test Docker runs in the container must pass
+	// too. It goes with Must.
+	Healthy bool `yaml:"healthy"`
+	// Down means that the app is no use while this check is broken.
+	Down bool `yaml:"down"`
 	// Paths finds the folders that a check is about. Without Must, the app's
 	// container must be able to see them.
 	Paths string `yaml:"paths"`

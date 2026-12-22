@@ -46,6 +46,8 @@ type Step struct {
 	Details []Detail `json:"details"`
 	stage   stage
 	causes  []engine.Result
+	// warnings is how many things apps say about themselves here.
+	warnings int
 }
 
 // A Detail explains a step.
@@ -69,8 +71,12 @@ type kind struct {
 	films string
 	// adjective goes before "playback" or "film".
 	adjective string
+	// from finishes "New films from" when only this source has a problem. It can be empty.
+	from string
 	// mounted is true when films are read through a mount instead of from disk.
 	mounted bool
+	// alone is true for VPNs that no app Croft knows uses. No films come from there.
+	alone bool
 }
 
 // Croft can't tell which app fetched a film on disk, so every source that saves
@@ -79,13 +85,14 @@ var kinds = map[pack.Source]kind{
 	pack.UsenetStreamed:   {name: "Usenet, streamed", films: "streamed films", adjective: "streamed", mounted: true},
 	pack.UsenetDownloaded: {name: "Usenet, downloaded", films: "downloaded films", adjective: "downloaded"},
 	pack.Debrid:           {name: "Debrid", films: "debrid films", adjective: "debrid", mounted: true},
-	pack.Torrents:         {name: "Torrents", films: "downloaded films", adjective: "downloaded"},
+	pack.Torrents:         {name: "Torrents", films: "downloaded films", adjective: "downloaded", from: "torrents"},
 }
 
 // These describe films when Croft doesn't know the app that fetched them.
 var (
 	unknownMount = kind{name: "From a mount", films: "streamed films", adjective: "streamed", mounted: true}
 	unknownDisk  = kind{name: "On disk", films: "films on disk", adjective: "disk"}
+	unusedVPN    = kind{name: "VPN", alone: true}
 )
 
 type stage int
@@ -141,10 +148,37 @@ func sourcesIn(r engine.Report) []kind {
 	diskFilms := slices.ContainsFunc(r.Results, func(res engine.Result) bool {
 		return res.Place == engine.Disk && slices.Contains([]pack.Status{pack.OK, pack.Broken, pack.Unknown}, res.Status)
 	})
-	if !has(false) && (diskFilms || len(found) == 0 && len(r.Apps) > 0) {
+	vpns := 0
+	for _, a := range r.Apps {
+		if a.Job == pack.VPN && len(usersOf(r, a)) == 0 {
+			vpns++
+		}
+	}
+	if !has(false) && (diskFilms || len(found) == 0 && len(r.Apps) > vpns) {
 		found = append(found, unknownDisk)
 	}
+	if vpns > 0 {
+		found = append(found, unusedVPN)
+	}
 	return found
+}
+
+// usersOf returns the apps whose traffic goes through a VPN's container.
+func usersOf(r engine.Report, vpn engine.App) []engine.App {
+	return slices.DeleteFunc(slices.Clone(r.Apps), func(a engine.App) bool { return a.NetworkOf != vpn.Container || a.Job == pack.VPN })
+}
+
+// belongs reports whether an app is part of a stage for a source. A VPN is part
+// of every stage that has an app which uses it.
+func belongs(r engine.Report, a engine.App, jobs []pack.Job, k kind) bool {
+	if a.Job == pack.VPN {
+		users := usersOf(r, a)
+		if k.alone {
+			return len(users) == 0 && slices.Contains(jobs, pack.DownloadClient)
+		}
+		return slices.ContainsFunc(users, func(user engine.App) bool { return belongs(r, user, jobs, k) })
+	}
+	return !k.alone && slices.Contains(jobs, a.Job) && (a.Source == "" || a.Source == k.source)
 }
 
 func build(r engine.Report, k kind) Source {
@@ -157,7 +191,7 @@ func build(r engine.Report, k kind) Source {
 		step := Step{Name: st.name, stage: st.stage}
 		var results []engine.Result
 		for _, a := range r.Apps {
-			if !slices.Contains(st.jobs, a.Job) || a.Source != "" && a.Source != k.source {
+			if !belongs(r, a, st.jobs, k) {
 				continue
 			}
 			step.Apps = append(step.Apps, a.Name)
@@ -176,9 +210,7 @@ func build(r engine.Report, k kind) Source {
 			s.Status = step.Status
 			s.Summary = summary(step)
 		}
-		for _, d := range step.Details {
-			notes += len(d.Notes)
-		}
+		notes += step.warnings
 	}
 	if s.Status == pack.OK && notes == 1 {
 		s.Summary = "Working, with 1 warning"
@@ -267,6 +299,12 @@ func (s *Step) explain(r engine.Report, k kind, results []engine.Result) {
 			}
 		}
 		s.Details = []Detail{{Title: apps + works, Text: strings.Join(says, " "), Notes: notes}}
+		s.warnings = len(notes)
+	}
+	for _, res := range results {
+		if res.Remark != "" {
+			s.Details = append(s.Details, Detail{Title: strings.TrimSuffix(res.Say, "."), Notes: []string{res.Remark}})
+		}
 	}
 	s.Details = distinct(s.Details)
 }
@@ -295,6 +333,19 @@ func (s *Step) problem(r engine.Report, res engine.Result) Detail {
 				reads = "read"
 			}
 			d.Text = fmt.Sprintf("%s %s streamed films through %s, so there is nothing to play.", strings.Join(players, " and "), reads, res.App)
+		}
+	}
+	for _, a := range r.Apps {
+		if users := usersOf(r, a); a.Container == res.Container && a.Job == pack.VPN && res.Down && len(users) > 0 {
+			var names []string
+			for _, user := range users {
+				names = append(names, user.Name)
+			}
+			use := "uses"
+			if len(names) > 1 {
+				use = "use"
+			}
+			d.Text = strings.Join(names, " and ") + " " + use + " this VPN, so expect no downloads until it works again. Croft hasn't checked whether anything gets out without it."
 		}
 	}
 	return d

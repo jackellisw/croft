@@ -24,6 +24,7 @@ needs:
     many: true
   - folder: library
     access: write
+    where: {call: root-folders, each: ., paths: path}
   - folder: downloads
     access: write
     optional: true

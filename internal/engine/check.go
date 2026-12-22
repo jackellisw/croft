@@ -12,11 +12,17 @@ import (
 
 // check asks one question from a pack.
 func (p planner) check(ctx context.Context, a app, c *client, k pack.Check) answer {
-	items, early := p.items(ctx, a, c, k)
+	found, early := p.items(ctx, a, c, k)
+	var result answer
 	if early != nil {
-		return *early
+		result = *early
+	} else {
+		result = judge(a, k, found)
 	}
-	return judge(a, k, items)
+	if k.Healthy {
+		result = a.tested(k, result)
+	}
+	return result
 }
 
 // items gets what a check looks at. When there is nothing to look at, it returns the answer instead.
@@ -92,7 +98,13 @@ func judge(a app, k pack.Check, items []any) answer {
 	}
 	switch {
 	case broken:
-		return answer{status: pack.Broken, down: len(k.After) == 0, say: fill(k.Broken, failed)}
+		found := answer{status: pack.Broken, down: len(k.After) == 0 || k.Down, say: fill(k.Broken, failed)}
+		if k.Down {
+			value, _ := lookup(failed, k.Must.At)
+			found.evidence = []string{fmt.Sprintf("%s gives its %s as %q.", a.name, k.Must.At, clean(value))}
+			found.fix = a.readLogs()
+		}
+		return found
 	case unsure > 0 && (k.Enough == "" || passes == 0):
 		return *confused(a, k)
 	}

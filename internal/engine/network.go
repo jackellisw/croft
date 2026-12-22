@@ -36,13 +36,18 @@ func (p planner) findPorts(ctx context.Context) {
 		if a.pack.API == nil {
 			continue
 		}
-		all.Go(func() { a.port = cmp.Or(p.setPort(ctx, *a), a.pack.Run.Ports[a.pack.API.Port]) })
+		all.Go(func() {
+			set, inward := p.setPort(ctx, *a)
+			a.port, a.inward = cmp.Or(set, a.pack.Run.Ports[a.pack.API.Port]), inward
+		})
 	}
 	all.Wait()
 }
 
 // setPort returns the port in the app's own settings, or 0 if there is none.
-func (p planner) setPort(ctx context.Context, a app) int {
+// Some apps put an address in front of the port, as in "127.0.0.1:80". inward
+// is true if nothing outside the app's network can use that address.
+func (p planner) setPort(ctx context.Context, a app) (port int, inward bool) {
 	for _, source := range a.pack.API.PortIn {
 		text := a.container.Env[source.Env]
 		if source.File != "" {
@@ -56,11 +61,16 @@ func (p planner) setPort(ctx context.Context, a app) int {
 			}
 			text = found
 		}
-		if port, err := strconv.Atoi(text); err == nil && port > 0 && port < 65536 {
-			return port
+		host, number, err := net.SplitHostPort(text)
+		if err != nil {
+			host, number = "", text
+		}
+		if port, err := strconv.Atoi(number); err == nil && port > 0 && port < 65536 {
+			ip := net.ParseIP(host)
+			return port, host == "localhost" || ip != nil && ip.IsLoopback()
 		}
 	}
-	return 0
+	return 0, false
 }
 
 // address returns where Croft can reach a's API from this machine.
@@ -74,6 +84,9 @@ func (p planner) address(ctx context.Context, a app) (string, error) {
 	}
 	if home.HostNetwork {
 		return net.JoinHostPort("127.0.0.1", port), nil
+	}
+	if a.inward {
+		return "", errors.New("its settings let it answer only calls from its own container")
 	}
 	var places []string
 	far := ""

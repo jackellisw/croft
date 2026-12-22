@@ -25,7 +25,9 @@ func TestNothingBroken(t *testing.T) {
 		"rig-prowlarr/reaches-film-manager@rig-radarr", "rig-prowlarr/reaches-series-manager@rig-sonarr",
 		"rig-radarr/reaches-download-client@rig-sabnzbd", "rig-radarr/reaches-indexer-manager@rig-prowlarr",
 		"rig-sonarr/reaches-download-client@rig-sabnzbd", "rig-sonarr/reaches-indexer-manager@rig-prowlarr",
-		"rig-jellyfin/sees-mount@rig-mount"} {
+		"rig-jellyfin/sees-mount@rig-mount",
+		"rig-gluetun/connected", "rig-qbittorrent/network", "rig-qbittorrent/through-vpn", "rig-qbittorrent/connected", "rig-qbittorrent/files", "rig-qbittorrent/moving",
+		"rig-radarr/reaches-download-client@rig-qbittorrent", "rig-radarr/hardlinks@rig-qbittorrent"} {
 		if _, asked := results[id]; !asked {
 			t.Errorf("%s was never checked", id)
 		}
@@ -35,9 +37,13 @@ func TestNothingBroken(t *testing.T) {
 			t.Errorf("%s tested the wrong film: %s", id, results[id].Say)
 		}
 	}
-	// The film server isn't an app that Croft knows, and Croft must say so.
-	if !slices.Equal(r.NotChecked, []string{"rig-webdav"}) {
-		t.Errorf("not checked: %q, want only rig-webdav", r.NotChecked)
+	// Croft says that Radarr can link files. The kernel has to agree.
+	if !s.links(t, "/library/torrents") {
+		t.Error("Radarr can't link a file, although Croft says that it can")
+	}
+	// These two aren't apps that Croft knows, and Croft must say so.
+	if want := []string{"rig-webdav", "rig-wireguard"}; !slices.Equal(r.NotChecked, want) {
+		t.Errorf("not checked: %q, want %q", r.NotChecked, want)
 	}
 	if got := r.says(); got != "Everything Croft checked is working. That includes reading part of a real film from each source." {
 		t.Errorf("Croft says %q", got)
@@ -110,6 +116,7 @@ func TestMountKilled(t *testing.T) {
 func TestFaults(t *testing.T) {
 	s := healthy(t)
 	sonarr := s.sonarr(t)
+	torrents := []string{"rig-qbittorrent/through-vpn", "rig-qbittorrent/connected", "rig-qbittorrent/moving"}
 	film := s.dir + "/library/films/Test Film (2020)/Test Film (2020).mkv"
 	faults := []struct {
 		name             string
@@ -222,6 +229,66 @@ func TestFaults(t *testing.T) {
 			repair:   func(t *testing.T) { s.must(t, "ln", "-sfn", "/data/remote/film.mkv", film) },
 			want:     map[string]string{"rig-jellyfin/links": "Jellyfin's library has links to files that it can't see."},
 			waiting:  []string{"rig-jellyfin/plays-a-file@rig-mount"},
+		},
+		{
+			name: "11: the VPN is switched off",
+			sabotage: func(t *testing.T) {
+				s.noWayOut(t, func() { gluetun.must(t, "PUT", "/vpn/status", object{"status": "stopped"}, nil) })
+			},
+			repair:  func(t *testing.T) { gluetun.must(t, "PUT", "/vpn/status", object{"status": "running"}, nil) },
+			want:    map[string]string{"rig-gluetun/connected": "The VPN is down."},
+			waiting: torrents,
+		},
+		{
+			// Gluetun goes on saying that the VPN runs until its health test gives up.
+			name: "11: the VPN server dies",
+			sabotage: func(t *testing.T) {
+				s.noWayOut(t, func() { s.compose(t, "kill", "wireguard") })
+				before := s.tracker.connections(t)
+				s.gluetunIs(t, "unhealthy")
+				if after := s.tracker.connections(t); after != before {
+					t.Errorf("%d connections got out while the VPN was down", after-before)
+				}
+			},
+			repair: func(t *testing.T) {
+				s.compose(t, "start", "wireguard")
+				s.gluetunIs(t, "healthy")
+			},
+			want:    map[string]string{"rig-gluetun/connected": "The VPN is down."},
+			waiting: torrents,
+		},
+		{
+			name: "11: Gluetun restarts without qBittorrent",
+			sabotage: func(t *testing.T) {
+				s.must(t, "docker", "restart", "rig-gluetun")
+				s.gluetunIs(t, "healthy")
+			},
+			repair:  func(t *testing.T) { s.fix(t, "rig-qbittorrent/network") },
+			want:    map[string]string{"rig-qbittorrent/network": "qBittorrent lost its network when Gluetun restarted."},
+			waiting: append([]string{"rig-qbittorrent/answers", "rig-radarr/reaches-download-client@rig-qbittorrent"}, torrents...),
+		},
+		{
+			// It is the same disk, but Radarr's container sees two shares.
+			name: "12: downloads are under another share",
+			sabotage: func(t *testing.T) {
+				s.saveTo(t, "/downloads/torrents")
+				if s.links(t, "/downloads/torrents") {
+					t.Error("Radarr can link from there, so this isn't a fault")
+				}
+			},
+			repair: func(t *testing.T) { s.saveTo(t, "/library/torrents") },
+			want:   map[string]string{"rig-radarr/hardlinks@rig-qbittorrent": "Radarr copies what qBittorrent downloads, so each file takes up space twice."},
+		},
+		{
+			name: "12: downloads are on another disk",
+			sabotage: func(t *testing.T) {
+				s.saveTo(t, "/other")
+				if s.links(t, "/other") {
+					t.Error("Radarr can link from there, so this isn't a fault")
+				}
+			},
+			repair: func(t *testing.T) { s.saveTo(t, "/library/torrents") },
+			want:   map[string]string{"rig-radarr/hardlinks@rig-qbittorrent": "Radarr copies what qBittorrent downloads, so each file takes up space twice."},
 		},
 	}
 	for _, f := range faults {

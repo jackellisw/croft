@@ -18,6 +18,8 @@ type app struct {
 	name string
 	// port is where the app's API listens inside its network. It is 0 without an API.
 	port int
+	// inward means that the API answers only calls from the same network.
+	inward bool
 }
 
 func recognise(containers []docker.Container, packs []pack.Pack) (apps []app, unknown []string) {

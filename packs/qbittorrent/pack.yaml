@@ -1,7 +1,10 @@
-# Sources, read 21 December 2026, at release 5.3.1:
-#   API     https://github.com/qbittorrent/qBittorrent/blob/master/WebAPI_Changelog.md
-#   Login   https://github.com/qbittorrent/qBittorrent/blob/release-5.3.1/src/webui/webapplication.cpp
-#   States  https://github.com/qbittorrent/qBittorrent/blob/release-5.3.1/src/webui/api/serialize/serialize_torrent.cpp
+# Sources, read 22 December 2026, at release 5.3.1:
+#   API      https://github.com/qbittorrent/qBittorrent/blob/f3cfbccd42dc07e7aa174b525f6d6dfd2d0595a0/WebAPI_Changelog.md
+#   Login    https://github.com/qbittorrent/qBittorrent/blob/f3cfbccd42dc07e7aa174b525f6d6dfd2d0595a0/src/webui/webapplication.cpp
+#   States   https://github.com/qbittorrent/qBittorrent/blob/f3cfbccd42dc07e7aa174b525f6d6dfd2d0595a0/src/webui/api/serialize/serialize_torrent.cpp
+#   Network  https://github.com/qbittorrent/qBittorrent/blob/f3cfbccd42dc07e7aa174b525f6d6dfd2d0595a0/src/webui/api/transfercontroller.cpp
+#   Settings https://github.com/qbittorrent/qBittorrent/blob/f3cfbccd42dc07e7aa174b525f6d6dfd2d0595a0/src/app/upgrade.cpp
+#   Folder   https://github.com/qbittorrent/qBittorrent/blob/f3cfbccd42dc07e7aa174b525f6d6dfd2d0595a0/src/webui/api/appcontroller.cpp
 format: 1
 id: qbittorrent
 name: qBittorrent
@@ -22,6 +25,7 @@ run:
 needs:
   - folder: downloads
     access: write
+    where: {call: save-path, paths: .}
   - job: vpn
     network: true
     optional: true
@@ -29,21 +33,28 @@ needs:
 
 offers: [qbittorrent]
 
+# A login with a name and password is a POST that starts a session, and a few
+# wrong ones ban the address they came from. So Croft uses only an API key, which
+# qBittorrent has had since 5.2. Without one, Croft says that it can't check.
 api:
   port: web
   header: Authorization
   value: "Bearer {key}"
   key:
-    - {file: /config/qBittorrent/qBittorrent.conf, format: ini, at: 'Preferences/WebUI\APIKey'}
+    - {file: /config/qBittorrent/qBittorrent.conf, format: ini, at: WebUI/APIKey}
+    - {file: /config/qBittorrent/qBittorrent.conf, format: ini, at: 'Preferences/WebUI\APIKey'} # Before 5.3.
   port_in:
     - {env: WEBUI_PORT}
+    - {file: /config/qBittorrent/qBittorrent.conf, format: ini, at: WebUI/Port}
     - {file: /config/qBittorrent/qBittorrent.conf, format: ini, at: 'Preferences/WebUI\Port'}
-  ask: Open qBittorrent's Web UI settings and create an API key.
+  ask: Open qBittorrent's Web UI settings and create an API key. It needs qBittorrent 5.2 or later.
 
 calls:
   version: {get: /api/v2/app/webapiVersion, effect: none, text: true}
   transfer: {get: /api/v2/transfer/info, effect: none}
   torrents: {get: /api/v2/torrents/info, effect: none}
+  # The full settings hold passwords, so Croft asks only for this one.
+  save-path: {get: /api/v2/app/defaultSavePath, effect: none, text: true}
 
 checks:
   - id: answers
@@ -51,12 +62,14 @@ checks:
     must: {at: ., exists: true}
     ok: qBittorrent answers.
     broken: qBittorrent isn't answering.
+  # "firewalled" means that nobody has connected to it yet, which is normal
+  # behind most VPNs. "disconnected" means that it has no address to listen on.
   - id: connected
-    after: [answers]
+    after: [answers, through-vpn]
     call: transfer
     must: {at: connection_status, in: [connected, firewalled]}
-    ok: qBittorrent is connected.
-    broken: qBittorrent can't reach the torrent network.
+    ok: qBittorrent is listening for connections.
+    broken: qBittorrent isn't listening for connections, so nobody can connect to it.
   - id: files
     after: [answers]
     call: torrents
@@ -69,12 +82,13 @@ checks:
     after: [connected]
     call: torrents
     each: .
-    only: [{at: state, in: [downloading, forcedDL, metaDL, forcedMetaDL, stalledDL]}]
+    # A forced download keeps its state when nothing arrives, so look at the speed.
+    only: [{at: state, in: [downloading, forcedDL, stalledDL]}]
     enough: one
-    must: {at: state, not_in: [stalledDL]}
-    empty: {status: skipped, say: Nothing is downloading.}
+    must: {at: dlspeed, not_in: [0]}
+    empty: {status: ok, say: qBittorrent has no download that is stalled.}
     ok: At least one download is moving.
-    broken: Every download is stalled.
+    broken: Nothing that qBittorrent downloads is moving.
 
 backup:
   include: [/config]

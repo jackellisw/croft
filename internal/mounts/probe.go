@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -65,6 +66,8 @@ type Owner struct {
 	Mode     fs.FileMode
 	// Extra is true when the folder has more rules than these, such as an ACL.
 	Extra bool
+	// Device tells the filesystem that holds the folder from others.
+	Device string
 }
 
 // OwnerOf looks up who may use the folder at path. The Owner means something
@@ -75,7 +78,7 @@ func OwnerOf(ctx context.Context, path string, timeout time.Duration) (Owner, St
 	if state != Live {
 		return o, state
 	}
-	if _, err := fmt.Sscanf(answer, "%d %d %o %t", &o.UID, &o.GID, &o.Mode, &o.Extra); err != nil {
+	if _, err := fmt.Sscanf(answer, "%d %d %o %t %s", &o.UID, &o.GID, &o.Mode, &o.Extra, &o.Device); err != nil {
 		return Owner{}, Failed
 	}
 	return o, Live
@@ -101,7 +104,7 @@ var Commands = map[string]helper.Command{
 	folderCommand: func(path string) string { return string(look(path)) },
 	ownerCommand: func(path string) string {
 		o, state := owner(path)
-		return fmt.Sprintf("%s%s%d %d %o %t", state, separator, o.UID, o.GID, o.Mode, o.Extra)
+		return fmt.Sprintf("%s%s%d %d %o %t %s", state, separator, o.UID, o.GID, o.Mode, o.Extra, o.Device)
 	},
 	linkCommand: func(path string) string {
 		link, state := firstLink(path)
@@ -136,7 +139,7 @@ func owner(path string) (Owner, State) {
 	// ENODATA is the kernel's word for "it has none".
 	_, err = syscall.Getxattr(path, "system.posix_acl_access", nil)
 	extra := !errors.Is(err, syscall.ENODATA) && !errors.Is(err, syscall.ENOTSUP)
-	return Owner{UID: int(stat.Uid), GID: int(stat.Gid), Mode: info.Mode().Perm(), Extra: extra}, Live
+	return Owner{UID: int(stat.Uid), GID: int(stat.Gid), Mode: info.Mode().Perm(), Extra: extra, Device: strconv.FormatUint(stat.Dev, 10)}, Live
 }
 
 func look(path string) State {

@@ -118,11 +118,27 @@ type State struct {
 	Paused     bool
 	ExitCode   int
 	// Pid is the number of the container's first process, as this machine sees it.
-	Pid       int
+	Pid int
+	// StartedAt is when the container last started.
 	StartedAt time.Time
 	// FinishedAt is when the container last stopped.
 	FinishedAt time.Time
+	Health     Health
 }
+
+// Health is the result of the health test that came with the container.
+type Health struct {
+	// Status is empty or "none" when there is no such test.
+	Status string
+}
+
+// The results that a health test can have.
+const (
+	Healthy   = "healthy"
+	Unhealthy = "unhealthy"
+	// Starting means that the test hasn't passed yet, and hasn't failed often enough to count.
+	Starting = "starting"
+)
 
 // A Mount is a folder or volume from the machine inside the container.
 type Mount struct {

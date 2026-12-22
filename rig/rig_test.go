@@ -63,6 +63,8 @@ type stack struct {
 	radarr string
 	// propagation is how Jellyfin's container shares the folder with the mount.
 	propagation string
+	vpn         vpn
+	tracker     *tracker
 }
 
 // healthy starts a new stack with every app connected, one film on the mount
@@ -71,8 +73,9 @@ func healthy(t *testing.T) *stack {
 	t.Helper()
 	dir := t.TempDir()
 	s := &stack{dir: dir, croft: filepath.Join(dir, "croft"), keys: filepath.Join(dir, "keys.json"), propagation: "rslave"}
-	for _, folder := range []string{"media", "mnt/remote", "library/films/Test Film (2020)", "library/films/Disk Film (2021)", "library/tv",
-		"downloads/complete", "downloads/incomplete", "config/sonarr", "config/sabnzbd"} {
+	for _, folder := range []string{"media", "mnt/remote", "library/films/Test Film (2020)", "library/films/Disk Film (2021)", "library/tv", "library/torrents",
+		"downloads/complete", "downloads/incomplete", "downloads/torrents",
+		"config/sonarr", "config/sabnzbd", "config/qbittorrent/qBittorrent", "config/wireguard/wg_confs"} {
 		if err := os.MkdirAll(filepath.Join(dir, folder), 0o755); err != nil { //nolint:gosec // The apps run as other users.
 			t.Fatal(err)
 		}
@@ -80,6 +83,10 @@ func healthy(t *testing.T) *stack {
 	if err := os.Symlink("/data/remote/film.mkv", filepath.Join(dir, "library/films/Test Film (2020)/Test Film (2020).mkv")); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.MkdirAll(anotherDisk, 0o755); err != nil { //nolint:gosec // The apps run as other users.
+		t.Fatal(err)
+	}
+	s.setUpVPN(t)
 	s.must(t, "go", "build", "-o", s.croft, "../cmd/croft")
 
 	t.Cleanup(func() { s.stop(t) })
@@ -90,6 +97,10 @@ func healthy(t *testing.T) *stack {
 		"-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "/out/film.mkv")
 	s.must(t, "cp", filepath.Join(dir, "media/film.mkv"), filepath.Join(dir, "library/films/Disk Film (2021)/Disk Film (2021).mkv"))
 	s.write(t, "config/sabnzbd/sabnzbd.ini", sabnzbdSettings)
+	s.write(t, "config/qbittorrent/qBittorrent/qBittorrent.conf", qbittorrentSettings)
+	s.tracker = serveTracker(t) // Gluetun also uses it to see whether the VPN works.
+	// A container can't always load this into the kernel. It fails if it is built in.
+	_, _ = s.command("sudo", "-n", "modprobe", "wireguard")
 	s.compose(t, "up", "--detach")
 
 	keys, err := json.Marshal(map[string]string{"rig-jellyfin": setUpJellyfin(t)})
@@ -146,7 +157,7 @@ func (s *stack) stop(t *testing.T) {
 		t.Errorf("can't remove the rig: %v\n%s", err, out)
 	}
 	// Some apps leave files that belong to another user.
-	if out, err := s.command("sudo", "-n", "rm", "-rf", s.dir+"/config", s.dir+"/downloads", s.dir+"/home"); err != nil {
+	if out, err := s.command("sudo", "-n", "rm", "-rf", s.dir+"/config", s.dir+"/downloads", s.dir+"/home", anotherDisk); err != nil {
 		t.Errorf("can't clean up: %v\n%s", err, out)
 	}
 	// A mount outlives the container that made it. This fails when there is none left.
@@ -176,6 +187,7 @@ func (s *stack) command(name string, args ...string) (string, error) {
 // an app again.
 func (s *stack) env() []string {
 	return append(os.Environ(), "RIG_DIR="+s.dir, "RIG_UID="+strconv.Itoa(os.Getuid()), "RIG_KEY="+rigKey, "RIG_PROPAGATION="+s.propagation, "RIG_RADARR="+s.radarr,
+		"RIG_VPN_PRIVATE="+s.vpn.clientPrivate, "RIG_VPN_PUBLIC="+s.vpn.serverPublic,
 		"XDG_CONFIG_HOME="+s.dir+"/home", "XDG_STATE_HOME="+s.dir+"/home")
 }
 

@@ -79,6 +79,7 @@ func (s *stack) connect(t *testing.T) {
 		return radarr.call(t, "POST", "/downloadclient", sabnzbdClient("movieCategory", "movies"), nil)
 	})
 	sonarr.must(t, "POST", "/downloadclient", sabnzbdClient("tvCategory", "tv"), nil)
+	s.share(t)
 
 	prowlarr.must(t, "POST", "/indexer", newznab(t), nil)
 	prowlarr.must(t, "POST", "/applications", application("Radarr", "http://radarr:7878", rigKey), nil)

@@ -73,6 +73,8 @@ type Result struct {
 	Played bool `json:"played,omitempty"`
 	// Notes are things to know about an app that works.
 	Notes []string `json:"notes,omitempty"`
+	// Remark is something Croft itself wants to add. It isn't a problem.
+	Remark string `json:"remark,omitempty"`
 	// Peer names the other container, in a result about whether two apps connect.
 	Peer string `json:"peer,omitempty"`
 	// Place says where the files in a check live: Disk, or the name of
@@ -97,6 +99,8 @@ type App struct {
 	Name      string      `json:"name"`
 	Job       pack.Job    `json:"job"`
 	Source    pack.Source `json:"source,omitempty"`
+	// NetworkOf names the container whose network this one uses, if any.
+	NetworkOf string `json:"network_of,omitempty"`
 }
 
 // A Report is everything one check found.
@@ -131,7 +135,11 @@ func Check(ctx context.Context, cfg Config) (Report, error) {
 	report.Results = slices.DeleteFunc(report.Results, func(r Result) bool { return r.moot })
 	p.hideKeys(report.Results)
 	for _, a := range p.apps {
-		report.Apps = append(report.Apps, App{a.container.Name, a.name, a.pack.Job, a.pack.Source})
+		shown := App{Container: a.container.Name, Name: a.name, Job: a.pack.Job, Source: a.pack.Source}
+		if home := p.home(a.container); home.ID != a.container.ID {
+			shown.NetworkOf = home.Name
+		}
+		report.Apps = append(report.Apps, shown)
 	}
 	return report, nil
 }
@@ -176,6 +184,7 @@ type answer struct {
 	down     bool
 	played   bool
 	notes    []string
+	remark   string
 	// blockedBy is the ID of the fault, if the answer is Blocked.
 	blockedBy string
 	// moot means the question turned out not to apply, so the report leaves it out.
@@ -244,7 +253,7 @@ func answerOne(ctx context.Context, q question, cause string) Result {
 	}
 	r.Status, r.Say, r.Evidence = a.status, a.say, a.evidence
 	r.Stopped, r.Fix, r.NeedsYes = a.stopped, a.fix, a.needsYes
-	r.Down, r.Played, r.Notes = a.down, a.played, a.notes
+	r.Down, r.Played, r.Notes, r.Remark = a.down, a.played, a.notes, a.remark
 	r.moot, r.BlockedBy = a.moot, a.blockedBy
 	r.TookMS = time.Since(start).Milliseconds()
 	return r

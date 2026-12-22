@@ -172,9 +172,13 @@ func TestOwnerOf(t *testing.T) {
 	if err := os.Mkdir(dir, 0o750); err != nil {
 		t.Fatal(err)
 	}
-	want := mounts.Owner{UID: os.Getuid(), GID: os.Getgid(), Mode: 0o750}
+	above, _ := mounts.OwnerOf(t.Context(), filepath.Dir(dir), 3*time.Second)
+	want := mounts.Owner{UID: os.Getuid(), GID: os.Getgid(), Mode: 0o750, Device: above.Device}
 	if got, state := mounts.OwnerOf(t.Context(), dir, 3*time.Second); got != want || state != mounts.Live {
 		t.Errorf("got %+v and %s, want %+v", got, state, want)
+	}
+	if proc, _ := mounts.OwnerOf(t.Context(), "/proc", 3*time.Second); want.Device == "" || proc.Device == want.Device {
+		t.Errorf("/proc is on %q and the folder on %q, want two filesystems", proc.Device, want.Device)
 	}
 	if _, state := mounts.OwnerOf(t.Context(), dir+"/gone", 3*time.Second); state != mounts.Missing {
 		t.Errorf("a folder that isn't there: %s", state)

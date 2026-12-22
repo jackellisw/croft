@@ -58,6 +58,7 @@ services:
       - radarr:/config
       - "${RIG_DIR:?}/library:/library"
       - "${RIG_DIR:?}/downloads:/downloads"
+      - /dev/shm/croft-rig:/other
 
   # Sonarr makes its own key, and Croft has to find it.
   sonarr:
@@ -115,8 +116,73 @@ services:
     image: registry:3.1.4@sha256:5899cc96578f6bebce9d7cf8a910ced5f15b42ca5914544d2552ba8e89cfb92a
     ports: ["127.0.0.1:15000:5000"]
 
+  # The rig is its own VPN provider.
+  wireguard:
+    <<: *rig
+    container_name: rig-wireguard
+    image: ghcr.io/linuxserver/wireguard:1.0.20260223-r0-ls134@sha256:8788ed1dbd7987b8bd2bf099bc0b5fe575d6ed3182001ffd9f8bd04b99911f0b
+    environment: {PUID: "${RIG_UID:?}", PGID: "${RIG_UID:?}"}
+    cap_add: [NET_ADMIN]
+    sysctls: {net.ipv4.ip_forward: 1}
+    networks:
+      default: {ipv4_address: 172.31.99.2}
+    volumes: ["${RIG_DIR:?}/config/wireguard:/config"]
+    healthcheck:
+      test: [CMD, ip, address, show, dev, wg0, to, 10.99.0.1]
+      interval: 1s
+      retries: 60
+
+  gluetun:
+    <<: *rig
+    container_name: rig-gluetun
+    image: qmcgaw/gluetun:v3.41.3@sha256:fa19cc76b2af13d57a8d3dc3066f2ada061b1c761b8aecf989b3877c0486e027
+    depends_on:
+      wireguard: {condition: service_healthy}
+    cap_add: [NET_ADMIN]
+    devices: [/dev/net/tun]
+    environment:
+      VPN_SERVICE_PROVIDER: custom
+      VPN_TYPE: wireguard
+      WIREGUARD_ENDPOINT_IP: 172.31.99.2
+      WIREGUARD_ENDPOINT_PORT: 51820
+      WIREGUARD_PRIVATE_KEY: "${RIG_VPN_PRIVATE:?}"
+      WIREGUARD_PUBLIC_KEY: "${RIG_VPN_PUBLIC:?}"
+      WIREGUARD_ADDRESSES: 10.99.0.2/32
+      # Its health test needs nothing outside the rig.
+      HEALTH_TARGET_ADDRESSES: tracker.rig:18998
+      HEALTH_ICMP_TARGET_IPS: 10.99.0.1
+      DNS_SERVER: "off"
+      BLOCK_MALICIOUS: "off"
+      PUBLICIP_ENABLED: "off"
+      VERSION_INFORMATION: "off"
+    # qBittorrent refuses a call whose port isn't the one it listens on, so both numbers match.
+    ports: ["127.0.0.1:18080:18080", "127.0.0.1:18000:8000"]
+    # The rig itself plays the tracker. This address is outside the rig's
+    # network, so the only way there is through the VPN.
+    extra_hosts: ["tracker.rig:host-gateway"]
+
+  qbittorrent:
+    <<: *rig
+    container_name: rig-qbittorrent
+    image: ghcr.io/linuxserver/qbittorrent:5.3.1_v2.1.3-ls495@sha256:af8cc154ff9011302b023e3e9b62366e6c5abaadacb9cbb18b8c346a2802835e
+    network_mode: service:gluetun
+    depends_on:
+      gluetun: {condition: service_healthy}
+    environment: {PUID: "${RIG_UID:?}", PGID: "${RIG_UID:?}", WEBUI_PORT: "18080"}
+    # It saves beside the films, in a share that Radarr also has. The tests move
+    # it to one of the other two.
+    volumes:
+      - "${RIG_DIR:?}/config/qbittorrent:/config"
+      - "${RIG_DIR:?}/library:/library"
+      - "${RIG_DIR:?}/downloads:/downloads"
+      - /dev/shm/croft-rig:/other
+
 networks:
+  # The VPN server needs an address that doesn't change. Docker hands out the
+  # upper half.
   default:
+    ipam:
+      config: [{subnet: 172.31.99.0/24, ip_range: 172.31.99.128/25}]
   # Nothing but the film server is here, until a test moves an app.
   island:
 

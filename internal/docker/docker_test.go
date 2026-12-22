@@ -22,7 +22,7 @@ func TestContainers(t *testing.T) {
 	})
 	mux.HandleFunc("GET /containers/abc/json", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"Id":"abc","Name":"/films","Image":"sha256:1f","Args":["mount","films:"],"RestartCount":2,
-			"State":{"Running":false,"ExitCode":137,"StartedAt":"2026-12-21T20:00:00Z","FinishedAt":"2026-12-21T21:14:03.5Z"},
+			"State":{"Running":false,"ExitCode":137,"StartedAt":"2026-12-21T20:00:00Z","FinishedAt":"2026-12-21T21:14:03.5Z","Health":{"Status":"unhealthy","Log":[{"Output":"private"}]}},
 			"Config":{"Image":"example.org/films:1","Env":["PASSWORD=hunter2","WANTED=a=b"],"Labels":{"com.docker.compose.project":"media","com.docker.compose.service":"films","com.docker.compose.project.working_dir":"/srv/media","com.docker.compose.project.config_files":"/srv/media/a.yaml,/srv/media/b.yaml","com.docker.compose.config-hash":"c0"}},
 			"HostConfig":{"NetworkMode":"media_default","ExtraHosts":["Films.lan:192.0.2.7","host.docker.internal=host-gateway"],"PortBindings":{"80/tcp":[{"HostIp":"","HostPort":"8080"}],"70/tcp":[{"HostIp":"127.0.0.1","HostPort":"7070"}]}},
 			"Mounts":[{"Type":"bind","Source":"/srv","Destination":"/data","Propagation":"rshared"}],
@@ -40,8 +40,11 @@ func TestContainers(t *testing.T) {
 		ID: "abc", Name: "films", Image: "example.org/films:1", ImageID: "sha256:1f",
 		Restarts: 2,
 		Args:     []string{"mount", "films:"},
-		State:    docker.State{ExitCode: 137, StartedAt: time.Date(2026, 12, 21, 20, 0, 0, 0, time.UTC), FinishedAt: time.Date(2026, 12, 21, 21, 14, 3, 5e8, time.UTC)},
-		Mounts:   []docker.Mount{{Source: "/srv", Destination: "/data", Propagation: "rshared"}},
+		State: docker.State{
+			ExitCode: 137, StartedAt: time.Date(2026, 12, 21, 20, 0, 0, 0, time.UTC), FinishedAt: time.Date(2026, 12, 21, 21, 14, 3, 5e8, time.UTC),
+			Health: docker.Health{Status: docker.Unhealthy},
+		},
+		Mounts: []docker.Mount{{Source: "/srv", Destination: "/data", Propagation: "rshared"}},
 		Networks: []docker.Network{
 			{Name: "bridge", Address: "172.17.0.2"},
 			{Name: "media_default", Driver: "bridge", Address: "172.18.0.2", Names: []string{"abc", "films", "movies"}},
