@@ -6,11 +6,34 @@ import { LogoRow } from "@/components/logo";
 import { Steps } from "@/components/steps";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { asked, type Choices, chosen, type Draft, partsOf } from "@/setup";
+import {
+	asked,
+	type Choices,
+	type Draft,
+	extras,
+	finds,
+	has,
+	listed,
+	nameOf,
+	options,
+	partsOf,
+	picked,
+	pickedAll,
+	rowOf,
+	type Several,
+	wants,
+} from "@/setup";
 import { list } from "@/words";
 import { No, type Plan } from "@/work";
 import { missing } from "./accounts";
-import { titleOf } from "./steps";
+import { kindsOf, titleOf } from "./steps";
+
+/** One choice, and the step where the person can change it. */
+const row = (title: string, value: ReactNode, step: string) => ({
+	title,
+	value,
+	step,
+});
 
 /** Review shows the choices, then everything that Croft would do. Nothing exists before the password. */
 export function Review({
@@ -29,24 +52,50 @@ export function Review({
 	approval: ReturnType<typeof useApproval>;
 }) {
 	const [commands, setCommands] = useState(false);
-	const apps = chosen(found.apps, draft).map(({ id, name }) => ({
-		id,
-		pack: id,
-		name,
-	}));
 	const { skipped } = missing(found, draft);
-	const player = chosen(found.apps, draft).find(
-		(a) => a.job === "media-server",
-	);
-	const rows: [title: string, value: ReactNode, step: string][] = [
-		["Watch with", player?.name, "watch"],
-		["Films from", titleOf(draft.from), "films"],
-		[
+	const namesOf = (way: Several) =>
+		pickedAll(found.apps, draft, way)
+			.map((a) => a.name)
+			.join(", ");
+	const rows = [
+		row("For", kindsOf(draft).join(", "), "library"),
+		wants(draft, "films") &&
+			row(
+				"Watch with",
+				picked(found.apps, draft, "media-server")?.name,
+				"watch",
+			),
+		wants(draft, "music") &&
+			row(
+				"Listen with",
+				picked(found.apps, draft, "music-server")?.name,
+				"music",
+			),
+		wants(draft, "books") && row("Read with", namesOf("book-server"), "books"),
+		finds(draft) && row("Files from", titleOf(draft.from), "source"),
+		has(draft, "torrents") &&
+			row(
+				"Torrents with",
+				picked(found.apps, draft, "torrents")?.name,
+				"torrents",
+			),
+		has(draft, "torrents") &&
+			options(found.apps, draft, "scraper").length > 0 &&
+			row("Scrapers", namesOf("scraper") || "None yet", "torrents"),
+		...listed(found, draft).map((a) =>
+			row(
+				a.id === "usenet-provider" ? "Providers" : "Indexers",
+				(draft.sites[a.id] ?? []).map((site) => nameOf(a, site)).join(", ") ||
+					"None yet",
+				"usenet",
+			),
+		),
+		row(
 			"Apps",
-			<LogoRow key="apps" apps={apps} className="flex-wrap" />,
-			"extras",
-		],
-		[
+			<LogoRow apps={rowOf(found, draft)} className="flex-wrap" />,
+			extras(found.apps, draft).length ? "extras" : "library",
+		),
+		row(
 			"Accounts",
 			skipped
 				? `${skipped} skipped, add later`
@@ -54,13 +103,13 @@ export function Review({
 					? "All added"
 					: "None needed yet",
 			"accounts",
-		],
-		["Stored in", draft.folder ?? found.folder, "storage"],
-	];
+		),
+		row("Stored in", draft.folder ?? found.folder, "server"),
+	].filter((r) => r !== false);
 	return (
 		<>
 			<Card className="divide-y divide-line">
-				{rows.map(([title, value, step]) => (
+				{rows.map(({ title, value, step }) => (
 					<div
 						key={title}
 						className="flex min-h-13 items-center gap-4 py-2 pr-2 pl-4"

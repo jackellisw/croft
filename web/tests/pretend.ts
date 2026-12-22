@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, type Route, type TestInfo } from "@playwright/test";
 import type { Picture } from "@/model";
+import type { Account, Choice, Choices } from "@/setup";
 import type { Job, Scope } from "@/work";
 
 // The answers come from the Go code, through "go test ./web -update".
@@ -141,4 +142,127 @@ export async function fits(page: Page, info: TestInfo) {
 		path: info.outputPath("page.png"),
 		fullPage: over === 0,
 	});
+}
+
+const site = (id: string, name: string, at: string, address: string) => ({
+	id,
+	name,
+	site: at,
+	values: { address },
+});
+
+/** Services whose address Croft knows, by account. */
+const known: Record<string, Account["known"]> = {
+	"usenet-provider": ["Alpha", "Bravo", "Charlie", "Delta", "Echo"].map(
+		(name) => {
+			const id = name.toLowerCase();
+			return site(id, name, `${id}.example.com`, `news.${id}.example.com`);
+		},
+	),
+	"usenet-indexer": ["Foxtrot", "Golf"].map((name) => {
+		const at = `${name.toLowerCase()}.example.com`;
+		return site(name.toLowerCase(), name, at, `https://api.${at}`);
+	}),
+};
+
+/** knowing is what Croft offers once it knows services by name. */
+export function knowing(): Choices {
+	const found = read<Choices>("choices");
+	return {
+		...found,
+		accounts: found.accounts.map((a) =>
+			known[a.id] ? { ...a, many: true, known: known[a.id] } : a,
+		),
+	};
+}
+
+const app = (more: Partial<Choice> & Pick<Choice, "id" | "name">): Choice => ({
+	job: "scraper",
+	source: "",
+	short: "",
+	say: "",
+	usual: false,
+	takes: null,
+	accounts: [],
+	...more,
+});
+
+/** streaming is what Croft offers once a pack can stream torrents, and others find them. */
+export function streaming(): Choices {
+	const found = knowing();
+	return {
+		...found,
+		apps: [
+			...found.apps
+				.filter((a) => a.job !== "scraper")
+				.map((a) => (a.source === "torrents" ? { ...a, usual: false } : a)),
+			app({
+				id: "brook",
+				name: "Brook",
+				job: "download-client",
+				source: "debrid",
+				short: "Streams from your debrid service",
+				say: "It streams.",
+				usual: true,
+				accounts: ["debrid"],
+			}),
+			app({ id: "seeker", name: "Seeker", short: "Searches free lists" }),
+			app({ id: "digger", name: "Digger", short: "Many scrapers in one" }),
+		],
+		accounts: [
+			...found.accounts,
+			{
+				id: "debrid",
+				name: "Your debrid service",
+				say: "Your account page on its website shows a token.",
+				fields: [
+					{
+						id: "service",
+						name: "Service",
+						note: "",
+						secret: false,
+						usual: "",
+						options: [
+							{ id: "one", name: "First Debrid" },
+							{ id: "two", name: "Second Debrid" },
+						],
+					},
+					{
+						id: "token",
+						name: "API token",
+						note: "",
+						secret: true,
+						usual: "",
+					},
+					{
+						id: "keep",
+						name: "Keep it for updates",
+						note: "Otherwise Croft asks again.",
+						secret: false,
+						usual: "",
+						options: [{ id: "yes", name: "Yes" }],
+						optional: true,
+					},
+				],
+			},
+		],
+	};
+}
+
+/** next goes on to the next step. */
+export const next = (page: Page) =>
+	page
+		.locator("footer")
+		.getByRole("button", { name: /^(Continue|Skip the rest)$/ })
+		.click();
+
+/** onTo goes to a step, and takes everything on the way as it is. */
+export async function onTo(page: Page, step: string) {
+	const at = page.locator("[aria-current=step]");
+	for (;;) {
+		const name = (await at.textContent()) ?? "";
+		if (name === step) return;
+		await next(page);
+		await expect(at).not.toHaveText(name);
+	}
 }

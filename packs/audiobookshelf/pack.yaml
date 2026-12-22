@@ -18,6 +18,7 @@ run:
   image: ghcr.io/advplyr/audiobookshelf
   version: 3.0.0
   digest: sha256:fa87af8f53744247b52ccefbfa7a99e825eb561acad2012e41fe562387db97ef
+  choice: {short: "Audiobooks and podcasts, and ebooks too", say: "It remembers where you stopped, on every device. You make your own login on your own server.", usual: true}
   finish: "Open Audiobookshelf at {page} to make your account. Add {library}/audiobooks as a library."
   # The image uses port 80, which not every user may open.
   env: {PORT: "13378"}

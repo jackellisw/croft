@@ -77,6 +77,38 @@ export function Field({
 	);
 }
 
+export function Select({
+	label,
+	options,
+	onValue,
+	...props
+}: Omit<ComponentProps<"select">, "onChange"> & {
+	label: string;
+	options: { id: string; name: string }[];
+	onValue: (id: string) => void;
+}) {
+	const id = useId();
+	return (
+		<div className="text-sm">
+			<label htmlFor={id} className="mb-1.5 block font-medium">
+				{label}
+			</label>
+			<select
+				id={id}
+				className={box}
+				onChange={(e) => onValue(e.target.value)}
+				{...props}
+			>
+				{options.map((o) => (
+					<option key={o.id} value={o.id}>
+						{o.name}
+					</option>
+				))}
+			</select>
+		</div>
+	);
+}
+
 export function SearchField({
 	label,
 	value,

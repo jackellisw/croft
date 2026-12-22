@@ -4,132 +4,349 @@ import { Logo } from "@/components/logo";
 import { Card } from "@/components/ui/card";
 import { Field } from "@/components/ui/field";
 import {
+	type Choice as App,
 	type Choices,
 	chosen,
 	type Draft,
+	extras,
 	type From,
-	has,
+	finds,
+	type Kind,
+	listed,
 	options,
 	picked,
+	pickedAll,
+	saver,
 	type Way,
+	wants,
 } from "@/setup";
+import {
+	Apps,
+	familiar,
+	Logos,
+	logoOf,
+	Question,
+	Services,
+	Sites,
+	type StepProps,
+} from "./pick";
 
-export type StepProps = {
-	found: Choices;
-	draft: Draft;
-	change: (next: Partial<Draft>) => void;
-};
+/** What a library can hold. The logos are those of the usual apps for these jobs. */
+const kinds: { id: Kind; title: string; line: string; ways: Way[] }[] = [
+	{
+		id: "films",
+		title: "Films and TV",
+		line: "Watch on your TV, phone and laptop",
+		ways: ["film-manager", "series-manager"],
+	},
+	{
+		id: "music",
+		title: "Music",
+		line: "Your own library, on every device",
+		ways: ["music-manager"],
+	},
+	{
+		id: "books",
+		title: "Books",
+		line: "Ebooks, audiobooks and comics",
+		ways: ["book-server", "book-manager"],
+	},
+];
 
-const logoOf = ({ id, name }: { id: string; name: string }) => ({
-	pack: id,
-	name,
-});
+export const kindsOf = (draft: Draft) =>
+	kinds.filter((k) => wants(draft, k.id)).map((k) => k.title);
 
-export function Player({ found, draft, change }: StepProps) {
-	const on = picked(found.apps, draft, "media-server");
-	return options(found.apps, "media-server").map((a) => (
+/** toggled takes one ID out of a list, or puts it in. */
+const toggled = (list: string[], id: string) =>
+	list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
+
+const toggledApp = (on: App[], app: App) =>
+	toggled(
+		on.map((a) => a.id),
+		app.id,
+	);
+
+export function Library({ found, draft, change }: StepProps) {
+	return kinds.map((k) => (
 		<Choice
-			key={a.id}
-			kind="radio"
-			group="player"
-			on={a === on}
-			onPick={() => change({ picks: { ...draft.picks, "media-server": a.id } })}
-			icon={<Logo app={logoOf(a)} className="size-14" />}
-			title={a.name}
-			line={a.short}
-			note={a.usual ? "Best for most" : undefined}
+			key={k.id}
+			kind="checkbox"
+			group="kinds"
+			on={wants(draft, k.id)}
+			onPick={() => {
+				const next = toggled(draft.kinds, k.id);
+				change({
+					kinds: kinds.map((x) => x.id).filter((id) => next.includes(id)),
+				});
+			}}
+			icon={
+				<Logos
+					apps={k.ways.flatMap((way) =>
+						options(found.apps, draft, way).slice(0, 1),
+					)}
+				/>
+			}
+			title={k.title}
+			line={k.line}
 		/>
 	));
 }
 
-const sources: { id: From; title: string; line: string }[] = [
-	{ id: "usenet", title: "Usenet", line: "Fast, needs a paid account" },
-	{ id: "torrents", title: "Torrents", line: "Free, best with a VPN" },
-	{ id: "both", title: "Both", line: "Finds the most films" },
+/** onlyIf makes a list of one, or of none. */
+const onlyIf = <T,>(one: T | undefined): T[] => (one ? [one] : []);
+
+export function Watch({ found, draft, change }: StepProps) {
+	const { picks } = draft;
+	const on = picked(found.apps, draft, "media-server");
+	const listens = picked(found.apps, draft, "music-server");
+	return (
+		<Apps
+			kind="radio"
+			group="player"
+			apps={options(found.apps, draft, "media-server")}
+			on={onlyIf(on)}
+			onPick={(a) =>
+				change({
+					picks: {
+						...picks,
+						"media-server": a.id,
+						// Who wants one app for films and music still wants one.
+						...(listens && listens === on && { "music-server": a.id }),
+					},
+				})
+			}
+			size="size-14"
+		/>
+	);
+}
+
+export function Music({ found, draft, change }: StepProps) {
+	return (
+		<Apps
+			kind="radio"
+			group="listen"
+			apps={options(found.apps, draft, "music-server")}
+			on={onlyIf(picked(found.apps, draft, "music-server"))}
+			onPick={(a) =>
+				change({ picks: { ...draft.picks, "music-server": a.id } })
+			}
+			best="Best for music"
+			lineOf={(a) =>
+				a.job === "music-server"
+					? a.short
+					: wants(draft, "films")
+						? "One app for films and music"
+						: "Also plays films, if you add them later"
+			}
+		/>
+	);
+}
+
+export function Books({ found, draft, change }: StepProps) {
+	const on = pickedAll(found.apps, draft, "book-server");
+	const finder = picked(found.apps, draft, "book-manager");
+	const find = (id: string) =>
+		change({ picks: { ...draft.picks, "book-manager": id } });
+	return (
+		<>
+			<Apps
+				kind="checkbox"
+				group="read"
+				apps={options(found.apps, draft, "book-server")}
+				on={on}
+				onPick={(a) =>
+					change({
+						several: { ...draft.several, "book-server": toggledApp(on, a) },
+					})
+				}
+			/>
+			<Question title="Which app finds new ones?" />
+			<Apps
+				kind="radio"
+				group="books"
+				best=""
+				apps={options(found.apps, draft, "book-manager")}
+				on={onlyIf(finder)}
+				onPick={(a) => find(a.id)}
+			/>
+			<Choice
+				kind="radio"
+				group="books"
+				on={!finder}
+				onPick={() => find("")}
+				icon={<Tile Icon={FolderPlus} />}
+				title="None"
+				line="I add my own books"
+			/>
+		</>
+	);
+}
+
+const sources: { id: From; title: string }[] = [
+	{ id: "usenet", title: "Usenet" },
+	{ id: "torrents", title: "Torrents" },
+	{ id: "both", title: "Both" },
 ];
 
 export const titleOf = (from?: From) =>
 	sources.find((s) => s.id === from)?.title;
 
-export function Sources({ found, draft, change }: StepProps) {
-	return sources.map((s) => {
-		const apps = (["usenet", "torrents"] as const).flatMap((way) =>
-			has({ ...draft, from: s.id }, way)
-				? (picked(found.apps, draft, way) ?? [])
-				: [],
-		);
-		return (
-			<Choice
-				key={s.id}
+export function Source({ found, draft, change }: StepProps) {
+	const streams = options(found.apps, draft, "torrents").some(
+		(a) => a.source === "debrid",
+	);
+	const line: Record<From, string> = {
+		usenet: "Fast, needs a paid account",
+		torrents: streams
+			? "Streamed, or saved to your disk"
+			: "Saved to your disk, best with a VPN",
+		both: "Finds the most",
+	};
+	return sources.map(({ id, title }) => (
+		<Choice
+			key={id}
+			kind="radio"
+			group="source"
+			on={draft.from === id}
+			onPick={() => change({ from: id })}
+			icon={
+				<Logos
+					apps={(["usenet", "torrents"] as const).flatMap((way) =>
+						id === way || id === "both"
+							? onlyIf(picked(found.apps, draft, way))
+							: [],
+					)}
+				/>
+			}
+			title={title}
+			line={line[id]}
+		/>
+	));
+}
+
+export function Torrents({ found, draft, change }: StepProps) {
+	const scrapers = options(found.apps, draft, "scraper");
+	const on = pickedAll(found.apps, draft, "scraper");
+	return (
+		<>
+			<Apps
 				kind="radio"
-				group="source"
-				on={draft.from === s.id}
-				onPick={() => change({ from: s.id })}
-				icon={
-					<span className="flex w-18 justify-center -space-x-3">
-						{apps.map((a) => (
-							<Logo
+				group="torrents"
+				apps={options(found.apps, draft, "torrents")}
+				on={onlyIf(picked(found.apps, draft, "torrents"))}
+				onPick={(a) => change({ picks: { ...draft.picks, torrents: a.id } })}
+			/>
+			{scrapers.length > 0 && (
+				<>
+					<Question
+						title="Which scrapers should it search?"
+						line="They find the torrents. Pick one or more."
+					/>
+					<Services
+						open={on.some((a) => scrapers.indexOf(a) >= familiar)}
+						first={familiar}
+					>
+						{scrapers.map((a) => (
+							<Choice
 								key={a.id}
-								app={logoOf(a)}
-								className="size-11 ring-2 ring-card"
+								kind="checkbox"
+								group="scrapers"
+								on={on.includes(a)}
+								onPick={() =>
+									change({
+										several: { ...draft.several, scraper: toggledApp(on, a) },
+									})
+								}
+								icon={null}
+								title={a.name}
+								line={a.short}
+								note={a.usual ? "Best for most" : undefined}
 							/>
 						))}
-					</span>
-				}
-				title={s.title}
-				line={s.line}
+					</Services>
+				</>
+			)}
+		</>
+	);
+}
+
+/** What to ask about each account that has services to pick from. */
+const askSites: Record<string, { title: string; line: string }> = {
+	"usenet-provider": {
+		title: "Which providers do you have?",
+		line: "They hold the files. Pick your main one first.",
+	},
+	"usenet-indexer": {
+		title: "Which indexers do you have?",
+		line: "They find the files. More indexers find more.",
+	},
+};
+
+export function Usenet({ found, draft, change }: StepProps) {
+	return listed(found, draft).map((a) => (
+		<div key={a.id} className="mb-6 flex flex-col gap-3 last:mb-0">
+			<Question
+				{...(askSites[a.id] ?? { title: a.name, line: "Pick yours." })}
 			/>
-		);
-	});
+			<Sites
+				account={a}
+				// The name of a provider says enough. An indexer is a website that a person knows.
+				lineOf={(site) =>
+					a.id === "usenet-provider"
+						? ""
+						: (a.known?.find((k) => k.id === site)?.site ?? "")
+				}
+				draft={draft}
+				change={change}
+			/>
+		</div>
+	));
 }
 
 export function Extras({ found, draft, change }: StepProps) {
-	const pick = (way: Way, id: string) =>
-		change({ picks: { ...draft.picks, [way]: id } });
-	const [subtitles] = options(found.apps, "subtitles");
-	const [vpn] = has(draft, "torrents") ? options(found.apps, "vpn") : [];
-	const usenet = has(draft, "usenet") ? options(found.apps, "usenet") : [];
-	const streams = usenet.find((a) => a.source === "usenet-streamed");
-	const saves = usenet.find((a) => a.source === "usenet-downloaded");
-	const extras = [
-		subtitles && {
-			way: "subtitles" as const,
-			app: subtitles,
+	const saves = saver(found.apps, draft);
+	const words = {
+		subtitles: {
 			title: "Subtitles",
-			on: `Finds them for every film, with ${subtitles.name}`,
+			on: (app: App) => `Finds them for every film, with ${app.name}`,
 			off: "You can add them later",
-			without: "",
 		},
-		streams &&
-			saves && {
-				way: "usenet" as const,
-				app: streams,
-				title: "Stream from usenet",
-				on: `${streams.short}, with ${streams.name}`,
-				off: `${saves.name} saves films on your disk instead`,
-				without: saves.id,
-			},
-		vpn && {
-			way: "vpn" as const,
-			app: vpn,
+		usenet: {
+			title: "Stream from usenet",
+			// The apps for films and music use both, in turn.
+			on: (app: App) =>
+				saves
+					? `With ${app.name}. ${saves.name} saves your books, and some of the rest`
+					: `${app.short}, with ${app.name}`,
+			off: "",
+		},
+		vpn: {
 			title: "VPN for torrents",
-			on: `Needs a VPN account, with ${vpn.name}`,
+			on: (app: App) => `Needs a VPN account, with ${app.name}`,
 			off: "Others can then see your home address",
-			without: "",
 		},
-	].filter((e) => !!e);
-	return extras.map(({ way, app, title, on, off, without }) => {
-		const isOn = picked(found.apps, draft, way) === app;
+	};
+	return extras(found.apps, draft).map(({ way, app, on, without }) => {
+		const say = words[way as keyof typeof words];
+		const instead = found.apps.find((a) => a.id === without);
 		return (
 			<Choice
 				key={way}
 				kind="checkbox"
 				group="extras"
-				on={isOn}
-				onPick={() => pick(way, isOn ? without : app.id)}
+				on={on}
+				onPick={() =>
+					change({ picks: { ...draft.picks, [way]: on ? without : app.id } })
+				}
 				icon={<Logo app={logoOf(app)} className="size-12" />}
-				title={title}
-				line={isOn ? on : off}
+				title={say.title}
+				line={
+					on
+						? say.on(app)
+						: instead
+							? `${instead.name} saves ${wants(draft, "films") ? "films" : "music"} on your disk instead`
+							: say.off
+				}
 			/>
 		);
 	});
@@ -141,12 +358,22 @@ const Tile = ({ Icon }: { Icon: typeof HardDrive }) => (
 	</span>
 );
 
-export function Place({ found, draft, change }: StepProps) {
+/** The folders that a person sees on their disk, below the one they choose. */
+const foldersOf = (found: Choices, draft: Draft) => {
+	const streams = chosen(found.apps, draft).some((a) =>
+		["usenet-streamed", "debrid"].includes(a.source),
+	);
+	return [
+		["data/library", "Everything you keep"],
+		...(finds(draft) ? [["data/downloads", "Where new files arrive"]] : []),
+		...(streams ? [["data/streams", "What plays without being saved"]] : []),
+		["settings", "What your apps remember"],
+	];
+};
+
+export function Server({ found, draft, change }: StepProps) {
 	const usual = draft.folder === undefined;
 	const folder = draft.folder ?? found.folder;
-	const streams = chosen(found.apps, draft).some(
-		(a) => a.source === "usenet-streamed",
-	);
 	return (
 		<>
 			<Choice
@@ -176,12 +403,7 @@ export function Place({ found, draft, change }: StepProps) {
 				/>
 			)}
 			<Card className="mt-2 divide-y divide-line">
-				{[
-					["data/library", "Films and TV you keep"],
-					["data/downloads", "Where new files arrive"],
-					...(streams ? [["data/streams", "Films that play from usenet"]] : []),
-					["settings", "What your apps remember"],
-				].map(([name, line]) => (
+				{foldersOf(found, draft).map(([name, line]) => (
 					<div
 						key={name}
 						className="flex flex-wrap justify-between gap-x-4 px-4 py-3"

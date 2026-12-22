@@ -22,6 +22,7 @@ run:
   image: ghcr.io/linuxserver/kavita
   version: v0.9.2-ls137
   digest: sha256:c2850420c2a3ae627ba50f69cc44ba83838bce687f65c882497aba54f460bbc6
+  choice: {short: "Ebooks, comics and manga", say: "You read in your browser. You make your own login on your own server."}
   finish: "Open Kavita at {page} to make your account. Add {library}/books as a library of books, and {library}/comics as one of comics."
   user_env: [PUID, PGID]
   ports: {web: 5000}

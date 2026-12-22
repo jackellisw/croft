@@ -230,7 +230,8 @@ func TestNoNewDownloads(t *testing.T) {
 	}
 }
 
-// The page suggests one app for each job, and one for each way to get films.
+// The page suggests one app for each job, and one for each way to get films. It
+// asks once which app handles torrents, whether that streams them or saves them.
 func TestOneUsualApp(t *testing.T) {
 	all, err := pack.Load(packs.FS)
 	if err != nil {
@@ -244,6 +245,9 @@ func TestOneUsualApp(t *testing.T) {
 		way := string(p.Job)
 		if p.Job == pack.DownloadClient {
 			way = strings.TrimSuffix(strings.TrimSuffix(string(p.Source), "-streamed"), "-downloaded")
+			if p.Source == pack.Debrid {
+				way = string(pack.Torrents)
+			}
 		}
 		if usual[way] = append(usual[way], ""); p.Run.Choice.Usual {
 			usual[way][0] += p.ID + " "
@@ -254,9 +258,42 @@ func TestOneUsualApp(t *testing.T) {
 			t.Errorf("for %s, the page suggests %q", way, ids[0])
 		}
 	}
-	for _, way := range []string{"media-server", "usenet", "torrents", "vpn"} {
+	for _, way := range []string{"media-server", "music-server", "book-server", "book-manager", "usenet", "torrents", "vpn"} {
 		if usual[way] == nil {
 			t.Errorf("the page has nothing to choose for %s", way)
 		}
+	}
+}
+
+// A person can want music or books without films, and several apps to read in.
+func TestStacksWithoutFilms(t *testing.T) {
+	for apps, keeps := range map[string]string{
+		"navidrome, lidarr, prowlarr, sabnzbd":                          "for music",
+		"jellyfin, lidarr, prowlarr, infinidysk-v2":                     "for films, TV and music",
+		"audiobookshelf, kavita, komga":                                 "for books",
+		"audiobookshelf, bindery, prowlarr, qbittorrent, gluetun":       "for books",
+		"calibre-web, calibre-web-automated":                            "for books",
+		"navidrome, lidarr, audiobookshelf, bindery, prowlarr, sabnzbd": "for music and books",
+	} {
+		t.Run(apps, func(t *testing.T) {
+			s, _ := readerStack(t, apps)
+			if _, err := s.Work(nil, setup.Now{Used: func(string) bool { return false }}); err != nil {
+				t.Fatal(err)
+			}
+			sum, err := s.Summary()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := sum.Folders[0].Say; got != keeps {
+				t.Errorf("the library is %q, want %q", got, keeps)
+			}
+			ports := map[int]string{}
+			for _, p := range sum.Ports {
+				if other := ports[p.Port]; other != "" {
+					t.Errorf("%s and %s both have port %d", other, p.App, p.Port)
+				}
+				ports[p.Port] = p.App
+			}
+		})
 	}
 }

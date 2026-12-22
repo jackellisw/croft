@@ -21,6 +21,7 @@ run:
   image: ghcr.io/linuxserver/calibre-web
   version: 0.6.28-ls415
   digest: sha256:280408b88e21b7ea835ab8b2840ac042fe82b22dfa06623439dafe1c88ead430
+  choice: {short: "For a library made with Calibre", say: "It opens a library that you made with Calibre, and can't make a new one."}
   finish: "Calibre-Web needs a library that you made with Calibre. Copy it to your stack's folder data/library/books. Then open Calibre-Web at {page} and sign in as admin with the password admin123. Give it the folder {library}/books, and change that password."
   user_env: [PUID, PGID]
   ports: {web: 8083}

@@ -19,6 +19,7 @@ run:
   image: ghcr.io/navidrome/navidrome
   version: 0.65.0
   digest: sha256:9e53a54af883627d7c4ca54a7a11c804e4b89844544eb715656fa93badce0ce4
+  choice: {short: "Made for music, with many phone apps", say: "It plays your music on every device. You make your own login on your own server.", usual: true}
   finish: "Open Navidrome at {page} to make your account. Do it soon, because the first person to open the page becomes its owner."
   any_user: true
   env: {ND_MUSICFOLDER: "{library}/music"}

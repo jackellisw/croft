@@ -19,6 +19,7 @@ run:
   image: ghcr.io/gotson/komga
   version: 1.30.3
   digest: sha256:3585021bc37f2a6dd4247c7501c918cf5d760f4e20aaded6cbdc02730369e115
+  choice: {short: "Comics and manga", say: "You read in your browser. You make your own login on your own server."}
   finish: "Open Komga at {page} to make your account. Add {library}/comics as a library."
   any_user: true
   ports: {web: 25600}

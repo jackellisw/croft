@@ -99,11 +99,7 @@ func (s Stack) Summary() (Summary, error) {
 		}
 	}
 	in := s.Folder + shared + "/"
-	library := "for films and TV"
-	if len(s.doing(pack.MusicManager))+len(s.doing(pack.MusicServer)) > 0 {
-		library = "for films, TV and music"
-	}
-	sum.Folders = []Place{{in + pack.Library, library}, {in + pack.Downloads, "for downloads"}}
+	sum.Folders = []Place{{in + pack.Library, "for " + s.keeps()}, {in + pack.Downloads, "for downloads"}}
 	if s.streams() {
 		sum.Folders = append(sum.Folders, Place{in + pack.Streams, "where streamed films appear"})
 	}
@@ -121,4 +117,27 @@ func (s Stack) Summary() (Summary, error) {
 		}
 	}
 	return sum, nil
+}
+
+// keeps says what goes in the library.
+func (s Stack) keeps() string {
+	does := func(jobs ...pack.Job) bool {
+		return slices.ContainsFunc(jobs, func(job pack.Job) bool { return len(s.doing(job)) > 0 })
+	}
+	music, books := does(pack.MusicManager, pack.MusicServer), does(pack.BookManager, pack.BookServer)
+	var kinds []string
+	if does(pack.MediaServer, pack.FilmManager, pack.SeriesManager) || !music && !books {
+		kinds = append(kinds, "films", "TV")
+	}
+	if music {
+		kinds = append(kinds, "music")
+	}
+	if books {
+		kinds = append(kinds, "books")
+	}
+	last := len(kinds) - 1
+	if last == 0 {
+		return kinds[0]
+	}
+	return strings.Join(kinds[:last], ", ") + " and " + kinds[last]
 }

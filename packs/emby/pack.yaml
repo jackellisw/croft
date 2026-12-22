@@ -25,7 +25,7 @@ run:
   image: ghcr.io/linuxserver/emby
   version: 4.10.3.0-ls313
   digest: sha256:2b6590ed1919245e952055e99f9b1eb278abd434f935fd88fc9d78f3743dc49c
-  choice: {short: "Some features cost money", say: "You make your own login on your own server. Some features cost money."}
+  choice: {short: "Polished, some features cost money", say: "You make your own login on your own server. Some features cost money."}
   user_env: [PUID, PGID]
   ports: {web: 8096}
   folders: {config: /config}

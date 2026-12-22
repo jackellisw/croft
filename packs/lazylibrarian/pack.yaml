@@ -19,7 +19,7 @@ run:
   image: ghcr.io/linuxserver/lazylibrarian
   version: e953b36b-ls426
   digest: sha256:124d4b7e0f8e0b965a02c0f04f9711c45233bd65d8cb754801109d64f5416674
-  choice: {short: "The oldest, with most settings", say: "It also finds magazines and comics. You add your download client on its own page."}
+  choice: {short: "The oldest, also for magazines", say: "It also finds magazines and comics. You add your download client on its own page."}
   finish: "Open LazyLibrarian at {page} to choose a login and add your download client."
   user_env: [PUID, PGID]
   ports: {web: 5299}

@@ -702,3 +702,39 @@ func TestCheckDetails(t *testing.T) {
 		}
 	}
 }
+
+// A stack doesn't need films. The page says what each one keeps.
+func TestWhatTheLibraryIsFor(t *testing.T) {
+	known := packs(t)
+	for _, text := range []string{
+		made("tuner", "music-server", run("tuner", "  any_user: true\n  ports: {web: 4500}\n  folders: {data: /data}\n")+"needs:\n  - {folder: library, access: read}\n"+api),
+		made("reader", "book-server", run("reader", "  any_user: true\n  ports: {web: 8083}\n  folders: {config: /config}\n")+"needs:\n  - {folder: library, access: read}\n"+api),
+	} {
+		p, err := pack.Parse([]byte(text))
+		if err != nil {
+			t.Fatal(err)
+		}
+		known = append(known, p)
+	}
+	for apps, want := range map[string]string{
+		"player, keeper, loader":                "for films and TV",
+		"player, tuner":                         "for films, TV and music",
+		"player, keeper, loader, tuner, reader": "for films, TV, music and books",
+		"player, reader":                        "for films, TV and books",
+		"tuner, reader":                         "for music and books",
+		"tuner":                                 "for music",
+		"reader, shelver":                       "for books",
+	} {
+		s, err := setup.Read([]byte(wanted(apps, "")), known)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sum, err := s.Summary()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := sum.Folders[0]; got != (setup.Place{Path: "/srv/media/data/library", Say: want}) {
+			t.Errorf("with %s, the library is %q, want it %q", apps, got, want)
+		}
+	}
+}

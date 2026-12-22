@@ -22,6 +22,7 @@ run:
   version: 0.106.0
   digest: sha256:cf2cb61ee80142c102b0a3be73885b528959e04944cc9e0280a8f39401ef53bf
   finish: "StremThru first fills its own list of releases, and Prowlarr refuses it until then. After that, open Prowlarr's indexers and switch StremThru on."
+  choice: {short: "Searches lists that others share", say: "It finds releases for your debrid service in lists that people share for free. It fills its own list first.", usual: true}
   any_user: true
   ports: {web: 8080}
   folders: {data: /app/data}

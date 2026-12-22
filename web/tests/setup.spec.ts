@@ -5,9 +5,13 @@ import {
 	building,
 	button,
 	chosen,
+	knowing,
+	next,
 	no,
+	onTo,
 	pretend,
 	read,
+	streaming,
 	strict,
 	title,
 	unchosen,
@@ -24,41 +28,51 @@ const all = {
 };
 
 const choice = (page: Page, name: string) =>
-	page.getByText(name, { exact: true }).click();
-const next = (page: Page) => button(page, "Continue").click();
+	page
+		.locator("label")
+		.filter({ has: page.getByText(name, { exact: true }) })
+		.click();
 const asks = (asked: { path: string; body: unknown }[]) =>
 	asked.filter((a) => a.path === "plan").map((a) => a.body);
 
-/** walk goes as far as one of the steps, and takes everything as it is. */
-async function walk(
-	page: Page,
-	from: string,
-	as: "extras" | "accounts" | "storage",
-) {
+/** walk picks where files come from, and then goes on to a step. */
+async function walk(page: Page, from: string, step: string) {
 	await page.goto("/#/setup");
-	await next(page);
+	await onTo(page, "Source");
 	await choice(page, from);
-	await next(page);
-	if (as === "extras") return;
-	await next(page);
-	if (as === "accounts") return;
-	await button(page, "Skip the rest").click();
+	await onTo(page, step);
 }
+
+const choiceOf = (page: Page, name: string) =>
+	page.getByRole("checkbox", { name: new RegExp(`^${name}`) });
+const steps = (page: Page) =>
+	page
+		.locator("header li")
+		.evaluateAll((all) => all.map((li) => li.textContent));
+const yours = (page: Page) =>
+	page.getByRole("complementary", { name: "Your setup" });
 
 test("a new server goes from Home to running apps", async ({ page }) => {
 	const asked = await pretend(page, all);
 	await page.goto("/");
 	await page.getByRole("link", { name: "Set up a new server" }).click();
+	await expect(title(page)).toHaveText("What do you want in it?");
+	await expect(page.getByRole("checkbox", { name: /^Films/ })).toBeChecked();
+	await next(page);
 	await expect(title(page)).toHaveText("How do you want to watch?");
 	await choice(page, "Emby");
 	await next(page);
 
-	await expect(title(page)).toHaveText("Where do films come from?");
+	await expect(title(page)).toHaveText("Where does it all come from?");
 	await expect(title(page)).toBeFocused();
 	// Nothing is chosen for the person.
 	await expect(page.getByRole("radio", { checked: true })).toHaveCount(0);
 	await expect(button(page, "Continue")).toBeDisabled();
 	await choice(page, "Both");
+	await next(page);
+
+	await expect(title(page)).toHaveText("Which app handles torrents?");
+	await expect(page.getByRole("radio", { name: /^qBittorrent/ })).toBeChecked();
 	await next(page);
 
 	await expect(page.getByRole("checkbox", { name: /^VPN/ })).toBeChecked();
@@ -172,8 +186,7 @@ test("the password is chosen here, if there is none yet", async ({ page }) => {
 		scope: [{ body: { ...chosen, built: false } }],
 		settings: [{ body: { ...settings, password: false } }, { body: settings }],
 	});
-	await walk(page, "Usenet", "storage");
-	await next(page);
+	await walk(page, "Usenet", "Review");
 	const set = button(page, "Set up my server");
 	await expect(set).toBeDisabled();
 	await page.getByLabel("Choose a Croft password").fill("long enough");
@@ -190,7 +203,7 @@ test("the password is chosen here, if there is none yet", async ({ page }) => {
 
 test("usenet needs no VPN, and no file", async ({ page }) => {
 	const asked = await pretend(page, all);
-	await walk(page, "Usenet", "extras");
+	await walk(page, "Usenet", "Extras");
 	await expect(page.getByText("VPN for torrents")).toHaveCount(0);
 	await next(page);
 	await expect(button(page, "Add your vpn")).toHaveCount(0);
@@ -215,7 +228,7 @@ test("usenet needs no VPN, and no file", async ({ page }) => {
 
 test("Croft says what it can't enter", async ({ page }) => {
 	await pretend(page, all);
-	await walk(page, "Usenet", "extras");
+	await walk(page, "Usenet", "Extras");
 	await choice(page, "Stream from usenet");
 	await expect(
 		page.getByText("SABnzbd saves films on your disk"),
@@ -227,12 +240,10 @@ test("Croft says what it can't enter", async ({ page }) => {
 
 test("a person who drops the VPN hears what that means", async ({ page }) => {
 	const asked = await pretend(page, all);
-	await walk(page, "Torrents", "extras");
+	await walk(page, "Torrents", "Extras");
 	await choice(page, "VPN for torrents");
 	await expect(page.getByText("see your home address")).toBeVisible();
-	await next(page);
-	await next(page);
-	await next(page);
+	await onTo(page, "Review");
 	await expect(page.getByText("What Croft will do")).toBeVisible();
 	expect(JSON.stringify(asks(asked))).not.toContain("gluetun");
 });
@@ -242,12 +253,11 @@ test("the choices are still there after going back", async ({ page }) => {
 		...all,
 		plan: [no(409, "You can't make /srv/media. Choose another folder.")],
 	});
-	await walk(page, "Usenet", "storage");
-	await next(page);
+	await walk(page, "Usenet", "Review");
 	await expect(page.getByText("Croft can't build this yet")).toBeVisible();
 	await expect(page.getByText("Choose another folder.")).toBeVisible();
 	await expect(button(page, "Set up my server")).toBeDisabled();
-	await button(page, "Change films from").click();
+	await button(page, "Change files from").click();
 	await expect(page.getByRole("radio", { name: /^Usenet/ })).toBeChecked();
 	// The browser's own back button does the same.
 	await page.goBack();
@@ -257,9 +267,310 @@ test("the choices are still there after going back", async ({ page }) => {
 	expect(asked.some((a) => a.path === "approve")).toBe(false);
 });
 
+test("only the steps that apply are there", async ({ page }) => {
+	await pretend(page, all);
+	await page.goto("/#/setup");
+	const last = ["Accounts", "Server", "Review"];
+	expect(await steps(page)).toEqual([
+		...["Library", "Watch", "Source", "Extras"],
+		...last,
+	]);
+	await choice(page, "Films and TV");
+	await expect(button(page, "Continue")).toBeDisabled();
+	await choice(page, "Music");
+	await choice(page, "Books");
+	expect(await steps(page)).toEqual([
+		...["Library", "Music", "Books", "Source", "Extras"],
+		...last,
+	]);
+	await onTo(page, "Source");
+	await choice(page, "Torrents");
+	expect((await steps(page)).slice(4)).toEqual([
+		...["Torrents", "Extras"],
+		...last,
+	]);
+	// Croft knows no service by name here, so there is nothing to pick.
+	await choice(page, "Usenet");
+	expect((await steps(page)).slice(4)).toEqual(["Extras", ...last]);
+});
+
+test("music plays in its own app, or in the one for films", async ({
+	page,
+}) => {
+	const asked = await pretend(page, all);
+	await page.goto("/#/setup");
+	await choice(page, "Music");
+	await onTo(page, "Music");
+	await expect(title(page)).toHaveText("How do you want to listen?");
+	await expect(
+		page.getByText("Lidarr finds the music. This app plays it."),
+	).toBeVisible();
+	await expect(page.getByRole("radio", { name: /^Navidrome/ })).toBeChecked();
+	await expect(yours(page)).toContainText("Navidrome");
+	await expect(page.getByRole("radio")).toHaveCount(2);
+	await choice(page, "Jellyfin");
+	await expect(yours(page)).not.toContainText("Navidrome");
+	// Another app for films is also another one for music.
+	await button(page, "Back").click();
+	await choice(page, "Plex");
+	await next(page);
+	await expect(page.getByRole("radio", { name: /^Plex/ })).toBeChecked();
+	await onTo(page, "Source");
+	await choice(page, "Usenet");
+	await onTo(page, "Review");
+	await expect(page.getByText("What Croft will do")).toBeVisible();
+	await expect(button(page, "Change listen with")).toBeVisible();
+	expect(asks(asked)[0]).toMatchObject({
+		setup: {
+			apps: [
+				...["plex", "seerr", "radarr", "sonarr", "lidarr", "prowlarr"],
+				...["infinidysk-v2", "bazarr"],
+			],
+		},
+	});
+});
+
+test("music without films needs no app for films", async ({ page }) => {
+	const asked = await pretend(page, all);
+	await page.goto("/#/setup");
+	await choice(page, "Films and TV");
+	await choice(page, "Music");
+	await onTo(page, "Music");
+	await expect(page.getByRole("radio")).toHaveCount(1);
+	await button(page, "Show 3 more").click();
+	// The keyboard goes on with the first one that was hidden.
+	await expect(page.getByRole("radio", { name: /^Jellyfin/ })).toBeFocused();
+	await expect(page.getByRole("radio")).toHaveCount(4);
+	await onTo(page, "Source");
+	await choice(page, "Usenet");
+	await next(page);
+	await expect(page.getByRole("checkbox", { name: /^Subtitles/ })).toHaveCount(
+		0,
+	);
+	await onTo(page, "Review");
+	await expect(page.getByText("What Croft will do")).toBeVisible();
+	expect(asks(asked)[0]).toMatchObject({
+		setup: { apps: ["navidrome", "lidarr", "prowlarr", "infinidysk-v2"] },
+	});
+});
+
+test("a person can read in several apps", async ({ page }) => {
+	const asked = await pretend(page, all);
+	await page.goto("/#/setup");
+	await choice(page, "Films and TV");
+	await choice(page, "Books");
+	await onTo(page, "Books");
+	await expect(page.getByRole("checkbox")).toHaveCount(1);
+	await button(page, "Show 4 more").click();
+	// Croft can't start these two yet, so it doesn't offer them.
+	await expect(page.getByText(/BookOrbit|Grimmory/)).toHaveCount(0);
+	await choice(page, "Audiobookshelf");
+	await expect(button(page, "Continue")).toBeDisabled();
+	await choice(page, "Kavita");
+	await choice(page, "Komga");
+	await expect(yours(page)).toContainText("Kavita, Komga");
+	await expect(page.getByText("Beta, works like Radarr")).toBeVisible();
+	await choice(page, "LazyLibrarian");
+	await onTo(page, "Source");
+	await choice(page, "Usenet");
+	// The apps for books can't open what is streamed, so there is nothing to ask.
+	expect(await steps(page)).not.toContain("Extras");
+	await onTo(page, "Review");
+	await expect(page.getByText("What Croft will do")).toBeVisible();
+	await expect(page.getByText("Kavita, Komga").first()).toBeVisible();
+	expect(asks(asked)[0]).toMatchObject({
+		setup: {
+			apps: ["kavita", "komga", "lazylibrarian", "prowlarr", "sabnzbd"],
+		},
+	});
+	// What was hidden is there if the person picked it.
+	await button(page, "Change read with").click();
+	await expect(page.getByRole("checkbox", { name: /^Komga/ })).toBeChecked();
+});
+
+test("a person with their own books needs no source", async ({ page }) => {
+	const asked = await pretend(page, all);
+	await page.goto("/#/setup");
+	await choice(page, "Films and TV");
+	await choice(page, "Books");
+	await onTo(page, "Books");
+	await choice(page, "None");
+	expect(await steps(page)).toEqual(["Library", "Books", "Server", "Review"]);
+	await onTo(page, "Review");
+	await expect(page.getByText("What Croft will do")).toBeVisible();
+	expect(asks(asked)[0]).toMatchObject({
+		setup: { apps: ["audiobookshelf"], typed: {} },
+	});
+	await expect(button(page, "Change files from")).toHaveCount(0);
+});
+
+test("streaming leaves the books to the app that saves", async ({ page }) => {
+	const asked = await pretend(page, all);
+	await page.goto("/#/setup");
+	await choice(page, "Books");
+	await onTo(page, "Source");
+	await choice(page, "Usenet");
+	await onTo(page, "Extras");
+	await expect(page.getByText("SABnzbd saves your books")).toBeVisible();
+	await onTo(page, "Review");
+	await expect(page.getByText("What Croft will do")).toBeVisible();
+	expect(JSON.stringify(asks(asked))).toContain('"infinidysk-v2","sabnzbd"');
+});
+
+test("a person picks their usenet services by name", async ({ page }) => {
+	const asked = await pretend(page, { ...all, setup: [{ body: knowing() }] });
+	await walk(page, "Usenet", "Usenet");
+	await expect(title(page)).toHaveText("What do you use for usenet?");
+	await button(page, "Show 2 more").click();
+	await expect(page.getByRole("checkbox", { name: /^Echo/ })).toBeFocused();
+	await choice(page, "Bravo");
+	await choice(page, "Alpha");
+	await choice(page, "Another provider");
+	// One more can be unknown too.
+	await expect(choiceOf(page, "Another provider 2")).not.toBeChecked();
+	await choice(page, "Foxtrot");
+	await onTo(page, "Accounts");
+
+	await expect(page.getByRole("heading", { level: 2 })).toHaveText([
+		...["Your login", "Bravo", "Alpha", "Another provider", "Foxtrot"],
+		"Your setup",
+	]);
+	// The first one is the main one, and Croft knows its address.
+	await button(page, "Add bravo").click();
+	const role = page.getByLabel("Use it as");
+	await expect(role).toHaveValue("main");
+	await expect(page.getByLabel("Server address")).toHaveCount(0);
+	await page.getByLabel("Username").fill("sam");
+	await page.getByLabel("Password", { exact: true }).fill("not for you");
+	// There is always one main one, so another takes over.
+	await role.selectOption("Backup");
+	await button(page, "Add account").click();
+	await button(page, "Add another provider").click();
+	await expect(page.getByLabel("Server address")).toBeVisible();
+	await button(page, "Cancel").click();
+	await button(page, "Add alpha").click();
+	await expect(role).toHaveValue("main");
+	await page.getByLabel("Username").fill("sam");
+	await page.getByLabel("Password", { exact: true }).fill("not for you");
+	await button(page, "Add account").click();
+	await button(page, "Add foxtrot").click();
+	await page.getByLabel("API key").fill("a key");
+	await button(page, "Add account").click();
+	await onTo(page, "Review");
+	await expect(
+		page.getByText("Bravo, Alpha, Another provider", { exact: true }),
+	).toBeVisible();
+	await expect(page.getByText("2 skipped, add later")).toBeVisible();
+	await expect(page.getByText("What Croft will do")).toBeVisible();
+	expect(asks(asked)[0]).toMatchObject({
+		setup: {
+			typed: {
+				"usenet-provider@bravo.name": "sam",
+				"usenet-provider@bravo.password": "not for you",
+				"usenet-provider@bravo.connections": "10",
+				"usenet-provider@bravo.role": "backup",
+				"usenet-provider@alpha.name": "sam",
+				"usenet-provider@alpha.password": "not for you",
+				"usenet-provider@alpha.connections": "10",
+				"usenet-provider@alpha.role": "main",
+				"usenet-indexer@foxtrot.key": "a key",
+			},
+		},
+	});
+	const [{ setup }] = asks(asked) as [{ setup: { typed: object } }];
+	expect(Object.keys(setup.typed)).toHaveLength(9);
+});
+
+test("the main provider is one that the person filled in", async ({ page }) => {
+	const asked = await pretend(page, { ...all, setup: [{ body: knowing() }] });
+	await walk(page, "Usenet", "Usenet");
+	for (const name of ["Alpha", "Bravo", "Charlie"]) await choice(page, name);
+	await onTo(page, "Accounts");
+	for (const name of ["bravo", "charlie"]) {
+		await button(page, `Add ${name}`).click();
+		await expect(page.getByLabel("Use it as")).toHaveValue("backup");
+		await page.getByLabel("Username").fill("sam");
+		await page.getByLabel("Password", { exact: true }).fill("not for you");
+		await button(page, "Add account").click();
+	}
+	await onTo(page, "Review");
+	await expect(page.getByText("What Croft will do")).toBeVisible();
+	expect(asks(asked)[0]).toMatchObject({
+		setup: {
+			typed: {
+				"usenet-provider@bravo.role": "main",
+				"usenet-provider@charlie.role": "backup",
+			},
+		},
+	});
+	expect(JSON.stringify(asks(asked))).not.toContain("alpha");
+});
+
+test("someone who picks no usenet service adds it later", async ({ page }) => {
+	await pretend(page, { ...all, setup: [{ body: knowing() }] });
+	await walk(page, "Usenet", "Accounts");
+	await expect(
+		page.getByText("You add your usenet provider and your indexer in the apps"),
+	).toBeVisible();
+	await onTo(page, "Review");
+	await expect(page.getByText("None yet")).toHaveCount(2);
+});
+
+test("new apps for torrents appear by themselves", async ({ page }) => {
+	const asked = await pretend(page, { ...all, setup: [{ body: streaming() }] });
+	await page.goto("/#/setup");
+	await onTo(page, "Source");
+	await expect(page.getByText("Streamed, or saved to your disk")).toBeVisible();
+	await choice(page, "Torrents");
+	await next(page);
+	await expect(page.getByRole("radio", { name: /^Brook/ })).toBeChecked();
+	await expect(page.getByRole("checkbox", { name: /^Digger/ })).toBeVisible();
+	// What they find is of no use to an app that shares files itself.
+	await choice(page, "qBittorrent");
+	await expect(page.getByRole("checkbox", { name: /^Digger/ })).toHaveCount(0);
+	await choice(page, "Brook");
+	await choice(page, "Digger");
+	await expect(yours(page)).toContainText("Stream");
+	// Nobody else sees who streams, so only an app that shares files gets a VPN.
+	await onTo(page, "Extras");
+	await expect(page.getByText("VPN for torrents")).toHaveCount(0);
+	await next(page);
+	await button(page, "Add your debrid service").click();
+	await page.getByLabel("API token").fill("a token");
+	await button(page, "Add account").click();
+	// Without a service, the browser says what is missing.
+	await expect(button(page, "Add account")).toBeVisible();
+	await page.getByLabel("Service").selectOption("Second Debrid");
+	await page.getByRole("switch", { name: "Keep it for updates" }).click();
+	await button(page, "Add account").click();
+	await onTo(page, "Review");
+	await expect(page.getByText("What Croft will do")).toBeVisible();
+	await expect(button(page, "Change scrapers")).toBeVisible();
+	expect(asks(asked)[0]).toMatchObject({
+		setup: {
+			apps: [
+				...["jellyfin", "seerr", "radarr", "sonarr", "prowlarr"],
+				...["seeker", "digger", "brook", "bazarr"],
+			],
+			typed: {
+				"debrid.service": "two",
+				"debrid.token": "a token",
+				"debrid.keep": "yes",
+			},
+		},
+	});
+});
+
+test("a reload starts over, because the choices are gone", async ({ page }) => {
+	await pretend(page, {});
+	await walk(page, "Usenet", "Server");
+	await page.reload();
+	await expect(title(page)).toHaveText("What do you want in it?");
+});
+
 test("a file that is far too big isn't read", async ({ page }) => {
 	await pretend(page, all);
-	await walk(page, "Torrents", "accounts");
+	await walk(page, "Torrents", "Accounts");
 	await button(page, "Add your vpn").click();
 	await page
 		.getByLabel("WireGuard file")
@@ -303,8 +614,7 @@ test("a setup that fails says how far it got, and can be tried again", async ({
 			},
 		],
 	});
-	await walk(page, "Usenet", "storage");
-	await next(page);
+	await walk(page, "Usenet", "Review");
 	await page.getByLabel("Croft password").fill("a good one");
 	await page.keyboard.press("Enter");
 	await expect(title(page)).toHaveText("Step 14 of 27 didn't work");

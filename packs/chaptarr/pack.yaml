@@ -19,7 +19,7 @@ run:
   image: chaptarr/chaptarr
   version: 0.9.1000
   digest: sha256:bacb27cc04abe1900412df45ad5ad4e392368fe3e783012824b2ad768c72daa1
-  choice: {short: "Beta: expect some bugs", say: "Its makers call it beta, so keep copies of your books. It works much like Radarr and Sonarr."}
+  choice: {short: "Beta, works like Radarr", say: "Its makers call it beta, so keep copies of your books. It works much like Radarr and Sonarr."}
   finish: "Open Chaptarr at {page} to choose a login first, because that changes its key. Then add your download client there, and add Chaptarr to Prowlarr as Readarr."
   user_env: [PUID, PGID]
   ports: {web: 8789}

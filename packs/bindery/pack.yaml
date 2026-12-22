@@ -20,7 +20,7 @@ run:
   image: ghcr.io/vavallee/bindery
   version: 1.57.0
   digest: sha256:6f07142bec247e27bcbfb764e3f10068f13ba80a879791e3119550e062fd247a
-  choice: {short: "The simplest to start with", say: "It finds books and audiobooks. You connect it to your other apps on its own page.", usual: true}
+  choice: {short: "Follows authors, ebooks and audiobooks", say: "It finds books and audiobooks. You connect it to your other apps on its own page.", usual: true}
   finish: "Open Bindery at {page} to make your login. Then add your download client and Prowlarr in its settings."
   any_user: true
   env:

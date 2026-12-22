@@ -6,9 +6,12 @@ import {
 	byHand,
 	chosen,
 	fits,
+	knowing,
 	no,
+	onTo,
 	pretend,
 	read,
+	streaming,
 	strict,
 	title,
 	unchosen,
@@ -45,32 +48,55 @@ async function fix(page: Page, approve = true) {
 	await page.keyboard.press("Enter");
 }
 
-const next = (page: Page) =>
-	page
-		.locator("footer")
-		.getByRole("button", { name: /Continue|Skip/ })
-		.click();
+/** handOver gives Croft the VPN file, which can't wait. */
+async function handOver(page: Page) {
+	await button(page, "Add your vpn").click();
+	await page.getByLabel("WireGuard file").setInputFiles(wireGuard);
+}
+
+const pick = async (page: Page, ...names: string[]) => {
+	for (const name of names)
+		await page
+			.locator("label")
+			.filter({ has: page.getByText(name, { exact: true }) })
+			.click();
+};
+
+/** What a person does on each step of the wizard who wants everything. */
+const wizard: [step: string, does?: (page: Page) => Promise<void>][] = [
+	["Library", (page) => pick(page, "Music", "Books")],
+	["Watch"],
+	["Music"],
+	["Books"],
+	["Source", (page) => pick(page, "Both")],
+	["Torrents"],
+	["Usenet", (page) => pick(page, "Alpha", "Bravo", "Foxtrot")],
+	["Extras"],
+	["Accounts", handOver],
+	["Server"],
+	["Review"],
+];
 
 /** setup goes through the wizard as far as one of its steps. */
-const setup = (steps: number, before?: View["before"]): View => ({
+const setup = (
+	step: string,
+	before?: View["before"],
+	found = knowing(),
+): View => ({
 	at: "/#/setup",
 	answers: {
 		...none,
+		setup: [{ body: found }],
 		plan: [{ body: read("setup-plan") }],
 		approve: [{ body: building() }],
 		job: [{ body: null }, { body: building() }],
 	},
 	before: async (page) => {
-		if (steps > 1) await next(page);
-		if (steps > 1) await page.getByText("Both", { exact: true }).click();
-		if (steps > 2) await next(page);
-		if (steps > 3) await next(page);
-		if (steps > 4) {
-			await page.getByRole("button", { name: "Add your vpn" }).click();
-			await page.getByLabel("WireGuard file").setInputFiles(wireGuard);
-			await next(page);
+		for (const [name, does] of wizard) {
+			await onTo(page, name);
+			if (name === step) break;
+			await does?.(page);
 		}
-		if (steps > 5) await next(page);
 		await before?.(page);
 	},
 });
@@ -217,22 +243,40 @@ const views: Record<string, View> = {
 		answers: planOf("undo", "Undo the update of Sonarr."),
 		before: (page) => button(page, "Undo").click(),
 	},
-	"setup-1": setup(1),
-	"setup-2": setup(2),
-	"setup-3": setup(3),
-	"setup-4": setup(4, async (page) => {
-		await button(page, "Add your usenet provider").click();
+	"setup-library": setup("Library", (page) => pick(page, "Music", "Books")),
+	"setup-watch": setup("Watch"),
+	"setup-music": setup("Music"),
+	"setup-books": setup("Books"),
+	"setup-books-all": setup("Books", async (page) => {
+		await button(page, "Show 4 more").click();
 	}),
-	"setup-5": setup(5),
-	"setup-6": setup(6, async (page) => {
+	"setup-source": setup("Source", (page) => pick(page, "Both")),
+	"setup-torrents": setup("Torrents", undefined, streaming()),
+	"setup-usenet": setup("Usenet"),
+	"setup-usenet-all": setup("Usenet", async (page) => {
+		await pick(page, "Alpha", "Foxtrot");
+		await button(page, "Show 2 more").click();
+	}),
+	"setup-extras": setup("Extras"),
+	"setup-accounts": setup("Accounts", async (page) => {
+		await handOver(page);
+		await button(page, "Add bravo").click();
+	}),
+	"setup-accounts-choose": setup(
+		"Accounts",
+		(page) => button(page, "Add your debrid service").click(),
+		streaming(),
+	),
+	"setup-server": setup("Server"),
+	"setup-review": setup("Review", async (page) => {
 		await expect(page.getByText("What Croft will do")).toBeVisible();
 	}),
-	"setup-7": setup(6, async (page) => {
+	"setup-running": setup("Review", async (page) => {
 		await page.getByLabel("Croft password").fill("a good one");
 		await button(page, "Set up my server").click();
 		await expect(title(page)).toHaveText("Setting up your server");
 	}),
-	"setup-8": {
+	"setup-done": {
 		at: "/#/setup",
 		answers: { job: [{ body: read("setup-ready") }] },
 	},
@@ -245,7 +289,7 @@ const light = { width: 1440, height: 900, colorScheme: "light" } as const;
 
 // A dialog, or a page in another state, has the same layout as its page. Two views show enough.
 const inFull =
-	/^(home|welcome|apps|app|add|requests|storage|activity|settings|setup-\d)$/;
+	/^(home|welcome|apps|app|add|requests|storage|activity|settings|setup-[a-z]+)$/;
 const sizesOf = (name: string) =>
 	Object.entries(
 		inFull.test(name) ? { phone, laptop, wide, light } : { phone, light },

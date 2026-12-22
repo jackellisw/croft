@@ -78,7 +78,7 @@
 		"group": "Find",
 		"installed": false,
 		"support": "sets up",
-		"usual": false
+		"usual": true
 	},
 	{
 		"pack": "qbittorrent",
@@ -150,7 +150,7 @@
 		"group": "Music",
 		"installed": false,
 		"support": "sets up",
-		"usual": false
+		"usual": true
 	},
 	{
 		"pack": "audiobookshelf",
@@ -159,7 +159,7 @@
 		"group": "Books",
 		"installed": false,
 		"support": "sets up",
-		"usual": false
+		"usual": true
 	},
 	{
 		"pack": "bindery",

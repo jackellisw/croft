@@ -21,6 +21,7 @@ run:
   image: crocodilestick/calibre-web-automated
   version: v4.0.8
   digest: sha256:5e00373854247750cc3e4479b492ae09293ff5e06ed10177f226634d97888679
+  choice: {short: "Calibre-Web that sorts new books itself", say: "You put new books in a folder, and it moves them to its library."}
   finish: "Open Calibre-Web Automated at {page} and sign in as admin with the password admin123. Change that password first. Put new books in your stack's folder data/downloads/books-to-add, and Calibre-Web Automated moves them to its library."
   user_env: [PUID, PGID]
   ports: {web: 8083}

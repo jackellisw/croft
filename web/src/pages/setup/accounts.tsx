@@ -2,28 +2,44 @@ import { Check } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Field } from "@/components/ui/field";
+import { Switch } from "@/components/ui/controls";
+import { Field, Select } from "@/components/ui/field";
 import { cn } from "@/lib/utils";
 import {
-	type Account,
 	answer,
 	asked,
 	type Choice,
 	type Choices,
 	chosen,
 	type Draft,
+	type Entry,
 	filled,
 	has,
+	type Role,
+	roleOf,
+	withRole,
 } from "@/setup";
 import { list } from "@/words";
-import type { StepProps } from "./steps";
+import type { StepProps } from "./pick";
 
-/** What each account is for, in fewer words than Croft's own. */
+/** What each account is for, in fewer words than Croft's own. A service has a name of its own, so
+    its line says what it is. */
 const why: Record<string, string> = {
 	login: "One login for the apps that need one",
 	"usenet-provider": "Where the files come from",
-	"usenet-indexer": "Where your apps look for films",
+	"usenet-indexer": "Where your apps look for files",
+	"usenet-provider@": "Usenet provider",
+	"usenet-indexer@": "Usenet indexer",
 };
+
+function whyOf(found: Choices, draft: Draft, e: Entry) {
+	const users = chosen(found.apps, draft).filter((a) =>
+		a.accounts.includes(e.of),
+	);
+	const say =
+		why[e.site ? `${e.of}@` : e.of] ?? `For ${list(users.map((a) => a.name))}`;
+	return roleOf(draft, e) === "backup" ? `${say}, as a backup` : say;
+}
 
 const takersOf = (found: Choices, draft: Draft) =>
 	chosen(found.apps, draft).filter((a) => a.takes);
@@ -45,9 +61,9 @@ export function missing(found: Choices, draft: Draft) {
 	};
 }
 
-/** later names what Croft can't put in the chosen apps, so the person does it there. */
+/** later names what the person does in the apps, because Croft can't or doesn't know theirs. */
 function later(found: Choices, draft: Draft) {
-	const ids = asked(found, draft).map((a) => a.id);
+	const ids = asked(found, draft).map((a) => a.of);
 	return [
 		has(draft, "usenet") &&
 			!ids.includes("usenet-provider") &&
@@ -56,6 +72,13 @@ function later(found: Choices, draft: Draft) {
 		has(draft, "torrents") && "your torrent site",
 	].filter((s) => s !== false);
 }
+
+/** hasAccounts says whether this step has anything to show. */
+export const hasAccounts = (found: Choices, draft: Draft) =>
+	takersOf(found, draft).length +
+		asked(found, draft).length +
+		later(found, draft).length >
+	0;
 
 export function Accounts(props: StepProps) {
 	const { found, draft } = props;
@@ -133,7 +156,13 @@ function Item({
 }
 
 /** Typing is one account. An empty one is fine, and half of one isn't. */
-function Typing({ account, draft, change }: StepProps & { account: Account }) {
+function Typing({
+	account,
+	found,
+	draft,
+	change,
+}: StepProps & { account: Entry }) {
+	const role = roleOf(draft, account);
 	const how = filled(draft, account);
 	const [open, setOpen] = useState(how === "some");
 	const added = how === "all" && !open;
@@ -149,7 +178,7 @@ function Typing({ account, draft, change }: StepProps & { account: Account }) {
 	return (
 		<Item
 			name={account.name}
-			line={added ? "Added" : (why[account.id] ?? "For your apps")}
+			line={added ? "Added" : whyOf(found, draft, account)}
 			added={added}
 			open={open}
 			onOpen={() => setOpen(true)}
@@ -162,23 +191,30 @@ function Typing({ account, draft, change }: StepProps & { account: Account }) {
 					setOpen(false);
 				}}
 			>
-				<p className="text-soft text-sm sm:col-span-2">{account.say}</p>
+				{account.say && (
+					<p className="text-soft text-sm sm:col-span-2">{account.say}</p>
+				)}
+				{role && (
+					<Select
+						label="Use it as"
+						value={role}
+						options={[
+							{ id: "main", name: "Main" },
+							{ id: "backup", name: "Backup" },
+						]}
+						onValue={(next) => change(withRole(draft, account, next as Role))}
+					/>
+				)}
 				{answer(draft, account).map(([id, value], i) => {
 					const field = account.fields[i];
 					return (
 						field && (
-							<Field
+							<Answer
 								key={id}
-								label={field.name}
-								note={field.note || undefined}
-								required
-								type={field.secret ? "password" : "text"}
-								autoComplete={field.secret ? "new-password" : "off"}
+								field={field}
 								value={value}
-								onChange={(e) =>
-									change({
-										answers: { ...draft.answers, [id]: e.target.value },
-									})
+								onValue={(next) =>
+									change({ answers: { ...draft.answers, [id]: next } })
 								}
 							/>
 						)
@@ -195,6 +231,54 @@ function Typing({ account, draft, change }: StepProps & { account: Account }) {
 				</div>
 			</form>
 		</Item>
+	);
+}
+
+/** Answer is one field of an account: something to type, to choose, or to switch on. */
+function Answer({
+	field: { name, note, secret, options, optional },
+	value,
+	onValue,
+}: {
+	field: Entry["fields"][number];
+	value: string;
+	onValue: (value: string) => void;
+}) {
+	const [only, ...more] = options ?? [];
+	if (only && !more.length && optional)
+		return (
+			<div className="flex items-center justify-between gap-3 text-sm sm:col-span-2">
+				<span>
+					<span className="block font-medium">{name}</span>
+					<span className="text-soft">{note}</span>
+				</span>
+				<Switch
+					label={name}
+					checked={value === only.id}
+					onChange={(on) => onValue(on ? only.id : "")}
+				/>
+			</div>
+		);
+	if (options?.length)
+		return (
+			<Select
+				label={name}
+				value={value}
+				options={value ? options : [{ id: "", name: "Choose" }, ...options]}
+				required={!optional}
+				onValue={onValue}
+			/>
+		);
+	return (
+		<Field
+			label={name}
+			note={note || undefined}
+			required={!optional}
+			type={secret ? "password" : "text"}
+			autoComplete={secret ? "new-password" : "off"}
+			value={value}
+			onChange={(e) => onValue(e.target.value)}
+		/>
 	);
 }
 

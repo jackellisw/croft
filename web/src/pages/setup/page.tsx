@@ -7,6 +7,7 @@ import {
 	X,
 } from "lucide-react";
 import {
+	type ComponentType,
 	type ReactNode,
 	useCallback,
 	useEffect,
@@ -26,55 +27,150 @@ import { usePlan } from "@/lib/plan";
 import { go, linkTo } from "@/lib/router";
 import { useStore, useWorld } from "@/lib/store";
 import { cn } from "@/lib/utils";
-import { askFor, type Choices, chosen, type Draft, wayOf } from "@/setup";
+import {
+	askFor,
+	type Choices,
+	chosen,
+	type Draft,
+	empty,
+	extras,
+	finds,
+	has,
+	listed,
+	picked,
+	pickedAll,
+	rowOf,
+	sourced,
+	wants,
+	wayOf,
+} from "@/setup";
 import { headAndRest } from "@/words";
 import { croft, type Job, No, or, ours } from "@/work";
-import { Accounts, missing } from "./accounts";
+import { Accounts, hasAccounts, missing } from "./accounts";
 import { Finish } from "./finish";
+import type { StepProps } from "./pick";
 import { Review } from "./review";
-import { Extras, Place, Player, Sources, type StepProps } from "./steps";
+import {
+	Books,
+	Extras,
+	Library,
+	Music,
+	Server,
+	Source,
+	Torrents,
+	Usenet,
+	Watch,
+} from "./steps";
 
-const steps = [
+type Step = {
+	id: string;
+	name: string;
+	title: string;
+	line: string | ((found: Choices) => string);
+	/** Without it, everybody sees the step. Until Croft has answered, there is nothing found. */
+	when?: (draft: Draft, found?: Choices) => boolean;
+	/** ready says whether the person can go on. Without it, they always can. */
+	ready?: (draft: Draft, found: Choices) => boolean;
+	Body?: ComponentType<StepProps>;
+};
+
+const all: Step[] = [
+	{
+		id: "library",
+		name: "Library",
+		title: "What do you want in it?",
+		line: "Pick one or more. You can add the rest later.",
+		ready: (draft) => draft.kinds.length > 0,
+		Body: Library,
+	},
 	{
 		id: "watch",
 		name: "Watch",
 		title: "How do you want to watch?",
 		line: "This app plays your films on every screen.",
+		when: (draft) => wants(draft, "films"),
+		Body: Watch,
 	},
 	{
-		id: "films",
-		name: "Films",
-		title: "Where do films come from?",
+		id: "music",
+		name: "Music",
+		title: "How do you want to listen?",
+		line: ({ apps }) =>
+			`${picked(apps, empty, "music-manager")?.name} finds the music. This app plays it.`,
+		when: (draft) => wants(draft, "music"),
+		Body: Music,
+	},
+	{
+		id: "books",
+		name: "Books",
+		title: "How do you want to read or listen?",
+		line: "Pick one or more.",
+		when: (draft) => wants(draft, "books"),
+		ready: (draft, found) =>
+			pickedAll(found.apps, draft, "book-server").length > 0,
+		Body: Books,
+	},
+	{
+		id: "source",
+		name: "Source",
+		title: "Where does it all come from?",
 		line: "Pick one now. You can add the other later.",
+		when: finds,
+		ready: sourced,
+		Body: Source,
+	},
+	{
+		id: "torrents",
+		name: "Torrents",
+		title: "Which app handles torrents?",
+		line: "You can change this later.",
+		when: (draft) => has(draft, "torrents"),
+		Body: Torrents,
+	},
+	{
+		id: "usenet",
+		name: "Usenet",
+		title: "What do you use for usenet?",
+		line: "Croft knows the addresses. You add your logins in a moment.",
+		when: (draft, found) => !!found && listed(found, draft).length > 0,
+		Body: Usenet,
 	},
 	{
 		id: "extras",
 		name: "Extras",
 		title: "Anything extra?",
 		line: "You can add or remove these later.",
+		when: (draft, found) =>
+			!found || !sourced(draft) || extras(found.apps, draft).length > 0,
+		Body: Extras,
 	},
 	{
 		id: "accounts",
 		name: "Accounts",
 		title: "Add your accounts",
 		line: "Skip any of them. You can add them later.",
+		when: (draft, found) =>
+			!found || !sourced(draft) || hasAccounts(found, draft),
+		ready: (draft, found) => !missing(found, draft).blocked,
+		Body: Accounts,
 	},
 	{
-		id: "storage",
-		name: "Storage",
+		id: "server",
+		name: "Server",
 		title: "Where should it live?",
 		line: "Pick the disk with the most space.",
+		ready: (draft, found) => /^\/./.test(draft.folder ?? found.folder),
+		Body: Server,
 	},
-	{
-		id: "review",
-		name: "Review",
-		title: "Ready to set up",
-		line: "Nothing has changed on your server yet.",
-	},
+	// Reviewing has the words for this one.
+	{ id: "review", name: "Review", title: "", line: "" },
 ];
 
-const last = steps.length - 1;
-const to = (id = "watch") => go(`/setup/${id}`);
+/** stepsFor leaves out what these choices don't need. */
+const stepsFor = (draft: Draft, found?: Choices) =>
+	all.filter((s) => !s.when || s.when(draft, found));
+
+const to = (id = "library") => go(`/setup/${id}`);
 
 /** Setup puts a new stack together, and then follows Croft as it builds it. */
 export function Setup({ at }: { at?: string }) {
@@ -93,7 +189,7 @@ export function Setup({ at }: { at?: string }) {
 	// Someone who opens the page again wants to see how it went, not start over.
 	const shown =
 		building &&
-		(building.running || following || (building.worked && !draft.from));
+		(building.running || following || (building.worked && !sourced(draft)));
 	useEffect(() => {
 		// The apps have what the person typed now, so the page forgets it.
 		if (shown && building.worked)
@@ -115,7 +211,7 @@ export function Setup({ at }: { at?: string }) {
 		);
 	if (!found || !choices || choices.why)
 		return (
-			<Frame step={0}>
+			<Frame steps={stepsFor(draft)} step={0}>
 				<div className="lg:col-span-2">
 					{!found ? (
 						<Loading>Getting ready</Loading>
@@ -144,57 +240,60 @@ function Choosing({
 	onApproved: () => void;
 }) {
 	const { draft, setDraft } = useStore();
+	const steps = stepsFor(draft, found);
 	const wanted = Math.max(
 		steps.findIndex((s) => s.id === at),
 		0,
 	);
-	// Without a source, the later steps have nothing to show. This is so after a reload.
-	const step = draft.from ? wanted : Math.min(wanted, 1);
-	const props: StepProps = {
-		found,
-		draft,
-		change: (next) => setDraft((old) => ({ ...old, ...next })),
-	};
+	// After a reload the choices are gone, and the later steps have nothing to show.
+	const lost =
+		!sourced(draft) && wanted > steps.findIndex((s) => s.id === "source");
+	const step = lost ? 0 : wanted;
+	const {
+		id,
+		title,
+		line,
+		ready,
+		Body: Content,
+	} = steps[step] ?? (all[0] as Step);
+	const frame = { steps, step, found, draft };
+	if (!Content) return <Reviewing {...frame} onApproved={onApproved} />;
 	const { skipped, blocked, must } = missing(found, draft);
-	const folder = draft.folder ?? found.folder;
-	if (step === last)
-		return <Reviewing found={found} draft={draft} onApproved={onApproved} />;
+	const skips = id === "accounts" && skipped > 0 && !blocked;
 	return (
 		<Frame
+			steps={steps}
 			step={step}
 			back={(i) => to(steps[i]?.id)}
 			foot={
-				<Foot found={found} draft={draft} step={step}>
+				<Foot {...frame}>
 					<Button
 						look="primary"
 						size="lg"
 						className="ml-auto"
-						disabled={
-							(step === 1 && !draft.from) ||
-							(step === 3 && blocked) ||
-							(step === 4 && !/^\/./.test(folder))
-						}
+						disabled={!!ready && !ready(draft, found)}
 						onClick={() => to(steps[step + 1]?.id)}
 					>
-						{step === 3 && skipped > 0 && !blocked
-							? "Skip the rest"
-							: "Continue"}
+						{skips ? "Skip the rest" : "Continue"}
 						<ArrowRight />
 					</Button>
 				</Foot>
 			}
 		>
 			<Body
-				key={step}
+				key={id}
 				focus={step > 0}
-				{...steps[step]}
-				{...(step === 3 && must && { line: must })}
+				title={title}
+				line={
+					(id === "accounts" && must) ||
+					(typeof line === "string" ? line : line(found))
+				}
 			>
-				{step === 0 && <Player {...props} />}
-				{step === 1 && <Sources {...props} />}
-				{step === 2 && <Extras {...props} />}
-				{step === 3 && <Accounts {...props} />}
-				{step === 4 && <Place {...props} />}
+				<Content
+					found={found}
+					draft={draft}
+					change={(next) => setDraft((old) => ({ ...old, ...next }))}
+				/>
 			</Body>
 			<Beside found={found} draft={draft} />
 		</Frame>
@@ -216,15 +315,10 @@ function useOurs(): No | boolean {
 	return no ?? (scope !== undefined && !open);
 }
 
-function Reviewing({
-	found,
-	draft,
-	onApproved,
-}: {
-	found: Choices;
-	draft: Draft;
-	onApproved: () => void;
-}) {
+type Walk = { steps: Step[]; step: number; found: Choices; draft: Draft };
+
+function Reviewing({ onApproved, ...walk }: Walk & { onApproved: () => void }) {
+	const { steps, step, found, draft } = walk;
 	const chosen = useOurs();
 	const ask = useMemo(
 		() => (chosen === true ? askFor(found, draft) : undefined),
@@ -238,10 +332,11 @@ function Reviewing({
 	);
 	return (
 		<Frame
-			step={last}
+			steps={steps}
+			step={step}
 			back={(i) => to(steps[i]?.id)}
 			foot={
-				<Foot found={found} draft={draft} step={last}>
+				<Foot {...walk}>
 					<Button
 						look="primary"
 						size="lg"
@@ -255,7 +350,11 @@ function Reviewing({
 				</Foot>
 			}
 		>
-			<Body focus {...steps[last]}>
+			<Body
+				focus
+				title="Ready to set up"
+				line="Nothing has changed on your server yet."
+			>
 				<form
 					id="approve"
 					className="flex flex-col gap-3"
@@ -289,12 +388,14 @@ function Building({
 }) {
 	const { lost } = useStore();
 	const [said, rest] = headAndRest(job.say);
-	const beside = found && draft.from && (
+	const steps = stepsFor(draft, found);
+	const frame = { steps, step: steps.length - 1, done: true };
+	const beside = found && sourced(draft) && (
 		<Beside found={found} draft={draft} checked={job.worked} />
 	);
 	if (job.running)
 		return (
-			<Frame step={last} done>
+			<Frame {...frame}>
 				<Body
 					key="run"
 					focus
@@ -310,7 +411,7 @@ function Building({
 		);
 	if (job.worked)
 		return (
-			<Frame step={last} done>
+			<Frame {...frame}>
 				<Body
 					key="done"
 					focus
@@ -323,14 +424,14 @@ function Building({
 			</Frame>
 		);
 	return (
-		<Frame step={last} done>
+		<Frame {...frame}>
 			<Body key="failed" focus title={said} line={rest}>
 				<Card className="p-5">
 					<Progress job={job} lost="" />
 					<Left lines={job.more} />
 				</Card>
 				<div className="mt-3 flex flex-wrap gap-2">
-					{draft.from && (
+					{sourced(draft) && (
 						<Button look="primary" size="lg" onClick={onAgain}>
 							Try again
 						</Button>
@@ -346,12 +447,14 @@ function Building({
 }
 
 function Frame({
+	steps,
 	step,
 	back,
 	done,
 	foot,
 	children,
 }: {
+	steps: Step[];
 	step: number;
 	back?: (step: number) => void;
 	done?: boolean;
@@ -373,7 +476,7 @@ function Frame({
 						</Button>
 					)}
 				</div>
-				<Stages step={step} back={back} done={done} />
+				<Stages steps={steps} step={step} back={back} done={done} />
 			</header>
 			<main className="mx-auto grid w-full max-w-5xl flex-1 content-start gap-x-12 gap-y-6 px-4 py-8 md:px-8 md:py-12 lg:grid-cols-[minmax(0,1fr)_21rem]">
 				{children}
@@ -418,16 +521,18 @@ function Body({
 }
 
 function Stages({
+	steps,
 	step,
 	back,
 	done,
 }: {
+	steps: Step[];
 	step: number;
 	back?: (step: number) => void;
 	done?: boolean;
 }) {
 	return (
-		<ol className="mx-auto grid w-full max-w-5xl grid-cols-6 gap-1.5 px-4 md:gap-3 md:px-8">
+		<ol className="mx-auto grid w-full max-w-5xl auto-cols-fr grid-flow-col gap-1.5 px-4 md:gap-2 md:px-8">
 			{steps.map(({ name }, i) => {
 				const isDone = done || i < step;
 				return (
@@ -439,7 +544,11 @@ function Stages({
 							type="button"
 							disabled={!isDone || !back}
 							onClick={() => back?.(i)}
-							className="group flex w-full flex-col text-left max-md:h-11"
+							className={cn(
+								"group flex w-full flex-col text-left max-md:h-11",
+								// On a phone the name is wider than its line, and must not leave the page.
+								i > steps.length / 2 && "max-md:items-end",
+							)}
 						>
 							<span
 								className={cn(
@@ -449,7 +558,7 @@ function Stages({
 							/>
 							<span
 								className={cn(
-									"mt-2 flex items-center gap-1 font-medium text-xs transition-colors md:text-sm",
+									"mt-2 flex items-center gap-1 font-medium text-xs transition-colors",
 									i === step && !done
 										? "text-ink"
 										: "text-faint group-enabled:hover:text-ink",
@@ -502,27 +611,18 @@ const Beside = (props: SummaryProps) => (
 );
 
 function Foot({
+	steps,
+	step,
 	found,
 	draft,
-	step,
 	children,
-}: {
-	found: Choices;
-	draft: Draft;
-	step: number;
-	children: ReactNode;
-}) {
-	const apps = chosen(found.apps, draft).map(({ id, name }) => ({
-		id,
-		pack: id,
-		name,
-	}));
+}: Walk & { children: ReactNode }) {
 	return (
 		<footer className="sticky bottom-0 border-line border-t bg-canvas/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md">
 			<details className="group border-line border-b lg:hidden">
 				<summary className="flex h-12 cursor-pointer list-none items-center gap-2 px-4 font-medium text-sm md:px-8 [&::-webkit-details-marker]:hidden">
 					Your setup
-					<LogoRow apps={apps.slice(0, 6)} className="ml-auto" />
+					<LogoRow apps={rowOf(found, draft).slice(0, 6)} className="ml-auto" />
 					<ChevronRight
 						aria-hidden
 						className="size-4 text-faint transition-transform group-open:rotate-90"
