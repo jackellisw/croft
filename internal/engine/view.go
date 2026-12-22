@@ -61,7 +61,7 @@ func (p planner) compareMounts(ctx context.Context, a, provider app) answer {
 			status: pack.Broken, down: a.plays(),
 			say:      a.name + " can't see the mount, although this machine can.",
 			evidence: []string{fmt.Sprintf("%s on this machine should be %s in container %s, but the container has a different folder there.", e.Path, clean(m.inside), a.container.Name)},
-			fix:      &Fix{Say: "Restart it, so that it picks up the mount.", Command: "docker restart " + a.container.Name},
+			fix:      a.simply("Restart it, so that it picks up the mount.", Restart),
 		}
 		if !strings.Contains(m.Propagation, "slave") && !strings.Contains(m.Propagation, "shared") {
 			found.fix.Say = fmt.Sprintf("Restart it, so that it picks up the mount. This will happen again until you add :rslave after %s in your Compose file.", clean(m.Destination))

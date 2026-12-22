@@ -82,11 +82,13 @@ type Result struct {
 	moot   bool
 }
 
-// A Fix is something the user can do. Croft doesn't do it.
+// A Fix is what to do about a problem.
 type Fix struct {
 	Say string `json:"say"`
 	// Command is safe to paste into a terminal.
 	Command string `json:"command,omitempty"`
+	// Steps are what Croft would do itself. Without them, only the user can fix this.
+	Steps []Step `json:"steps,omitempty"`
 }
 
 // An App is one container that Croft recognised.

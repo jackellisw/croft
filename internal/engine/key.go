@@ -94,7 +94,7 @@ func (p planner) hideKeys(results []Result) {
 			r.Notes[j] = hide(r.Notes[j])
 		}
 		if r.Fix != nil {
-			r.Fix = &Fix{hide(r.Fix.Say), replace(r.Fix.Command)}
+			r.Fix = &Fix{hide(r.Fix.Say), replace(r.Fix.Command), r.Fix.Steps}
 		}
 	}
 }

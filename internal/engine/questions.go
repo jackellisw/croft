@@ -95,10 +95,10 @@ func (p planner) running(ctx context.Context, a app) answer {
 		found.fix = a.readLogs()
 	case s.Paused:
 		problem = "is paused"
-		found.fix = &Fix{Say: "Let it run again.", Command: "docker unpause " + name}
+		found.fix = a.simply("Let it run again.", Unpause)
 	case !s.Running:
 		problem = "stopped"
-		found.fix = &Fix{Say: "Start it again.", Command: "docker start " + name}
+		found.fix = a.simply("Start it again.", Start)
 		if !s.FinishedAt.IsZero() {
 			found.stopped = &s.FinishedAt
 		}
@@ -137,13 +137,18 @@ var plainPath = regexp.MustCompile(`^/[A-Za-z0-9/_.-]*$`)
 // clearAndRestart is for an app that can't mount again over what it left behind.
 func (a app) clearAndRestart(dead []string) *Fix {
 	command := ""
+	var steps []Step
 	for _, path := range dead {
 		if !plainPath.MatchString(path) {
 			return &Fix{Say: fmt.Sprintf("Unmount %q, which is dead, then start %s again.", path, a.name)}
 		}
 		command += "sudo umount -l " + path + " && "
+		clear := a.step(Unmount)
+		clear.Image, clear.Path = a.container.ImageID, path
+		steps = append(steps, clear)
 	}
-	return &Fix{Say: "Clear the dead mount, then start " + a.name + " again.", Command: command + "docker restart " + a.container.Name}
+	restart := a.step(Restart)
+	return &Fix{Say: "Clear the dead mount, then start " + a.name + " again.", Command: command + restart.Command(), Steps: append(steps, restart)}
 }
 
 func (a app) readLogs() *Fix {
@@ -151,7 +156,7 @@ func (a app) readLogs() *Fix {
 }
 
 func (a app) restart() *Fix {
-	return &Fix{Say: "Restart it.", Command: "docker restart " + a.container.Name}
+	return a.simply("Restart it.", Restart)
 }
 
 func (p planner) mountWorks(ctx context.Context, a app) answer {

@@ -646,17 +646,19 @@ func TestAdviceForADeadMount(t *testing.T) {
 		// folder is what Croft finds at each mount.
 		folder mounts.State
 		say    string
-		want   string
+		// want is what to type, and does is what Croft would do.
+		want string
+		does []string
 	}{
-		{"it left a dead mount", stopped, nil, mounts.Dead, "Clear the dead mount, then start Provider again.", "sudo umount -l /srv/mnt/remote && docker restart source"},
-		{"it can't start over a dead mount", map[string]any{"Running": true, "Restarting": true, "ExitCode": 1}, nil, mounts.Dead, "Clear the dead mount, then start Provider again.", "sudo umount -l /srv/mnt/remote && docker restart source"},
-		{"only the mount died", map[string]any{"Running": true}, nil, mounts.Dead, "Clear the dead mount, then start Provider again.", "sudo umount -l /srv/mnt/remote && docker restart source"},
-		{"it left nothing", stopped, []mounts.Entry{}, mounts.Missing, "Start it again.", "docker start source"},
-		{"something else is mounted there and works", stopped, nil, mounts.Live, "Start it again.", "docker start source"},
+		{"it left a dead mount", stopped, nil, mounts.Dead, "Clear the dead mount, then start Provider again.", "sudo umount -l /srv/mnt/remote && docker restart source", []string{"unmount /srv/mnt/remote", "restart "}},
+		{"it can't start over a dead mount", map[string]any{"Running": true, "Restarting": true, "ExitCode": 1}, nil, mounts.Dead, "Clear the dead mount, then start Provider again.", "sudo umount -l /srv/mnt/remote && docker restart source", []string{"unmount /srv/mnt/remote", "restart "}},
+		{"only the mount died", map[string]any{"Running": true}, nil, mounts.Dead, "Clear the dead mount, then start Provider again.", "sudo umount -l /srv/mnt/remote && docker restart source", []string{"unmount /srv/mnt/remote", "restart "}},
+		{"it left nothing", stopped, []mounts.Entry{}, mounts.Missing, "Start it again.", "docker start source", []string{"start "}},
+		{"something else is mounted there and works", stopped, nil, mounts.Live, "Start it again.", "docker start source", []string{"start "}},
 		{"it left two, one inside the other", stopped, []mounts.Entry{{Path: "/srv/mnt/a", Type: "fuse"}, {Path: "/srv/mnt/a/b", Type: "fuse"}}, mounts.Dead,
-			"Clear the dead mount, then start Provider again.", "sudo umount -l /srv/mnt/a/b && sudo umount -l /srv/mnt/a && docker restart source"},
+			"Clear the dead mount, then start Provider again.", "sudo umount -l /srv/mnt/a/b && sudo umount -l /srv/mnt/a && docker restart source", []string{"unmount /srv/mnt/a/b", "unmount /srv/mnt/a", "restart "}},
 		{"a shell would run part of the path", stopped, []mounts.Entry{{Path: "/srv/mnt/$(reboot)", Type: "fuse"}}, mounts.Dead,
-			`Unmount "/srv/mnt/$(reboot)", which is dead, then start Provider again.`, ""},
+			`Unmount "/srv/mnt/$(reboot)", which is dead, then start Provider again.`, "", nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -675,6 +677,16 @@ func TestAdviceForADeadMount(t *testing.T) {
 			}
 			if got := *problems[0].Fix; got.Say != tt.say || got.Command != tt.want {
 				t.Errorf("got  %q %q\nwant %q %q", got.Say, got.Command, tt.say, tt.want)
+			}
+			var does []string
+			for _, step := range problems[0].Fix.Steps {
+				if step.Container != "source" || step.ID != "source" {
+					t.Errorf("a step names the wrong container: %+v", step)
+				}
+				does = append(does, string(step.Do)+" "+step.Path)
+			}
+			if !slices.Equal(does, tt.does) {
+				t.Errorf("Croft would do %q, want %q", does, tt.does)
 			}
 		})
 	}

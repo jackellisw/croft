@@ -60,8 +60,10 @@ type Container struct {
 	ID    string
 	Name  string
 	Image string
-	Args  []string
-	State State
+	// ImageID is the exact image it was made from, even if Image has moved on.
+	ImageID string
+	Args    []string
+	State   State
 	// Restarts counts how often Docker restarted it since a person last did.
 	Restarts int
 	Mounts   []Mount
@@ -174,6 +176,7 @@ func (c *Client) get(ctx context.Context, path string, into any) error {
 type inspect struct {
 	ID    string `json:"Id"`
 	Name  string
+	Image string
 	Args  []string
 	State State
 	// RestartCount is Docker's name for Restarts.
@@ -211,6 +214,7 @@ func (i inspect) container(env []string, drivers map[string]string) Container {
 		ID:          i.ID,
 		Name:        strings.TrimPrefix(i.Name, "/"),
 		Image:       i.Config.Image,
+		ImageID:     i.Image,
 		Args:        i.Args,
 		State:       i.State,
 		Restarts:    i.RestartCount,
