@@ -44,12 +44,11 @@ jobs:
         run: |
           npx playwright install --with-deps --only-shell chromium
           npm test
-      - name: Build for both supported platforms without a C compiler
-        env:
-          CGO_ENABLED: "0"
+      - name: Build for both supported platforms, the way a release does
         run: |
-          GOOS=linux GOARCH=amd64 go build -trimpath -o dist/croft-amd64 ./cmd/croft
-          GOOS=linux GOARCH=arm64 go build -trimpath -o dist/croft-arm64 ./cmd/croft
+          scripts/build.sh ci
+          tar -xzf dist/croft-linux-amd64.tar.gz -C "$RUNNER_TEMP"
+          test "$("$RUNNER_TEMP/croft" version)" = ci
 
   # The second job runs every test that the first one leaves out, so a new test
   # can't be forgotten.

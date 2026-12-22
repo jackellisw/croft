@@ -4,7 +4,7 @@
 
 Croft looks after the apps in a home media stack. It shows whether a request can get all the way to playback. When something breaks, it names the cause.
 
-Croft is at an early stage, and there is no release to download. It can look at a stack, fix some problems, update apps, and build a new stack. The branch `milestone-1` holds a version that can only look. Read [the plan](docs/plan.md) and [the decisions](docs/decisions/) to see where it's going.
+Croft is at an early stage, and there is no release to download. [How a release is made](docs/releasing.md) is ready for the first one. It can look at a stack, fix some problems, update apps, and build a new stack. The branch `milestone-1` holds a version that can only look. Read [the plan](docs/plan.md) and [the decisions](docs/decisions/) to see where it's going.
 
 ## What it knows
 
