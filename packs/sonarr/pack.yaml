@@ -4,6 +4,13 @@
 #   Clients  https://github.com/Sonarr/Sonarr/tree/develop/src/NzbDrone.Core/Download/Clients
 #   Tags     https://github.com/Sonarr/Sonarr/blob/v4.0.20.3014/src/NzbDrone.Core/Download/DownloadClientProvider.cs
 #            https://github.com/Sonarr/Sonarr/blob/v4.0.20.3014/src/NzbDrone.Core/Download/TrackedDownloads/DownloadMonitoringService.cs
+#   Series   https://github.com/Sonarr/Sonarr/blob/cab419ade8ac7fcab5bf80394ee492abd35d5f5a/src/Sonarr.Api.V3/Series/SeriesController.cs
+#            https://github.com/Sonarr/Sonarr/blob/cab419ade8ac7fcab5bf80394ee492abd35d5f5a/src/Sonarr.Api.V3/Series/SeriesResource.cs
+#   Counts   https://github.com/Sonarr/Sonarr/blob/cab419ade8ac7fcab5bf80394ee492abd35d5f5a/src/NzbDrone.Core/SeriesStats/SeriesStatisticsRepository.cs
+#   Episodes https://github.com/Sonarr/Sonarr/blob/cab419ade8ac7fcab5bf80394ee492abd35d5f5a/src/Sonarr.Api.V3/Episodes/EpisodeController.cs
+#            https://github.com/Sonarr/Sonarr/blob/cab419ade8ac7fcab5bf80394ee492abd35d5f5a/src/Sonarr.Api.V3/Episodes/EpisodeResource.cs
+#   Queue    https://github.com/Sonarr/Sonarr/blob/cab419ade8ac7fcab5bf80394ee492abd35d5f5a/src/Sonarr.Api.V3/Queue/QueueDetailsController.cs
+#            https://github.com/Sonarr/Sonarr/blob/cab419ade8ac7fcab5bf80394ee492abd35d5f5a/src/Sonarr.Api.V3/Queue/QueueResource.cs
 #   Names    https://github.com/Sonarr/Sonarr/blob/v4.0.20.3014/src/NzbDrone.Host/ConfigureHostFilteringOptions.cs
 format: 1
 id: sonarr
@@ -65,6 +72,12 @@ calls:
   root-folders: {get: /api/v3/rootfolder, effect: none}
   download-clients: {get: /api/v3/downloadclient, effect: none}
   indexers: {get: /api/v3/indexer, effect: none}
+  # These read only Sonarr's own database. Its ways to look for a title ask a
+  # server on the internet.
+  series: {get: /api/v3/series, effect: none}
+  episodes: {get: /api/v3/episode, query: {seriesId: "{id}", includeEpisodeFile: "true"}, effect: none}
+  # Without a query, this is everything that Sonarr is downloading.
+  downloads: {get: /api/v3/queue/details, effect: none}
   # Sonarr also has /downloadclient/testall. Croft doesn't use it, because each
   # failed test makes Sonarr ignore that client for longer.
   check-health:
@@ -273,6 +286,76 @@ links:
     name: name
     url: "fields[name=baseUrl].value"
     elsewhere: true
+
+follow:
+  - call: series
+    each: .
+    ids: {tvdb: {at: tvdbId}, tmdb: {at: tmdbId}}
+    titles: [title, alternateTitles.title]
+    year: year
+    added: added
+    parts:
+      one: episode
+      many: episodes
+      # Sonarr counts the monitored episodes that have aired, and each one that has
+      # a file. It leaves the counts out for a series without episodes.
+      wanted: statistics.episodeCount
+      here: statistics.episodeFileCount
+      while: [{at: monitored, is: true}]
+      list:
+        call: episodes
+        each: .
+        id: id
+        name: "S{seasonNumber} E{episodeNumber} {title}"
+        only: [{at: monitored, is: true}]
+        due: airDateUtc
+        got: {at: hasFile, is: true}
+        file: episodeFile.path
+    # A season that comes in one download has an entry for each episode. A better
+    # copy of an episode that is here doesn't count.
+    queue: {call: downloads, each: ., only: [{at: episodeHasFile, is: false}], item: seriesId, item_id: id, part: episodeId, size: size, left: sizeleft, client: downloadClient}
+    has: "Sonarr saved {item}."
+    lacks: {say: "Sonarr doesn't have {item}."}
+    stops:
+      # A release that waits has none of the fields that begin with "tracked".
+      - queued: true
+        only: [{at: status, is: delay}]
+        state: waiting
+        short: Found, waiting to download
+        say: "Sonarr found {item}, and waits before it downloads it, as its delay profile says."
+      - queued: true
+        only: [{at: status, is: downloadClientUnavailable}]
+        short: No download client took it
+        say: "Sonarr found {item}, but couldn't give it to a download client."
+        after: [download-clients]
+      - queued: true
+        only: [{at: trackedDownloadStatus, in: [warning, error]}]
+        short: Stuck in Sonarr
+        quote: statusMessages.messages
+        say: "The download of {item} is stuck in Sonarr."
+        after: [download-clients]
+      - queued: true
+        only: [{at: status, is: failed}]
+        state: failed
+        short: Download failed
+        quote: errorMessage
+        say: "The download of {item} has a problem."
+        after: [download-clients]
+      # A stalled torrent, for example.
+      - queued: true
+        only: [{at: status, is: warning}]
+        short: Download has a problem
+        quote: errorMessage
+        say: "The download of {item} has a problem."
+        after: [download-clients]
+      - {queued: true, only: [{at: status, is: paused}], short: Download paused, say: "The download of {item} is paused."}
+      - {queued: true, only: [{at: status, is: queued}], state: waiting, short: Waiting to download, say: "The download of {item} is waiting for its turn."}
+      - {queued: true, only: [{at: status, is: completed}], state: waiting, short: Downloaded, say: "{item} has finished downloading, but Sonarr hasn't put it in the library yet."}
+      - {queued: true, state: waiting, short: "Downloading, {progress}", say: "{item} is downloading now."}
+      - {only: [{at: monitored, is: false}], short: Sonarr isn't looking for it, say: "Sonarr has {item} in its list, but isn't looking for it, because it isn't monitored."}
+      - {only: [{at: statistics.episodeCount, is: 0}, {at: status, is: upcoming}], state: waiting, short: Not out yet, say: "Sonarr isn't looking for {item} yet, because it isn't out."}
+      - {only: [{at: statistics.episodeCount, is: 0}], state: waiting, short: No episode to look for yet, say: "Sonarr isn't looking for {item} now, because no monitored episode has aired."}
+      - {short: Nothing found yet, say: "Sonarr is looking for {item}, but hasn't found a download yet.", after: [indexers, download-clients]}
 
 connect:
   sabnzbd: {call: add-sabnzbd, undo: remove-download-client}

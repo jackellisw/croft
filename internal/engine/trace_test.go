@@ -36,17 +36,31 @@ calls:
   info: {get: /info, effect: none}
   requests: {get: /requests, effect: none}
   about: {get: "/about/{film.number}", effect: none}
-film:
+  show-requests: {get: /show-requests, effect: none}
+follow:
+- kind: film
   call: requests
   each: list
-  id: film.number
+  ids: {numbers: {at: film.number}}
   about: {call: about, only: [{at: state, not_in: [done]}]}
   titles: [title]
   year: released
-  has: "Desk passed on the request for {film}."
-  lacks: {say: "Nobody asked Desk for {film}."}
+  has: "Desk passed on the request for {item}."
+  lacks: {say: "Nobody asked Desk for {item}."}
   stops:
-    - {only: [{at: state, is: waiting}], say: "Nobody has approved the request for {film} in Desk yet."}
+    - {only: [{at: state, is: waiting}], say: "Nobody has approved the request for {item} in Desk yet.", short: Waits for your yes, state: approval}
+- kind: tv
+  call: show-requests
+  each: list
+  ids: {numbers: {at: film.number}, others: {at: film.other}}
+  about: {call: about}
+  titles: [title]
+  year: released
+  has: "Desk passed on the request for {item}."
+  lacks: {say: "Nobody asked Desk for {item}."}
+  stops:
+    - {only: [{at: state, is: waiting}], say: "Nobody has approved the request for {item} in Desk yet.", short: Waits for your yes, state: approval}
+    - {only: [{at: state, is: refused}], say: "Desk couldn't pass on the request for {item}.", short: Desk couldn't pass it on, state: failed}
 `
 
 const keeperRest = `
@@ -55,34 +69,46 @@ needs: [{folder: streams, access: read}]
 calls:
   info: {get: /info, effect: none}
   films: {get: /films, effect: none}
-  queue: {get: /queue, query: {film: "{key}"}, effect: none}
-film:
-  call: films
+  queue: {get: /queue, effect: none}
+follow:
+- call: films
   each: .
-  id: number
+  ids: {numbers: {at: number}}
   titles: [title, others.name]
   year: year
   file: file.path
   added: since
-  has: "Keeper saved {film}."
-  lacks: {say: "Keeper doesn't have {film}."}
+  queue: {call: queue, each: ., item: of, item_id: key, size: size, left: left}
+  has: "Keeper saved {item}."
+  lacks: {say: "Keeper doesn't have {item}."}
   stops:
-    - {call: queue, each: ., only: [{at: state, is: stuck}], quote: messages.text, say: "The download of {film} is stuck in Keeper."}
-    - {call: queue, each: ., say: "{film} is downloading now."}
-    - {only: [{at: wanted, is: false}], say: "Keeper isn't looking for {film}."}
-    - {say: "Keeper hasn't found a download of {film} yet.", after: [sources]}
+    - {queued: true, only: [{at: state, is: stuck}], quote: messages.text, say: "The download of {item} is stuck in Keeper.", short: Stuck in Keeper}
+    - {queued: true, say: "{item} is downloading now.", short: "Downloading, {progress}", state: waiting}
+    - {only: [{at: wanted, is: false}], say: "Keeper isn't looking for {item}.", short: Keeper isn't looking for it}
+    - {say: "Keeper hasn't found a download of {item} yet.", short: Nothing found yet, after: [sources]}
 `
 
 const playerFilm = `
-film:
+follow:
+- kind: film
   call: search
+  all: everything
   each: items
-  id: ids.number
+  ids: {numbers: {at: ids.number}}
   titles: [name]
   year: year
   file: path
-  has: "Player has {film}."
-  lacks: {say: "Player doesn't list {film}.", after: [folders]}
+  has: "Player has {item}."
+  lacks: {say: "Player doesn't list {item}.", after: [folders]}
+- kind: tv
+  call: search-shows
+  all: every-show
+  each: items
+  ids: {others: {at: ids.other}}
+  titles: [name]
+  year: year
+  has: "Player has {item}."
+  lacks: {say: "Player doesn't list {item}.", after: [folders]}
 backup:`
 
 // A chain is a stack with an app for each step from a request to playback.
@@ -96,10 +122,11 @@ type chain struct {
 func newChain() *chain {
 	c := &chain{
 		desk: &stack{key: "right", answers: map[string]string{
-			"/info":     `{"name":"desk"}`,
-			"/requests": `{"total":2,"list":[{"state":"waiting","film":{"number":3}},{"state":"sent","film":{"number":1}}]}`,
-			"/about/3":  `{"title":"Third Film","released":"2003-05-06"}`,
-			"/about/1":  `{"title":"Odd Film","released":"2001-05-06"}`,
+			"/info":          `{"name":"desk"}`,
+			"/requests":      `{"total":2,"list":[{"state":"waiting","film":{"number":3}},{"state":"sent","film":{"number":1}}]}`,
+			"/show-requests": `{"list":[]}`,
+			"/about/3":       `{"title":"Third Film","released":"2003-05-06"}`,
+			"/about/1":       `{"title":"Odd Film","released":"2001-05-06"}`,
 		}},
 		keeper: &stack{key: "right", answers: map[string]string{
 			"/info": `{"name":"keeper","sources":true}`,
@@ -114,7 +141,8 @@ func newChain() *chain {
 	c.player.containers = append(c.player.containers, container("asking", "test/desk", nil, ""), container("keeping", "test/keeper", nil, "rslave"))
 	c.player.answers["/search?limit=9&q=Odd+Film"] = `{"items":[{"name":"Odd Film","year":2001,"path":"/library/b.mkv","ids":{}}]}`
 	c.player.answers["/search?limit=9&q=Second+Film"] = `{"items":[{"name":"Another name","year":2002,"path":"/library/a/film.mkv","ids":{"number":"2"}}]}`
-	c.player.answers["/search"] = `{"items":[]}`
+	c.player.answers["/search"], c.player.answers["/shows"] = `{"items":[]}`, `{"items":[]}`
+	c.player.answers["/everything"] = `{"items":[{"name":"Odd Film","year":2001,"ids":{}},{"name":"Another name","year":2002,"ids":{"number":"2"}}]}`
 	return c
 }
 
@@ -122,7 +150,7 @@ func newChain() *chain {
 func (c *chain) config(t *testing.T) engine.Config {
 	t.Helper()
 	player := strings.NewReplacer("PORT", c.player.serveApp(t), "backup:", playerFilm,
-		"checks:\n", "  search: {get: /search, query: {q: \"{title}\", limit: \"9\"}, effect: none}\nchecks:\n").Replace(playerPack)
+		"checks:\n", "  search: {get: /search, query: {q: \"{title}\", limit: \"9\"}, effect: none}\n  everything: {get: /everything, effect: none}\n  search-shows: {get: /shows, query: {q: \"{title}\"}, effect: none}\n  every-show: {get: /shows, effect: none}\nchecks:\n").Replace(playerPack)
 	cfg := c.player.config(t, parse(t, providerPack), parse(t, player),
 		parse(t, appPack("desk", "Desk", "request-manager", c.desk.serveApp(t), deskRest)),
 		parse(t, appPack("keeper", "Keeper", "film-manager", c.keeper.serveApp(t), keeperRest)))
@@ -138,7 +166,7 @@ func (c *chain) trace(t *testing.T, title string) engine.Journey {
 	t.Helper()
 	cfg := c.config(t)
 	cfg.ReadMedia = true // Tracing must not play anything, even then.
-	found, err := engine.Trace(t.Context(), cfg, title)
+	found, err := engine.Trace(t.Context(), cfg, "", title)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,15 +217,14 @@ func TestTrace(t *testing.T) {
 		{
 			name: "it is downloading", title: "Fifth", status: engine.Stopped,
 			fault: func(c *chain) {
-				c.keeper.answers["/queue"] = `[]`
-				c.keeper.answers["/queue?film=5"] = `[{"state":"moving"}]`
+				c.keeper.answers["/queue"] = `[{"of":4,"state":"stuck"},{"of":5,"state":"moving"}]`
 			},
 			say: "Fifth Film (2005) is downloading now.", steps: "stopped stopped stopped",
 		},
 		{
 			name: "the download is stuck", title: "Fifth", status: engine.Stopped,
 			fault: func(c *chain) {
-				c.keeper.answers["/queue?film=5"] = `[{"state":"moving"},{"state":"stuck","messages":[{"text":["No files\u001b[2J found"]}]}]`
+				c.keeper.answers["/queue"] = `[{"of":5,"state":"moving"},{"of":5,"state":"stuck","messages":[{"text":["No files\u001b[2J found"]}]}]`
 			},
 			say: "The download of Fifth Film (2005) is stuck in Keeper.", steps: "stopped stopped stopped",
 		},
@@ -303,8 +330,8 @@ func TestTraceTwoApps(t *testing.T) {
 		unwanted = `[{"key":5,"number":5,"title":"Fifth Film","year":2005,"wanted":false}]`
 		wanted   = `[{"key":5,"number":5,"title":"Fifth Film","year":2005,"wanted":true}]`
 		saved    = `[{"key":5,"number":5,"title":"Fifth Film","year":2005,"wanted":true,"file":{"path":"/library/b.mkv"}}]`
-		moving   = `[{"state":"moving"}]`
-		stuck    = `[{"state":"stuck"}]`
+		moving   = `[{"of":5,"state":"moving"}]`
+		stuck    = `[{"of":5,"state":"stuck"}]`
 		ignores  = "Keeper isn't looking for Fifth Film (2005)."
 	)
 	tests := []struct {
@@ -331,7 +358,7 @@ func TestTraceTwoApps(t *testing.T) {
 			t.Run(fmt.Sprintf("%s, in %s", tt.name, extra), func(t *testing.T) {
 				c := newChain()
 				c.desk.answers["/requests"] = `{"list":[]}`
-				c.keeper.answers["/films"], c.keeper.answers["/queue?film=5"] = tt.films, cmp.Or(tt.queue, "[]")
+				c.keeper.answers["/films"], c.keeper.answers["/queue"] = tt.films, cmp.Or(tt.queue, "[]")
 				if tt.noSources {
 					c.keeper.answers["/info"] = `{"name":"keeper","sources":false}`
 				}
@@ -394,11 +421,19 @@ func TestTraceLongList(t *testing.T) {
 	}
 }
 
+func titles(choices []engine.Choice) []string {
+	var all []string
+	for _, c := range choices {
+		all = append(all, c.Title)
+	}
+	return all
+}
+
 // Croft asks which film is meant, and doesn't guess.
 func TestTraceSeveralFilms(t *testing.T) {
 	c := newChain()
 	found := c.trace(t, "film")
-	if want := []string{"Odd Film (2001)", "Second Film (2002)", "Fifth Film (2005)"}; !slices.Equal(found.Choices, want) || found.Status != pack.Unknown || len(found.Steps) > 0 {
+	if want := []string{"Odd Film (2001)", "Second Film (2002)", "Fifth Film (2005)"}; !slices.Equal(titles(found.Choices), want) || found.Status != pack.Unknown || len(found.Steps) > 0 {
 		t.Errorf("got %+v, want a choice of %q", found, want)
 	}
 	if want := "“film” can mean 3 films. Say which one, with its year."; found.Say != want {
@@ -407,7 +442,7 @@ func TestTraceSeveralFilms(t *testing.T) {
 
 	// The same name twice, and then the year settles it.
 	c.keeper.answers["/films"] = `[{"key":1,"number":1,"title":"Odd Film","year":2001,"wanted":false},{"key":2,"number":9,"title":"Odd Film","year":1961,"wanted":false},{"key":3,"number":8,"title":"Odd Film Two","year":1999,"wanted":false}]`
-	if found := c.trace(t, "Odd Film"); !slices.Equal(found.Choices, []string{"Odd Film (1961)", "Odd Film (2001)"}) {
+	if found := c.trace(t, "Odd Film"); !slices.Equal(titles(found.Choices), []string{"Odd Film (1961)", "Odd Film (2001)"}) {
 		t.Errorf("got %+v", found)
 	}
 	if found := c.trace(t, "Odd Film (1961)"); found.Say != "Keeper isn't looking for Odd Film (1961)." {
@@ -417,7 +452,7 @@ func TestTraceSeveralFilms(t *testing.T) {
 
 func TestTraceRefusesAnEmptyTitle(t *testing.T) {
 	for _, title := range []string{"", " ", "(1999)", "...", strings.Repeat("a", 500)} {
-		if found, err := engine.Trace(t.Context(), engine.Config{}, title); err == nil {
+		if found, err := engine.Trace(t.Context(), engine.Config{}, "", title); err == nil {
 			t.Errorf("%q: got %+v, want an error", title, found)
 		}
 	}

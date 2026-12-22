@@ -216,93 +216,180 @@ func TestSettingsAnswer(t *testing.T) {
 }
 
 // library is what the film manager in home knows: Blender's open films, by their
-// number at TMDB, with when they were added. Three of them have no file yet.
+// number at TMDB, with when they were added.
 var library = []struct {
 	title string
 	year  int
 	added string
-	here  bool
+	// at is how far it got.
+	at string
 }{
-	{"Elephants Dream", 2006, "2026-12-19T17:51:00Z", true},
-	{"Big Buck Bunny", 2008, "2026-12-21T09:30:00Z", false},
-	{"Sintel", 2010, "2026-12-20T20:14:00Z", true},
-	{"Tears of Steel", 2012, "2026-12-21T07:52:00Z", true},
-	{"Cosmos Laundromat", 2015, "2026-12-20T22:40:00Z", false},
-	{"Agent 327: Operation Barbershop", 2017, "2026-12-19T18:20:00Z", true},
-	{"Spring", 2019, "2026-12-19T17:58:00Z", true},
-	{"Coffee Run", 2020, "2026-12-19T18:01:00Z", true},
-	{"Sprite Fright", 2021, "2026-12-19T18:05:00Z", true},
-	{"Charge", 2022, "2026-12-21T19:10:00Z", false},
+	{"Elephants Dream", 2006, "2026-12-19T17:51:00Z", "shown"},
+	{"Big Buck Bunny", 2008, "2026-12-21T09:30:00Z", "wanted"},
+	{"Sintel", 2010, "2026-12-20T20:14:00Z", "shown"},
+	{"Tears of Steel", 2012, "2026-12-21T07:52:00Z", "saved"},
+	{"Cosmos Laundromat", 2015, "2026-12-20T22:40:00Z", "failed"},
+	{"Agent 327: Operation Barbershop", 2017, "2026-12-19T18:20:00Z", "shown"},
+	{"Spring", 2019, "2026-12-19T17:58:00Z", "shown"},
+	{"Coffee Run", 2020, "2026-12-19T18:01:00Z", "shown"},
+	{"Sprite Fright", 2021, "2026-12-19T18:05:00Z", "shown"},
 }
 
-// homeAnswers are the apps in home that a film goes through.
-func homeAnswers() map[string]http.HandlerFunc {
-	var known, played, asked []object
-	numbers := map[string]object{}
+// shows is what the series manager in home knows. left is how much of each
+// download is still to come, by the number of the episode.
+var shows = []struct {
+	title    string
+	year     int
+	added    string
+	episodes []string
+	here     int
+	left     map[int]int
+}{
+	{"Pioneer One", 2010, "2026-12-20T20:10:00Z", []string{"Earthfall", "The Man From Mars", "Alone in the Night", "Triangular Diplomacy", "Sea Change", "War of the World"}, 4, map[int]int{6: 38}},
+	{"Caminandes", 2013, "2026-12-21T18:30:00Z", []string{"Llama Drama", "Gran Dillama", "Llamigos"}, 0, map[int]int{1: 60, 2: 60, 3: 60}},
+}
+
+func serve(answers map[string]any) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		body, ok := answers[r.URL.Path]
+		if pick, yes := body.(func(*http.Request) any); yes {
+			body = pick(r)
+		}
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(body)
+	}
+}
+
+// films are the answers about the library: from the film manager, from the media
+// server, and the requests.
+func films() (known, queue, played, asked []object, numbers map[string]object) {
+	numbers = map[string]object{}
 	for i, f := range library {
 		number := 1000 + i
 		file := object(nil)
 		at := fmt.Sprintf("/data/library/films/%s (%d)/%[1]s.mkv", f.title, f.year)
-		if f.here {
+		if f.at == "shown" || f.at == "saved" {
 			file = object{"path": at}
+		}
+		if f.at == "shown" {
 			played = append(played, object{"Name": f.title, "ProductionYear": f.year, "Path": strings.TrimPrefix(at, "/data"), "ProviderIds": object{"Tmdb": strconv.Itoa(number)}, "Type": "Movie"})
 		}
+		if f.at == "failed" {
+			queue = append(queue, object{"movieId": i + 1, "status": "failed", "trackedDownloadStatus": "ok", "size": 100, "sizeleft": 0, "downloadClient": "SABnzbd", "errorMessage": "Too many parts are missing"})
+		}
 		known = append(known, object{"id": i + 1, "tmdbId": number, "title": f.title, "originalTitle": f.title, "alternateTitles": []object{}, "year": f.year, "monitored": true, "isAvailable": true, "added": f.added, "movieFile": file})
-		asked = append(asked, object{"id": i + 1, "status": map[bool]int{true: 5, false: 2}[f.here], "type": "movie", "media": object{"tmdbId": number}})
+		asked = append(asked, object{"id": i + 1, "status": map[bool]int{true: 5, false: 2}[f.at == "shown"], "type": "movie", "media": object{"tmdbId": number}})
 		numbers["/api/v1/movie/"+strconv.Itoa(number)] = object{"title": f.title, "originalTitle": f.title, "releaseDate": fmt.Sprintf("%d-05-01", f.year)}
 	}
-	say := func(answers map[string]any) http.HandlerFunc {
-		return func(w http.ResponseWriter, r *http.Request) {
-			body, ok := answers[r.URL.Path]
-			if !ok {
-				http.NotFound(w, r)
-				return
+	// Nobody has approved this one, so only Seerr knows it.
+	asked = append(asked, object{"id": 99, "status": 1, "type": "movie", "media": object{"tmdbId": 2000}})
+	numbers["/api/v1/movie/2000"] = object{"title": "Charge", "originalTitle": "Charge", "releaseDate": "2022-12-14"}
+	return known, queue, played, asked, numbers
+}
+
+// tv are the same answers about the shows, with the episodes of each one by its number.
+func tv() (known, queue, played, asked []object, episodes map[string][]object) {
+	episodes = map[string][]object{}
+	for i, s := range shows {
+		id, number := i+1, 3000+i
+		known = append(known, object{"id": id, "tvdbId": number, "title": s.title, "alternateTitles": []object{}, "year": s.year, "monitored": true, "status": "ended", "added": s.added, "statistics": object{"episodeFileCount": s.here, "episodeCount": len(s.episodes)}})
+		asked = append(asked, object{"id": 50 + i, "status": 2, "type": "tv", "media": object{"tmdbId": number, "tvdbId": number}})
+		if s.here > 0 {
+			played = append(played, object{"Name": s.title, "ProductionYear": s.year, "ProviderIds": object{"Tvdb": strconv.Itoa(number)}, "Type": "Series"})
+		}
+		for n, name := range s.episodes {
+			n++
+			one := object{"id": 100*id + n, "seasonNumber": 1, "episodeNumber": n, "title": name, "airDateUtc": fmt.Sprintf("%d-06-%02dT00:00:00Z", s.year, n), "monitored": true, "hasFile": n <= s.here}
+			if n <= s.here {
+				one["episodeFile"] = object{"path": fmt.Sprintf("/data/library/tv/%s/S01E%02d.mkv", s.title, n)}
 			}
-			_ = json.NewEncoder(w).Encode(body)
+			episodes[strconv.Itoa(id)] = append(episodes[strconv.Itoa(id)], one)
+			if left := s.left[n]; left > 0 {
+				queue = append(queue, object{"seriesId": id, "episodeId": 100*id + n, "episodeHasFile": false, "status": "downloading", "trackedDownloadStatus": "ok", "size": 100, "sizeleft": left, "downloadClient": "SABnzbd"})
+			}
 		}
 	}
+	return known, queue, played, asked, episodes
+}
+
+// homeAnswers are the apps in home that an item goes through. sabnzbd is the port of the download client.
+func homeAnswers(sabnzbd *int) map[string]http.HandlerFunc {
 	none := []object{}
+	movies, loading, playsFilms, askedFilms, numbers := films()
+	series, coming, playsTV, askedTV, episodes := tv()
 	seerr := map[string]any{
 		"/api/v1/settings/public": object{"initialized": true}, "/api/v1/settings/radarr": none, "/api/v1/settings/sonarr": none,
-		"/api/v1/settings/jellyfin": object{"ip": "", "port": 8096}, "/api/v1/request": object{"results": asked},
+		"/api/v1/settings/jellyfin": object{"ip": "", "port": 8096},
+		"/api/v1/request": func(r *http.Request) any {
+			return object{"results": map[string][]object{"movie": askedFilms, "tv": askedTV}[r.URL.Query().Get("mediaType")]}
+		},
 	}
 	for path, about := range numbers {
 		seerr[path] = about
 	}
+	finder := func(name, folder, health string, more map[string]any) http.HandlerFunc {
+		said := none
+		if health != "" {
+			said = []object{{"source": "IndexerLongTermStatusCheck", "type": "error", "message": health}}
+		}
+		answers := map[string]any{
+			"/api/v3/system/status": object{"appName": name}, "/api/v3/rootfolder": []object{{"path": folder, "accessible": true}}, "/api/v3/health": said,
+			"/api/v3/downloadclient": []object{{"name": "SABnzbd", "enable": true, "fields": []object{{"name": "host", "value": "sabnzbd"}, {"name": "port", "value": sabnzbd}}}},
+			"/api/v3/indexer":        []object{{"name": "NZB One", "implementation": "Newznab", "enableRss": true, "enableAutomaticSearch": true, "enableInteractiveSearch": true, "fields": []object{{"name": "baseUrl", "value": "https://indexer.example/"}}}},
+		}
+		for path, answer := range more {
+			answers[path] = answer
+		}
+		return serve(answers)
+	}
 	return map[string]http.HandlerFunc{
-		"seerr": say(seerr),
-		"radarr": say(map[string]any{
-			"/api/v3/system/status": object{"appName": "Radarr"}, "/api/v3/rootfolder": []object{{"path": "/data/library/films", "accessible": true}},
-			"/api/v3/health":         []object{{"source": "IndexerLongTermStatusCheck", "type": "error", "message": "All indexers are unavailable due to failures for more than 6 hours"}},
-			"/api/v3/downloadclient": none, "/api/v3/queue/details": none, "/api/v3/movie": known,
-			"/api/v3/indexer": []object{{"name": "NZB One", "implementation": "Newznab", "enableRss": true, "enableAutomaticSearch": true, "enableInteractiveSearch": true, "fields": []object{{"name": "baseUrl", "value": "https://indexer.example/"}}}},
+		"seerr":   serve(seerr),
+		"sabnzbd": serve(map[string]any{"/api": object{"version": "4.5.5"}}),
+		"radarr": finder("Radarr", "/data/library/films", "All indexers are unavailable due to failures for more than 6 hours",
+			map[string]any{"/api/v3/queue/details": loading, "/api/v3/movie": movies}),
+		"sonarr": finder("Sonarr", "/data/library/tv", "", map[string]any{
+			"/api/v3/queue/details": coming, "/api/v3/series": series,
+			"/api/v3/episode": func(r *http.Request) any { return episodes[r.URL.Query().Get("seriesId")] },
 		}),
-		"jellyfin": say(map[string]any{
+		"jellyfin": serve(map[string]any{
 			"/System/Info/Public": object{"ProductName": "Jellyfin Server"}, "/Library/VirtualFolders": []object{{"Name": "Films", "Locations": []string{"/library/films"}}},
-			"/Items": object{"Items": played},
+			"/Items": func(r *http.Request) any {
+				return object{"Items": map[string][]object{"Movie": playsFilms, "Series": playsTV}[r.URL.Query().Get("IncludeItemTypes")]}
+			},
 		}),
 	}
 }
 
-func filmPages(t *testing.T) pages.Pages {
+func requestPages(t *testing.T) pages.Pages {
 	t.Helper()
-	cfg := configure(t, homeAnswers())
+	sabnzbd := 0
+	cfg := configure(t, homeAnswers(&sabnzbd))
+	for _, p := range cfg.Packs {
+		if p.ID == "sabnzbd" {
+			sabnzbd = p.Run.Ports[p.API.Port]
+		}
+	}
 	cfg.Keys = map[string]string{"jellyfin": "a-key-that-was-typed"}
 	return pages.Pages{Configure: func() (engine.Config, error) { return cfg, nil }}
 }
 
-func TestFilmsAnswer(t *testing.T) {
-	answer, err := filmPages(t).Films(t.Context())
+func TestRequestsAnswer(t *testing.T) {
+	answer, err := requestPages(t).Requests(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	compare(t, "films", answer)
+	compare(t, "requests", answer)
 }
 
-func TestFilmAnswers(t *testing.T) {
-	p := filmPages(t)
-	for name, title := range map[string]string{"film-ready": "Sintel", "film-stuck": "Big Buck Bunny (2008)"} {
-		answer, err := p.Film(t.Context(), title)
+func TestRequestAnswers(t *testing.T) {
+	p := requestPages(t)
+	for name, title := range map[string]string{
+		"request-ready": "Sintel", "request-stuck": "Big Buck Bunny (2008)", "request-failed": "Cosmos Laundromat", "request-series": "Pioneer One", "request-approval": "Charge",
+	} {
+		answer, err := p.Request(t.Context(), "", title)
 		if err != nil {
 			t.Fatal(err)
 		}

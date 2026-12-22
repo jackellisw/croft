@@ -80,7 +80,7 @@ func TestNothingBroken(t *testing.T) {
 		t.Error("the agent gets nothing from Radarr's log")
 	}
 	var journey struct{ Say string }
-	if agent.ask(t, "trace_title", object{"title": "No Such Film"}, &journey); !strings.Contains(journey.Say, "found no film") {
+	if agent.ask(t, "trace_title", object{"title": "No Such Film"}, &journey); !strings.Contains(journey.Say, "found nothing called “No Such Film”") {
 		t.Errorf("the agent hears about a film that isn't there: %q", journey.Say)
 	}
 }
@@ -180,6 +180,9 @@ func TestFaults(t *testing.T) {
 	small := smallDisk(s.dir)
 	film := s.dir + "/library/films/Test Film (2020)/Test Film (2020).mkv"
 	if !t.Run("nothing is broken, and a film goes from request to playback", s.followFilm) {
+		return
+	}
+	if !t.Run("a series says which episodes are missing", s.followSeries) {
 		return
 	}
 	faults := []struct {

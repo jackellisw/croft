@@ -6,7 +6,9 @@
 #   Tags     https://github.com/Radarr/Radarr/blob/af772b051ac27a0615c7f8b7f78622b6dc183be0/src/NzbDrone.Core/Download/DownloadClientProvider.cs
 #            https://github.com/Radarr/Radarr/blob/af772b051ac27a0615c7f8b7f78622b6dc183be0/src/NzbDrone.Core/Download/TrackedDownloads/DownloadMonitoringService.cs
 #   Films    https://github.com/Radarr/Radarr/blob/af772b051ac27a0615c7f8b7f78622b6dc183be0/src/Radarr.Api.V3/Movies/MovieController.cs
+#            https://github.com/Radarr/Radarr/blob/af772b051ac27a0615c7f8b7f78622b6dc183be0/src/Radarr.Api.V3/Movies/MovieResource.cs
 #   Queue    https://github.com/Radarr/Radarr/blob/af772b051ac27a0615c7f8b7f78622b6dc183be0/src/Radarr.Api.V3/Queue/QueueDetailsController.cs
+#            https://github.com/Radarr/Radarr/blob/af772b051ac27a0615c7f8b7f78622b6dc183be0/src/Radarr.Api.V3/Queue/QueueResource.cs
 #   Names    https://github.com/Radarr/Radarr/blob/af772b051ac27a0615c7f8b7f78622b6dc183be0/src/NzbDrone.Host/ConfigureHostFilteringOptions.cs
 format: 1
 id: radarr
@@ -71,7 +73,8 @@ calls:
   # Radarr can't filter this list by title. Its other ways to look for a title
   # ask a server on the internet. This one reads only Radarr's own database.
   films: {get: /api/v3/movie, query: {excludeLocalCovers: "true"}, effect: none}
-  downloads: {get: /api/v3/queue/details, query: {movieId: "{id}"}, effect: none}
+  # Without a query, this is everything that Radarr is downloading.
+  downloads: {get: /api/v3/queue/details, effect: none}
   # Radarr also has /downloadclient/testall. Croft doesn't use it, because each
   # failed test makes Radarr ignore that client for longer.
   check-health:
@@ -287,47 +290,56 @@ links:
     url: "fields[name=baseUrl].value"
     elsewhere: true
 
-film:
-  call: films
-  each: .
-  id: tmdbId
-  titles: [title, originalTitle, alternateTitles.title]
-  year: year
-  file: movieFile.path
-  added: added # In https://github.com/Radarr/Radarr/blob/af772b051ac27a0615c7f8b7f78622b6dc183be0/src/Radarr.Api.V3/Movies/MovieResource.cs
-  has: "Radarr saved {film}."
-  lacks: {say: "Radarr doesn't have {film}."}
-  stops:
-    # A release that waits has none of the fields that begin with "tracked".
-    - call: downloads
-      each: .
-      only: [{at: status, is: delay}]
-      say: "Radarr found {film}, and waits before it downloads it, as its delay profile says."
-    - call: downloads
-      each: .
-      only: [{at: status, is: downloadClientUnavailable}]
-      say: "Radarr found {film}, but couldn't give it to a download client."
-      after: [download-clients]
-    - call: downloads
-      each: .
-      only: [{at: trackedDownloadStatus, in: [warning, error]}]
-      quote: statusMessages.messages
-      say: "The download of {film} is stuck in Radarr."
-      after: [download-clients]
-    # A stalled torrent, for example.
-    - call: downloads
-      each: .
-      only: [{at: status, in: [warning, failed]}]
-      quote: errorMessage
-      say: "The download of {film} has a problem."
-      after: [download-clients]
-    - {call: downloads, each: ., only: [{at: status, is: paused}], say: "The download of {film} is paused."}
-    - {call: downloads, each: ., only: [{at: status, is: queued}], say: "The download of {film} is waiting for its turn."}
-    - {call: downloads, each: ., only: [{at: status, is: completed}], say: "{film} has finished downloading, but Radarr hasn't put it in the library yet."}
-    - {call: downloads, each: ., say: "{film} is downloading now."}
-    - {only: [{at: monitored, is: false}], say: "Radarr has {film} in its list, but isn't looking for it, because it isn't monitored."}
-    - {only: [{at: isAvailable, is: false}], say: "Radarr isn't looking for {film} yet, because it isn't out."}
-    - {say: "Radarr is looking for {film}, but hasn't found a download yet.", after: [indexers, download-clients]}
+follow:
+  - call: films
+    each: .
+    ids: {tmdb: {at: tmdbId}}
+    titles: [title, originalTitle, alternateTitles.title]
+    year: year
+    file: movieFile.path
+    added: added
+    queue: {call: downloads, each: ., item: movieId, item_id: id, size: size, left: sizeleft, client: downloadClient}
+    has: "Radarr saved {item}."
+    lacks: {say: "Radarr doesn't have {item}."}
+    stops:
+      # A release that waits has none of the fields that begin with "tracked".
+      - queued: true
+        only: [{at: status, is: delay}]
+        state: waiting
+        short: Found, waiting to download
+        say: "Radarr found {item}, and waits before it downloads it, as its delay profile says."
+      - queued: true
+        only: [{at: status, is: downloadClientUnavailable}]
+        short: No download client took it
+        say: "Radarr found {item}, but couldn't give it to a download client."
+        after: [download-clients]
+      - queued: true
+        only: [{at: trackedDownloadStatus, in: [warning, error]}]
+        short: Stuck in Radarr
+        quote: statusMessages.messages
+        say: "The download of {item} is stuck in Radarr."
+        after: [download-clients]
+      - queued: true
+        only: [{at: status, is: failed}]
+        state: failed
+        short: Download failed
+        quote: errorMessage
+        say: "The download of {item} has a problem."
+        after: [download-clients]
+      # A stalled torrent, for example.
+      - queued: true
+        only: [{at: status, is: warning}]
+        short: Download has a problem
+        quote: errorMessage
+        say: "The download of {item} has a problem."
+        after: [download-clients]
+      - {queued: true, only: [{at: status, is: paused}], short: Download paused, say: "The download of {item} is paused."}
+      - {queued: true, only: [{at: status, is: queued}], state: waiting, short: Waiting to download, say: "The download of {item} is waiting for its turn."}
+      - {queued: true, only: [{at: status, is: completed}], state: waiting, short: Downloaded, say: "{item} has finished downloading, but Radarr hasn't put it in the library yet."}
+      - {queued: true, state: waiting, short: "Downloading, {progress}", say: "{item} is downloading now."}
+      - {only: [{at: monitored, is: false}], short: Radarr isn't looking for it, say: "Radarr has {item} in its list, but isn't looking for it, because it isn't monitored."}
+      - {only: [{at: isAvailable, is: false}], state: waiting, short: Not out yet, say: "Radarr isn't looking for {item} yet, because it isn't out."}
+      - {short: Nothing found yet, say: "Radarr is looking for {item}, but hasn't found a download yet.", after: [indexers, download-clients]}
 
 connect:
   sabnzbd: {call: add-sabnzbd, undo: remove-download-client}

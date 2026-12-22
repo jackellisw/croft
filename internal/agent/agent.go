@@ -24,8 +24,9 @@ type Look func(context.Context) (engine.Report, error)
 // Logs returns the last lines that the app in a container wrote, without secrets.
 type Logs func(ctx context.Context, container string, lines int) ([]string, error)
 
-// A Trace follows one film from a request to playback, without reading it.
-type Trace func(ctx context.Context, title string) (engine.Journey, error)
+// A Trace follows one film, series, album or book from a request to playback,
+// without reading it. The kind can be empty.
+type Trace func(ctx context.Context, kind pack.Kind, title string) (engine.Journey, error)
 
 const instructions = `Croft looks after the apps in this person's home media stack.
 These tools only look. None of them changes the stack.
@@ -64,7 +65,7 @@ func New(look Look, logs Logs, trace Trace, version string) *mcp.Server {
 	}, t.readLogs)
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "trace_title", Annotations: readOnly(),
-		Description: "Find out why the person can't watch a film. Follows it from the request to the media server and says where it stopped. Films only, no series. It doesn't play the film, because that can cost the person money.",
+		Description: "Find out why the person can't watch a film or a series, or why some episodes are missing. Also works for music and books, if an app here finds them. Follows it from the request to the media server and says where it stopped. It plays nothing, because that can cost the person money.",
 	}, t.traceTitle)
 	return s
 }
@@ -268,8 +269,9 @@ func (t tools) readLogs(ctx context.Context, _ *mcp.CallToolRequest, ask whichLo
 	return nil, logText{Note: dataNote, Lines: list(lines)}, nil
 }
 
-type whichFilm struct {
-	Title string `json:"title" jsonschema:"the film's title. Add the year if several films have it, such as A Film (1999)"`
+type whichTitle struct {
+	Title string    `json:"title" jsonschema:"the title of a film, series, album or book. Add the year if several have it, such as A Film (1999)"`
+	Kind  pack.Kind `json:"kind,omitempty" jsonschema:"film, tv, music or book. Leave it out to look among all of them"`
 }
 
 type traceStep struct {
@@ -280,30 +282,56 @@ type traceStep struct {
 	Fix      string   `json:"fix,omitempty" jsonschema:"what the person can do"`
 }
 
+type choice struct {
+	Kind  pack.Kind `json:"kind"`
+	Title string    `json:"title"`
+}
+
+// A lack is one missing part, such as an episode.
+type lack struct {
+	Name string `json:"name"`
+	Say  string `json:"say"`
+}
+
 type journey struct {
 	Note         string      `json:"note"`
-	Film         string      `json:"film,omitempty"`
-	Status       string      `json:"status" jsonschema:"ok if nothing that Croft checked stops the film, stopped, or unknown"`
-	Say          string      `json:"say" jsonschema:"where the film stopped, in plain words"`
+	Kind         pack.Kind   `json:"kind,omitempty"`
+	Title        string      `json:"title,omitempty"`
+	Status       string      `json:"status" jsonschema:"ok if nothing that Croft checked stops it, stopped, or unknown"`
+	Say          string      `json:"say" jsonschema:"where it stopped, in plain words"`
 	Problem      string      `json:"problem,omitempty" jsonschema:"the problem in the stack that explains it. Pass it to explain_problem"`
-	Choices      []string    `json:"choices" jsonschema:"the films that the title can mean. Ask the person which one, and call this again"`
-	Steps        []traceStep `json:"steps" jsonschema:"from the request to the media server. A film doesn't need every step"`
+	Choices      []choice    `json:"choices" jsonschema:"what the title can mean. Ask the person which one, and call this again"`
+	Steps        []traceStep `json:"steps" jsonschema:"from the request to the media server. Not everything needs every step"`
+	Missing      []lack      `json:"missing" jsonschema:"the newest episodes or other parts that are missing, 20 at most"`
+	MissingTotal int         `json:"missing_total" jsonschema:"how many parts are missing"`
 	TestPlayback string      `json:"test_playback" jsonschema:"a command that the person can run to test playback. It can cost them money, so ask first"`
 }
 
-func (t tools) traceTitle(ctx context.Context, _ *mcp.CallToolRequest, ask whichFilm) (*mcp.CallToolResult, journey, error) {
+func (t tools) traceTitle(ctx context.Context, _ *mcp.CallToolRequest, ask whichTitle) (*mcp.CallToolResult, journey, error) {
 	t.one.Lock()
 	defer t.one.Unlock()
-	found, err := t.trace(ctx, ask.Title)
+	if ask.Kind != "" && !slices.Contains(pack.Kinds, ask.Kind) {
+		return nil, journey{}, fmt.Errorf("the kind must be one of %v", pack.Kinds)
+	}
+	found, err := t.trace(ctx, ask.Kind, ask.Title)
 	if err != nil {
 		return nil, journey{}, err
 	}
 	j := journey{
-		Note: dataNote, Film: found.Film, Status: string(found.Status), Say: found.Say,
-		Choices: list(found.Choices), Steps: []traceStep{}, TestPlayback: "croft check --read-media",
+		Note: dataNote, Kind: found.Kind, Title: found.Title, Status: string(found.Status), Say: found.Say,
+		Choices: []choice{}, Steps: []traceStep{}, Missing: []lack{}, TestPlayback: "croft check --read-media",
 	}
 	if found.Cause != nil {
 		j.Problem = found.Cause.ID
+	}
+	for _, c := range found.Choices {
+		j.Choices = append(j.Choices, choice(c))
+	}
+	if parts := found.Parts; parts != nil {
+		j.MissingTotal = parts.Wanted - parts.Here
+		for _, p := range parts.Missing {
+			j.Missing = append(j.Missing, lack{Name: p.Name, Say: p.Say})
+		}
 	}
 	for _, s := range found.Steps {
 		step := traceStep{App: s.App, Status: string(s.Status), Say: s.Say, Evidence: list(s.Evidence)}

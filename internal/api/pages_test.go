@@ -9,6 +9,7 @@ import (
 	"testing/fstest"
 
 	"github.com/jackellisw/croft/internal/api"
+	"github.com/jackellisw/croft/internal/pack"
 )
 
 type shelf struct{ fails error }
@@ -29,12 +30,12 @@ func (s shelf) Settings(context.Context) (api.Settings, error) {
 	return api.Settings{Password: true, Keys: []api.AppKey{{App: "films", State: "saved"}}}, s.fails
 }
 
-func (s shelf) Films(context.Context) (api.Films, error) {
-	return api.Films{Films: []api.Film{{Title: "Sintel", Year: 2010, Health: api.OK}}}, s.fails
+func (s shelf) Requests(context.Context) (api.Requests, error) {
+	return api.Requests{Kinds: []pack.Kind{pack.Film}, Items: []api.Request{{Kind: pack.Film, Title: "Sintel", Year: 2010, Health: api.OK}}}, s.fails
 }
 
-func (s shelf) Film(_ context.Context, title string) (api.Journey, error) {
-	return api.Journey{Film: title + " (2010)"}, s.fails
+func (s shelf) Request(_ context.Context, kind pack.Kind, title string) (api.Journey, error) {
+	return api.Journey{Kind: kind, Title: title + " (2010)"}, s.fails
 }
 
 func TestPages(t *testing.T) {
@@ -48,11 +49,12 @@ func TestPages(t *testing.T) {
 		{name: "the catalogue", method: "GET", path: "/api/catalog", status: 200, want: `[{"pack":"films",`},
 		{name: "the disks", method: "GET", path: "/api/storage", status: 200, want: `{"disks":[{"path":"/srv","used":1,"free":2}]`},
 		{name: "the settings", method: "GET", path: "/api/settings", status: 200, want: `{"password":true,"keys":[{"app":"films",`},
-		{name: "the films", method: "GET", path: "/api/films", status: 200, want: `{"why":"","films":[{"title":"Sintel","year":2010,"health":"ok",`},
-		{name: "one film", method: "POST", path: "/api/film", body: `{"title":"Sintel"}`, status: 200, want: `{"film":"Sintel (2010)",`},
-		{name: "no title", method: "POST", path: "/api/film", body: `{}`, fails: api.Refusal("Type a title."), status: 409, want: "Type a title."},
-		{name: "nonsense", method: "POST", path: "/api/film", body: `Sintel`, status: 400, want: "didn't understand"},
-		{name: "one film for another website", method: "POST", path: "/api/film", body: `{"title":"Sintel"}`, site: "cross-site", status: 403},
+		{name: "the requests", method: "GET", path: "/api/requests", status: 200, want: `{"why":"","kinds":["film"],"items":[{"kind":"film","title":"Sintel","year":2010,"health":"ok",`},
+		{name: "one film", method: "POST", path: "/api/request", body: `{"kind":"film","title":"Sintel"}`, status: 200, want: `{"kind":"film","title":"Sintel (2010)",`},
+		{name: "no title", method: "POST", path: "/api/request", body: `{}`, fails: api.Refusal("Type a title."), status: 409, want: "Type a title."},
+		{name: "nonsense", method: "POST", path: "/api/request", body: `Sintel`, status: 400, want: "didn't understand"},
+		{name: "the old list of films", method: "GET", path: "/api/films", status: 404},
+		{name: "one film for another website", method: "POST", path: "/api/request", body: `{"title":"Sintel"}`, site: "cross-site", status: 403},
 		{name: "a fault", method: "GET", path: "/api/activity", fails: errors.New("the disk is broken"), status: 500, want: `"error":"the disk is broken"`},
 	}
 	for _, tt := range tests {

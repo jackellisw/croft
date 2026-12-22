@@ -1,0 +1,41 @@
+{
+	"kind": "film",
+	"title": "Charge (2022)",
+	"health": "warning",
+	"say": "The request for Charge (2022) is waiting for somebody to approve it in Seerr.",
+	"app": "seerr",
+	"problem": "",
+	"choices": [],
+	"stops": [
+		{
+			"name": "Requested",
+			"app": "seerr",
+			"pack": "seerr",
+			"health": "warning",
+			"say": "The request for Charge (2022) is waiting for somebody to approve it in Seerr."
+		},
+		{
+			"name": "Found",
+			"app": "radarr",
+			"pack": "radarr",
+			"health": "unknown",
+			"say": "Waiting"
+		},
+		{
+			"name": "In the library",
+			"app": "radarr",
+			"pack": "radarr",
+			"health": "unknown",
+			"say": "Waiting"
+		},
+		{
+			"name": "In Jellyfin",
+			"app": "jellyfin",
+			"pack": "jellyfin",
+			"health": "unknown",
+			"say": "Waiting"
+		}
+	],
+	"missing": [],
+	"missing_total": 0
+}

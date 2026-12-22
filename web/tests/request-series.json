@@ -1,0 +1,52 @@
+{
+	"kind": "tv",
+	"title": "Pioneer One (2010)",
+	"health": "warning",
+	"say": "2 of 6 episodes of Pioneer One (2010) are missing. Sonarr is looking for S1 E5 Sea Change, but hasn't found a download yet.",
+	"app": "sonarr",
+	"problem": "",
+	"choices": [],
+	"stops": [
+		{
+			"name": "Requested",
+			"app": "seerr",
+			"pack": "seerr",
+			"health": "ok",
+			"say": "Seerr passed on the request for Pioneer One (2010)."
+		},
+		{
+			"name": "Found",
+			"app": "sonarr",
+			"pack": "sonarr",
+			"health": "warning",
+			"say": "4 of 6 episodes"
+		},
+		{
+			"name": "In the library",
+			"app": "sonarr",
+			"pack": "sonarr",
+			"health": "unknown",
+			"say": "Waiting"
+		},
+		{
+			"name": "In Jellyfin",
+			"app": "jellyfin",
+			"pack": "jellyfin",
+			"health": "unknown",
+			"say": "Waiting"
+		}
+	],
+	"missing": [
+		{
+			"name": "S1 E6 War of the World",
+			"health": "unknown",
+			"line": "Downloading, 62%"
+		},
+		{
+			"name": "S1 E5 Sea Change",
+			"health": "warning",
+			"line": "Nothing found yet"
+		}
+	],
+	"missing_total": 2
+}

@@ -87,11 +87,7 @@ func (a app) settings(inside string) (root, file string, ok bool) {
 // hideKeys takes every key that Croft holds out of the results. An app's own
 // messages can quote one. It also cuts what is too long.
 func (p planner) hideKeys(results []Result) {
-	keys := slices.Collect(maps.Values(p.cfg.Keys))
-	for _, c := range p.clients {
-		keys = append(keys, c.found.key)
-	}
-	replace := hider(keys)
+	replace := p.hider()
 	hide := func(text string) string { return shorten(replace(text)) }
 	for i := range results {
 		r := &results[i]
@@ -106,6 +102,15 @@ func (p planner) hideKeys(results []Result) {
 			r.Fix = &Fix{hide(r.Fix.Say), replace(r.Fix.Command), r.Fix.Steps}
 		}
 	}
+}
+
+// hider returns a function that takes every key that Croft holds out of a text.
+func (p planner) hider() func(string) string {
+	keys := slices.Collect(maps.Values(p.cfg.Keys))
+	for _, c := range p.clients {
+		keys = append(keys, c.found.key)
+	}
+	return hider(keys)
 }
 
 // hider returns a function that takes these keys out of a text.

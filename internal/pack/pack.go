@@ -34,8 +34,8 @@ type Pack struct {
 	Calls  map[string]Call `yaml:"calls"`
 	Checks []Check         `yaml:"checks"`
 	Links  []Link          `yaml:"links"`
-	// Film is nil when Croft can't follow a film through the app.
-	Film     *Film              `yaml:"film"`
+	// Follow has an entry for each kind that Croft can follow through the app.
+	Follow   []Follow           `yaml:"follow"`
 	Connect  map[string]Connect `yaml:"connect"`
 	First    []First            `yaml:"first"`
 	Backup   *Backup            `yaml:"backup"`
@@ -684,18 +684,95 @@ type Hold struct {
 // ReachID is the name of the result that a link gives.
 func (l Link) ReachID() string { return "reaches-" + string(l.Job) }
 
-// A Film says how to follow one film through the app. {film} in a sentence is
-// its title and year.
-type Film struct {
-	// Call lists films. {title} in its query is the title to look for.
+// A Kind is what somebody can ask for.
+type Kind string
+
+// The kinds.
+const (
+	TV   Kind = "tv"
+	Film Kind = "film"
+	// Album is music. People ask for it by the album.
+	Album Kind = "music"
+	Book  Kind = "book"
+)
+
+// Kinds lists them in the order people see them.
+var Kinds = []Kind{TV, Film, Album, Book}
+
+// One is the word for one item of the kind.
+func (k Kind) One() string {
+	switch k {
+	case TV:
+		return "show"
+	case Album:
+		return "album"
+	default:
+		return string(k)
+	}
+}
+
+// Kind returns the only kind that the job is about. It is empty for a job that
+// is about several, or about none.
+func (j Job) Kind() Kind {
+	switch j {
+	case SeriesManager:
+		return TV
+	case FilmManager:
+		return Film
+	case MusicManager, MusicServer:
+		return Album
+	case BookManager, BookServer:
+		return Book
+	default:
+		return ""
+	}
+}
+
+// Stages lists the jobs that an item goes through, from the request to the app
+// that shows it.
+var Stages = [][]Job{
+	{RequestManager},
+	{SeriesManager, FilmManager, MusicManager, BookManager},
+	{MediaServer, MusicServer, BookServer},
+}
+
+// Stage returns the job's place in Stages, or -1.
+func (j Job) Stage() int {
+	return slices.IndexFunc(Stages, func(jobs []Job) bool { return slices.Contains(jobs, j) })
+}
+
+// Finds reports whether an app with the job looks for what a person wants, and keeps it.
+func (j Job) Finds() bool { return j.Stage() == 1 }
+
+// Shows reports whether an app with the job plays or opens what a person wants.
+func (j Job) Shows() bool { return j.Stage() == 2 }
+
+// Follows returns how to follow an item of a kind through the app, or nil.
+func (p Pack) Follows(kind Kind) *Follow {
+	for i := range p.Follow {
+		if p.Follow[i].Kind == kind {
+			return &p.Follow[i]
+		}
+	}
+	return nil
+}
+
+// A Follow says how to follow one item through the app, such as a film or a
+// series. {item} in a sentence is its title and year, or one part of it.
+// docs/packs.md has an example for each kind.
+type Follow struct {
+	// Kind is only for an app whose job is about several kinds. For the others
+	// it follows from the job, and the loader fills it in.
+	Kind Kind `yaml:"kind"`
+	// Call lists items. {title} in its query is the title to look for.
 	Call string `yaml:"call"`
+	// All lists every item, for an app whose Call needs a title.
+	All  string `yaml:"all"`
 	Each string `yaml:"each"`
-	// ID finds the film's number in the catalogue that all the apps use.
-	ID string `yaml:"id"`
-	// IDPrefix is what stands before that number, for an app that lists the
-	// numbers of several catalogues together.
-	IDPrefix string `yaml:"id_prefix"`
-	// Titles and Year find what the film is called. Year can also be a date.
+	// IDs finds the item's numbers in the catalogues that the apps share, by
+	// the catalogue's name. Two apps mean the same item if one number is equal.
+	IDs map[string]ID `yaml:"ids"`
+	// Titles and Year find what the item is called. Year can also be a date.
 	Titles []string `yaml:"titles"`
 	Year   string   `yaml:"year"`
 	// About is for an app whose list has only numbers. Then Titles and Year are
@@ -703,16 +780,96 @@ type Film struct {
 	About *About `yaml:"about"`
 	// File finds the saved file, as the app's container sees it.
 	File string `yaml:"file"`
-	// Added is when the film came into the app's list. Croft lists all the films
-	// of an app that says so.
+	// Got is true for an item that is here, for an app that doesn't say where its file is.
+	Got *Test `yaml:"got"`
+	// Parts is for an item that isn't one file, such as a series.
+	Parts *Parts `yaml:"parts"`
+	// Added is when the item came into the app's list.
 	Added string `yaml:"added"`
-	// Stops say why a film gets no further. With File, they matter only while
-	// there is no file. The first one that fits wins.
+	// Queue is where the app says what it is downloading.
+	Queue *Queue `yaml:"queue"`
+	// Stops say why an item gets no further. If the app says what is
+	// here, they matter only while something is missing. The first one that fits wins.
 	Stops []Stop `yaml:"stops"`
-	// Has is the sentence for a film that got through this app.
+	// Has is the sentence for an item that got through this app.
 	Has string `yaml:"has"`
-	// Lacks is for a film that isn't in the list.
+	// Lacks is for an item that isn't in the list.
 	Lacks Lacks `yaml:"lacks"`
+}
+
+// Listing returns the call that lists every item.
+func (f Follow) Listing() string {
+	if f.All != "" {
+		return f.All
+	}
+	return f.Call
+}
+
+// An ID finds a number in an entry. Prefix is what stands before it, for an app
+// that lists the numbers of several catalogues together.
+type ID struct {
+	At     string `yaml:"at"`
+	Prefix string `yaml:"prefix"`
+}
+
+// Parts are what an item consists of, such as the episodes of a series.
+type Parts struct {
+	// One and Many are the words for them, such as "episode" and "episodes".
+	One  string `yaml:"one"`
+	Many string `yaml:"many"`
+	// Wanted and Here find two counts in the item: the parts that should be here
+	// by now, and the ones that are.
+	Wanted string `yaml:"wanted"`
+	Here   string `yaml:"here"`
+	// While are tests of the item. If it fails one, the app looks for nothing,
+	// so nothing is missing.
+	While []Test `yaml:"while"`
+	// List says how to name the parts. Without it, Croft only counts them.
+	List *PartList `yaml:"list"`
+}
+
+// Word is what to call a number of parts.
+func (p Parts) Word(count int) string {
+	if count == 1 {
+		return p.One
+	}
+	return p.Many
+}
+
+// A PartList finds the parts of one item. The placeholders in the call come from the item.
+type PartList struct {
+	Call string `yaml:"call"`
+	Each string `yaml:"each"`
+	// ID is the part's number, which an entry in the queue can name.
+	ID string `yaml:"id"`
+	// Name is what to call a part. Its placeholders come from the part.
+	Name string `yaml:"name"`
+	// Only picks the parts that somebody wants.
+	Only []Test `yaml:"only"`
+	// Due finds when the part comes out. Before that, it isn't missing.
+	Due string `yaml:"due"`
+	// Got is true for a part that is here, and File finds its file.
+	Got  *Test  `yaml:"got"`
+	File string `yaml:"file"`
+}
+
+// A Queue is the list of everything that the app is downloading. Croft asks for
+// it once, and finds the entries of each item in it.
+type Queue struct {
+	Call string `yaml:"call"`
+	Each string `yaml:"each"`
+	// Only picks the entries that count.
+	Only []Test `yaml:"only"`
+	// Item finds the number of the item in an entry, and ItemID the same number
+	// in the item itself. Part finds the number of the part, if the entry has one.
+	Item   string `yaml:"item"`
+	ItemID string `yaml:"item_id"`
+	Part   string `yaml:"part"`
+	// Size and Left find how big the download is, and how much is still to come.
+	Size string `yaml:"size"`
+	Left string `yaml:"left"`
+	// Client finds the app's own name for the download client.
+	Client string `yaml:"client"`
 }
 
 // About finds the title of an entry. Croft asks only about the entries that Only picks out.
@@ -721,20 +878,42 @@ type About struct {
 	Only []Test `yaml:"only"`
 }
 
-// A Stop is a reason why a film gets no further. Only tests the film, or with
-// Call, each entry in the answer. Without Only, it always fits.
+// A State is how it goes with something that somebody asked for.
+type State string
+
+// The states that a pack can name.
+const (
+	// Stuck means that a person may have to do something.
+	Stuck State = "stuck"
+	// Waiting means that it is on its way, or that it isn't out yet.
+	Waiting State = "waiting"
+	// Approval means that somebody has to say yes first.
+	Approval State = "approval"
+	// Failed means that it won't arrive by itself.
+	Failed State = "failed"
+)
+
+// States lists them.
+var States = []State{Stuck, Waiting, Approval, Failed}
+
+// A Stop is a reason why an item gets no further. Only tests the item, or with
+// Queued, each of its downloads. Without Only, it always fits.
 type Stop struct {
-	Call string `yaml:"call"`
-	Each string `yaml:"each"`
-	Only []Test `yaml:"only"`
-	Say  string `yaml:"say"`
+	Queued bool   `yaml:"queued"`
+	Only   []Test `yaml:"only"`
+	Say    string `yaml:"say"`
+	// Short says it in a few words, without the title. {progress} is how much of
+	// the download is here, such as "40%".
+	Short string `yaml:"short"`
+	// State is Stuck if the pack doesn't say.
+	State State `yaml:"state"`
 	// Quote finds the app's own words about it.
 	Quote string `yaml:"quote"`
 	// After names checks that can explain it when they are broken.
 	After []string `yaml:"after"`
 }
 
-// Lacks is what to say when the app doesn't have the film. After works as in a Stop.
+// Lacks is what to say when the app doesn't have the item. After works as in a Stop.
 type Lacks struct {
 	Say   string   `yaml:"say"`
 	After []string `yaml:"after"`

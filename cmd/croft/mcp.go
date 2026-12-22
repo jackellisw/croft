@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackellisw/croft/internal/agent"
 	"github.com/jackellisw/croft/internal/engine"
+	"github.com/jackellisw/croft/internal/pack"
 )
 
 // serveAgent answers an AI agent over standard input and output until it leaves.
@@ -35,8 +36,8 @@ func serveAgent(ctx context.Context, args []string, transport mcp.Transport, err
 			return nil, err
 		}
 		return engine.Logs(ctx, cfg, container, lines)
-	}, func(ctx context.Context, title string) (engine.Journey, error) {
-		return follow(ctx, *keysFile, title)
+	}, func(ctx context.Context, kind pack.Kind, title string) (engine.Journey, error) {
+		return follow(ctx, *keysFile, kind, title)
 	}, version)
 	if err := server.Run(ctx, transport); err != nil && !errors.Is(err, io.EOF) {
 		_, _ = fmt.Fprintln(errOut, "Croft stopped answering the agent:", err)

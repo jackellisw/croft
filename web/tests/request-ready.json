@@ -1,7 +1,9 @@
 {
-	"film": "Sintel (2010)",
+	"kind": "film",
+	"title": "Sintel (2010)",
 	"health": "ok",
 	"say": "Nothing that Croft checked stops Sintel (2010) from playing in Jellyfin.",
+	"app": "jellyfin",
 	"problem": "",
 	"choices": [],
 	"stops": [
@@ -33,5 +35,7 @@
 			"health": "ok",
 			"say": "Its file is on disk."
 		}
-	]
+	],
+	"missing": [],
+	"missing_total": 0
 }

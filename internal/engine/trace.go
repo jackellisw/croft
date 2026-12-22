@@ -5,43 +5,86 @@ import (
 	"context"
 	"fmt"
 	"maps"
-	"regexp"
 	"slices"
-	"strconv"
 	"strings"
-	"unicode"
 
 	"github.com/jackellisw/croft/internal/mounts"
 	"github.com/jackellisw/croft/internal/pack"
 )
 
-// Stopped is the status of a step that a film didn't get past. That isn't
-// always a fault. The film can be waiting for a yes, or still downloading.
+// Stopped is the status of a step that an item didn't get past. That isn't
+// always a fault. A film can be waiting for a yes, or still downloading.
 const Stopped pack.Status = "stopped"
 
-// A Journey is how far one film got on the way from a request to playback.
+// mostParts is how many missing parts Croft names.
+const mostParts = 20
+
+// A Journey is how far one item got on the way from a request to playback.
 type Journey struct {
-	// Film is the film's title and year. It is empty if Croft doesn't know which film is meant.
-	Film string
+	// Kind and Title say which item it is. They are empty if Croft doesn't know
+	// which one is meant.
+	Kind  pack.Kind
+	Title string
 	// Status is OK, Stopped or Unknown.
 	Status pack.Status
-	// Say is one plain answer to "why can't I watch this film?"
+	// State says more about where it stopped. It is empty unless an app gave a reason.
+	State pack.State
+	// Say is one plain answer to "why can't I watch this?"
 	Say string
 	// Cause is the problem in the stack that explains it, if there is one.
 	Cause *Result
-	// Choices are the films that the title could mean, when there are several.
-	Choices []string
+	// Choices are the items that the title could mean, when there are several.
+	Choices []Choice
 	Steps   []Result
-	// Stuck is the ID of the step that says why the film got no further. It is
-	// empty if nothing stops the film, or if no app knows it.
+	// Stuck is the ID of the step that says why the item got no further. It is
+	// empty if nothing stops the item, or if no app knows it.
 	Stuck string
+	// Download is set if the item stopped while something downloads it.
+	Download *Download
+	// Parts is set for an item that has parts, such as a series, if an app
+	// counts them.
+	Parts *Tally
 	// Apps are the apps in the stack.
 	Apps []App
 }
 
-// Trace follows one film through the apps. It looks at the whole stack first,
-// so that it can name a problem there as the cause. It never reads a film.
-func Trace(ctx context.Context, cfg Config, title string) (Journey, error) {
+// A Choice is one item that a title could mean.
+type Choice struct {
+	Kind  pack.Kind
+	Title string
+}
+
+// A Download is where an item is while it isn't in the library yet.
+type Download struct {
+	// Container has the download client. It is empty if Croft doesn't know which one it is.
+	Container string
+	// Say is a few words, such as "Downloading, 40%".
+	Say string
+}
+
+// A Tally says how many parts of an item are here, such as the episodes of a
+// series, and which ones are missing.
+type Tally struct {
+	// Word is what to call the parts that Wanted counts.
+	Word         string
+	Wanted, Here int
+	// Missing has the newest ones. It is shorter than the number of missing
+	// parts if there are too many, or if Croft can't name them.
+	Missing []Part
+}
+
+// A Part is one missing part of an item.
+type Part struct {
+	Name  string
+	State pack.State
+	// Say is a few words, such as "Nothing found yet".
+	Say string
+}
+
+// Trace follows one item through the apps. Without a kind, it looks for the
+// title among all kinds. It looks at the whole stack first, so that it can name
+// a problem there as the cause. It never reads a film.
+func Trace(ctx context.Context, cfg Config, kind pack.Kind, title string) (Journey, error) {
 	wanted, err := parseTitle(title)
 	if err != nil {
 		return Journey{}, err
@@ -49,6 +92,10 @@ func Trace(ctx context.Context, cfg Config, title string) (Journey, error) {
 	p, _, err := newPlanner(ctx, cfg)
 	if err != nil {
 		return Journey{}, err
+	}
+	kinds := []pack.Kind{kind}
+	if kind == "" {
+		kinds = p.kinds()
 	}
 	questions := p.questions()
 	for i := range questions {
@@ -58,160 +105,186 @@ func Trace(ctx context.Context, cfg Config, title string) (Journey, error) {
 	}
 	results := ask(ctx, questions)
 	p.hideKeys(results)
-	t := tracer{planner: p, results: results, found: map[string][]film{}, silent: map[string]*answer{}}
-	journey := t.trace(ctx, wanted)
+	journey := tracer{planner: p, results: results}.trace(ctx, kinds, wanted)
 	for _, a := range p.apps {
 		journey.Apps = append(journey.Apps, a.shown())
 	}
 	return journey, ctx.Err() // The calls it cut short would look like faults.
 }
 
+// kinds returns the kinds that an app here finds. Without such an app, it
+// returns the kinds that any app here knows.
+func (p planner) kinds() []pack.Kind {
+	var finds, known []pack.Kind
+	for _, k := range pack.Kinds {
+		for _, a := range p.apps {
+			if a.pack.Follows(k) == nil {
+				continue
+			}
+			if !slices.Contains(known, k) {
+				known = append(known, k)
+			}
+			if a.pack.Job.Finds() && !slices.Contains(finds, k) {
+				finds = append(finds, k)
+			}
+		}
+	}
+	if len(finds) > 0 {
+		return finds
+	}
+	return known
+}
+
+// A tracer follows items of one kind.
 type tracer struct {
 	planner
+	kind    pack.Kind
 	results []Result
-	// found holds the films that each app gave, by container name, and silent
+	// found holds the items that each app gave, by container name, and silent
 	// says why an app couldn't give them.
-	found  map[string][]film
+	found  map[string][]item
 	silent map[string]*answer
 }
 
-// A film is what one or more apps say about the same film.
-type film struct {
-	// names holds every title. The first one is for people.
-	names []string
-	year  int
-	id    string
-	// entry is the film as the app returned it.
-	entry any
-}
-
-func (f film) String() string {
-	if f.year == 0 {
-		return f.names[0]
-	}
-	return fmt.Sprintf("%s (%d)", f.names[0], f.year)
-}
-
-var withYear = regexp.MustCompile(`^(.*)\((\d{4})\)$`)
-
-// parseTitle reads what a person typed, such as "A Film" or "A Film (1999)".
-func parseTitle(title string) (film, error) {
-	const longest = 200
-	title = strings.TrimSpace(clean(title))
-	year := 0
-	if parts := withYear.FindStringSubmatch(title); parts != nil {
-		title = strings.TrimSpace(parts[1])
-		year, _ = strconv.Atoi(parts[2])
-	}
-	if plain(title) == "" || len(title) > longest {
-		return film{}, Refusal(`give the title of one film, such as "A Film" or "A Film (1999)"`)
-	}
-	return film{names: []string{title}, year: year}, nil
-}
-
-// spelling makes a title with accents match one that was typed without them.
-var spelling = strings.NewReplacer(
-	"'", "", "’", "", "ß", "ss", "æ", "ae", "œ", "oe",
-	"á", "a", "à", "a", "â", "a", "ä", "a", "ã", "a", "å", "a", "ç", "c", "é", "e", "è", "e", "ê", "e", "ë", "e",
-	"í", "i", "ì", "i", "î", "i", "ï", "i", "ñ", "n", "ó", "o", "ò", "o", "ô", "o", "ö", "o", "õ", "o", "ø", "o",
-	"ú", "u", "ù", "u", "û", "u", "ü", "u",
-)
-
-// plain reduces a title to its words, so that small differences don't matter.
-func plain(title string) string {
-	title = spelling.Replace(strings.ToLower(title))
-	return strings.Join(strings.FieldsFunc(title, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) }), " ")
-}
-
-func (f film) shares(name string) bool {
-	return slices.ContainsFunc(f.names, func(own string) bool { return plain(own) != "" && plain(own) == plain(name) })
-}
-
-// is reports whether f and g are the same film. Not every app knows the number,
-// and two apps can differ by a year.
-func (f film) is(g film) bool {
-	if f.id != "" && g.id != "" {
-		return f.id == g.id
-	}
-	near := f.year == 0 || g.year == 0 || max(f.year, g.year)-min(f.year, g.year) <= 1
-	return near && slices.ContainsFunc(g.names, f.shares)
-}
-
-// fits reports whether f could be the film that a person asked for.
-func (f film) fits(wanted film) bool {
-	return (wanted.year == 0 || wanted.year == f.year) && slices.ContainsFunc(f.names, func(name string) bool {
-		return strings.Contains(" "+plain(name)+" ", " "+plain(wanted.names[0])+" ")
-	})
-}
+func (t tracer) how(a app) *pack.Follow { return a.pack.Follows(t.kind) }
 
 // A hop is one step of the journey.
 type hop struct {
 	Result
 	app app
-	// here means that the film got as far as this step.
+	// here means that the item got as far as this step.
 	here bool
 	// file means that the step is about the saved file.
 	file bool
-	// stop is the place in the pack's list of what stopped the film, and busy
+	// stop is the place in the pack's list of what stopped the item, and busy
 	// means that it is about a download.
-	stop int
-	busy bool
-	// after names the app's checks that can explain why the film stopped here.
+	stop  int
+	busy  bool
+	state pack.State
+	// after names the app's checks that can explain why the item stopped here.
 	after []string
+	// tally counts the parts, for an item that has some.
+	tally    *Tally
+	download *Download
 }
 
-func (t tracer) trace(ctx context.Context, wanted film) Journey {
-	apps := t.stages()
-	films := t.search(ctx, apps, wanted)
-	if len(films) > 1 {
-		return choose(wanted, films)
+// A match is an item that a person could mean, and the tracer that found it.
+type match struct {
+	item
+	by tracer
+}
+
+func (t tracer) trace(ctx context.Context, kinds []pack.Kind, wanted item) Journey {
+	var tracers []tracer
+	for _, k := range kinds {
+		tracers = append(tracers, tracer{planner: t.planner, results: t.results, kind: k, found: map[string][]item{}, silent: map[string]*answer{}})
 	}
-	name := ""
+	matches := search(ctx, tracers, wanted)
+	if len(matches) > 1 {
+		return t.choose(wanted, matches)
+	}
+	if len(matches) == 1 {
+		return matches[0].by.journey(ctx, matches[0].item)
+	}
 	label := "“" + wanted.String() + "”"
-	if len(films) == 1 {
-		name = shorten(clean(films[0]))
-		label = name
-	}
+	// An app that knows several kinds says only once that it has nothing.
 	var hops []hop
-	for _, stage := range apps {
-		var ways [][]hop
-		for _, a := range stage {
-			if len(films) == 1 {
-				ways = append(ways, t.through(ctx, a, films[0], label))
-			} else {
-				ways = append(ways, []hop{t.absent(a, label)})
+	for _, one := range tracers {
+		for _, h := range one.nowhere(label) {
+			if !slices.ContainsFunc(hops, func(other hop) bool { return other.Container == h.Container }) {
+				hops = append(hops, h)
 			}
 		}
-		// With two apps for one job, the one that got the film furthest counts, so it comes last.
+	}
+	slices.SortStableFunc(hops, func(a, b hop) int { return a.app.pack.Job.Stage() - b.app.pack.Job.Stage() })
+	if len(kinds) == 1 {
+		t.kind = kinds[0]
+	}
+	journey := t.conclude(t.hide(hops), label)
+	for _, h := range hops {
+		journey.Steps = append(journey.Steps, h.Result)
+	}
+	return journey
+}
+
+// nowhere returns the steps for an item that no app has.
+func (t tracer) nowhere(label string) []hop {
+	var hops []hop
+	for _, stage := range t.stages() {
+		for _, a := range stage {
+			hops = append(hops, t.absent(a, label))
+		}
+	}
+	return hops
+}
+
+// journey follows one item that Croft knows.
+func (t tracer) journey(ctx context.Context, f item) Journey {
+	label := t.label(f)
+	var hops []hop
+	for _, stage := range t.stages() {
+		var ways [][]hop
+		for _, a := range stage {
+			ways = append(ways, t.through(ctx, a, f, label))
+		}
+		// With two apps for one job, the one that got the item furthest counts, so it comes last.
 		slices.SortStableFunc(ways, t.further)
 		hops = append(hops, slices.Concat(ways...)...)
 	}
+	hops = t.hide(hops)
+	journey := t.conclude(hops, label)
+	journey.Kind, journey.Title = t.kind, label
+	for _, h := range hops {
+		journey.Steps = append(journey.Steps, h.Result)
+		if h.tally != nil && h.app.pack.Job.Finds() {
+			journey.Parts = h.tally // The last one is of the app that got furthest.
+		}
+	}
+	return journey
+}
+
+// label is what to call an item. Its name comes from other people.
+func (t tracer) label(f item) string { return shorten(t.hider()(clean(f))) }
+
+// hide takes the keys out of everything that a person will read.
+func (t tracer) hide(hops []hop) []hop {
 	var steps []Result
 	for _, h := range hops {
 		steps = append(steps, h.Result)
 	}
 	t.hideKeys(steps)
+	hide := t.hider()
 	for i := range hops {
 		hops[i].Result = steps[i]
+		if tally := hops[i].tally; tally != nil {
+			for j, p := range tally.Missing {
+				tally.Missing[j].Name = shorten(hide(p.Name))
+			}
+		}
 	}
-	journey := t.conclude(hops, label)
-	journey.Film, journey.Steps = name, steps
-	return journey
+	return hops
 }
 
-// further compares how far two apps for the same job got a film. A file counts
+// further compares how far two apps for the same job got an item. A file counts
 // for more than a download, and a download for more than a place in a list. If all
-// that is equal, an app without a problem is the more likely one to get the film.
+// that is equal, an app without a problem is the more likely one to get the item.
 func (t tracer) further(a, b []hop) int {
 	x, y := a[len(a)-1], b[len(b)-1]
 	known := []pack.Status{pack.Unknown, Stopped, Blocked, pack.OK}
 	rank := map[bool]int{true: 1}
 	return cmp.Or(
-		cmp.Compare(passed(a), passed(b)), cmp.Compare(len(a), len(b)),
+		cmp.Compare(passed(a), passed(b)), cmp.Compare(len(a), len(b)), cmp.Compare(x.partsHere(), y.partsHere()),
 		cmp.Compare(slices.Index(known, x.Status), slices.Index(known, y.Status)),
 		rank[x.busy]-rank[y.busy], cmp.Compare(x.stop, y.stop),
 		rank[t.explains(x) == nil]-rank[t.explains(y) == nil],
 	)
+}
+
+func (h hop) partsHere() int {
+	if h.tally == nil {
+		return 0
+	}
+	return h.tally.Here
 }
 
 func passed(hops []hop) int {
@@ -224,17 +297,15 @@ func passed(hops []hop) int {
 	return count
 }
 
-// stages returns the apps that a film goes through, by job, from request to
-// playback. Films go through a job if Croft can follow them in any app that does it.
-func (t tracer) stages() [][]app {
+// stages returns the apps that an item goes through, from request to playback.
+// Items go through a job if Croft can follow them in any app that does it.
+func (p planner) stagesOf(kind pack.Kind) [][]app {
 	var stages [][]app
-	for _, job := range pack.Jobs {
-		if !slices.ContainsFunc(t.cfg.Packs, func(p pack.Pack) bool { return p.Job == job && p.Film != nil }) {
-			continue
-		}
+	for _, jobs := range pack.Stages {
 		var stage []app
-		for _, a := range t.apps {
-			if a.pack.Job == job {
+		for _, a := range p.apps {
+			known := func(other pack.Pack) bool { return other.Job == a.pack.Job && other.Follows(kind) != nil }
+			if slices.Contains(jobs, a.pack.Job) && slices.ContainsFunc(p.cfg.Packs, known) {
 				stage = append(stage, a)
 			}
 		}
@@ -245,62 +316,85 @@ func (t tracer) stages() [][]app {
 	return stages
 }
 
-// search finds the films that a person could mean. An app that knows only
+func (t tracer) stages() [][]app { return t.stagesOf(t.kind) }
+
+// search finds the items that a person could mean. An app that knows only
 // numbers has to look up each title elsewhere, so it comes in only when no other
-// app has the film.
-func (t tracer) search(ctx context.Context, stages [][]app, wanted film) []film {
-	all := slices.Concat(stages...)
-	var fitting []film
+// app has the item.
+func search(ctx context.Context, tracers []tracer, wanted item) []match {
+	var fitting []match
 	for _, titled := range []bool{true, false} {
-		for _, a := range all {
-			if a.pack.Film == nil {
-				t.silent[a.container.Name] = &answer{status: pack.Unknown, say: "Croft can't follow a film through " + a.name + " yet."}
-				continue
+		for _, t := range tracers {
+			for _, f := range t.look(ctx, wanted, titled) {
+				fitting = append(fitting, match{f, t})
 			}
-			if (a.pack.Film.About == nil) != titled || len(fitting) > 0 && !titled {
-				continue
-			}
-			if titled {
-				t.list(ctx, a, wanted.names[0], func(f film) bool { return f.fits(wanted) })
-			} else {
-				t.nameFilms(ctx, a, wanted)
-			}
-			fitting = append(fitting, t.found[a.container.Name]...)
+		}
+		if len(fitting) > 0 {
+			break
 		}
 	}
-	if exact := slices.DeleteFunc(slices.Clone(fitting), func(f film) bool { return !f.shares(wanted.names[0]) }); len(exact) > 0 {
+	if exact := slices.DeleteFunc(slices.Clone(fitting), func(m match) bool { return !m.shares(wanted.names[0]) }); len(exact) > 0 {
 		fitting = exact
 	}
-	var films []film
-	for _, f := range fitting {
-		i := slices.IndexFunc(films, f.is)
+	var matches []match
+	for _, m := range fitting {
+		i := slices.IndexFunc(matches, func(other match) bool { return other.by.kind == m.by.kind && other.is(m.item) })
 		if i < 0 {
-			films = append(films, f)
+			matches = append(matches, m)
 			continue
 		}
-		films[i].names = slices.Concat(films[i].names, f.names)
-		films[i].id = cmp.Or(films[i].id, f.id)
-		films[i].year = cmp.Or(films[i].year, f.year)
+		matches[i].item = matches[i].merge(m.item)
 	}
-	return films
+	return matches
 }
 
-func choose(wanted film, films []film) Journey {
-	const most = 20
-	slices.SortStableFunc(films, func(a, b film) int { return cmp.Compare(a.year, b.year) })
-	journey := Journey{Status: pack.Unknown, Say: fmt.Sprintf("“%s” can mean %d films. Say which one, with its year.", wanted, len(films))}
-	for _, f := range films[:min(len(films), most)] {
-		journey.Choices = append(journey.Choices, shorten(clean(f)))
+// look asks the apps whose list has titles, or else the ones whose list has only numbers.
+func (t tracer) look(ctx context.Context, wanted item, titled bool) []item {
+	var fitting []item
+	for _, a := range slices.Concat(t.stages()...) {
+		switch how := t.how(a); {
+		case how == nil:
+			t.silent[a.container.Name] = &answer{status: pack.Unknown, say: fmt.Sprintf("Croft can't follow a %s through %s yet.", t.kind.One(), a.name)}
+			continue
+		case (how.About == nil) != titled:
+			continue
+		case titled:
+			t.list(ctx, a, wanted.names[0], func(f item) bool { return f.fits(wanted) })
+		default:
+			t.nameItems(ctx, a, wanted)
+		}
+		fitting = append(fitting, t.found[a.container.Name]...)
 	}
-	if len(films) > most {
-		journey.Say = fmt.Sprintf("“%s” can mean %d films. These are the oldest %d. Type more of the title.", wanted, len(films), most)
+	return fitting
+}
+
+func (t tracer) choose(wanted item, matches []match) Journey {
+	const most = 20
+	slices.SortStableFunc(matches, func(a, b match) int { return cmp.Compare(a.year, b.year) })
+	what, which := matches[0].by.kind.One()+"s", "with its year"
+	var twice bool
+	for i, m := range matches {
+		if m.by.kind != matches[0].by.kind {
+			what = "titles"
+		}
+		twice = twice || i > 0 && m.by.kind != matches[i-1].by.kind && m.String() == matches[i-1].String()
+	}
+	if twice {
+		which = "and of which kind"
+	}
+	journey := Journey{Status: pack.Unknown, Say: fmt.Sprintf("“%s” can mean %d %s. Say which one, %s.", wanted, len(matches), what, which)}
+	for _, m := range matches[:min(len(matches), most)] {
+		journey.Choices = append(journey.Choices, Choice{Kind: m.by.kind, Title: t.label(m.item)})
+	}
+	if len(matches) > most {
+		journey.Say = fmt.Sprintf("“%s” can mean %d %s. These are the oldest %d. Type more of the title.", wanted, len(matches), what, most)
 	}
 	return journey
 }
 
-// list asks an app for its films, and remembers the ones that keep picks.
-func (t tracer) list(ctx context.Context, a app, title string, keep func(film) bool) {
-	name, how := a.container.Name, a.pack.Film
+// list asks an app for its items, and remembers the ones that keep picks.
+func (t tracer) list(ctx context.Context, a app, title string, keep func(item) bool) {
+	name, how := a.container.Name, t.how(a)
 	ids := []string{a.id("running")}
 	if len(a.pack.Checks) > 0 {
 		ids = append(ids, a.id(a.pack.Checks[0].ID))
@@ -312,13 +406,9 @@ func (t tracer) list(ctx context.Context, a app, title string, keep func(film) b
 			return
 		}
 	}
-	var kept []film
+	var kept []item
 	failed := t.clients[name].visit(ctx, a.pack.Calls[how.Call], map[string]any{"title": title}, how.Each, func(entry any) {
-		f := film{id: numberIn(entry, *how), entry: entry}
-		if how.About == nil {
-			f = f.named(entry, *how)
-		}
-		if keep(f) {
+		if f := read(entry, how); keep(f) {
 			kept = append(kept, f)
 		}
 	})
@@ -329,37 +419,12 @@ func (t tracer) list(ctx context.Context, a app, title string, keep func(film) b
 	t.found[name] = kept
 }
 
-// numberIn returns the film's number in the catalogue that all the apps use, or "".
-func numberIn(entry any, how pack.Film) string {
-	for _, id := range every(entry, how.ID) {
-		if number, ok := strings.CutPrefix(id, how.IDPrefix); ok {
-			return number
-		}
-	}
-	return ""
-}
-
-func (f film) named(entry any, how pack.Film) film {
-	for _, at := range how.Titles {
-		f.names = append(f.names, every(entry, at)...)
-	}
-	year := first(entry, how.Year)
-	f.year, _ = strconv.Atoi(year[:min(4, len(year))])
-	// A title that comes from a file's name often ends in the year.
-	for i, name := range f.names {
-		if parts := withYear.FindStringSubmatch(name); parts != nil && plain(parts[1]) != "" && parts[2] == strconv.Itoa(f.year) {
-			f.names[i] = strings.TrimSpace(parts[1])
-		}
-	}
-	return f
-}
-
-// nameFilms looks for a film in an app whose list has only numbers. Each title
+// nameItems looks for an item in an app whose list has only numbers. Each title
 // needs a call, so Croft looks at the newest few.
-func (t tracer) nameFilms(ctx context.Context, a app, wanted film) {
-	name, how := a.container.Name, a.pack.Film
+func (t tracer) nameItems(ctx context.Context, a app, wanted item) {
+	name, how := a.container.Name, t.how(a)
 	var open []any
-	t.list(ctx, a, "", func(f film) bool {
+	t.list(ctx, a, "", func(f item) bool {
 		if all(how.About.Only, f.entry) == yes {
 			open = append(open, f.entry)
 		}
@@ -374,7 +439,7 @@ func (t tracer) nameFilms(ctx context.Context, a app, wanted film) {
 			t.silent[name] = t.clients[name].noList(failed)
 			return
 		}
-		if f := (film{id: numberIn(entry, *how), entry: entry}).named(about, *how); len(f.names) > 0 && f.fits(wanted) {
+		if f := read(entry, how).named(about, how); len(f.names) > 0 && f.fits(wanted) {
 			t.found[name] = append(t.found[name], f)
 		}
 	}
@@ -395,26 +460,26 @@ func (a app) hop(check string, found answer) hop {
 	return hop{app: a, Result: Result{ID: a.id(check), Container: a.container.Name, App: a.name, Status: found.status, Say: found.say, Evidence: found.evidence, Fix: found.fix, BlockedBy: found.blockedBy}}
 }
 
-// absent is the step for an app that doesn't have the film, or couldn't be asked.
+// absent is the step for an app that doesn't have the item, or couldn't be asked.
 func (t tracer) absent(a app, label string) hop {
 	if silent := t.silent[a.container.Name]; silent != nil {
-		return a.hop("film", *silent)
+		return a.hop(string(t.kind), *silent)
 	}
-	lacks := a.pack.Film.Lacks
-	h := a.hop("film", answer{status: Stopped, say: sentence(lacks.Say, label)})
+	lacks := t.how(a).Lacks
+	h := a.hop(string(t.kind), answer{status: Stopped, say: sentence(lacks.Say, label)})
 	h.after = lacks.After
 	return h
 }
 
-func sentence(say, label string) string { return fill(say, map[string]any{"film": label}) }
+func sentence(say, label string) string { return fill(say, map[string]any{"item": label}) }
 
-// through says how far a film got in one app.
-func (t tracer) through(ctx context.Context, a app, f film, label string) []hop {
-	how, name := a.pack.Film, a.container.Name
+// through says how far an item got in one app.
+func (t tracer) through(ctx context.Context, a app, f item, label string) []hop {
+	how, name := t.how(a), a.container.Name
 	entry, ok := t.pick(a, f)
-	if !ok && t.silent[name] == nil && how.About != nil && f.id == "" {
-		return []hop{a.hop("film", answer{status: pack.Unknown, say: fmt.Sprintf("Croft can't look for %s in %s.", label, a.name),
-			evidence: []string{a.name + " knows films by a number, and no other app gives the number of this one."}})}
+	if !ok && t.silent[name] == nil && how.About != nil && !f.hasNumber(how) {
+		return []hop{t.hop(a, answer{status: pack.Unknown, say: fmt.Sprintf("Croft can't look for %s in %s.", label, a.name),
+			evidence: []string{fmt.Sprintf("%s knows %ss by a number, and no other app gives the number of this one.", a.name, t.kind.One())}})}
 	}
 	if !ok && t.silent[name] == nil {
 		entry, ok = t.lookAgain(ctx, a, f)
@@ -422,39 +487,203 @@ func (t tracer) through(ctx context.Context, a app, f film, label string) []hop 
 	if !ok {
 		h := t.absent(a, label)
 		if h.Status == Stopped && how.About == nil {
-			h.Evidence = append(h.Evidence, "Croft looked for that name. The film can be there under another one.")
+			h.Evidence = append(h.Evidence, fmt.Sprintf("Croft looked for that name. The %s can be there under another one.", t.kind.One()))
 		}
 		return []hop{h}
 	}
-	file := ""
-	if how.File != "" {
-		file = first(entry, how.File)
+	var downloads map[string][]any
+	file := textAt(entry, how.File)
+	if id := queueID(how, entry); id != "" && file == "" {
+		var failed *failure
+		if downloads, failed = t.clients[name].queue(ctx, how, id); failed != nil {
+			return []hop{t.hop(a, *t.clients[name].noList(failed))}
+		}
 	}
-	if file == "" {
-		h := t.stop(ctx, a, entry, label)
-		h.here = h.Status != pack.Unknown
-		return []hop{h}
+	own := slices.Concat(slices.Collect(maps.Values(downloads))...)
+	if how.Parts != nil {
+		return t.assemble(ctx, a, entry, own, label)
 	}
-	has := a.hop("film", answer{status: pack.OK, say: sentence(how.Has, label)})
+	has := t.hop(a, answer{status: pack.OK, say: sentence(how.Has, label)})
 	has.here = true
-	saved := a.hop("film-file", t.saved(ctx, a, file, label))
-	saved.here, saved.file = saved.Status == pack.OK, true
-	return []hop{has, saved}
-}
-
-// pick finds a film among the ones that an app gave earlier.
-func (t tracer) pick(a app, f film) (any, bool) {
-	found := t.found[a.container.Name]
-	if i := slices.IndexFunc(found, f.is); i >= 0 {
-		return found[i].entry, true
+	switch {
+	case file != "":
+		return []hop{has, t.fileHop(ctx, a, file, label)}
+	case how.Got != nil && test(how.Got, entry) == yes:
+		return []hop{has}
 	}
-	return nil, false
+	s, v := stand(how, entry, own)
+	switch {
+	case v == yes:
+		return []hop{t.stopHop(ctx, a, s, label)}
+	case v == missing:
+		return []hop{t.hop(a, *a.confusing("A value that says how far it is wasn't there."))}
+	case how.File != "" || how.Got != nil:
+		return []hop{t.hop(a, *a.confusing("It doesn't say where the file is, or why there is none."))}
+	}
+	return []hop{has}
 }
 
-// lookAgain asks for a film by its own titles, which can differ from what the person typed.
-func (t tracer) lookAgain(ctx context.Context, a app, f film) (any, bool) {
+func (t tracer) hop(a app, found answer) hop { return a.hop(string(t.kind), found) }
+
+func (t tracer) fileHop(ctx context.Context, a app, file, label string) hop {
+	h := a.hop(string(t.kind)+"-file", t.saved(ctx, a, file, label))
+	h.here, h.file = h.Status == pack.OK, true
+	return h
+}
+
+// stopHop is the step for an item that an app knows and that got no further.
+func (t tracer) stopHop(ctx context.Context, a app, s standing, label string) hop {
+	h := t.hop(a, answer{status: Stopped, say: sentence(s.Say, label)})
+	h.here, h.after, h.stop, h.busy, h.state = true, s.After, s.at, s.Queued, s.State
+	for _, text := range every(s.entry, s.Quote) {
+		if s.Quote != "" {
+			h.Evidence = append(h.Evidence, a.name+" says: "+clean(text))
+		}
+	}
+	if s.Queued {
+		q := t.how(a).Queue
+		h.download = &Download{Container: t.clientOf(ctx, a, textAt(s.entry, q.Client)), Say: s.short(q)}
+	}
+	return h
+}
+
+// clientOf finds the container with the download client that a calls name. It is
+// empty if Croft can't tell.
+func (t tracer) clientOf(ctx context.Context, a app, name string) string {
+	for _, l := range a.pack.Links {
+		if l.Job != pack.DownloadClient || name == "" {
+			continue
+		}
+		all, _ := t.connections(ctx, a, l)
+		for _, c := range all {
+			if c.name != name {
+				continue
+			}
+			for _, b := range t.peers(a, l) {
+				if t.leadsTo(t.route(a.container, c.host, c.port), b) {
+					return b.container.Name
+				}
+			}
+		}
+	}
+	return ""
+}
+
+// assemble says how far an item with parts got in one app.
+func (t tracer) assemble(ctx context.Context, a app, entry any, downloads []any, label string) []hop {
+	how := t.how(a)
+	sum, v := tallied(how, entry, downloads)
+	if v != yes {
+		return []hop{t.hop(a, *a.confusing("It doesn't say how many parts are here, or why the others aren't."))}
+	}
+	var newest *part
+	var trouble []string
+	if how.Parts.List != nil {
+		named, last, failed := t.partsOf(ctx, a, entry, downloads)
+		if failed != nil {
+			trouble = []string{fmt.Sprintf("Croft can't name the %s. %s", how.Parts.Many, t.clients[a.container.Name].noList(failed).say)}
+		} else {
+			sum, newest = named, last
+		}
+	}
+	shown := &Tally{Word: how.Parts.Word(sum.wanted), Wanted: sum.wanted, Here: sum.here}
+	if sum.missing() == 0 && sum.here == 0 {
+		s, v := stand(how, entry, downloads)
+		if v != yes {
+			return []hop{t.hop(a, *a.confusing("It doesn't say why nothing is here."))}
+		}
+		return []hop{t.stopHop(ctx, a, s, label)}
+	}
+	if sum.missing() == 0 {
+		has := t.hop(a, answer{status: pack.OK, say: sentence(how.Has, label), evidence: trouble})
+		has.here, has.tally = true, shown
+		if newest == nil || newest.file == "" {
+			return []hop{has}
+		}
+		saved := t.fileHop(ctx, a, newest.file, newest.name+" of "+label)
+		saved.Evidence = append(saved.Evidence, fmt.Sprintf("Croft looked at the newest %s that is here, %s.", how.Parts.One, newest.name))
+		return []hop{has, saved}
+	}
+	for _, s := range sum.late[:min(len(sum.late), mostParts)] {
+		if s.name != "" {
+			shown.Missing = append(shown.Missing, Part{Name: s.name, State: s.State, Say: s.short(how.Queue)})
+		}
+	}
+	worst := sum.worst()
+	about := cmp.Or(worst.name, label)
+	if sum.here == 0 && sum.alike() {
+		about = label
+	}
+	h := t.stopHop(ctx, a, worst.standing, about)
+	if h.tally = shown; sum.here > 0 || !sum.alike() {
+		are := map[bool]string{true: "is", false: "are"}[sum.missing() == 1]
+		h.Say = fmt.Sprintf("%d of %d %s of %s %s missing. %s", sum.missing(), sum.wanted, shown.Word, label, are, h.Say)
+	}
+	if h.download != nil {
+		h.download.Say = sum.say(how)
+	}
+	h.Evidence = append(h.Evidence, trouble...)
+	return []hop{h}
+}
+
+// partsOf asks for the parts of an item by name. newest is the newest one that is here.
+func (t tracer) partsOf(ctx context.Context, a app, entry any, downloads []any) (sum tally, newest *part, failed *failure) {
+	how := t.how(a)
+	list, failed := t.clients[a.container.Name].parts(ctx, how.Parts.List, entry)
+	if failed != nil {
+		return tally{}, nil, failed
+	}
+	odd := &failure{reason: "A value that says how far a part is wasn't there.", odd: true}
+	looks := all(how.Parts.While, entry)
+	if looks == missing {
+		return tally{}, nil, odd
+	}
+	for _, p := range list {
+		if p.here {
+			if sum.here++; newest == nil {
+				newest = &p
+			}
+			continue
+		}
+		if looks == no {
+			continue
+		}
+		own := downloads
+		if how.Queue != nil && how.Queue.Part != "" {
+			own = slices.DeleteFunc(slices.Clone(downloads), func(d any) bool { return first(d, how.Queue.Part) != p.id })
+		}
+		s, v := stand(how, entry, own)
+		if v != yes {
+			return tally{}, nil, odd
+		}
+		sum.late = append(sum.late, group{standing: s, parts: 1, name: p.name})
+	}
+	sum.wanted = sum.here + len(sum.late)
+	return sum, newest, nil
+}
+
+// pick finds an item among the ones that an app gave earlier. The first one
+// counts, unless another one still waits for a yes.
+func (t tracer) pick(a app, f item) (any, bool) {
+	var found any
+	for _, g := range t.found[a.container.Name] {
+		if !g.is(f) {
+			continue
+		}
+		if s, v := stand(t.how(a), g.entry, nil); v == yes && s.State == pack.Approval {
+			return g.entry, true
+		}
+		if found == nil {
+			found = g.entry
+		}
+	}
+	return found, found != nil
+}
+
+// lookAgain asks for an item by its own titles, which can differ from what the person typed.
+func (t tracer) lookAgain(ctx context.Context, a app, f item) (any, bool) {
 	const most = 3 // The title, the original one, and one more.
-	call := a.pack.Calls[a.pack.Film.Call]
+	call := a.pack.Calls[t.how(a).Call]
 	titles := slices.CompactFunc(slices.Clone(f.names), func(a, b string) bool { return plain(a) == plain(b) })
 	titles = titles[:min(len(titles), most)]
 	if !slices.Contains(slices.Collect(maps.Values(call.Query)), "{title}") {
@@ -469,47 +698,7 @@ func (t tracer) lookAgain(ctx context.Context, a app, f film) (any, bool) {
 	return nil, false
 }
 
-// stop finds out why a film that an app knows has no file yet.
-func (t tracer) stop(ctx context.Context, a app, entry any, label string) hop {
-	how, c := a.pack.Film, t.clients[a.container.Name]
-	answers := map[string]any{} // Several stops can look at one answer.
-	for i, s := range how.Stops {
-		items := []any{entry}
-		if s.Call != "" {
-			doc, asked := answers[s.Call]
-			if !asked {
-				var failed *failure
-				if doc, failed = c.askAbout(ctx, a.pack.Calls[s.Call], entry); failed != nil {
-					return a.hop("film", *c.noList(failed))
-				}
-				answers[s.Call] = doc
-			}
-			var ok bool
-			if items, ok = list(doc, s.Each); !ok {
-				return a.hop("film", *a.confusing("The list of " + s.Call + " wasn't there."))
-			}
-		}
-		for _, item := range items {
-			switch all(s.Only, item) {
-			case missing:
-				return a.hop("film", *a.confusing("A value that says how far the film is wasn't there."))
-			case yes:
-				h := a.hop("film", answer{status: Stopped, say: sentence(s.Say, label)})
-				h.after, h.stop, h.busy = s.After, i, s.Call != ""
-				for _, text := range every(item, s.Quote) {
-					h.Evidence = append(h.Evidence, a.name+" says: "+clean(text))
-				}
-				return h
-			}
-		}
-	}
-	if how.File != "" {
-		return a.hop("film", *a.confusing("It doesn't say where the file is, or why there is none."))
-	}
-	return a.hop("film", answer{status: pack.OK, say: sentence(how.Has, label)})
-}
-
-// saved finds out whether a's container can still get to a film's file. It
+// saved finds out whether a's container can still get to a file. It
 // doesn't look inside a mount, because that could cost money.
 func (t tracer) saved(ctx context.Context, a app, file, label string) answer {
 	place, lost := t.follow(ctx, a, file)
@@ -545,9 +734,12 @@ func (t tracer) saved(ctx context.Context, a app, file, label string) answer {
 }
 
 // conclude turns the steps into one answer. What counts is the last step that
-// the film reached. An earlier step can look bad without mattering, such as a
+// the item reached. An earlier step can look bad without mattering, such as a
 // film that nobody requested but that is there anyway.
 func (t tracer) conclude(hops []hop, label string) Journey {
+	if j, ok := t.unfinished(hops, label); ok {
+		return j
+	}
 	last := -1
 	for i, h := range hops {
 		if h.here {
@@ -565,30 +757,8 @@ func (t tracer) conclude(hops []hop, label string) Journey {
 		return nil
 	}
 	anything := func(hop) bool { return true }
-	// others adds the apps that lack the film too, and the ones that could know more than h's app.
-	others := func(h hop) string {
-		say := ""
-		for _, other := range hops {
-			later := slices.Index(pack.Jobs, other.app.pack.Job) >= slices.Index(pack.Jobs, h.app.pack.Job)
-			switch {
-			case !later || other.Container == h.Container:
-			case h.Status == Stopped && !h.here && other.Status == Stopped && !other.here && other.app.pack.Job == h.app.pack.Job && !strings.Contains(h.Say+say, other.Say):
-				say += " " + other.Say
-			case other.file && other.Status == pack.Unknown:
-				say += " " + other.Say
-			case !other.file && (other.Status == pack.Unknown || other.Status == Blocked):
-				say += " Croft couldn't ask " + other.App + "."
-			}
-		}
-		return say
-	}
 	if h := is(Blocked, anything); h != nil {
-		cause := t.result(h.BlockedBy)
-		then := "Croft can't follow " + label + " any further."
-		if h.file {
-			then = h.App + " can't open " + label + "."
-		}
-		return Journey{Status: Stopped, Say: strings.TrimSuffix(cause.Say, ".") + ", so " + then + others(*h), Cause: &cause, Stuck: h.ID}
+		return t.blockedAt(*h, hops, label)
 	}
 	unknown := is(pack.Unknown, func(h hop) bool { return !h.file })
 	stopped := is(Stopped, anything)
@@ -597,27 +767,104 @@ func (t tracer) conclude(hops []hop, label string) Journey {
 	}
 	switch {
 	case len(hops) == 0:
-		return Journey{Status: pack.Unknown, Say: "Croft knows no app here that it can follow a film through."}
+		return Journey{Status: pack.Unknown, Say: "Croft knows no app here that it can follow a " + t.one() + " through."}
 	case unknown != nil:
-		return Journey{Status: pack.Unknown, Say: "Croft can't tell where " + label + " stopped. " + unknown.Say + others(*unknown), Stuck: unknown.ID}
-	case stopped == nil && rest[0].app.pack.Job != pack.MediaServer:
+		return Journey{Status: pack.Unknown, Say: "Croft can't tell where " + label + " stopped. " + unknown.Say + others(*unknown, hops), Stuck: unknown.ID}
+	case stopped == nil && !rest[0].app.pack.Job.Shows():
 		return Journey{Status: pack.Unknown, Say: "Croft can't follow " + label + " any further, because it doesn't know the media server here."}
 	case stopped == nil:
 		return Journey{Status: pack.OK, Say: "Nothing that Croft checked stops " + label + " from playing in " + rest[0].App + "."}
+	case last < 0 && t.kind == "":
+		return Journey{Status: Stopped, Say: "Croft found nothing called " + label + " in " + names(hops) + "."}
 	case last < 0:
-		return Journey{Status: Stopped, Say: "Croft found no film called " + label + " in " + names(hops) + "."}
+		return Journey{Status: Stopped, Say: "Croft found no " + t.one() + " called " + label + " in " + names(hops) + "."}
 	}
-	// Of two apps that lack the film, only one may have a problem that explains it.
+	// Of two apps that lack the item, only one may have a problem that explains it.
 	if h := is(Stopped, func(h hop) bool { return h.app.pack.Job == stopped.app.pack.Job && t.explains(h) != nil }); h != nil {
 		stopped = h
 	}
-	if cause := t.explains(*stopped); cause != nil {
-		return Journey{Status: Stopped, Say: stopped.Say + " The likely cause: " + cause.Say + others(*stopped), Cause: cause, Stuck: stopped.ID}
-	}
-	return Journey{Status: Stopped, Say: stopped.Say + others(*stopped), Stuck: stopped.ID}
+	return t.stoppedAt(*stopped, hops)
 }
 
-// explains returns the problem in the stack that can be why a film stopped here.
+func (t tracer) one() string {
+	if t.kind == "" {
+		return "title"
+	}
+	return t.kind.One()
+}
+
+// unfinished finds what is wrong with an item that has parts, although some of
+// it is there. A media server that has the series says nothing about the
+// episodes that are missing.
+func (t tracer) unfinished(hops []hop, label string) (Journey, bool) {
+	var finder *hop
+	parts := ""
+	for i, h := range hops {
+		if how := h.app.pack.Follows(t.kind); how != nil && how.Parts != nil && h.app.pack.Job.Finds() {
+			parts = how.Parts.Many
+			finder = &hops[i] // The one that got it furthest comes last.
+		}
+	}
+	if finder == nil {
+		return Journey{}, false
+	}
+	if i := slices.IndexFunc(hops, func(h hop) bool { return h.state == pack.Approval }); i >= 0 {
+		return t.stoppedAt(hops[i], hops), true
+	}
+	shown := slices.IndexFunc(hops, func(h hop) bool { return h.app.pack.Job.Shows() && h.here })
+	switch {
+	case finder.here && finder.Status == Stopped:
+		return t.stoppedAt(*finder, hops), true
+	case shown < 0 || slices.ContainsFunc(hops, func(h hop) bool { return h.file && h.app.pack.Job.Shows() }):
+		return Journey{}, false
+	case finder.file && finder.Status == Blocked:
+		return t.blockedAt(*finder, hops, label), true
+	case finder.file && finder.Status == Stopped:
+		return t.stoppedAt(*finder, hops), true
+	case !finder.file && finder.Status != pack.OK && finder.Status != Stopped:
+		return Journey{Status: pack.Unknown, Stuck: finder.ID,
+			Say: fmt.Sprintf("%s has %s, but Croft couldn't ask %s whether %s are missing.", hops[shown].App, label, finder.App, parts)}, true
+	}
+	return Journey{}, false
+}
+
+func (t tracer) blockedAt(h hop, hops []hop, label string) Journey {
+	cause := t.result(h.BlockedBy)
+	then := "Croft can't follow " + label + " any further."
+	if h.file {
+		then = h.App + " can't open " + label + "."
+	}
+	return Journey{Status: Stopped, Say: strings.TrimSuffix(cause.Say, ".") + ", so " + then + others(h, hops), Cause: &cause, Stuck: h.ID}
+}
+
+func (t tracer) stoppedAt(h hop, hops []hop) Journey {
+	j := Journey{Status: Stopped, State: h.state, Say: h.Say, Stuck: h.ID, Download: h.download}
+	if j.Cause = t.explains(h); j.Cause != nil {
+		j.Say += " The likely cause: " + j.Cause.Say
+	}
+	j.Say += others(h, hops)
+	return j
+}
+
+// others adds the apps that lack the item too, and the ones that could know more than h's app.
+func others(h hop, hops []hop) string {
+	say := ""
+	for _, other := range hops {
+		later := other.app.pack.Job.Stage() >= h.app.pack.Job.Stage()
+		switch {
+		case !later || other.Container == h.Container:
+		case h.Status == Stopped && !h.here && other.Status == Stopped && !other.here && other.app.pack.Job == h.app.pack.Job && !strings.Contains(h.Say+say, other.Say):
+			say += " " + other.Say
+		case other.file && other.Status == pack.Unknown:
+			say += " " + other.Say
+		case !other.file && (other.Status == pack.Unknown || other.Status == Blocked):
+			say += " Croft couldn't ask " + other.App + "."
+		}
+	}
+	return say
+}
+
+// explains returns the problem in the stack that can be why an item stopped here.
 func (t tracer) explains(h hop) *Result {
 	for _, check := range h.after {
 		for _, r := range t.results {

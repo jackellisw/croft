@@ -12,8 +12,8 @@ import { Activity } from "./pages/activity";
 import { AppPage } from "./pages/app";
 import { Apps } from "./pages/apps";
 import { Catalog } from "./pages/catalog";
-import { Films } from "./pages/films";
 import { Home } from "./pages/home";
+import { Requests } from "./pages/requests";
 import { Settings } from "./pages/settings";
 import { Setup } from "./pages/setup/page";
 import { Storage } from "./pages/storage";
@@ -30,7 +30,7 @@ const alone: Record<string, ReactNode> = {
 
 const pages: Record<string, ReactNode> = {
 	"/apps": <Apps />,
-	"/films": <Films />,
+	"/requests": <Requests />,
 	"/storage": <Storage />,
 };
 

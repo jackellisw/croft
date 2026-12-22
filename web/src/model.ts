@@ -146,34 +146,53 @@ export type Event = {
 	steps: { say: string; command: string; done: boolean }[];
 };
 
-// GET /api/films, from what the film manager already knows
+// GET /api/requests, from what the apps already know
 
-export type Films = {
-	/** Why there is no list. It is empty if there is one. */
+export type Kind = "tv" | "film" | "music" | "book";
+
+export type Requests = {
+	/** Which apps couldn't tell, and why. It is empty if they all could. */
 	why: string;
-	films: Film[];
+	/** The kinds that an app here finds. The others don't show. */
+	kinds: Kind[];
+	/** What is still to come first. */
+	items: Request[];
+	/** Requests that Croft can only count. Their names would take a call for each to the internet. */
+	unnamed: {
+		kind: Kind;
+		count: number;
+		health: Health;
+		line: string;
+		app: string;
+	}[];
 };
 
-export type Film = {
-	/** What to ask /api/film for. */
+export type Request = {
+	kind: Kind;
 	title: string;
 	year: number;
-	/** ok means that the file is there, and unknown that it isn't yet. */
+	/** ok means that Croft saw it in an app that shows it. */
 	health: Health;
 	line: string;
+	/** Some of it is still to come. What isn't ok can be here all the same, if Croft couldn't check. */
+	waiting: boolean;
 	added: string;
+	stops: { name: string; health: Health }[];
 };
 
-// POST /api/film {title: string}
+// POST /api/request {kind: Kind | "", title: string}
 
 export type Journey = {
-	film: string;
+	kind: Kind | "";
+	title: string;
 	health: Health;
 	say: string;
+	/** The container that says why it got no further, or that shows it. It can be empty. */
+	app: string;
 	/** The ID of the problem that explains it. It can be empty. */
 	problem: string;
-	/** The films that the title could mean, if there are several. */
-	choices: string[];
+	/** What the title could mean, if there are several. */
+	choices: { kind: Kind; title: string }[];
 	stops: {
 		name: string;
 		app: string;
@@ -181,6 +200,9 @@ export type Journey = {
 		health: Health;
 		say: string;
 	}[];
+	/** The newest missing parts, such as episodes. missing_total counts all of them. */
+	missing: { name: string; health: Health; line: string }[];
+	missing_total: number;
 };
 
 // GET /api/storage

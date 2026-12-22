@@ -144,7 +144,7 @@ func TestPlexTrace(t *testing.T) {
 			cfg := w.config(t)
 			cfg.Probe = func(context.Context, string) mounts.State { return mounts.Live }
 			cfg.FirstLink = func(context.Context, string) (mounts.Link, mounts.State) { return mounts.Link{}, mounts.Live }
-			found, err := engine.Trace(t.Context(), cfg, "Sintel (2010)")
+			found, err := engine.Trace(t.Context(), cfg, "", "Sintel (2010)")
 			if err != nil {
 				t.Fatal(err)
 			}

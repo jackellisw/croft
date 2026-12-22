@@ -112,14 +112,33 @@ const views: Record<string, View> = {
 		answers: busy,
 		before: (page) => button(page, "Decypharr: checks only").click(),
 	},
-	films: { at: "/#/films", answers: busy },
-	"film-stuck": {
-		at: "/#/films?pick=Big+Buck+Bunny+%282008%29",
+	requests: {
+		at: "/#/requests",
+		answers: { ...busy, request: [{ body: read("request-series") }] },
+	},
+	"request-series": {
+		at: "/#/requests?pick=tv%2FPioneer+One+%282010%29",
+		answers: { ...busy, request: [{ body: read("request-series") }] },
+	},
+	"request-stuck": {
+		at: "/#/requests?pick=film%2FBig+Buck+Bunny+%282008%29",
 		answers: busy,
 	},
-	"film-ready": {
-		at: "/#/films?pick=Sintel+%282010%29",
-		answers: { ...busy, film: [{ body: read("film-ready") }] },
+	"request-failed": {
+		at: "/#/requests?pick=film%2FCosmos+Laundromat+%282015%29",
+		answers: { ...busy, request: [{ body: read("request-failed") }] },
+	},
+	"request-ready": {
+		at: "/#/requests?pick=film%2FSintel+%282010%29",
+		answers: { ...busy, request: [{ body: read("request-ready") }] },
+	},
+	"requests-nothing": {
+		at: "/#/requests",
+		answers: {
+			requests: [
+				{ body: { why: "", kinds: ["film"], items: [], unnamed: [] } },
+			],
+		},
 	},
 	storage: { at: "/#/storage" },
 	activity: { at: "/#/activity" },
@@ -226,7 +245,7 @@ const light = { width: 1440, height: 900, colorScheme: "light" } as const;
 
 // A dialog, or a page in another state, has the same layout as its page. Two views show enough.
 const inFull =
-	/^(home|welcome|apps|app|add|films|storage|activity|settings|setup-\d)$/;
+	/^(home|welcome|apps|app|add|requests|storage|activity|settings|setup-\d)$/;
 const sizesOf = (name: string) =>
 	Object.entries(
 		inFull.test(name) ? { phone, laptop, wide, light } : { phone, light },

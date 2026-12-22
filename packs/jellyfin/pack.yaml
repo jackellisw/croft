@@ -47,10 +47,23 @@ calls:
     get: /Items
     query: {IncludeItemTypes: "Movie,Episode", Recursive: "true", IsMissing: "false", SortBy: DateCreated, SortOrder: Descending, Limit: "20", Fields: Path}
     effect: none
-  # This looks for the title in Jellyfin's own database.
+  # These look for the title in Jellyfin's own database. Without a user, Jellyfin
+  # can put a film's collection in the place of the film.
   films:
     get: /Items
-    query: {searchTerm: "{title}", IncludeItemTypes: Movie, Recursive: "true", Limit: "50", Fields: "Path,ProviderIds,OriginalTitle"}
+    query: {searchTerm: "{title}", IncludeItemTypes: Movie, Recursive: "true", collapseBoxSetItems: "false", Limit: "50", Fields: "Path,ProviderIds,OriginalTitle"}
+    effect: none
+  series:
+    get: /Items
+    query: {searchTerm: "{title}", IncludeItemTypes: Series, Recursive: "true", collapseBoxSetItems: "false", Limit: "50", Fields: "ProviderIds,OriginalTitle"}
+    effect: none
+  all-films:
+    get: /Items
+    query: {IncludeItemTypes: Movie, Recursive: "true", collapseBoxSetItems: "false", enableImages: "false", Fields: "ProviderIds,OriginalTitle"}
+    effect: none
+  all-series:
+    get: /Items
+    query: {IncludeItemTypes: Series, Recursive: "true", collapseBoxSetItems: "false", enableImages: "false", Fields: "ProviderIds,OriginalTitle"}
     effect: none
   file: {get: "/Videos/{Id}/stream", query: {static: "true"}, effect: none, reads_media: true}
 
@@ -78,15 +91,26 @@ checks:
     ok: "Jellyfin can read {Name}."
     broken: "Jellyfin can't read {Name}."
 
-film:
-  call: films
-  each: Items
-  id: ProviderIds.Tmdb
-  titles: [Name, OriginalTitle]
-  year: ProductionYear
-  file: Path
-  has: "Jellyfin has {film}."
-  lacks: {say: "Jellyfin doesn't list {film}.", after: [library-folders]}
+follow:
+  - kind: film
+    call: films
+    all: all-films
+    each: Items
+    ids: {tmdb: {at: ProviderIds.Tmdb}, tvdb: {at: ProviderIds.Tvdb}}
+    titles: [Name, OriginalTitle]
+    year: ProductionYear
+    file: Path
+    has: "Jellyfin has {item}."
+    lacks: {say: "Jellyfin doesn't list {item}.", after: [library-folders]}
+  - kind: tv
+    call: series
+    all: all-series
+    each: Items
+    ids: {tmdb: {at: ProviderIds.Tmdb}, tvdb: {at: ProviderIds.Tvdb}}
+    titles: [Name, OriginalTitle]
+    year: ProductionYear
+    has: "Jellyfin has {item}."
+    lacks: {say: "Jellyfin doesn't list {item}.", after: [library-folders]}
 
 backup:
   include: [/config]

@@ -19,7 +19,7 @@ var version = "dev"
 
 const usage = `Usage:
   croft check [--json] [--fresh] [--read-media] [--keys FILE]
-  croft trace [--keys FILE] TITLE
+  croft trace [--keys FILE] [--kind film|tv|music|book] TITLE
   croft fix [--keys FILE] [PROBLEM]
   croft update [--no-read] [--keys FILE] [CONTAINER]
   croft undo [--keys FILE]

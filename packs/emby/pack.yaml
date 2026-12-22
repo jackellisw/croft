@@ -55,10 +55,22 @@ calls:
     get: /Items
     query: {IncludeItemTypes: "Movie,Episode", Recursive: "true", SortBy: DateCreated, SortOrder: Descending, Limit: "20", Fields: Path}
     effect: none
-  # This looks for the title in Emby's own database.
+  # These look for the title in Emby's own database.
   films:
     get: /Items
-    query: {SearchTerm: "{title}", IncludeItemTypes: Movie, Recursive: "true", Limit: "50", Fields: "Path,ProviderIds,OriginalTitle,ProductionYear"}
+    query: {SearchTerm: "{title}", IncludeItemTypes: Movie, Recursive: "true", GroupItemsIntoCollections: "false", Limit: "50", Fields: "Path,ProviderIds,OriginalTitle,ProductionYear"}
+    effect: none
+  series:
+    get: /Items
+    query: {SearchTerm: "{title}", IncludeItemTypes: Series, Recursive: "true", GroupItemsIntoCollections: "false", Limit: "50", Fields: "ProviderIds,OriginalTitle,ProductionYear"}
+    effect: none
+  all-films:
+    get: /Items
+    query: {IncludeItemTypes: Movie, Recursive: "true", GroupItemsIntoCollections: "false", EnableImages: "false", EnableUserData: "false", Fields: "ProviderIds,OriginalTitle,ProductionYear"}
+    effect: none
+  all-series:
+    get: /Items
+    query: {IncludeItemTypes: Series, Recursive: "true", GroupItemsIntoCollections: "false", EnableImages: "false", EnableUserData: "false", Fields: "ProviderIds,OriginalTitle,ProductionYear"}
     effect: none
   file: {get: "/Videos/{Id}/stream", query: {static: "true"}, effect: none, reads_media: true}
 
@@ -86,15 +98,26 @@ checks:
     ok: "Emby can read {Name}."
     broken: "Emby can't read {Name}."
 
-film:
-  call: films
-  each: Items
-  id: ProviderIds.Tmdb
-  titles: [Name, OriginalTitle]
-  year: ProductionYear
-  file: Path
-  has: "Emby has {film}."
-  lacks: {say: "Emby doesn't list {film}.", after: [library-folders]}
+follow:
+  - kind: film
+    call: films
+    all: all-films
+    each: Items
+    ids: {tmdb: {at: ProviderIds.Tmdb}, tvdb: {at: ProviderIds.Tvdb}}
+    titles: [Name, OriginalTitle]
+    year: ProductionYear
+    file: Path
+    has: "Emby has {item}."
+    lacks: {say: "Emby doesn't list {item}.", after: [library-folders]}
+  - kind: tv
+    call: series
+    all: all-series
+    each: Items
+    ids: {tmdb: {at: ProviderIds.Tmdb}, tvdb: {at: ProviderIds.Tvdb}}
+    titles: [Name, OriginalTitle]
+    year: ProductionYear
+    has: "Emby has {item}."
+    lacks: {say: "Emby doesn't list {item}.", after: [library-folders]}
 
 backup:
   include: [/config]

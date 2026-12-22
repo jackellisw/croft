@@ -109,6 +109,14 @@ func first(value any, at string) string {
 	return ""
 }
 
+// textAt is first for a path that a pack can leave out.
+func textAt(value any, at string) string {
+	if at == "" {
+		return ""
+	}
+	return first(value, at)
+}
+
 var placeholder = regexp.MustCompile(`\{([^{}]+)\}`)
 
 // fill puts values from item into a sentence.

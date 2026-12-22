@@ -65,18 +65,34 @@ checks:
 connect:
   other: {call: add, undo: remove}
 backup: {include: [/config]}
-film:
-  call: items
-  each: .
-  id: id
-  titles: [title]
-  year: year
-  file: path
-  has: "It has {film}."
-  lacks: {say: "It doesn't have {film}.", after: [items]}
-  stops:
-    - {call: items, each: queue, only: [{at: late, is: true}], say: "{film} is late.", after: [answers]}
-    - {say: "{film} isn't here yet."}
+follow:
+  - kind: film
+    call: items
+    each: .
+    ids: {tmdb: {at: id}}
+    titles: [title]
+    year: year
+    file: path
+    queue: {call: status, each: queue, item: item, item_id: id, size: size, left: left}
+    has: "It has {item}."
+    lacks: {say: "It doesn't have {item}.", after: [items]}
+    stops:
+      - {queued: true, only: [{at: late, is: true}], state: waiting, short: "Late, {progress}", say: "{item} is late.", after: [answers]}
+      - {short: Not here yet, say: "{item} isn't here yet."}
+  - kind: tv
+    call: items
+    each: .
+    ids: {tvdb: {at: id}}
+    titles: [title]
+    year: year
+    parts:
+      one: episode
+      many: episodes
+      wanted: aired
+      here: files
+      list: {call: status, each: ., id: id, name: "{title}", got: {at: here, is: true}}
+    has: "It has {item}."
+    lacks: {say: "It doesn't have {item}."}
 `
 
 func TestParseAcceptsAGoodPack(t *testing.T) {
@@ -102,6 +118,18 @@ func TestParseAcceptsAFolderToMake(t *testing.T) {
 	p, err := pack.Parse([]byte(strings.Replace(good, "  ports: {web: 80}\n", "  ports: {web: 80}\n  makes: [library/films]\n", 1)))
 	if err != nil || len(p.Run.Makes) != 1 {
 		t.Errorf("got %v, and %q", err, p.Run.Makes)
+	}
+}
+
+func TestParseFillsInTheKind(t *testing.T) {
+	tv := good[strings.Index(good, "  - kind: tv"):]
+	one := strings.Replace(strings.Replace(good, tv, "", 1), "  - kind: film\n    call", "  - call", 1)
+	p, err := pack.Parse([]byte(strings.Replace(one, "job: media-server", "job: film-manager", 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Follows(pack.Film) == nil || p.Follows(pack.TV) != nil || p.Follow[0].Stops[1].State != pack.Stuck {
+		t.Errorf("got %+v", p.Follow)
 	}
 }
 
@@ -143,15 +171,31 @@ func TestParseRejects(t *testing.T) {
 		{"a folder found with a call that isn't listed", "where: {call: items,", "where: {call: secret,", `no call named "secret"`},
 		{"a folder found with no path", "where: {call: items, each: ., paths: path}", "where: {call: items, each: .}", "where needs paths"},
 		{"a health test on its own", "    must: {at: tunnel, is: up}\n    healthy", "    paths: path\n    healthy", "healthy needs must"},
-		{"a film list that changes the app", "film:\n  call: items", "film:\n  call: add", `"add" must have effect none`},
-		{"a film list that reads media", "film:\n  call: items", "film:\n  call: file", "reads media"},
-		{"a stop that changes the app", "- {call: items, each: queue", "- {call: recheck, each: queue", `"recheck" must have effect none`},
-		{"a stop that looks in no list", "- {call: items, each: queue, ", "- {call: items, ", "call and each go together"},
-		{"a film list found with a filter", "  each: .\n  id: id\n", "  each: a[b=c]\n  id: id\n", "film.each must be"},
+		{"a film list that changes the app", "kind: film\n    call: items", "kind: film\n    call: add", `"add" must have effect none`},
+		{"a film list that reads media", "kind: film\n    call: items", "kind: film\n    call: file", "reads media"},
+		{"a queue that changes the app", "queue: {call: status", "queue: {call: recheck", `"recheck" must have effect none`},
+		{"a queue that looks in no list", "queue: {call: status, each: queue, ", "queue: {call: status, ", "queue.each must be"},
+		{"a queue for one item at a time", "queue: {call: status", "queue: {call: progress", "it has no placeholders"},
+		{"a queue that doesn't say what its entries are for", "item: item, item_id: id, ", "", "item and item_id are required"},
+		{"a size without what is left", "size: size, left: left", "size: size", "size and left go together"},
+		{"a stop about a queue that isn't there", "    queue: {call: status, each: queue, item: item, item_id: id, size: size, left: left}\n", "", "queued needs a queue"},
+		{"a stop with a state that Croft doesn't know", "state: waiting", "state: asleep", "state must be one of"},
+		{"a stop without a short sentence", "short: Not here yet, ", "", "say and short are required"},
+		{"a stop with a short sentence that isn't", "short: Not here yet, ", "short: It is not here as far as anybody can tell now, ", "at most 8 words"},
+		{"a kind that Croft doesn't know", "kind: tv", "kind: radio", "kind must be one of"},
+		{"a kind that is there twice", "kind: tv", "kind: film", "each only once"},
+		{"a kind that the job already says", "job: media-server", "job: film-manager", "the kind follows from the job"},
+		{"a job that nothing goes through", "job: media-server", "job: indexer-manager", "nothing goes through an app with the job"},
+		{"a list that needs a title", "items: {get: /items, effect: none}", "items: {get: /items, query: {q: \"{title}\"}, effect: none}", "also needs all"},
+		{"parts without a word for them", "      one: episode\n", "", "one and many are the words"},
+		{"parts that nobody counts", "      wanted: aired\n", "", "wanted and here are required"},
+		{"a list of parts that reads media", "list: {call: status", "list: {call: file", "reads media"},
+		{"a list of parts without names", "name: \"{title}\", ", "", "id, name and got are required"},
+		{"a film list found with a filter", "    each: .\n    ids: {tmdb", "    each: a[b=c]\n    ids: {tmdb", "follow[0].each must be"},
 		{"an empty answer with no test", "items: {get: /items, effect: none}", "items: {get: /items, effect: none, none: {at: size}}", "calls.items.none: set one of is"},
-		{"a list of films that doesn't say whether the file is there", "  file: path\n", "  added: since\n", "also has its titles and its file"},
-		{"a film with no year", "  year: year\n", "", "id, titles and year are required"},
-		{"a stop explained by a check that isn't there", "after: [answers]}\n    - {say", "after: [weather]}\n    - {say", `"weather" must name a check or a link`},
+		{"a list of films that doesn't say whether the file is there", "    file: path\n", "    added: since\n", "also has its titles and its file"},
+		{"a film with no year", "    year: year\n", "", "ids, titles and year are required"},
+		{"a stop explained by a check that isn't there", "after: [answers]}\n      - {short", "after: [weather]}\n      - {short", `"weather" must name a check or a link`},
 		{"a variable that Croft sets itself", "  ports: {web: 80}\n", "  ports: {web: 80}\n  env: {TZ: Etc/UTC}\n", `run.env: Croft can't set "TZ"`},
 		{"a variable that Docker Compose would change", "  ports: {web: 80}\n", "  ports: {web: 80}\n  env: {PLACE: $HOME}\n", "run.env.PLACE"},
 		{"a folder to make that the app has no part in", "  ports: {web: 80}\n", "  ports: {web: 80}\n  makes: [downloads/new]\n", "must be inside a shared folder that the app needs"},

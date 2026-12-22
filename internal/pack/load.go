@@ -50,6 +50,9 @@ func Parse(data []byte) (Pack, error) {
 	if err := yaml.Load(data, &p, yaml.WithKnownFields()); err != nil {
 		return Pack{}, err
 	}
+	for i := range p.Follow {
+		p.Follow[i].fill(p.Job)
+	}
 	c := checker{pack: p}
 	c.run()
 	if len(c.errs) > 0 {
@@ -141,9 +144,7 @@ func (c *checker) run() {
 		}
 		c.require(l.Job != DownloadClient || len(p.Connect) == 0 || l.Hold != nil && l.Save != nil, "%s: an app that Croft connects to download clients needs hold and save, or no_new_downloads can't work", where)
 	}
-	if p.Film != nil {
-		c.film()
-	}
+	c.follow()
 	for _, api := range slices.Sorted(maps.Keys(p.Connect)) {
 		c.uses("connect."+api+".call", p.Connect[api].Call, Change)
 		c.uses("connect."+api+".undo", p.Connect[api].Undo, Change)
@@ -425,26 +426,101 @@ func (c *checker) test(where string, t *Test) {
 	c.require(kinds == 1, "%s: set one of is, in, not_in and exists", where)
 }
 
-func (c *checker) film() {
-	f := c.pack.Film
-	c.looks("film.call", f.Call)
-	c.require(f.Each == "." || namesOnly.MatchString(f.Each), "film.each must be . or a path of names")
-	c.require(f.ID != "" && len(f.Titles) > 0 && f.Year != "", "film: id, titles and year are required")
-	c.require(f.Has != "" && f.Lacks.Say != "", "film: has and lacks.say are required")
-	c.explains("film.lacks", f.Lacks.After)
-	c.require(f.Added == "" || f.About == nil && f.File != "", "film: an app that says when a film was added also has its titles and its file")
-	if f.About != nil {
-		c.looks("film.about.call", f.About.Call)
-		c.tests("film.about.only", f.About.Only)
+// fill adds what a pack doesn't have to say.
+func (f *Follow) fill(job Job) {
+	if kind := job.Kind(); kind != "" && f.Kind == "" {
+		f.Kind = kind
 	}
-	for i, s := range f.Stops {
-		where := fmt.Sprintf("film.stops[%d]", i)
-		if s.Call != "" {
-			c.looks(where+".call", s.Call)
+	for i := range f.Stops {
+		if f.Stops[i].State == "" {
+			f.Stops[i].State = Stuck
 		}
-		c.require((s.Call == "") == (s.Each == ""), "%s: call and each go together", where)
+	}
+}
+
+func (c *checker) follow() {
+	job := c.pack.Job
+	seen := map[Kind]bool{}
+	for i, f := range c.pack.Follow {
+		where := fmt.Sprintf("follow[%d]", i)
+		c.require(job.Stage() >= 0, "%s: nothing goes through an app with the job %q", where, job)
+		c.require(slices.Contains(Kinds, f.Kind) && !seen[f.Kind], "%s: kind must be one of %v, and each only once", where, Kinds)
+		c.require(job.Kind() == "" || job.Kind() == f.Kind, "%s: the kind follows from the job, so leave it out", where)
+		seen[f.Kind] = true
+		c.items(where, f)
+		if f.Parts != nil {
+			c.parts(where+".parts", *f.Parts)
+		}
+		if f.Queue != nil {
+			c.queue(where+".queue", *f.Queue)
+		}
+		c.stops(where, f)
+	}
+}
+
+// items checks how a list of items is found and read.
+func (c *checker) items(where string, f Follow) {
+	c.looks(where+".call", f.Call)
+	if f.All != "" {
+		c.looks(where+".all", f.All)
+	}
+	list := c.pack.Calls[f.Listing()]
+	needsTitle := strings.Contains(list.Get, "{title}")
+	for _, value := range list.Query {
+		needsTitle = needsTitle || strings.Contains(value, "{title}")
+	}
+	c.require(!needsTitle, "%s: a call that needs a title also needs all, which lists every item without one", where)
+	c.list(where, f.Each)
+	c.require(len(f.IDs) > 0 && len(f.Titles) > 0 && f.Year != "", "%s: ids, titles and year are required", where)
+	for name, id := range f.IDs {
+		c.require(id.At != "", "%s.ids.%s: at is missing", where, name)
+	}
+	c.require(f.Has != "" && f.Lacks.Say != "", "%s: has and lacks.say are required", where)
+	c.explains(where+".lacks", f.Lacks.After)
+	keeps := f.About == nil && (f.File != "" || f.Got != nil || f.Parts != nil)
+	c.require(f.Added == "" || keeps, "%s: an app that says when an item was added also has its titles and its file", where)
+	c.require(!c.pack.Job.Finds() || keeps, "%s: an app that finds items has their titles, and file, got or parts", where)
+	c.test(where+".got", f.Got)
+	if f.About != nil {
+		c.looks(where+".about.call", f.About.Call)
+		c.tests(where+".about.only", f.About.Only)
+	}
+}
+
+func (c *checker) list(where, each string) {
+	c.require(each == "." || namesOnly.MatchString(each), "%s.each must be . or a path of names", where)
+}
+
+func (c *checker) parts(where string, p Parts) {
+	c.require(p.One != "" && p.Many != "", "%s: one and many are the words for a part, and both are required", where)
+	c.require(p.Wanted != "" && p.Here != "", "%s: wanted and here are required", where)
+	c.tests(where+".while", p.While)
+	if l := p.List; l != nil {
+		c.looks(where+".list.call", l.Call)
+		c.list(where+".list", l.Each)
+		c.require(l.ID != "" && l.Name != "" && l.Got != nil, "%s.list: id, name and got are required", where)
+		c.test(where+".list.got", l.Got)
+		c.tests(where+".list.only", l.Only)
+	}
+}
+
+func (c *checker) queue(where string, q Queue) {
+	c.looks(where+".call", q.Call)
+	c.list(where, q.Each)
+	c.require(!strings.Contains(c.pack.Calls[q.Call].Get, "{"), "%s: the call lists every download, so it has no placeholders", where)
+	c.require(q.Item != "" && q.ItemID != "", "%s: item and item_id are required", where)
+	c.require((q.Size == "") == (q.Left == ""), "%s: size and left go together", where)
+	c.tests(where+".only", q.Only)
+}
+
+func (c *checker) stops(in string, f Follow) {
+	for i, s := range f.Stops {
+		where := fmt.Sprintf("%s.stops[%d]", in, i)
+		c.require(!s.Queued || f.Queue != nil, "%s: queued needs a queue", where)
+		c.require(slices.Contains(States, s.State), "%s: state must be one of %v", where, States)
 		c.tests(where+".only", s.Only)
-		c.require(s.Say != "", "%s: say is missing", where)
+		c.require(s.Say != "" && s.Short != "", "%s: say and short are required", where)
+		c.require(words(s.Short) <= longestShort, "%s: %q is too long for a short sentence, which has at most %d words", where, s.Short, longestShort)
 		c.explains(where, s.After)
 	}
 }

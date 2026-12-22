@@ -1,8 +1,8 @@
 import {
-	Clapperboard,
 	HardDrive,
 	History,
 	House,
+	Inbox,
 	LayoutGrid,
 	LoaderCircle,
 	type LucideIcon,
@@ -27,7 +27,7 @@ import { Card } from "./ui/card";
 const pages: { path: string; name: string; Icon: LucideIcon }[] = [
 	{ path: "/", name: "Home", Icon: House },
 	{ path: "/apps", name: "Apps", Icon: LayoutGrid },
-	{ path: "/films", name: "Films", Icon: Clapperboard },
+	{ path: "/requests", name: "Requests", Icon: Inbox },
 	{ path: "/storage", name: "Storage", Icon: HardDrive },
 	{ path: "/activity", name: "Activity", Icon: History },
 	{ path: "/settings", name: "Settings", Icon: Settings },

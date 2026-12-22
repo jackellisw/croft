@@ -1,0 +1,48 @@
+{
+	"kind": "film",
+	"title": "Cosmos Laundromat (2015)",
+	"health": "broken",
+	"say": "The download of Cosmos Laundromat (2015) has a problem.",
+	"app": "radarr",
+	"problem": "",
+	"choices": [],
+	"stops": [
+		{
+			"name": "Requested",
+			"app": "seerr",
+			"pack": "seerr",
+			"health": "ok",
+			"say": "Seerr passed on the request for Cosmos Laundromat (2015)."
+		},
+		{
+			"name": "Found",
+			"app": "radarr",
+			"pack": "radarr",
+			"health": "ok",
+			"say": "Found a download"
+		},
+		{
+			"name": "Fetched",
+			"app": "sabnzbd",
+			"pack": "sabnzbd",
+			"health": "broken",
+			"say": "Download failed"
+		},
+		{
+			"name": "In the library",
+			"app": "radarr",
+			"pack": "radarr",
+			"health": "unknown",
+			"say": "Waiting"
+		},
+		{
+			"name": "In Jellyfin",
+			"app": "jellyfin",
+			"pack": "jellyfin",
+			"health": "unknown",
+			"say": "Waiting"
+		}
+	],
+	"missing": [],
+	"missing_total": 0
+}

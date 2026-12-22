@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import type { Event, Films, Picture, Settings } from "@/model";
+import type { Event, Journey, Picture, Requests, Settings } from "@/model";
 import {
 	button,
 	byHand,
@@ -188,14 +188,14 @@ test("Croft is asked when a page needs it, and never on a timer", async ({
 	await expect(page.getByText("Update Sonarr")).toBeVisible();
 	const before = asked.length;
 	expect(new Set(asked.map((a) => a.path)).size).toBe(before);
-	expect(times(asked, "films")).toBe(0);
+	expect(times(asked, "requests")).toBe(0);
 	await page.clock.runFor("01:00:00");
 	expect(asked).toHaveLength(before);
-	await page.getByRole("link", { name: "Films" }).first().click();
-	await expect(title(page)).toHaveText("Films");
+	await page.getByRole("link", { name: "Requests" }).first().click();
+	await expect(title(page)).toHaveText("Requests");
 	await page.getByRole("link", { name: "Home" }).first().click();
 	await expect(title(page)).toHaveText(working.headline);
-	expect(times(asked, "films")).toBe(1);
+	expect(times(asked, "requests")).toBe(1);
 	expect(times(asked, "picture")).toBe(1);
 });
 
@@ -282,20 +282,116 @@ test("Open goes to the app on the server that shows this page", async ({
 	await expect(page.getByRole("link", { name: "Open rclone" })).toHaveCount(0);
 });
 
-test("a film is followed when it is picked, also one that isn't listed", async ({
+/** follows lists what the page asked Croft to follow. */
+const follows = (asked: { path: string; body: unknown }[]) =>
+	asked.filter((a) => a.path === "request").map((a) => a.body);
+const row = (page: Page, name: RegExp) => page.getByRole("link", { name });
+
+test("a request is followed when it is picked, also one that isn't listed", async ({
 	page,
 }) => {
 	const asked = await pretend(page, {});
-	await page.goto("/#/films?pick=Tears+of+Steel+%282012%29");
+	await page.goto("/#/requests?pick=film%2FTears+of+Steel+%282012%29");
 	await expect(page.getByText('Stuck at "Found"')).toBeVisible();
-	expect(asked.filter((a) => a.path === "film").map((a) => a.body)).toEqual([
-		{ title: "Tears of Steel" },
+	expect(follows(asked)).toEqual([
+		{ kind: "film", title: "Tears of Steel (2012)" },
 	]);
-	await page.getByLabel("Search films").fill("The Daily Dweebs");
+	await page.getByLabel("Search everything").fill("The Daily Dweebs");
 	await button(page, "Look for it").click();
 	await expect
-		.poll(() => asked.filter((a) => a.path === "film").at(-1)?.body)
-		.toEqual({ title: "The Daily Dweebs" });
+		.poll(() => follows(asked).at(-1))
+		.toEqual({ kind: "", title: "The Daily Dweebs" });
+});
+
+test("requests show what is still to come, and a search finds the rest", async ({
+	page,
+}) => {
+	await pretend(page, {});
+	await page.goto("/#/requests");
+	await expect(
+		row(page, /^Pioneer One 2010.*2 episodes missing/),
+	).toBeVisible();
+	await expect(row(page, /^Caminandes 2013.*Downloading, 40%/)).toBeVisible();
+	// Croft can't name this one, so it leads to the app that can.
+	await expect(
+		row(page, /^1 film.*Waits for your yes.*Open Seerr/),
+	).toHaveAttribute("href", /:5055$/);
+	await expect(row(page, /^Sintel/)).toHaveCount(0);
+	// Nobody here has an app for music or books.
+	await expect(page.getByRole("radio")).toHaveText([
+		"All 6",
+		"TV 2",
+		"Films 4",
+	]);
+	await page.getByRole("radio", { name: /^TV/ }).click();
+	await expect(row(page, /^Big Buck Bunny/)).toHaveCount(0);
+	await page.getByRole("radio", { name: /^All/ }).click();
+	await page.getByLabel("Search everything").fill("sint");
+	await expect(row(page, /^Sintel 2010.*In Jellyfin/)).toBeVisible();
+	await expect(row(page, /^Pioneer One/)).toHaveCount(0);
+});
+
+test("a series says which episodes are missing", async ({ page }) => {
+	const series = read<Journey>("request-series");
+	await pretend(page, {
+		request: [{ body: { ...series, missing_total: 9 } }],
+	});
+	await page.goto("/#/requests?pick=tv%2FPioneer+One+%282010%29");
+	await expect(page.getByText('Stuck at "Found"')).toBeVisible();
+	const missing = page.getByRole("listitem");
+	await expect(missing.filter({ hasText: "S1 E5 Sea Change" })).toContainText(
+		"Nothing found yet",
+	);
+	await expect(
+		missing.filter({ hasText: "S1 E6 War of the World" }),
+	).toContainText("Downloading, 62%");
+	await expect(page.getByText("And 7 more")).toBeVisible();
+	await expect(row(page, /^Open Sonarr/)).toHaveAttribute("href", /:8989$/);
+});
+
+test("a title that is a film and a show asks which one", async ({ page }) => {
+	const none = read<Journey>("request-ready");
+	const choices = [
+		{ kind: "tv", title: "Sintel (2010)" },
+		{ kind: "film", title: "Sintel (2010)" },
+	];
+	const asked = await pretend(page, {
+		request: [
+			{ body: { ...none, kind: "", title: "", stops: [], choices } },
+			{ body: none },
+		],
+	});
+	await page.goto("/#/requests?pick=Sintel");
+	await row(page, /^show Sintel/).click();
+	await expect
+		.poll(() => follows(asked).at(-1))
+		.toEqual({ kind: "tv", title: "Sintel (2010)" });
+});
+
+test("nothing is waiting only if Croft could see it", async ({ page }) => {
+	const listed = read<Requests>("requests");
+	const here = listed.items.filter((i) => i.health === "ok");
+	const why = "Radarr didn't answer, so its films are missing.";
+	const calm = { ...listed, items: here, unnamed: [] };
+	const unsure = here.map((i) => ({ ...i, health: "unknown" }));
+	await pretend(page, {
+		requests: [
+			{ body: calm },
+			{ body: { ...calm, items: unsure } },
+			{ body: { ...calm, why } },
+		],
+	});
+	await page.goto("/#/requests");
+	await expect(
+		page.getByText("Everything you asked for is here."),
+	).toBeVisible();
+	await button(page, "Check now").click();
+	await expect(
+		page.getByText("Everything you asked for is in the library."),
+	).toBeVisible();
+	await button(page, "Check now").click();
+	await expect(page.getByText(why)).toBeVisible();
+	await expect(page.getByText("Nothing is waiting")).toHaveCount(0);
 });
 
 test("Croft looks into nothing until the person chooses", async ({ page }) => {
@@ -313,7 +409,7 @@ test("Croft looks into nothing until the person chooses", async ({ page }) => {
 	).toBeVisible();
 	await expect(page.getByText("leaves everything else")).toBeVisible();
 	await expect(page.getByText("media", { exact: true })).toHaveCount(0);
-	for (const name of ["Apps", "Films", "Storage", "Activity"])
+	for (const name of ["Apps", "Requests", "Storage", "Activity"])
 		await page.getByRole("link", { name, exact: true }).first().click();
 	await page.getByRole("link", { name: "Home" }).first().click();
 	expect(new Set(asked.map((a) => a.path))).toEqual(new Set(["scope", "job"]));
@@ -387,16 +483,16 @@ test("a key that an app keeps itself can't be replaced", async ({ page }) => {
 		).toHaveCount(state === "found" ? 0 : 1);
 });
 
-test("films are listed also when Croft can't see all of them", async ({
+test("requests are listed also when Croft can't see all of them", async ({
 	page,
 }) => {
 	const why = "Radarr didn't answer, so its films are missing.";
 	await pretend(page, {
-		films: [{ body: { ...read<Films>("films"), why } }],
+		requests: [{ body: { ...read<Requests>("requests"), why } }],
 	});
-	await page.goto("/#/films");
+	await page.goto("/#/requests");
 	await expect(page.getByText(why)).toBeVisible();
-	await expect(page.getByRole("link", { name: /^Sintel/ })).toBeVisible();
+	await expect(page.getByRole("link", { name: /^Big Buck/ })).toBeVisible();
 });
 
 test("an app is added to a stack that Croft built, and only there", async ({

@@ -35,12 +35,13 @@ func logs(_ context.Context, container string, lines int) ([]string, error) {
 	return []string{fmt.Sprintf("the last %d lines", lines)}, nil
 }
 
-func trace(_ context.Context, title string) (engine.Journey, error) {
+func trace(_ context.Context, kind pack.Kind, title string) (engine.Journey, error) {
 	if title == "film" {
-		return engine.Journey{Status: pack.Unknown, Say: "Which one?", Choices: []string{"A Film (1999)", "A Film (2001)"}}, nil
+		return engine.Journey{Status: pack.Unknown, Say: "Which one?", Choices: []engine.Choice{{Kind: pack.Film, Title: "A Film (1999)"}, {Kind: pack.TV, Title: "A Film (2001)"}}}, nil
 	}
 	return engine.Journey{
-		Film: title, Status: engine.Stopped, Say: "The mount died.", Cause: &report.Results[0],
+		Kind: kind, Title: title, Status: engine.Stopped, Say: "The mount died.", Cause: &report.Results[0],
+		Parts: &engine.Tally{Word: "episodes", Wanted: 30, Here: 5, Missing: []engine.Part{{Name: "S1 E2 A Night", Say: "Nothing found yet"}}},
 		Steps: []engine.Result{{App: "Player", Status: engine.Blocked, Say: "Wait.", Fix: &engine.Fix{Say: "Do this.", Command: "now"}}},
 	}, nil
 }
@@ -123,6 +124,13 @@ func TestTools(t *testing.T) {
 	found, text := call(t, client, "trace_title", map[string]any{"title": "A Film"})
 	if step := found["steps"].([]any)[0].(map[string]any); found["say"] != "The mount died." || found["problem"] != "source/running" || step["status"] != "blocked" || step["fix"] != "Do this. now" {
 		t.Errorf("trace_title: %s", text)
+	}
+	found, text = call(t, client, "trace_title", map[string]any{"title": "A Show", "kind": "tv"})
+	if lack := found["missing"].([]any)[0].(map[string]any); found["kind"] != "tv" || found["missing_total"] != 25.0 || lack["name"] != "S1 E2 A Night" || lack["say"] != "Nothing found yet" {
+		t.Errorf("trace_title of a series: %s", text)
+	}
+	if _, text := call(t, client, "trace_title", map[string]any{"title": "A Show", "kind": "radio"}); !strings.Contains(text, "the kind must be one of") {
+		t.Errorf("trace_title of a kind that Croft doesn't know: %s", text)
 	}
 	if several, text := call(t, client, "trace_title", map[string]any{"title": "film"}); len(several["choices"].([]any)) != 2 || several["problem"] != nil {
 		t.Errorf("trace_title with several films: %s", text)

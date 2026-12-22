@@ -19,6 +19,8 @@ const (
 		"status":"released","year":2010,"hasFile":false,"path":"/films/Sintel (2010)","monitored":true,"isAvailable":true,"tmdbId":45745`
 	sintelFile = `,"movieFile":{"movieId":7,"relativePath":"Sintel (2010).mkv","path":"/films/Sintel (2010)/Sintel (2010).mkv","size":1,"id":3}`
 	queued     = `"movieId":7,"title":"Sintel.2010.720p","size":10,"protocol":"torrent","downloadClient":"qBittorrent","id":1`
+	// The download of another film never counts.
+	another = `{"movieId":8,"title":"Other.2011.720p","size":10,"sizeleft":0,"id":2,"status":"failed","errorMessage":"Not about this film"}`
 )
 
 // request is an entry in Seerr's list. Its status is a number.
@@ -76,11 +78,11 @@ func TestTraceWithRealPacks(t *testing.T) {
 			asks := seerr("[]")
 			asks["/api/v1/request"] = tt.requests
 			asks["/api/v1/movie/45745"] = `{"id":45745,"title":"Sintel","originalTitle":"Sintel","releaseDate":"2010-09-30"}`
-			films := arr("Radarr", map[string]string{"/api/v3/movie": "[" + tt.films + "]", "/api/v3/queue/details": "[" + tt.queue + "]"})
+			films := arr("Radarr", map[string]string{"/api/v3/movie": "[" + tt.films + "]", "/api/v3/queue/details": "[" + strings.TrimSuffix(another+","+tt.queue, ",") + "]"})
 			sp := fake(t, "127.7.1.1", 0, false, answers("s", asks))
 			rp := fake(t, "127.7.1.2", 0, false, func(w http.ResponseWriter, r *http.Request) {
-				if r.URL.Path == "/api/v3/queue/details" && r.URL.RawQuery != "movieId=7" {
-					t.Errorf("Croft asked Radarr for the downloads of %q", r.URL.RawQuery)
+				if r.URL.Path == "/api/v3/queue/details" && r.URL.RawQuery != "" {
+					t.Errorf("Croft asked Radarr for the downloads of %q, not for all of them once", r.URL.RawQuery)
 				}
 				answers("r", films)(w, r)
 			})
@@ -105,7 +107,7 @@ func TestTraceWithRealPacks(t *testing.T) {
 			cfg := w.config(t)
 			cfg.Probe = func(context.Context, string) mounts.State { return mounts.Live }
 			cfg.FirstLink = func(context.Context, string) (mounts.Link, mounts.State) { return mounts.Link{}, mounts.Live }
-			found, err := engine.Trace(t.Context(), cfg, tt.title)
+			found, err := engine.Trace(t.Context(), cfg, "", tt.title)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -181,7 +183,7 @@ func TestTraceTwoMediaServers(t *testing.T) {
 				return mounts.Live
 			}
 			cfg.FirstLink = func(context.Context, string) (mounts.Link, mounts.State) { return mounts.Link{}, mounts.Live }
-			found, err := engine.Trace(t.Context(), cfg, "Sintel")
+			found, err := engine.Trace(t.Context(), cfg, "", "Sintel")
 			if err != nil {
 				t.Fatal(err)
 			}

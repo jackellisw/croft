@@ -1,0 +1,323 @@
+{
+	"why": "",
+	"kinds": [
+		"tv",
+		"film"
+	],
+	"items": [
+		{
+			"kind": "tv",
+			"title": "Caminandes",
+			"year": 2013,
+			"health": "unknown",
+			"line": "Downloading, 40%",
+			"waiting": true,
+			"added": "2026-12-21T18:30:00Z",
+			"stops": [
+				{
+					"name": "Requested",
+					"health": "ok"
+				},
+				{
+					"name": "Found",
+					"health": "ok"
+				},
+				{
+					"name": "Fetched",
+					"health": "unknown"
+				},
+				{
+					"name": "In the library",
+					"health": "unknown"
+				},
+				{
+					"name": "In Jellyfin",
+					"health": "unknown"
+				}
+			]
+		},
+		{
+			"kind": "tv",
+			"title": "Pioneer One",
+			"year": 2010,
+			"health": "warning",
+			"line": "2 episodes missing",
+			"waiting": true,
+			"added": "2026-12-20T20:10:00Z",
+			"stops": [
+				{
+					"name": "Requested",
+					"health": "ok"
+				},
+				{
+					"name": "Found",
+					"health": "warning"
+				},
+				{
+					"name": "In the library",
+					"health": "unknown"
+				},
+				{
+					"name": "In Jellyfin",
+					"health": "unknown"
+				}
+			]
+		},
+		{
+			"kind": "film",
+			"title": "Big Buck Bunny",
+			"year": 2008,
+			"health": "warning",
+			"line": "Nothing found yet",
+			"waiting": true,
+			"added": "2026-12-21T09:30:00Z",
+			"stops": [
+				{
+					"name": "Requested",
+					"health": "ok"
+				},
+				{
+					"name": "Found",
+					"health": "warning"
+				},
+				{
+					"name": "In the library",
+					"health": "unknown"
+				},
+				{
+					"name": "In Jellyfin",
+					"health": "unknown"
+				}
+			]
+		},
+		{
+			"kind": "film",
+			"title": "Tears of Steel",
+			"year": 2012,
+			"health": "warning",
+			"line": "Not in Jellyfin yet",
+			"waiting": true,
+			"added": "2026-12-21T07:52:00Z",
+			"stops": [
+				{
+					"name": "Requested",
+					"health": "ok"
+				},
+				{
+					"name": "Found",
+					"health": "ok"
+				},
+				{
+					"name": "In the library",
+					"health": "ok"
+				},
+				{
+					"name": "In Jellyfin",
+					"health": "warning"
+				}
+			]
+		},
+		{
+			"kind": "film",
+			"title": "Cosmos Laundromat",
+			"year": 2015,
+			"health": "broken",
+			"line": "Download failed",
+			"waiting": true,
+			"added": "2026-12-20T22:40:00Z",
+			"stops": [
+				{
+					"name": "Requested",
+					"health": "ok"
+				},
+				{
+					"name": "Found",
+					"health": "ok"
+				},
+				{
+					"name": "Fetched",
+					"health": "broken"
+				},
+				{
+					"name": "In the library",
+					"health": "unknown"
+				},
+				{
+					"name": "In Jellyfin",
+					"health": "unknown"
+				}
+			]
+		},
+		{
+			"kind": "film",
+			"title": "Sintel",
+			"year": 2010,
+			"health": "ok",
+			"line": "In Jellyfin",
+			"waiting": false,
+			"added": "2026-12-20T20:14:00Z",
+			"stops": [
+				{
+					"name": "Requested",
+					"health": "ok"
+				},
+				{
+					"name": "Found",
+					"health": "ok"
+				},
+				{
+					"name": "In the library",
+					"health": "ok"
+				},
+				{
+					"name": "In Jellyfin",
+					"health": "ok"
+				}
+			]
+		},
+		{
+			"kind": "film",
+			"title": "Agent 327: Operation Barbershop",
+			"year": 2017,
+			"health": "ok",
+			"line": "In Jellyfin",
+			"waiting": false,
+			"added": "2026-12-19T18:20:00Z",
+			"stops": [
+				{
+					"name": "Requested",
+					"health": "ok"
+				},
+				{
+					"name": "Found",
+					"health": "ok"
+				},
+				{
+					"name": "In the library",
+					"health": "ok"
+				},
+				{
+					"name": "In Jellyfin",
+					"health": "ok"
+				}
+			]
+		},
+		{
+			"kind": "film",
+			"title": "Sprite Fright",
+			"year": 2021,
+			"health": "ok",
+			"line": "In Jellyfin",
+			"waiting": false,
+			"added": "2026-12-19T18:05:00Z",
+			"stops": [
+				{
+					"name": "Requested",
+					"health": "ok"
+				},
+				{
+					"name": "Found",
+					"health": "ok"
+				},
+				{
+					"name": "In the library",
+					"health": "ok"
+				},
+				{
+					"name": "In Jellyfin",
+					"health": "ok"
+				}
+			]
+		},
+		{
+			"kind": "film",
+			"title": "Coffee Run",
+			"year": 2020,
+			"health": "ok",
+			"line": "In Jellyfin",
+			"waiting": false,
+			"added": "2026-12-19T18:01:00Z",
+			"stops": [
+				{
+					"name": "Requested",
+					"health": "ok"
+				},
+				{
+					"name": "Found",
+					"health": "ok"
+				},
+				{
+					"name": "In the library",
+					"health": "ok"
+				},
+				{
+					"name": "In Jellyfin",
+					"health": "ok"
+				}
+			]
+		},
+		{
+			"kind": "film",
+			"title": "Spring",
+			"year": 2019,
+			"health": "ok",
+			"line": "In Jellyfin",
+			"waiting": false,
+			"added": "2026-12-19T17:58:00Z",
+			"stops": [
+				{
+					"name": "Requested",
+					"health": "ok"
+				},
+				{
+					"name": "Found",
+					"health": "ok"
+				},
+				{
+					"name": "In the library",
+					"health": "ok"
+				},
+				{
+					"name": "In Jellyfin",
+					"health": "ok"
+				}
+			]
+		},
+		{
+			"kind": "film",
+			"title": "Elephants Dream",
+			"year": 2006,
+			"health": "ok",
+			"line": "In Jellyfin",
+			"waiting": false,
+			"added": "2026-12-19T17:51:00Z",
+			"stops": [
+				{
+					"name": "Requested",
+					"health": "ok"
+				},
+				{
+					"name": "Found",
+					"health": "ok"
+				},
+				{
+					"name": "In the library",
+					"health": "ok"
+				},
+				{
+					"name": "In Jellyfin",
+					"health": "ok"
+				}
+			]
+		}
+	],
+	"unnamed": [
+		{
+			"kind": "film",
+			"count": 1,
+			"health": "warning",
+			"line": "Waits for your yes",
+			"app": "seerr"
+		}
+	]
+}

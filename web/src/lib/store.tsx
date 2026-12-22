@@ -12,8 +12,8 @@ import type {
 	App,
 	CatalogApp,
 	Event,
-	Films,
 	Picture,
+	Requests,
 	Settings,
 	Storage,
 	Update,
@@ -38,7 +38,7 @@ type Answers = {
 	updates: Update[];
 	activity: Event[];
 	catalog: CatalogApp[];
-	films: Films;
+	requests: Requests;
 	storage: Storage;
 	settings: Settings;
 };
@@ -49,7 +49,7 @@ type Answered = { [K in Name]?: Answers[K] | No };
 const nothing: Partial<Answers> = {
 	updates: [],
 	activity: [],
-	films: { why: "", films: [] },
+	requests: { why: "", kinds: [], items: [], unnamed: [] },
 	storage: { disks: [], folders: [] },
 };
 const nothingFound: Picture = {

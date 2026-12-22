@@ -1,4 +1,5 @@
 import { X } from "lucide-react";
+import { Fragment } from "react";
 import { linkTo } from "@/lib/router";
 import type { AppRef } from "@/lib/store";
 import { cn } from "@/lib/utils";
@@ -63,8 +64,8 @@ const ring: Record<Health, string> = {
 	unknown: "",
 };
 
-/** The way a film takes, from left to right. Each logo opens its app. A "plain" one is only a picture.
-    With "say" a stop belongs to one film, and the stops that it hasn't reached are pale. */
+/** The way a film or a series takes, from left to right. Each logo opens its app. A "plain" one is only a picture.
+    With "say" a stop belongs to one of them, and the stops that it hasn't reached are pale. */
 export function Track({
 	stops,
 	plain,
@@ -164,8 +165,37 @@ export function Track({
 	);
 }
 
+/** The stops of one request as a small line of signs, for a row in a list. */
+export function MiniTrack({
+	stops,
+	className,
+}: {
+	stops: Pick<Stop, "name" | "health">[];
+	className?: string;
+}) {
+	return (
+		<span aria-hidden className={cn("flex items-center gap-1", className)}>
+			{stops.map(({ name, health }, i) => {
+				const { Icon, text } = states[health];
+				return (
+					<Fragment key={name}>
+						{i > 0 && (
+							<span className={cn("w-2.5 border-t-2", across[health])} />
+						)}
+						{health === "unknown" ? (
+							<span className="size-2.5 rounded-full border border-faint/70 border-dashed" />
+						) : (
+							<Icon className={cn("size-3.5", text)} />
+						)}
+					</Fragment>
+				);
+			})}
+		</span>
+	);
+}
+
 /** The same way from top to bottom, with room for words. A stop without apps is still to come.
-    "dim" fades the stops that a film hasn't reached. */
+    "dim" fades the stops that it hasn't reached. */
 export function Trail({
 	stops,
 	dim,

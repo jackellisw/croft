@@ -79,7 +79,7 @@ func TestHandlerRefusesACheck(t *testing.T) {
 	}, func(context.Context, bool) (overview.Picture, error) {
 		return overview.Picture{}, no
 	}, nil, shelf{no}, fstest.MapFS{})
-	for _, call := range []string{"POST /api/check", "POST /api/picture", "GET /api/storage", "GET /api/films", "POST /api/film", "GET /api/settings"} {
+	for _, call := range []string{"POST /api/check", "POST /api/picture", "GET /api/storage", "GET /api/requests", "POST /api/request", "GET /api/settings"} {
 		method, path, _ := strings.Cut(call, " ")
 		r := httptest.NewRequestWithContext(t.Context(), method, path, strings.NewReader(`{}`))
 		r.Host = "127.0.0.1:4747"

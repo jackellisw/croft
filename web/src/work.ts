@@ -1,9 +1,10 @@
 import type {
 	CatalogApp,
 	Event,
-	Films,
 	Journey,
+	Kind as MediaKind,
 	Picture,
+	Requests,
 	Settings,
 	Storage,
 	Update,
@@ -125,8 +126,9 @@ export const croft = {
 	updates: () => call<Update[]>("updates", {}),
 	catalog: () => call<CatalogApp[]>("catalog"),
 	activity: () => call<Event[]>("activity"),
-	films: () => call<Films>("films"),
-	film: (title: string) => call<Journey>("film", { title }),
+	requests: () => call<Requests>("requests"),
+	request: (kind: MediaKind | "", title: string) =>
+		call<Journey>("request", { kind, title }),
 	storage: () => call<Storage>("storage"),
 	settings: () => call<Settings>("settings"),
 	password: (current: string, next: string) =>

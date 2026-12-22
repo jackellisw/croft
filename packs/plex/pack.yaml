@@ -14,8 +14,8 @@
 # 401. That was enough to test the calls below. These need an account, and nobody has tested
 # them with Croft:
 #   - Reading Plex's token from Preferences.xml, and using it.
-#   - Finding a film by its TMDB number. Without an account Plex looked no film
-#     up, so Croft matched them by title and year.
+#   - Finding a film or a series by its number in a catalogue. Without an account
+#     Plex looked none up, so Croft matched them by title and year.
 # Plex Pass pays for hardware transcoding and downloads, and either that or a
 # Remote Watch Pass for films outside the home. Croft reads the file as it is on
 # disk, so it says nothing about those. Nobody has tested them with Croft either.
@@ -72,9 +72,15 @@ calls:
     effect: none
     none: {at: MediaContainer.size, is: 0}
   # Plex can look for a title, but only for one that is spelled as it has it.
+  # 1 is a film, and 2 is a series.
   films:
     get: /library/all
     query: {type: "1", includeGuids: "1", excludeElements: "Genre,Role,Director,Writer,Producer,Country,Image,Rating", excludeFields: "summary,tagline"}
+    effect: none
+    none: {at: MediaContainer.size, is: 0}
+  series:
+    get: /library/all
+    query: {type: "2", includeGuids: "1", excludeElements: "Genre,Role,Director,Writer,Producer,Country,Image,Rating", excludeFields: "summary,tagline"}
     effect: none
     none: {at: MediaContainer.size, is: 0}
   # The last two parts of the path are for a player's cache. Plex finds the file by its number.
@@ -104,16 +110,24 @@ checks:
     ok: "Plex can read {title}."
     broken: "Plex can't read {title}."
 
-film:
-  call: films
-  each: MediaContainer.Metadata
-  id: Guid.id
-  id_prefix: tmdb://
-  titles: [title, originalTitle]
-  year: year
-  file: Media.Part.file
-  has: "Plex has {film}."
-  lacks: {say: "Plex doesn't list {film}.", after: [library-folders]}
+follow:
+  - kind: film
+    call: films
+    each: MediaContainer.Metadata
+    ids: {tmdb: {at: Guid.id, prefix: "tmdb://"}, tvdb: {at: Guid.id, prefix: "tvdb://"}}
+    titles: [title, originalTitle]
+    year: year
+    file: Media.Part.file
+    has: "Plex has {item}."
+    lacks: {say: "Plex doesn't list {item}.", after: [library-folders]}
+  - kind: tv
+    call: series
+    each: MediaContainer.Metadata
+    ids: {tmdb: {at: Guid.id, prefix: "tmdb://"}, tvdb: {at: Guid.id, prefix: "tvdb://"}}
+    titles: [title, originalTitle]
+    year: year
+    has: "Plex has {item}."
+    lacks: {say: "Plex doesn't list {item}.", after: [library-folders]}
 
 backup:
   include: [/config]
