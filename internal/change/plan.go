@@ -43,6 +43,8 @@ type Plan struct {
 	Undoes int64 `json:"undoes,omitempty"`
 	// Returns is the ID of the problem that comes back with it.
 	Returns string `json:"returns,omitempty"`
+	// New means that this plan builds a new stack, or takes one away.
+	New bool `json:"new,omitempty"`
 }
 
 // sign gives the plan its ID.
@@ -106,6 +108,15 @@ func Update(u engine.Update, reads bool) Plan {
 	})
 }
 
+// Build makes the plan for a new stack in a folder. back takes the containers away again.
+func Build(folder string, steps []engine.Step, back engine.Step) Plan {
+	from := slices.IndexFunc(steps, func(s engine.Step) bool { return s.Do == engine.ComposeAll }) + 1
+	return sign(Plan{
+		Title: "Build a new stack in " + folder + ".", Steps: steps, Back: []engine.Return{{Step: back, From: from}}, New: true,
+		Undo: "Everything in " + folder + " stays, with the settings and films in it.",
+	})
+}
+
 // TakeBack makes the plan that undoes the last change that can be undone. It returns why not if it can't.
 func TakeBack(entries []history.Entry, now time.Time) (Plan, error) {
 	undone := map[int64]bool{}
@@ -134,7 +145,7 @@ func TakeBack(entries []history.Entry, now time.Time) (Plan, error) {
 		}
 		// Croft put everything back itself if the result is Undone. A setting that
 		// failed was never changed, but an update can fail on the way back.
-		over := e.Result == history.Undone || e.Result == history.Failed && p.App == ""
+		over := e.Result == history.Undone || e.Result == history.Failed && p.App == "" && !p.New
 		if len(back) == 0 || lost || over || undone[e.ID] {
 			continue
 		}
@@ -142,6 +153,9 @@ func TakeBack(entries []history.Entry, now time.Time) (Plan, error) {
 		gone := "This puts back the old image."
 		if slices.ContainsFunc(back, func(s engine.Step) bool { return s.Do == engine.Copy }) {
 			gone = fmt.Sprintf("The copy of the old data is %s old. Everything that %s accepted since then is lost, and Croft can't get it back.", age(now.Sub(e.Started)), p.App)
+		}
+		if p.New {
+			return sign(Plan{Title: "Take away the stack that Croft built.", Steps: back, Undo: p.Undo, Undoes: e.ID, New: true}), nil
 		}
 		if p.App == "" {
 			return sign(Plan{

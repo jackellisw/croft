@@ -27,6 +27,7 @@ type Pack struct {
 	Checks   []Check            `yaml:"checks"`
 	Links    []Link             `yaml:"links"`
 	Connect  map[string]Connect `yaml:"connect"`
+	First    []First            `yaml:"first"`
 	Backup   *Backup            `yaml:"backup"`
 	Breaking []Breaking         `yaml:"breaking"`
 }
@@ -89,8 +90,24 @@ type Run struct {
 	// Details asks for what only the user knows, such as the login for a VPN.
 	// The user puts it in a file of variables.
 	Details string `yaml:"details"`
+	// Makes lists folders inside the shared folders that the app expects.
+	Makes []string `yaml:"makes"`
+	// Files are the first settings of a new app.
+	Files []File `yaml:"files"`
+	// Finish is what the user has to do in the app after its first start.
+	// {page} is the address of its page.
+	Finish string `yaml:"finish"`
 	// Permissions are what the app needs beyond an ordinary container.
 	Permissions *Permissions `yaml:"permissions"`
+}
+
+// A File is a settings file for an app that has never run. Text can have
+// placeholders. {library} and {downloads} are the shared folders, {self.host}
+// is the app's name on the network, and {random 32} is a new key of 32
+// characters.
+type File struct {
+	Path string `yaml:"path"`
+	Text string `yaml:"text"`
 }
 
 // Permissions let a container do more than usual. Why tells the user the reason.
@@ -318,6 +335,19 @@ func (l Link) ReachID() string { return "reaches-" + string(l.Job) }
 type Connect struct {
 	Call string `yaml:"call"`
 	Undo string `yaml:"undo"`
+}
+
+// First is a call that a new app needs once, such as the one that adds its
+// library folder.
+type First struct {
+	Call string `yaml:"call"`
+	// What names it in a sentence.
+	What string `yaml:"what"`
+	// List is the call that shows whether it has happened, Each is where the
+	// entries are in its answer, and Same finds the right one.
+	List string `yaml:"list"`
+	Each string `yaml:"each"`
+	Same []Test `yaml:"same"`
 }
 
 // Backup lists what to copy while the app is stopped.

@@ -15,6 +15,7 @@ run:
   image: ghcr.io/linuxserver/jellyfin
   version: 12.4ubu2604-ls64
   digest: sha256:56ebae1f05cf14eee21da9321bc7e00f68c3522ac47091adb38b6104182710b9
+  finish: "Open Jellyfin at {page} to make your account. Add {library}/films as a library of films, and {library}/tv as one of shows."
   user_env: [PUID, PGID]
   ports: {web: 8096}
   folders: {config: /config}

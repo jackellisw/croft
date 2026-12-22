@@ -56,7 +56,7 @@ func (s Stack) Compose() ([]byte, error) {
 		index[p.ID] = i
 		services[i] = s.service(p)
 	}
-	taken := map[int]bool{}
+	ports := s.ports()
 	for i, p := range s.Apps {
 		// An app that uses a VPN's network has no ports of its own.
 		home := i
@@ -66,21 +66,15 @@ func (s Stack) Compose() ([]byte, error) {
 			services[i].DependsOn = map[string]dependency{vpn.ID: {Condition: ready(*vpn), Restart: true}}
 		}
 		for _, name := range slices.Sorted(maps.Keys(p.Run.Ports)) {
-			inside := p.Run.Ports[name]
-			outside := inside
-			for taken[outside] {
-				outside++
-			}
-			taken[outside] = true
+			at := ports[p.ID+"/"+name]
 			if p.Run.PortEnv != "" && name == p.API.Port {
-				inside = outside
-				services[i].Environment[p.Run.PortEnv] = strconv.Itoa(inside)
+				services[i].Environment[p.Run.PortEnv] = strconv.Itoa(at.inside)
 			}
-			port := fmt.Sprintf("%d:%d", outside, inside)
+			published := fmt.Sprintf("%d:%d", at.outside, at.inside)
 			if !slices.Contains(s.open, p.ID) {
-				port = "127.0.0.1:" + port
+				published = "127.0.0.1:" + published
 			}
-			services[home].Ports = append(services[home].Ports, quoted(port))
+			services[home].Ports = append(services[home].Ports, quoted(published))
 		}
 	}
 
@@ -97,16 +91,44 @@ func (s Stack) Compose() ([]byte, error) {
 		list.Content = append(list.Content, key, &body)
 	}
 	file := &yaml.Node{Kind: yaml.MappingNode, HeadComment: "# Croft wrote this file from croft.yaml.", Content: []*yaml.Node{
-		{Kind: yaml.ScalarNode, Value: "name"}, {Kind: yaml.ScalarNode, Value: "croft"},
+		{Kind: yaml.ScalarNode, Value: "name"}, {Kind: yaml.ScalarNode, Value: project},
 		{Kind: yaml.ScalarNode, Value: "services"}, list,
 	}}
 	return yaml.Dump(file, yaml.WithIndent(2), yaml.WithCompactSeqIndent(false))
 }
 
+// A port is where an app answers, in its container and on this machine.
+type port struct{ inside, outside int }
+
+// ports gives every app its ports, by app and name. If two apps want the same
+// one on this machine, the second gets the next that is free.
+func (s Stack) ports() map[string]port {
+	ports, taken := map[string]port{}, map[int]bool{}
+	for _, p := range s.Apps {
+		for _, name := range slices.Sorted(maps.Keys(p.Run.Ports)) {
+			at := port{p.Run.Ports[name], p.Run.Ports[name]}
+			for taken[at.outside] {
+				at.outside++
+			}
+			taken[at.outside] = true
+			if p.Run.PortEnv != "" && name == p.API.Port {
+				at.inside = at.outside
+			}
+			ports[p.ID+"/"+name] = at
+		}
+	}
+	return ports
+}
+
+// image names the image that the rig tested.
+func image(p pack.Pack) string {
+	return fmt.Sprintf("%s:%s@%s", p.Run.Image, p.Run.Version, p.Run.Digest)
+}
+
 func (s Stack) service(p pack.Pack) service {
 	r := p.Run
 	made := service{
-		Image:         fmt.Sprintf("%s:%s@%s", r.Image, r.Version, r.Digest),
+		Image:         image(p),
 		ContainerName: p.ID,
 		Restart:       "unless-stopped",
 		Environment:   map[string]string{"TZ": s.Timezone},
@@ -189,10 +211,10 @@ func ready(p pack.Pack) string {
 // Notes says what the user has to do, or should know, before starting the stack.
 func (s Stack) Notes() []string {
 	var notes []string
+	for _, d := range s.Details() {
+		notes = append(notes, d.Say)
+	}
 	for _, p := range s.Apps {
-		if p.Run.Details != "" {
-			notes = append(notes, fmt.Sprintf("%s Put them in %s, one NAME=value on each line.", p.Run.Details, s.detailsFile(p)))
-		}
 		if need := p.VPNNeed(); need != nil && s.vpnFor(p) == nil {
 			notes = append(notes, fmt.Sprintf("%s doesn't go through a VPN. %s", p.Name, need.Why))
 		}

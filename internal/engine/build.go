@@ -1,0 +1,163 @@
+package engine
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"net/url"
+	"slices"
+	"strings"
+
+	"github.com/jackellisw/croft/internal/pack"
+)
+
+// The actions that a new stack needs.
+const (
+	// MakeFolders makes folders that aren't there yet.
+	MakeFolders Action = "make folders"
+	// WriteFile writes a file that isn't there yet.
+	WriteFile Action = "write file"
+	// ComposeAll starts everything in the Compose file, and ComposeDown removes
+	// the containers again. The files stay.
+	ComposeAll  Action = "compose up all"
+	ComposeDown Action = "compose down"
+	// Add adds an entry to an app through its API, such as another app's address.
+	Add Action = "add"
+)
+
+// Folders are the folders to make, and who they belong to.
+type Folders struct {
+	// In is the folder that holds them all. Croft may have to make it too.
+	In    string   `json:"in"`
+	Paths []string `json:"paths"`
+	UID   int      `json:"uid"`
+	GID   int      `json:"gid"`
+}
+
+// A File is a file to write.
+type File struct {
+	Path string `json:"path"`
+	// Text can have placeholders such as {random 32}. Croft makes those up when
+	// it writes the file, so a plan never holds a key.
+	Text string `json:"text"`
+	UID  int    `json:"uid"`
+	GID  int    `json:"gid"`
+	// Settings means that an app owns the file. If it is there, Croft leaves it as it is.
+	Settings bool `json:"settings,omitempty"`
+}
+
+// An Entry is something to add to an app. Like a Setting, it never holds a key.
+type Entry struct {
+	App string `json:"app"`
+	// What names it in a sentence, such as the other app.
+	What  string            `json:"what"`
+	Post  string            `json:"post"`
+	Query map[string]string `json:"query,omitempty"`
+	Body  json.RawMessage   `json:"body"`
+	// KeyOf is the container whose key goes in place of {peer.key}.
+	KeyOf string `json:"key_of,omitempty"`
+	// List is the call that lists the entries, and Each where they are in its
+	// answer. The entry is there already if one of them passes the tests in Same.
+	List string      `json:"list"`
+	Each string      `json:"each"`
+	Same []pack.Test `json:"same"`
+}
+
+const peerKey = "{peer.key}"
+
+func (e Entry) say() string { return fmt.Sprintf("Add %s to %s, once both answer.", e.What, e.App) }
+
+func (e Entry) command(container string) string {
+	key := ""
+	if e.KeyOf != "" {
+		key = " Croft fills in the key from the settings of container " + e.KeyOf + "."
+	}
+	return fmt.Sprintf("POST %s to container %s, with %s.%s", e.Address(), container, e.Body, key)
+}
+
+// Address is the call that adds the entry, without the app's own address.
+func (e Entry) Address() string {
+	if len(e.Query) == 0 {
+		return e.Post
+	}
+	query := url.Values{}
+	for name, value := range e.Query {
+		query.Set(name, value)
+	}
+	return e.Post + "?" + query.Encode()
+}
+
+// There reports whether the entry is in the app's answer to List.
+func (e Entry) There(answer any) (bool, error) {
+	items, ok := list(answer, e.Each)
+	if !ok {
+		return false, errors.New("croft doesn't understand the answer")
+	}
+	return slices.ContainsFunc(items, func(item any) bool { return all(e.Same, item) == yes }), nil
+}
+
+// Request returns the body of the call, with the key filled in.
+func (e Entry) Request(key string) ([]byte, error) {
+	if e.KeyOf == "" {
+		return e.Body, nil
+	}
+	if key == "" {
+		return nil, fmt.Errorf("croft can't read the key of container %s", e.KeyOf)
+	}
+	var body any
+	if err := json.Unmarshal(e.Body, &body); err != nil {
+		return nil, err
+	}
+	return json.Marshal(replaceIn(body, func(text string) any { return strings.ReplaceAll(text, peerKey, key) }))
+}
+
+// Fill puts values into every text in body. The value of a text that is only
+// one placeholder keeps its type. Keys stay placeholders.
+func Fill(body any, values map[string]any) (any, error) {
+	var bad error
+	value := func(name string) (any, bool) {
+		v, ok := values[name]
+		if !ok && "{"+name+"}" != peerKey && !strings.HasPrefix(name, "random ") {
+			bad = fmt.Errorf("there is no value for {%s}. There is %v", name, slices.Sorted(maps.Keys(values)))
+		}
+		return v, ok
+	}
+	filled := replaceIn(body, func(text string) any {
+		if m := placeholder.FindStringSubmatch(text); m != nil && m[0] == text {
+			if v, ok := value(m[1]); ok {
+				return v
+			}
+			return text
+		}
+		return placeholder.ReplaceAllStringFunc(text, func(match string) string {
+			if v, ok := value(match[1 : len(match)-1]); ok {
+				return fmt.Sprint(v)
+			}
+			return match
+		})
+	})
+	return filled, bad
+}
+
+// replaceIn returns a copy of a decoded value with every text changed.
+func replaceIn(value any, change func(string) any) any {
+	switch v := value.(type) {
+	case string:
+		return change(v)
+	case []any:
+		made := make([]any, len(v))
+		for i := range v {
+			made[i] = replaceIn(v[i], change)
+		}
+		return made
+	case map[string]any:
+		made := make(map[string]any, len(v))
+		for name := range v {
+			made[name] = replaceIn(v[name], change)
+		}
+		return made
+	default:
+		return value
+	}
+}

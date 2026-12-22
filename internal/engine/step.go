@@ -64,6 +64,10 @@ type Step struct {
 	Setting *Setting `json:"setting,omitempty"`
 	// Edit is what to change, for EditFile.
 	Edit *Edit `json:"edit,omitempty"`
+	// Folders, File and Entry are what to make, for a new stack.
+	Folders *Folders `json:"folders,omitempty"`
+	File    *File    `json:"file,omitempty"`
+	Entry   *Entry   `json:"entry,omitempty"`
 }
 
 // A Folder is on this machine, or in one of Docker's volumes. One of the two is set.
@@ -119,6 +123,19 @@ func (s Step) Say() string {
 		return s.Setting.say()
 	case EditFile:
 		return s.Edit.say()
+	case MakeFolders:
+		return "Make the folders for the new stack in " + s.Folders.In + "."
+	case WriteFile:
+		if s.File.Settings {
+			return "Write the first settings for " + s.Container + ", unless it has some."
+		}
+		return "Write " + s.File.Path + "."
+	case ComposeAll:
+		return "Start all the apps."
+	case ComposeDown:
+		return "Stop the apps, and remove their containers and their network."
+	case Add:
+		return s.Entry.say()
 	case Forget:
 		return "Delete the copy in " + s.To.String() + ", which is from before the last update. There is a newer one now."
 	default:
@@ -161,6 +178,10 @@ func (s Step) Docker() []string {
 		return s.Compose.Args(append([]string{"start"}, s.Services...)...)
 	case ComposeUp:
 		return s.Compose.Args(append([]string{"up", "--detach", "--no-deps", "--no-build", "--pull", "never"}, s.Services...)...)
+	case ComposeAll:
+		return s.Compose.Args("up", "--detach", "--no-build", "--pull", "never")
+	case ComposeDown:
+		return s.Compose.Args("down")
 	default:
 		return nil
 	}
@@ -187,12 +208,18 @@ func (s Step) throwaway(permissions, mounts []string, program string, args ...st
 
 var plainWord = regexp.MustCompile(`^[A-Za-z0-9@%+=:,./_-]+$`)
 
-// Command is the step as you would type it. A setting is a request to the app instead, and an edit is the old and the new line.
+// Command is the step as you would type it, or exactly what Croft sends or writes.
 func (s Step) Command() string {
-	if s.Do == EditFile {
+	switch s.Do {
+	case EditFile:
 		return s.Edit.command()
-	}
-	if s.Do == Set {
+	case MakeFolders:
+		return strings.Join(s.Folders.Paths, "\n   ")
+	case WriteFile:
+		return s.File.Path + "\n     | " + strings.ReplaceAll(strings.TrimSuffix(s.File.Text, "\n"), "\n", "\n     | ")
+	case Add:
+		return s.Entry.command(s.Container)
+	case Set:
 		return fmt.Sprintf("PUT %s to container %s. This sends the whole entry back, with only the %s changed.", s.Setting.path(), s.Container, s.Setting.Field)
 	}
 	words := append([]string{"docker"}, s.Docker()...)

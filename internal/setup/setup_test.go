@@ -1,6 +1,7 @@
 package setup_test
 
 import (
+	"encoding/json"
 	"os"
 	"strings"
 	"testing"
@@ -163,5 +164,80 @@ func TestReadSaysWhatIsWrong(t *testing.T) {
 				t.Errorf("got %v, want %q", err, tt.want)
 			}
 		})
+	}
+}
+
+// What a new app needs, and the order of it all.
+func TestSteps(t *testing.T) {
+	known := packs(t)
+	for i := range known {
+		switch known[i].ID {
+		case "sharer":
+			known[i].Run.Makes = []string{"downloads/torrents"}
+			known[i].Run.Files = []pack.File{{Path: "/config/deep/sharer.ini", Text: "folder={downloads}/torrents\nname={self.host}\nkey={random 8}\n"}}
+			known[i].Offers = []string{"sharing"}
+		case "keeper":
+			known[i].Calls["folders"] = pack.Call{Get: "/folders"}
+			known[i].Calls["add-folder"] = pack.Call{Post: "/folders", Body: map[string]any{"path": "{library}/films"}}
+			known[i].Calls["clients"] = pack.Call{Get: "/clients"}
+			known[i].Calls["add-client"] = pack.Call{Post: "/clients", Query: map[string]string{"force": "1"}, Body: map[string]any{
+				"name": "{peer.name}", "port": "{peer.port}", "fields": []any{map[string]any{"value": "http://{peer.host}/?key={peer.key}"}},
+			}}
+			known[i].First = []pack.First{{Call: "add-folder", What: "its library folder", List: "folders", Each: ".", Same: []pack.Test{{At: "path", Is: "{library}/films"}}}}
+			known[i].Links = []pack.Link{{Job: pack.DownloadClient, Call: "clients", Each: ".", Host: "host", Port: "port"}}
+			known[i].Connect = map[string]pack.Connect{"sharing": {Call: "add-client"}}
+			known[i].Run.Finish = "Open Keeper at {page}. Films are in {library}/films."
+		}
+	}
+	s, err := setup.Read([]byte(wanted("loader, keeper, sharer, tunnel", "")), known)
+	if err != nil {
+		t.Fatal(err)
+	}
+	steps, err := s.Steps()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var did []string
+	for _, step := range steps {
+		did = append(did, string(step.Do))
+	}
+	if got, want := strings.Join(did, ", "), "make folders, pull, pull, pull, pull, write file, write file, compose up all, add, add"; got != want {
+		t.Errorf("Croft would %s, want %s", got, want)
+	}
+	want := []string{
+		"data/downloads", "settings/loader/config", "data/library", "settings/keeper/config", "data/downloads/torrents",
+		"settings/sharer/config", "settings/sharer/config/deep", "settings/tunnel/config",
+	}
+	for i, folder := range steps[0].Folders.Paths {
+		if i >= len(want) || folder != "/srv/media/"+want[i] || len(steps[0].Folders.Paths) != len(want) {
+			t.Errorf("Croft would make %q, want %q", steps[0].Folders.Paths, want)
+			break
+		}
+	}
+	if f := steps[5].File; f.Path != "/srv/media/settings/sharer/config/deep/sharer.ini" || f.Text != "folder=/data/downloads/torrents\nname=tunnel\nkey={random 8}\n" || !f.Settings {
+		t.Errorf("the first settings are %+v", f)
+	}
+	if e := steps[8].Entry; string(e.Body) != `{"path":"/data/library/films"}` || e.Same[0].Is != "/data/library/films" || e.KeyOf != "" {
+		t.Errorf("the library folder: %+v", e)
+	}
+	// The sharer answers in the tunnel's network, on the port that the loader left free.
+	e := steps[9].Entry
+	if string(e.Body) != `{"fields":[{"value":"http://tunnel/?key={peer.key}"}],"name":"Sharer","port":8081}` || e.KeyOf != "sharer" || e.Address() != "/clients?force=1" || steps[9].Container != "keeper" {
+		t.Errorf("the download client: %+v with %s", e, e.Body)
+	}
+	if sent, err := e.Request(`a"b`); err != nil || !strings.Contains(string(sent), `key=a\"b`) {
+		t.Errorf("with a key: %s, %v", sent, err)
+	}
+	for answer, want := range map[string]bool{`[]`: false, `[{"host":"tunnel","port":8081}]`: true, `[{"host":"tunnel","port":1}]`: false} {
+		var found any
+		if err := json.Unmarshal([]byte(answer), &found); err != nil {
+			t.Fatal(err)
+		}
+		if there, err := e.There(found); err != nil || there != want {
+			t.Errorf("%s: %v, %v", answer, there, err)
+		}
+	}
+	if finish, err := s.Finish(); err != nil || len(finish) != 1 || finish[0] != "Open Keeper at http://localhost:7000. Films are in /data/library/films." {
+		t.Errorf("finish: %q, %v", finish, err)
 	}
 }

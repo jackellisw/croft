@@ -14,6 +14,7 @@ run:
   image: ghcr.io/linuxserver/prowlarr
   version: 3.1.0.5799-ls173
   digest: sha256:1aa1afd6c10534389d0659d61108d9a5a983dff0e7e03e39c93b53a64c2df0e0
+  finish: "Open Prowlarr at {page} to choose a login and add your indexers."
   user_env: [PUID, PGID]
   ports: {web: 9696}
   folders: {config: /config}
@@ -50,6 +51,36 @@ calls:
     body: {name: CheckHealth}
     effect: refresh
     why: Prowlarr's scheduled checks run every six hours. Running them now may send Prowlarr's own notifications.
+  add-radarr:
+    post: /api/v1/applications
+    body:
+      name: "{peer.name}"
+      syncLevel: fullSync
+      implementation: Radarr
+      configContract: RadarrSettings
+      fields:
+        - {name: prowlarrUrl, value: "http://{self.host}:{self.port}"}
+        - {name: baseUrl, value: "http://{peer.host}:{peer.port}"}
+        - {name: apiKey, value: "{peer.key}"}
+    effect: change
+    why: Lets Prowlarr pass its indexers on to Radarr.
+  add-sonarr:
+    post: /api/v1/applications
+    body:
+      name: "{peer.name}"
+      syncLevel: fullSync
+      implementation: Sonarr
+      configContract: SonarrSettings
+      fields:
+        - {name: prowlarrUrl, value: "http://{self.host}:{self.port}"}
+        - {name: baseUrl, value: "http://{peer.host}:{peer.port}"}
+        - {name: apiKey, value: "{peer.key}"}
+    effect: change
+    why: Lets Prowlarr pass its indexers on to Sonarr.
+  remove-application:
+    delete: /api/v1/applications/{id}
+    effect: change
+    why: Removes an app that Croft added.
 
 checks:
   - id: answers
@@ -107,6 +138,10 @@ links:
     only: [{at: implementation, is: Sonarr}, {at: syncLevel, not_in: [disabled]}]
     name: name
     url: "fields[name=baseUrl].value"
+
+connect:
+  radarr: {call: add-radarr, undo: remove-application}
+  sonarr: {call: add-sonarr, undo: remove-application}
 
 backup:
   include: [/config]

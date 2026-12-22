@@ -14,9 +14,11 @@ run:
   image: ghcr.io/linuxserver/sonarr
   version: 4.0.20.3014-ls10
   digest: sha256:cc6192b35a9e29b784f7ea5f5d0aed048efbecc31289283c502814c51cb56ec7
+  finish: "Open Sonarr at {page} to choose a login."
   user_env: [PUID, PGID]
   ports: {web: 8989}
   folders: {config: /config}
+  makes: [library/tv]
 
 needs:
   - job: indexer-manager
@@ -60,6 +62,11 @@ calls:
     body: {name: CheckHealth}
     effect: refresh
     why: Sonarr's scheduled checks run every six hours. Running them now may send Sonarr's own notifications.
+  add-root-folder:
+    post: /api/v3/rootfolder
+    body: {path: "{library}/tv"}
+    effect: change
+    why: Tells Sonarr where to keep its episodes.
   add-sabnzbd:
     post: /api/v3/downloadclient
     body:
@@ -204,6 +211,9 @@ links:
 connect:
   sabnzbd: {call: add-sabnzbd, undo: remove-download-client}
   qbittorrent: {call: add-qbittorrent, undo: remove-download-client}
+
+first:
+  - {call: add-root-folder, what: its library folder, list: root-folders, each: ., same: [{at: path, is: "{library}/tv"}]}
 
 backup:
   include: [/config]

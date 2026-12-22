@@ -124,6 +124,13 @@ func (c *checker) run() {
 		c.uses("connect."+api+".call", p.Connect[api].Call, Change)
 		c.uses("connect."+api+".undo", p.Connect[api].Undo, Change)
 	}
+	for i, f := range p.First {
+		where := fmt.Sprintf("first[%d]", i)
+		c.uses(where+".call", f.Call, Change)
+		c.uses(where+".list", f.List, None)
+		c.require(p.Calls[f.Call].Post != "" && f.What != "" && f.Each != "" && len(f.Same) > 0, "%s needs a post call, what, each and same", where)
+		c.tests(where+".same", f.Same)
+	}
 	if p.Backup != nil {
 		c.backup()
 	}
@@ -143,6 +150,15 @@ func (c *checker) runSection() {
 	for _, name := range slices.Sorted(maps.Keys(r.Folders)) {
 		c.require(cleanAbsolute(r.Folders[name]), "run.folders.%s must be a full path", name)
 	}
+	for i, folder := range r.Makes {
+		c.require(slices.ContainsFunc(c.pack.Needs, func(n Need) bool {
+			return n.Access == Write && strings.HasPrefix(folder, n.Folder+"/") && path.Clean(folder) == folder
+		}), "run.makes[%d]: %q must be inside a shared folder that the app writes to", i, folder)
+	}
+	for i, f := range r.Files {
+		c.require(c.inFolders(f.Path) && f.Text != "", "run.files[%d] needs a path inside run.folders, and a text", i)
+	}
+	c.require(r.Finish == "" || c.pack.API != nil, "run.finish needs an api section, which says which port has the page")
 	c.require(r.PortEnv == "" || c.pack.API != nil, "run.port_env needs an api section, which says which port it moves")
 	c.require(!r.AnyUser || len(r.UserEnv) == 0, "run: set user_env or any_user, not both")
 	if m := r.Permissions; m != nil {

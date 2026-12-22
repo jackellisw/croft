@@ -98,7 +98,7 @@ func send(ctx context.Context, client http.Client, door engine.Door, method, add
 	if door.Header != "" {
 		req.Header.Set(door.Header, door.Value)
 	}
-	if method == http.MethodPut {
+	if method != http.MethodGet {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	res, err := client.Do(req)
