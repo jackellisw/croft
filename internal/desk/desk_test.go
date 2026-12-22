@@ -2,6 +2,7 @@ package desk_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"path/filepath"
 	"slices"
@@ -60,7 +61,7 @@ func newRoom(t *testing.T) *room {
 			p := plan(unmount, start)
 			return desk.Work{Plan: p, Title: p.Say, Why: p.Title, Again: func(context.Context) (change.Plan, error) { return p, nil }}, nil
 		},
-		Apply: func(ctx context.Context, id string, _ func(context.Context) (change.Plan, error), yes *approval.Approval, reach func(change.Point)) (change.Outcome, error) {
+		Apply: func(ctx context.Context, id string, _ desk.Work, yes *approval.Approval, reach func(change.Point)) (change.Outcome, error) {
 			if err := yes.Use(id); err != nil {
 				return change.Outcome{}, err
 			}
@@ -114,6 +115,38 @@ func TestApprove(t *testing.T) {
 	var no api.Refusal
 	if err := r.Approve(p.ID, password); !errors.As(err, &no) || len(r.ran) != 1 {
 		t.Errorf("the same plan again: %v, ran %d times", err, len(r.ran))
+	}
+}
+
+func TestNewStack(t *testing.T) {
+	const key = "a-private-key"
+	for result, finish := range map[history.Result]int{history.Worked: 1, history.Failed: 0} {
+		r := newRoom(t)
+		r.Make = func(_ context.Context, ask api.Ask) (desk.Work, error) {
+			return desk.Work{Plan: plan(start), Typed: ask.Setup.Typed, Review: &api.Review{Compose: "services:"}, Finish: []string{"Make an account."}}, nil
+		}
+		got := ""
+		r.Apply = func(_ context.Context, _ string, work desk.Work, _ *approval.Approval, _ func(change.Point)) (change.Outcome, error) {
+			got = work.Typed["tunnel"]
+			return change.Outcome{Result: result}, nil
+		}
+		p, err := r.Plan(t.Context(), api.Ask{Kind: api.KindSetup, Setup: &api.Wanted{Typed: map[string]string{"tunnel": key}}})
+		if err != nil || p.Review == nil || p.Review.Compose != "services:" {
+			t.Fatalf("%+v, %v", p, err)
+		}
+		if err := r.Approve(p.ID, password); err != nil {
+			t.Fatal(err)
+		}
+		r.Wait()
+		if got != key {
+			t.Errorf("Croft got %q", got)
+		}
+		if said, err := json.Marshal([]any{p, r.Job()}); err != nil || strings.Contains(string(said), key) {
+			t.Errorf("the page hears the key: %s, %v", said, err)
+		}
+		if len(r.Job().Finish) != finish {
+			t.Errorf("%s: it is left to do %q", result, r.Job().Finish)
+		}
 	}
 }
 

@@ -105,6 +105,8 @@ type Run struct {
 	Details string `yaml:"details"`
 	// Takes is a file that the user can hand over on the page instead.
 	Takes *Takes `yaml:"takes"`
+	// Choice is what a person reads when they choose between apps for a new stack.
+	Choice *Choice `yaml:"choice"`
 	// Makes lists folders inside the shared folders that the app expects.
 	Makes []string `yaml:"makes"`
 	// Files are the first settings of a new app.
@@ -126,6 +128,14 @@ func (p Pack) Starts() bool { return p.Run != nil && p.Run.Image != "" }
 type File struct {
 	Path string `yaml:"path"`
 	Text string `yaml:"text"`
+}
+
+// A Choice helps a person choose the app for a job. Usual marks the one that
+// Croft suggests.
+type Choice struct {
+	Short string `yaml:"short"`
+	Say   string `yaml:"say"`
+	Usual bool   `yaml:"usual"`
 }
 
 // Takes is a file that holds everything in Details, such as the one that a VPN

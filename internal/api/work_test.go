@@ -27,6 +27,9 @@ func (c *clerk) Approve(plan, password string) error {
 	return c.fails
 }
 func (c *clerk) Job() *api.Job { return nil }
+func (c *clerk) Choices(context.Context) (api.Choices, error) {
+	return api.Choices{Folder: "/srv/media"}, c.fails
+}
 
 func TestWork(t *testing.T) {
 	const yes = `{"plan":"1f2e","password":"a good one"}`
@@ -43,6 +46,9 @@ func TestWork(t *testing.T) {
 		{name: "a wrong password", method: "POST", path: "/api/approve", body: yes, fails: api.ErrWrongPassword, status: 403, want: "Nothing has changed"},
 		{name: "a yes from another website", method: "POST", path: "/api/approve", body: yes, site: "cross-site", status: 403},
 		{name: "a yes in an address", method: "GET", path: "/api/approve?plan=1f2e&password=a", status: 404},
+		{name: "what a new stack can have", method: "GET", path: "/api/setup", status: 200, want: `"folder":"/srv/media"`},
+		{name: "a new stack", method: "POST", path: "/api/plan", body: `{"kind":"setup","setup":{"folder":"/srv/media","apps":["films"],"typed":{"tunnel":"` + strings.Repeat("x", 9000) + `"}}}`, status: 200, want: `"id":"1f2e"`},
+		{name: "a file that is far too big", method: "POST", path: "/api/plan", body: `{"kind":"` + strings.Repeat("x", 70000) + `"}`, status: 400},
 		{name: "no job", method: "GET", path: "/api/job", status: 200, want: "null"},
 	}
 	for _, tt := range tests {
@@ -66,6 +72,9 @@ func TestWork(t *testing.T) {
 			}
 			if tt.name == "a plan" && c.asked != (api.Ask{Kind: "fix", Of: "films/running", Reads: true}) {
 				t.Errorf("asked for %+v", c.asked)
+			}
+			if s := c.asked.Setup; tt.name == "a new stack" && (s == nil || s.Folder != "/srv/media" || s.Apps[0] != "films" || len(s.Typed["tunnel"]) != 9000) {
+				t.Errorf("asked for %+v", s)
 			}
 		})
 	}

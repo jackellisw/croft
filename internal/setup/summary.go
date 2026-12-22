@@ -1,0 +1,92 @@
+package setup
+
+import (
+	"fmt"
+	"slices"
+
+	"go.yaml.in/yaml/v4"
+
+	"github.com/jackellisw/croft/internal/engine"
+	"github.com/jackellisw/croft/internal/pack"
+)
+
+// New makes a stack from choices that nobody wrote down yet. Its plan writes
+// them to a croft.yaml, so that the person can change the stack later.
+func New(w Wanted, packs []pack.Pack) (Stack, error) {
+	w.Format = Format
+	s, err := check(w, packs)
+	if err != nil {
+		return Stack{}, err
+	}
+	text, err := yaml.Dump(w)
+	if err != nil {
+		return Stack{}, err
+	}
+	s.list = string(seal(append([]byte("# What Croft built this stack from. To change the stack, edit this file and run\n# croft setup with it.\n"), text...)))
+	return s, nil
+}
+
+// List is where New keeps the choices.
+func (s Stack) List() string { return s.Folder + "/croft.yaml" }
+
+// keepList writes the choices down. It replaces the ones from an earlier try,
+// but nothing that somebody has edited.
+func (s Stack) keepList(now Now, do func(engine.Step)) error {
+	if s.list == "" {
+		return nil
+	}
+	there, err := now.Read(s.List())
+	if err != nil {
+		return err
+	}
+	if there != nil && !sealed(there) {
+		return fmt.Errorf("there is a file at %s already, and Croft didn't write it. Use it with croft setup, or move it away", s.List())
+	}
+	do(engine.Step{Do: engine.WriteFile, File: &engine.File{Path: s.List(), Old: string(there), Text: s.list, UID: s.UID, GID: s.GID}})
+	return nil
+}
+
+// A Summary says in short what a new stack is made of.
+type Summary struct {
+	Apps    []string
+	Folders []Place
+	// Links are the pairs of apps that Croft connects, in words.
+	Links []string
+	// Access says why some apps need more than an ordinary container.
+	Access []string
+	// Open names the apps that other devices at home can reach.
+	Open []string
+}
+
+// A Place is a folder, and what it is for.
+type Place struct{ Path, Say string }
+
+// Summary describes the stack for a person who is about to approve it.
+func (s Stack) Summary() (Summary, error) {
+	var sum Summary
+	for _, p := range s.Apps {
+		sum.Apps = append(sum.Apps, p.Name)
+		if p.Run.Permissions != nil {
+			sum.Access = append(sum.Access, p.Run.Permissions.Why)
+		}
+		if slices.Contains(s.open, p.ID) {
+			sum.Open = append(sum.Open, p.Name)
+		}
+	}
+	in := s.Folder + shared + "/"
+	sum.Folders = []Place{{in + pack.Library, "for films and TV"}, {in + pack.Downloads, "for downloads"}}
+	if s.streams() {
+		sum.Folders = append(sum.Folders, Place{in + pack.Streams, "where streamed films appear"})
+	}
+	sum.Folders = append(sum.Folders, Place{s.Folder + "/settings", "for each app's settings"})
+	links, err := s.entries()
+	if err != nil {
+		return Summary{}, err
+	}
+	for _, step := range links {
+		if step.Entry.KeyOf != "" {
+			sum.Links = append(sum.Links, step.Entry.App+" to "+step.Entry.What)
+		}
+	}
+	return sum, nil
+}

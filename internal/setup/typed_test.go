@@ -113,3 +113,59 @@ func TestTakeSaysWhatIsWrong(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestNew(t *testing.T) {
+	w := setup.Wanted{Folder: "/srv/media", User: "1000:1001", Timezone: "Europe/London", Apps: []string{"player", "keeper", "sharer"}}
+	s, err := setup.New(w, packs(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{}
+	now := running(nil)
+	now.Read = func(file string) ([]byte, error) {
+		if text, ok := files[file]; ok {
+			return []byte(text), nil
+		}
+		return nil, nil
+	}
+	list := func() (engine.File, error) {
+		work, err := s.Work(nil, now)
+		for _, step := range work.Steps {
+			if step.File != nil && step.File.Path == s.List() {
+				return *step.File, err
+			}
+		}
+		return engine.File{}, err
+	}
+	first, err := list()
+	if err != nil || first.Old != "" {
+		t.Fatalf("%+v, %v", first, err)
+	}
+	// croft setup reads the same stack from the file.
+	again, err := setup.Read([]byte(first.Text), packs(t))
+	if err != nil {
+		t.Fatalf("%v in\n%s", err, first.Text)
+	}
+	a, errA := s.Compose()
+	b, errB := again.Compose()
+	if errA != nil || errB != nil || string(a) != string(b) {
+		t.Errorf("croft setup would build another stack from\n%s", first.Text)
+	}
+	// A second try replaces what Croft wrote, but not what somebody edited.
+	files[s.List()] = first.Text
+	if next, err := list(); err != nil || next.Old != first.Text {
+		t.Errorf("a second try: %+v, %v", next, err)
+	}
+	files[s.List()] = first.Text + "# mine\n"
+	if _, err := list(); err == nil || !strings.Contains(err.Error(), "Croft didn't write it") {
+		t.Errorf("an edited file: %v", err)
+	}
+
+	sum, err := s.Summary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(sum.Apps, " ") != "Player Keeper Sharer" || strings.Join(sum.Open, " ") != "Player" || len(sum.Folders) != 3 || sum.Folders[0].Path != "/srv/media/data/library" {
+		t.Errorf("the summary is %+v", sum)
+	}
+}

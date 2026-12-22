@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"slices"
 	"strings"
 	"time"
@@ -273,7 +274,9 @@ func images(steps []engine.Step) map[string]string {
 	return found
 }
 
-func writesCompose(s engine.Step) bool { return s.Do == engine.WriteFile && !s.File.Settings }
+func writesCompose(s engine.Step) bool {
+	return s.Do == engine.WriteFile && !s.File.Settings && path.Base(s.File.Path) == "compose.yaml"
+}
 
 // Ready makes sure that every copy the plan would put back is there, and that
 // nobody has changed the Compose file that it would replace.

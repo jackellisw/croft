@@ -31,6 +31,7 @@ run:
   image: ghcr.io/linuxserver/plex
   version: 1.43.6.11212-fa660d0cd-ls339
   digest: sha256:67a0607a3f48c68bc88d6be7973b23cda4ee83abea72b62e9a234c9e14d6b0df
+  choice: {short: "Needs a Plex account", say: "Needs a Plex account. Some features cost money."}
   user_env: [PUID, PGID]
   ports: {web: 32400}
   folders: {config: /config}

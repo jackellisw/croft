@@ -193,6 +193,9 @@ func (c *checker) runSection() {
 	for i, f := range r.Files {
 		c.require(c.inFolders(f.Path) && f.Text != "", "run.files[%d] needs a path inside run.folders, and a text", i)
 	}
+	if o := r.Choice; o != nil {
+		c.require(c.pack.Starts() && o.Short != "" && o.Say != "", "run.choice needs short and say, and an app that Croft can start")
+	}
 	if t := r.Takes; t != nil {
 		c.require(r.Details != "" && t.Name != "" && t.Say != "" && t.File != "", "run.takes needs name, say and file, and run.details for people who write the details themselves")
 		c.require(t.Format == "wireguard", "run.takes: format must be wireguard")

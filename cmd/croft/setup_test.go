@@ -102,6 +102,11 @@ func inspected(name, folder string) string {
 
 func serveContainers(t *testing.T, containers ...string) *docker.Client {
 	t.Helper()
+	return docker.New(serveSocket(t, containers...))
+}
+
+func serveSocket(t *testing.T, containers ...string) string {
+	t.Helper()
 	socket := filepath.Join(t.TempDir(), "d.sock")
 	l, err := (&net.ListenConfig{}).Listen(t.Context(), "unix", socket)
 	if err != nil {
@@ -122,7 +127,7 @@ func serveContainers(t *testing.T, containers ...string) *docker.Client {
 	daemon.Listener = l
 	daemon.Start()
 	t.Cleanup(daemon.Close)
-	return docker.New(socket)
+	return socket
 }
 
 func TestCanTakeBack(t *testing.T) {

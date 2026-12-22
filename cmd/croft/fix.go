@@ -80,7 +80,7 @@ func carryOut(ctx context.Context, plan change.Plan, again func(context.Context)
 		if err != nil {
 			return change.Outcome{}, err
 		}
-		return apply(ctx, keysFile, plan.ID, again, yes, func(step string) { _, _ = fmt.Fprintln(out, step) }, nil)
+		return apply(ctx, keysFile, plan.ID, again, yes, nil, func(step string) { _, _ = fmt.Fprintln(out, step) }, nil)
 	}()
 	if err != nil {
 		_, _ = fmt.Fprintf(errOut, "Croft didn't change anything: %v.\n", err)
@@ -94,7 +94,7 @@ func carryOut(ctx context.Context, plan change.Plan, again func(context.Context)
 }
 
 // apply carries out an approved plan on this machine.
-func apply(ctx context.Context, keysFile, id string, again func(context.Context) (change.Plan, error), yes *approval.Approval, tell func(string), reach func(change.Point)) (change.Outcome, error) {
+func apply(ctx context.Context, keysFile, id string, again func(context.Context) (change.Plan, error), yes *approval.Approval, typed map[string]string, tell func(string), reach func(change.Point)) (change.Outcome, error) {
 	log, err := openHistory(ctx)
 	if err != nil {
 		return change.Outcome{}, err
@@ -118,7 +118,7 @@ func apply(ctx context.Context, keysFile, id string, again func(context.Context)
 			return engine.Open(ctx, cfg, container)
 		},
 		Docker: change.CLI(socket), Log: log, Files: filepath.Join(dir, "files"), Settle: 3 * time.Minute, Pause: 2 * time.Second, Down: 30 * time.Second,
-		Tell: tell, Reach: reach,
+		Tell: tell, Reach: reach, Typed: typed,
 	}.Apply(ctx, id, again, yes)
 }
 

@@ -34,5 +34,6 @@
 		}
 	],
 	"say": "Step 2 of 2 didn't work. docker said \"no such image\". Croft put back how it was.",
-	"more": []
+	"more": [],
+	"finish": []
 }

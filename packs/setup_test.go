@@ -229,3 +229,34 @@ func TestNoNewDownloads(t *testing.T) {
 		t.Errorf("Croft tells only %q", held)
 	}
 }
+
+// The page suggests one app for each job, and one for each way to get films.
+func TestOneUsualApp(t *testing.T) {
+	all, err := pack.Load(packs.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	usual := map[string][]string{}
+	for _, p := range all {
+		if !p.Starts() || p.Run.Choice == nil {
+			continue
+		}
+		way := string(p.Job)
+		if p.Job == pack.DownloadClient {
+			way = strings.TrimSuffix(strings.TrimSuffix(string(p.Source), "-streamed"), "-downloaded")
+		}
+		if usual[way] = append(usual[way], ""); p.Run.Choice.Usual {
+			usual[way][0] += p.ID + " "
+		}
+	}
+	for way, ids := range usual {
+		if len(strings.Fields(ids[0])) != 1 {
+			t.Errorf("for %s, the page suggests %q", way, ids[0])
+		}
+	}
+	for _, way := range []string{"media-server", "usenet", "torrents", "vpn"} {
+		if usual[way] == nil {
+			t.Errorf("the page has nothing to choose for %s", way)
+		}
+	}
+}

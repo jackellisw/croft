@@ -87,17 +87,22 @@ func (p page) ask(t *testing.T, method, path, origin, body string) (int, string)
 // plan asks for a plan and returns its ID.
 func (p page) plan(t *testing.T, kind, of string) string {
 	t.Helper()
-	ask, err := json.Marshal(object{"kind": kind, "of": of, "reads": true})
+	return p.planFor(t, object{"kind": kind, "of": of, "reads": true})
+}
+
+func (p page) planFor(t *testing.T, wanted object) string {
+	t.Helper()
+	ask, err := json.Marshal(wanted)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var plan struct{ ID string }
 	code, text := p.ask(t, "POST", "/api/plan", p.address, string(ask))
 	if err := json.Unmarshal([]byte(text), &plan); err != nil || code != 200 || plan.ID == "" {
-		t.Fatalf("the page asked for a plan to %s %s: %d %s", kind, of, code, text)
+		t.Fatalf("the page asked for a plan with %s: %d %s", ask, code, text)
 	}
 	if strings.Contains(text, rigKey) {
-		t.Errorf("the plan to %s %s holds a key: %s", kind, of, text)
+		t.Errorf("the plan for %s holds a key: %s", ask, text)
 	}
 	return plan.ID
 }
@@ -114,8 +119,13 @@ func (p page) approve(t *testing.T, plan, password, origin string) (int, string)
 // does makes a plan, approves it, and waits until it has worked.
 func (p page) does(t *testing.T, kind, of string) {
 	t.Helper()
-	if code, text := p.approve(t, p.plan(t, kind, of), rigCroftPassword, p.address); code != 200 {
-		t.Fatalf("the page approved a plan to %s %s: %d %s", kind, of, code, text)
+	p.carriesOut(t, p.plan(t, kind, of))
+}
+
+func (p page) carriesOut(t *testing.T, plan string) {
+	t.Helper()
+	if code, text := p.approve(t, plan, rigCroftPassword, p.address); code != 200 {
+		t.Fatalf("the page approved a plan: %d %s", code, text)
 	}
 	eventually(t, "the plan to end", func() error {
 		var job struct{ Running, Worked bool }
@@ -126,7 +136,7 @@ func (p page) does(t *testing.T, kind, of string) {
 		if job.Running {
 			return errors.New(text)
 		}
-		if t.Logf("the page's plan to %s %s: %s", kind, of, text); !job.Worked {
+		if t.Logf("the page's plan: %s", text); !job.Worked {
 			t.Fatal("it didn't work")
 		}
 		return nil

@@ -125,7 +125,7 @@ func (c Changer) Apply(ctx context.Context, id string, again func(context.Contex
 		}
 	case plan.Stays > 0 && went.started > plan.Stays:
 		// The apps run, and only a link between them is missing. Every step can be done twice.
-		out = Outcome{Result: history.Failed, Say: went.wrong + " The apps are running, and Croft left them as they are. To go on, run the same command again."}
+		out = Outcome{Result: history.Failed, Say: went.wrong + " The apps are running, and Croft left them as they are. To go on, do the same again."}
 		if len(plan.Back) > 0 {
 			out.Say += " To go back, run: croft undo"
 		}

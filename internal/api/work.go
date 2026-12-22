@@ -16,6 +16,8 @@ type Desk interface {
 	Plan(ctx context.Context, ask Ask) (Plan, error)
 	// Updates lists the apps, and which of them have a newer image.
 	Updates(ctx context.Context) ([]Update, error)
+	// Choices lists what a new stack can be made of.
+	Choices(ctx context.Context) (Choices, error)
 	// Approve checks the password and starts the plan with this ID.
 	Approve(plan, password string) error
 	// Job is the plan that is running, or the last one that ran. It is nil if
@@ -28,6 +30,7 @@ const (
 	KindFix    = "fix"
 	KindUpdate = "update"
 	KindUndo   = "undo"
+	KindSetup  = "setup"
 )
 
 // An Ask names the plan that a person wants to see.
@@ -37,6 +40,8 @@ type Ask struct {
 	Of string `json:"of"`
 	// Reads means that Croft may read part of a film to test playback.
 	Reads bool `json:"reads"`
+	// Setup is the stack to build.
+	Setup *Wanted `json:"setup"`
 }
 
 // A Plan is what a person reads before the password.
@@ -57,6 +62,8 @@ type Plan struct {
 	CanRead bool      `json:"can_read"`
 	Reads   bool      `json:"reads"`
 	Expires time.Time `json:"expires"`
+	// Review is only for a new stack.
+	Review *Review `json:"review,omitempty"`
 }
 
 // A Step is one line of a plan, or of a plan that runs.
@@ -97,6 +104,8 @@ type Job struct {
 	// Say is one or two sentences about how it went, and More what else a person should know.
 	Say  string   `json:"say"`
 	More []string `json:"more"`
+	// Finish lists what is left for the person to do in a new stack.
+	Finish []string `json:"finish"`
 }
 
 // An Update says whether an app has a newer image.
@@ -118,6 +127,7 @@ var ErrWrongPassword = errors.New("wrong password")
 
 // work adds the calls about changes.
 func work(mux *http.ServeMux, desk Desk) {
+	choices(mux, desk)
 	mux.HandleFunc("POST /api/plan", func(w http.ResponseWriter, r *http.Request) {
 		var ask Ask
 		if read(w, r, &ask) {
@@ -142,7 +152,7 @@ func work(mux *http.ServeMux, desk Desk) {
 }
 
 func read(w http.ResponseWriter, r *http.Request, into any) bool {
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(into); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(into); err != nil {
 		reply(w, http.StatusBadRequest, map[string]string{"error": "Croft didn't understand the request."})
 		return false
 	}

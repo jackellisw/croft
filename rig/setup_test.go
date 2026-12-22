@@ -274,4 +274,48 @@ VERSION_INFORMATION=off
 	if _, err := os.Stat(home + "/data/library/films/probe"); err != nil {
 		t.Errorf("undo touched the library: %v", err)
 	}
+
+	// The VPN can get its login from the file that a provider offers. Croft puts
+	// the file here for a person who builds the stack on the page.
+	s.must(t, "mkdir", "-p", home+"/settings/gluetun/config/wireguard")
+	s.write(t, "media/settings/gluetun/config/wireguard/wg0.conf", fmt.Sprintf(
+		"[Interface]\nPrivateKey = %s\nAddress = 10.99.0.2/32\n\n[Peer]\nPublicKey = %s\nAllowedIPs = 0.0.0.0/0\nEndpoint = %s:51820\n",
+		s.vpn.clientPrivate, s.vpn.serverPublic, gateway))
+	details, err := os.ReadFile(home + "/gluetun.env") //nolint:gosec // The test wrote it.
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.write(t, "media/gluetun.env", regexp.MustCompile(`(?m)^WIREGUARD_.*\n`).ReplaceAllString(string(details), ""))
+	s.setUp(t, home, "radarr, prowlarr, qbittorrent, gluetun, jellyfin", "")
+	s.expect(t, "the VPN to connect with the provider's file", []string{"gluetun/connected", "qbittorrent/through-vpn"}, nil)
+	if out, err := s.terminal(rigCroftPassword+"\n", "undo"); err != nil {
+		t.Errorf("croft undo: %v\n%s", err, out)
+	}
+	s.allGone(t)
+	s.setsUpOnThePage(t)
+}
+
+// setsUpOnThePage builds a stack with nothing but the page, and takes it away again.
+func (s *stack) setsUpOnThePage(t *testing.T) {
+	t.Helper()
+	p := s.opens(t)
+	var choices struct {
+		Why  string
+		Apps []struct{ ID string }
+	}
+	if code, text := p.ask(t, "GET", "/api/setup", "", ""); code != 200 || json.Unmarshal([]byte(text), &choices) != nil || choices.Why != "" || len(choices.Apps) < 9 {
+		t.Fatalf("what a new stack can have: %d %s", code, text)
+	}
+	folder := s.dir + "/media/page"
+	p.carriesOut(t, p.planFor(t, object{"kind": "setup", "setup": object{"folder": folder, "apps": []string{"radarr", "prowlarr", "sabnzbd", "jellyfin"}}}))
+	s.expect(t, "the stack from the page to work", []string{"radarr/reaches-download-client@sabnzbd", "prowlarr/reaches-film-manager@radarr", "jellyfin/answers"}, nil)
+	if code, text := p.ask(t, "GET", "/api/setup", "", ""); code != 200 || !strings.Contains(text, "Croft built a stack in "+folder+" already.") {
+		t.Errorf("what a new stack can have, with one there: %d %s", code, text)
+	}
+	// What the page built can be changed with croft setup.
+	if out, err := s.terminal(rigCroftPassword+"\n", "setup", folder+"/croft.yaml"); err != nil || !strings.Contains(out, "Make sure that the stack in "+folder) {
+		t.Errorf("croft setup with the page's croft.yaml: %v\n%s", err, out)
+	}
+	p.does(t, "undo", "")
+	s.allGone(t)
 }

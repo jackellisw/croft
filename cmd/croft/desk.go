@@ -29,8 +29,9 @@ func newDesk(ctx context.Context, keysFile string) (*desk.Desk, error) {
 			}
 			return findUpdates(ctx, cfg)
 		},
-		Apply: func(ctx context.Context, id string, again func(context.Context) (change.Plan, error), yes *approval.Approval, reach func(change.Point)) (change.Outcome, error) {
-			return apply(ctx, keysFile, id, again, yes, func(string) {}, reach)
+		Offer: func(ctx context.Context) (api.Choices, error) { return findChoices(ctx, keysFile) },
+		Apply: func(ctx context.Context, id string, work desk.Work, yes *approval.Approval, reach func(change.Point)) (change.Outcome, error) {
+			return apply(ctx, keysFile, id, work.Again, yes, work.Typed, func(string) {}, reach)
 		},
 		Password: password, Life: ctx, Now: time.Now,
 	}, nil
@@ -72,6 +73,11 @@ func makeWork(ctx context.Context, keysFile string, ask api.Ask) (desk.Work, err
 			return desk.Work{}, err
 		}
 		work.Again = again
+	case api.KindSetup:
+		if ask.Setup == nil {
+			return desk.Work{}, api.Refusal("Choose your apps first.")
+		}
+		return planNew(ctx, keysFile, *ask.Setup)
 	default:
 		return desk.Work{}, api.Refusal("Croft doesn't know how to do that.")
 	}

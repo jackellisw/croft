@@ -125,7 +125,7 @@ func TestPlans(t *testing.T) {
 			Make: func(context.Context, api.Ask) (desk.Work, error) {
 				return desk.Work{Plan: fix, Title: fix.Say, Why: fix.Title, CanRead: true}, nil
 			},
-			Apply: func(_ context.Context, _ string, _ func(context.Context) (changes.Plan, error), _ *approval.Approval, reach func(changes.Point)) (changes.Outcome, error) {
+			Apply: func(_ context.Context, _ string, _ desk.Work, _ *approval.Approval, reach func(changes.Point)) (changes.Outcome, error) {
 				for _, p := range went.points {
 					reach(p)
 				}

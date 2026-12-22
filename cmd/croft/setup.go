@@ -93,25 +93,9 @@ func setUp(ctx context.Context, args []string, in *os.File, out, errOut io.Write
 		if err != nil {
 			return change.Plan{}, err
 		}
-		built, err := readBuilt(stack.File())
-		if err != nil {
-			return change.Plan{}, err
-		}
-		if err := canBuild(ctx, cfg, stack, built); err != nil {
-			return change.Plan{}, err
-		}
-		now, err := machine(ctx, cfg)
-		if err != nil {
-			return change.Plan{}, err
-		}
-		work, err := stack.Work(built, now)
-		if err != nil {
-			return change.Plan{}, err
-		}
-		finish = work.Finish
-		return change.Build(change.Plan{
-			Title: work.Title, Say: work.Say, Steps: work.Steps, Back: work.Back, Undo: work.Undo, Done: work.Done, Undone: work.Undone, Costs: work.Costs,
-		}), nil
+		plan, left, err := planStack(ctx, cfg, stack)
+		finish = left
+		return plan, err
 	}
 	plan, err := again(ctx)
 	if err != nil {
@@ -165,6 +149,9 @@ func canBuild(ctx context.Context, cfg engine.Config, stack setup.Stack, built *
 		if stack.UID != me || stack.GID != os.Getgid() && !slices.Contains(groups, stack.GID) {
 			errs = append(errs, fmt.Errorf("you are user %d and group %d, so Croft can't make files for user %d and group %d. Change user, or run Croft as that user", me, os.Getgid(), stack.UID, stack.GID))
 		}
+	}
+	if err := canMake(stack.Folder); err != nil {
+		errs = append(errs, err)
 	}
 	for _, d := range stack.Details() {
 		text, err := os.ReadFile(d.File)

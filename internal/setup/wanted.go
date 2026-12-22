@@ -52,6 +52,8 @@ type Stack struct {
 	wanted   Wanted
 	// typed names the apps whose details the user gave Croft.
 	typed []string
+	// list is the croft.yaml to write, if the user has none.
+	list string
 	// These are set if Croft read the stack back from its Compose file. An app
 	// that is there keeps its image, and its ports on this machine.
 	text    string

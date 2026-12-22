@@ -32,13 +32,18 @@ func seal(text []byte) []byte {
 	return append(text, sum+hex.EncodeToString(hash[:])+"\n"...)
 }
 
+// sealed reports whether Croft wrote the file, and nobody has changed it since.
+func sealed(file []byte) bool {
+	at := strings.LastIndex(string(file), sum)
+	return at >= 0 && string(seal(slices.Clone(file[:at]))) == string(file)
+}
+
 // ErrNotOurs means that Croft can't build on a Compose file.
 var ErrNotOurs = errors.New("croft didn't write it, or someone has changed it since")
 
 // Written reads a stack back from the Compose file that Croft wrote for it.
 func Written(file []byte, packs []pack.Pack) (Stack, error) {
-	at := strings.LastIndex(string(file), sum)
-	if at < 0 || string(seal(slices.Clone(file[:at]))) != string(file) {
+	if !sealed(file) {
 		return Stack{}, ErrNotOurs
 	}
 	var all struct {
@@ -177,6 +182,9 @@ func (s Stack) Work(old *Stack, now Now) (Work, error) {
 	}
 	write := func(old, text string) engine.Step {
 		return engine.Step{Do: engine.WriteFile, File: &engine.File{Path: s.File(), Old: old, Text: text, UID: s.UID, GID: s.GID}}
+	}
+	if err := s.keepList(now, do); err != nil {
+		return Work{}, err
 	}
 	do(write(was, text))
 	replaced := len(w.Steps)

@@ -15,6 +15,7 @@ run:
   image: ghcr.io/linuxserver/sabnzbd
   version: 5.2.0-ls288
   digest: sha256:21977cca8cc4a4ff31b0c0ae1469bc31d2c3b4265f9a9ad74186e40c8efde850
+  choice: {short: "Saves to your disk", say: "Films are saved on your disk. They still play if you leave your provider."}
   finish: "Open SABnzbd at {page} to add your usenet provider."
   user_env: [PUID, PGID]
   ports: {web: 8080}

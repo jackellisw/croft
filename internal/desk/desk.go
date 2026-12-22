@@ -39,6 +39,11 @@ type Work struct {
 	Title, Why string
 	// CanRead means that reading part of a film would tell more.
 	CanRead bool
+	// Typed holds the files that the person handed over, by app. Review and
+	// Finish are for a new stack.
+	Typed  map[string]string
+	Review *api.Review
+	Finish []string
 }
 
 // A Desk implements api.Desk.
@@ -47,8 +52,10 @@ type Desk struct {
 	Make func(context.Context, api.Ask) (Work, error)
 	// List finds out which apps have a newer image.
 	List func(context.Context) ([]api.Update, error)
+	// Offer lists what a new stack can be made of.
+	Offer func(context.Context) (api.Choices, error)
 	// Apply carries out a plan, and tells how far it is.
-	Apply func(ctx context.Context, id string, again func(context.Context) (change.Plan, error), yes *approval.Approval, reach func(change.Point)) (change.Outcome, error)
+	Apply func(ctx context.Context, id string, work Work, yes *approval.Approval, reach func(change.Point)) (change.Outcome, error)
 	// Password is the file that holds the password.
 	Password string
 	// Life ends when Croft stops. A plan that runs then finishes its step and
@@ -81,7 +88,7 @@ func (d *Desk) Plan(ctx context.Context, ask api.Ask) (api.Plan, error) {
 	}
 	view := api.Plan{
 		ID: p.ID, Kind: ask.Kind, Of: ask.Of, Title: work.Title, Why: work.Why, Steps: lines(p), Stops: slices.Clone(p.Affects), Undo: p.Undo,
-		Back: []string{}, CanRead: work.CanRead, Reads: p.Reads, Expires: d.Now().Add(lasts),
+		Back: []string{}, CanRead: work.CanRead, Reads: p.Reads, Expires: d.Now().Add(lasts), Review: work.Review,
 	}
 	for _, step := range p.Back {
 		view.Back = append(view.Back, step.Command())
@@ -142,6 +149,12 @@ func (d *Desk) Updates(ctx context.Context) ([]api.Update, error) {
 	return list, refusal(err)
 }
 
+// Choices lists what a new stack can be made of.
+func (d *Desk) Choices(ctx context.Context) (api.Choices, error) {
+	found, err := d.Offer(ctx)
+	return found, refusal(err)
+}
+
 // Job returns a copy, because the plan goes on.
 func (d *Desk) Job() *api.Job {
 	d.mu.Lock()
@@ -186,10 +199,10 @@ func (d *Desk) Approve(id, password string) error {
 	delete(d.plans, id) // An approval works once, and so does what it is for.
 	d.job = &api.Job{
 		Plan: id, Kind: plan.view.Kind, Of: plan.view.Of, Title: plan.view.Title, Started: d.Now(), Running: true,
-		Steps: slices.Clone(plan.view.Steps), More: []string{},
+		Steps: slices.Clone(plan.view.Steps), More: []string{}, Finish: []string{},
 	}
 	d.work.Go(func() {
-		out, err := d.Apply(d.Life, id, plan.work.Again, yes, d.reach)
+		out, err := d.Apply(d.Life, id, plan.work, yes, d.reach)
 		d.end(out, err, plan)
 	})
 	return nil
@@ -251,6 +264,7 @@ func (d *Desk) end(out change.Outcome, err error, was shown) {
 		return
 	case out.Result == history.Worked:
 		job.Worked = true
+		job.Finish = append(job.Finish, was.work.Finish...)
 		job.CanUndo = job.Kind != api.KindUndo && len(was.work.Plan.Back) > 0
 	case out.Result == history.NotFixed, out.Result == history.Failed:
 		last = api.Failed
