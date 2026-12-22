@@ -33,3 +33,25 @@ jobs:
         run: |
           GOOS=linux GOARCH=amd64 go build -trimpath -o dist/croft-amd64 ./cmd/croft
           GOOS=linux GOARCH=arm64 go build -trimpath -o dist/croft-arm64 ./cmd/croft
+
+  rig:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Check that the rig won't start beside a container it didn't create
+        env:
+          CROFT_RIG: "1"
+        run: |
+          docker create --name stranger hello-world
+          if go test -tags rig -count=1 -run '^$' ./rig; then exit 1; fi
+          docker rm stranger
+      - name: Break a real stack and check that Croft names the cause
+        env:
+          CROFT_RIG: "1"
+        run: go test -tags rig -count=1 -v -timeout 18m ./rig

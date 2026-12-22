@@ -1,0 +1,46 @@
+# The rig's stack. The films come from a small web server, through a real mount.
+name: croft-rig
+
+x-rig: &rig
+  labels: {croft.rig: "true"}
+  restart: "no"
+
+services:
+  webdav:
+    <<: *rig
+    container_name: rig-webdav
+    image: rclone/rclone:1.75.2@sha256:2687085f718d3c628f7fdfb77c52a1d344332aed543110bb88088f2c70d43eb5
+    command: serve webdav /media --addr :8080 --read-only
+    volumes: ["${RIG_DIR:?}/media:/media:ro"]
+
+  mount:
+    <<: *rig
+    container_name: rig-mount
+    image: rclone/rclone:1.75.2@sha256:2687085f718d3c628f7fdfb77c52a1d344332aed543110bb88088f2c70d43eb5
+    command: mount :webdav:/ /data/remote --webdav-url http://webdav:8080 --read-only --allow-other
+    depends_on: [webdav]
+    devices: [/dev/fuse]
+    cap_add: [SYS_ADMIN]
+    security_opt: ["apparmor:unconfined"]
+    volumes: ["${RIG_DIR:?}/mnt:/data:rshared"]
+    healthcheck:
+      test: [CMD, test, -f, /data/remote/film.mkv]
+      interval: 1s
+      retries: 30
+
+  jellyfin:
+    <<: *rig
+    container_name: rig-jellyfin
+    image: ghcr.io/linuxserver/jellyfin:12.4ubu2604-ls64@sha256:56ebae1f05cf14eee21da9321bc7e00f68c3522ac47091adb38b6104182710b9
+    depends_on:
+      mount: {condition: service_healthy}
+    environment: {PUID: "${RIG_UID:?}", PGID: "${RIG_UID:?}"}
+    ports: ["127.0.0.1:18096:8096"]
+    volumes:
+      - config:/config
+      - "${RIG_DIR:?}/library:/library:ro"
+      - "${RIG_DIR:?}/mnt:/data:rslave"
+
+volumes:
+  config:
+    labels: {croft.rig: "true"}

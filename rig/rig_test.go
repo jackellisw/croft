@@ -1,0 +1,167 @@
+//go:build rig
+
+// Package rig starts a real stack, breaks one thing, and checks that Croft
+// names the cause.
+//
+// Never run it on a Docker daemon that hosts a real stack. It runs in CI:
+//
+//	CROFT_RIG=1 go test -tags rig ./rig
+package rig
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestMain(m *testing.M) {
+	if err := safe(); err != nil {
+		fmt.Fprintln(os.Stderr, "The rig won't start:", err)
+		os.Exit(1)
+	}
+	os.Exit(m.Run())
+}
+
+// safe makes sure that this Docker daemon holds nothing but the rig.
+func safe() error {
+	if os.Getenv("CROFT_RIG") != "1" {
+		return errors.New("set CROFT_RIG=1 on a machine that has no real stack")
+	}
+	all, err := containers()
+	if err != nil {
+		return err
+	}
+	ours, err := containers("--filter", "label=croft.rig")
+	if err != nil {
+		return err
+	}
+	if all != ours {
+		return errors.New("this Docker daemon has containers that the rig didn't create")
+	}
+	return nil
+}
+
+func containers(filter ...string) (string, error) {
+	out, err := exec.Command("docker", append([]string{"ps", "--all", "--quiet"}, filter...)...).Output() //nolint:gosec,noctx // Fixed arguments.
+	return string(out), err
+}
+
+// A stack is a running, healthy set of apps.
+type stack struct {
+	dir   string
+	croft string
+	keys  string
+}
+
+// healthy starts a new stack with one film in it.
+func healthy(t *testing.T) *stack {
+	t.Helper()
+	dir := t.TempDir()
+	s := &stack{dir: dir, croft: filepath.Join(dir, "croft"), keys: filepath.Join(dir, "keys.json")}
+	for _, folder := range []string{"media", "mnt/remote", "library/Test Film (2020)"} {
+		if err := os.MkdirAll(filepath.Join(dir, folder), 0o755); err != nil { //nolint:gosec // The apps run as other users.
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink("/data/remote/film.mkv", filepath.Join(dir, "library/Test Film (2020)/Test Film (2020).mkv")); err != nil {
+		t.Fatal(err)
+	}
+	s.must(t, "go", "build", "-o", s.croft, "../cmd/croft")
+
+	t.Cleanup(func() { s.stop(t) })
+	s.compose(t, "run", "--rm", "--no-deps", "--user", strconv.Itoa(os.Getuid()),
+		"--volume", filepath.Join(dir, "media")+":/out",
+		"--entrypoint", "/usr/lib/jellyfin-ffmpeg/ffmpeg", "jellyfin",
+		"-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=24", "-t", "60",
+		"-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "/out/film.mkv")
+	s.compose(t, "up", "--detach")
+
+	keys, err := json.Marshal(map[string]string{"rig-jellyfin": setUpJellyfin(t)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(s.keys, keys, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func (s *stack) stop(t *testing.T) {
+	if t.Failed() {
+		out, _ := s.command("docker", "compose", "logs", "--tail", "60")
+		t.Log(out)
+	}
+	if out, err := s.command("docker", "compose", "down", "--volumes", "--timeout", "5"); err != nil {
+		t.Errorf("can't remove the rig: %v\n%s", err, out)
+	}
+	// A mount outlives the container that made it. This fails when there is none left.
+	_, _ = s.command("sudo", "-n", "umount", "--lazy", filepath.Join(s.dir, "mnt/remote"))
+}
+
+func (s *stack) compose(t *testing.T, args ...string) {
+	t.Helper()
+	s.must(t, "docker", append([]string{"compose", "--progress", "quiet"}, args...)...)
+}
+
+func (s *stack) must(t *testing.T, name string, args ...string) {
+	t.Helper()
+	if out, err := s.command(name, args...); err != nil {
+		t.Fatalf("%s %s: %v\n%s", name, strings.Join(args, " "), err, out)
+	}
+}
+
+func (s *stack) command(name string, args ...string) (string, error) {
+	cmd := exec.Command(name, args...) //nolint:gosec,noctx // Only this file chooses the arguments, and cleanup runs after the test's context ends.
+	cmd.Env = append(os.Environ(), "RIG_DIR="+s.dir, "RIG_UID="+strconv.Itoa(os.Getuid()))
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+// A result is one entry of "croft check --json".
+type result struct {
+	ID        string   `json:"id"`
+	Status    string   `json:"status"`
+	Say       string   `json:"say"`
+	Evidence  []string `json:"evidence"`
+	BlockedBy string   `json:"blocked_by"`
+}
+
+type report struct {
+	Results    []result `json:"results"`
+	NotChecked []string `json:"not_checked"`
+}
+
+// check runs Croft the way a person would, and returns its report and exit code.
+func (s *stack) check(t *testing.T) (map[string]result, report, int) {
+	t.Helper()
+	var out, errOut bytes.Buffer
+	cmd := exec.CommandContext(t.Context(), s.croft, "check", "--json", "--read-media", "--keys", s.keys) //nolint:gosec // The test built this program.
+	cmd.Stdout, cmd.Stderr = &out, &errOut
+	start := time.Now()
+	err := cmd.Run()
+	took := time.Since(start)
+	if _, exited := errors.AsType[*exec.ExitError](err); err != nil && !exited {
+		t.Fatal(err)
+	}
+	var r report
+	if err := json.Unmarshal(out.Bytes(), &r); err != nil {
+		t.Fatalf("can't read Croft's report: %v\n%s%s", err, out.String(), errOut.String())
+	}
+	t.Logf("croft check took %s:\n%s", took.Round(time.Millisecond), out.String())
+	if took > 10*time.Second {
+		t.Errorf("it took %s, want under 10s", took)
+	}
+	byID := map[string]result{}
+	for _, one := range r.Results {
+		byID[one.ID] = one
+	}
+	return byID, r, cmd.ProcessState.ExitCode()
+}
