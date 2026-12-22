@@ -110,6 +110,7 @@ var (
 	statistics   = kind{name: "Statistics", beside: pack.Statistics}
 	proxy        = kind{name: "Reverse proxy", beside: pack.ReverseProxy}
 	solver       = kind{name: "Challenge solver", beside: pack.ChallengeSolver}
+	scrapers     = kind{name: "Scrapers", beside: pack.Scraper}
 	// No app that Croft knows uses these.
 	unusedDatabase = kind{name: "Database", beside: pack.Database}
 	unusedVPN      = kind{name: "VPN", beside: pack.VPN}
@@ -136,7 +137,7 @@ var stages = []struct {
 	{fetch, "Fetch", []pack.Job{pack.DownloadClient, pack.Subtitles}},
 	{mount, "Mount", []pack.Job{pack.StreamMount}},
 	{play, "Play", []pack.Job{pack.MediaServer}},
-	{aside, "Run", []pack.Job{pack.MusicManager, pack.MusicServer, pack.BookManager, pack.BookServer, pack.Statistics, pack.ReverseProxy, pack.Database, pack.ChallengeSolver}},
+	{aside, "Run", []pack.Job{pack.MusicManager, pack.MusicServer, pack.BookManager, pack.BookServer, pack.Statistics, pack.ReverseProxy, pack.Database, pack.ChallengeSolver, pack.Scraper}},
 }
 
 // Build makes the overview of a report.
@@ -178,7 +179,7 @@ func sourcesIn(r engine.Report) []kind {
 	if !has(false) && (diskFilms || len(found) == 0 && shows(unknownDisk)) {
 		found = append(found, unknownDisk)
 	}
-	for _, k := range []kind{newMusic, music, newBooks, books, subtitles, statistics, proxy, solver, unusedDatabase, unusedVPN} {
+	for _, k := range []kind{newMusic, music, newBooks, books, subtitles, statistics, proxy, solver, scrapers, unusedDatabase, unusedVPN} {
 		if shows(k) {
 			found = append(found, k)
 		}
@@ -202,7 +203,7 @@ func usersOf(r engine.Report, helper engine.App) []engine.App {
 var musicAndBooks = []pack.Job{pack.MusicManager, pack.MusicServer, pack.BookManager, pack.BookServer}
 
 // alone lists the jobs that are never part of the way films arrive.
-var alone = append([]pack.Job{pack.Subtitles, pack.Statistics, pack.ReverseProxy, pack.ChallengeSolver}, musicAndBooks...)
+var alone = append([]pack.Job{pack.Subtitles, pack.Statistics, pack.ReverseProxy, pack.ChallengeSolver, pack.Scraper}, musicAndBooks...)
 
 // belongs reports whether an app is part of a stage for a source. A VPN or a
 // database is part of every stage that has an app which uses it.

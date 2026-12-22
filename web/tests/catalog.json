@@ -36,6 +36,15 @@
 		"usual": false
 	},
 	{
+		"pack": "comet",
+		"name": "Comet",
+		"what": "Finds releases for debrid",
+		"group": "Find",
+		"installed": false,
+		"support": "checks only",
+		"usual": false
+	},
+	{
 		"pack": "prowlarr",
 		"name": "Prowlarr",
 		"what": "Searches your sites",
@@ -59,6 +68,15 @@
 		"what": "Finds and sorts TV",
 		"group": "Find",
 		"installed": true,
+		"support": "sets up",
+		"usual": false
+	},
+	{
+		"pack": "stremthru",
+		"name": "StremThru",
+		"what": "Finds releases for debrid",
+		"group": "Find",
+		"installed": false,
 		"support": "sets up",
 		"usual": false
 	},

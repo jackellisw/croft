@@ -45,6 +45,9 @@ var (
 	bearer = regexp.MustCompile(`(?i)(authorization["']?\s*[:=]\s*["']?(?:[a-z]+\s+)?|bearer\s+|basic\s+)[a-z0-9+/=._~-]{6,}`)
 	random = regexp.MustCompile(`\b(?:[0-9a-fA-F]{20,}|[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}|[A-Za-z0-9_-]{32,})\b`)
 	email  = regexp.MustCompile(`[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}`)
+	// A login on a line of its own, and an address with a password as part of its path.
+	pair   = regexp.MustCompile(`\b([\w-]+:)[A-Za-z0-9]{20,}\b`)
+	inPath = regexp.MustCompile(`(/s/)[^/\s?"']+`)
 	colour = regexp.MustCompile("\x1b\\[[0-9;]*[A-Za-z]")
 )
 
@@ -61,6 +64,8 @@ func scrub(line string) string {
 	line = clean(line)
 	line = bearer.ReplaceAllString(line, "$1"+hidden)
 	line = named.ReplaceAllString(line, "$1"+hidden)
+	line = pair.ReplaceAllString(line, "$1"+hidden)
+	line = inPath.ReplaceAllString(line, "$1"+hidden)
 	line = email.ReplaceAllString(line, hidden)
 	return random.ReplaceAllString(line, hidden)
 }

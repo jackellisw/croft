@@ -25,6 +25,8 @@ func TestLogs(t *testing.T) {
 		"Password=hunter2 user: jo@example.org\n"+
 		"mail jo@example.org\n"+
 		"id 0123456789abcdef0123456789abcdef and 01234567-89ab-cdef-0123-456789abcdef\n"+
+		"  someone:Zx9Zx9Zx9Zx9Zx9Zx9Zx9Zx9Zx9\n"+
+		"GET /s/short-one/api?t=caps from 10.0.0.2:51234\n"+
 		"\x1b[31mred\x1b[0m \x1b]0;title\x07text\n"+
 		"The Long Film Title (2020) imported to /library/films in 1200ms\n0123456789\n")}
 	cfg := engine.Config{Packs: []pack.Pack{parse(t, fetcherPackAt("80"))}, Docker: docker.New(d.serveDocker(t)), HostMounts: noMounts}
@@ -37,6 +39,8 @@ func TestLogs(t *testing.T) {
 		"Password=[hidden] user: [hidden]",
 		"mail [hidden]",
 		"id [hidden] and [hidden]",
+		"  someone:[hidden]",
+		"GET /s/[hidden]/api?t=caps from 10.0.0.2:51234",
 		"red ]0;titletext",
 		"The Long Film Title (2020) imported to /library/films in 1200ms", "0123456789",
 	}

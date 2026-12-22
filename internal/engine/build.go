@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -191,7 +192,7 @@ func (e Entry) say() string {
 
 func (e Entry) command(container string) string {
 	key := ""
-	if e.KeyOf != "" {
+	if e.sendsKey() {
 		key = " Croft fills in the key from the settings of container " + e.KeyOf + "."
 	}
 	try := ""
@@ -334,9 +335,12 @@ func (e Entry) at(tests []pack.Test) string {
 	return strings.Join(parts, ":")
 }
 
+// sendsKey reports whether the body has a place for the other app's key. Some apps have none.
+func (e Entry) sendsKey() bool { return e.KeyOf != "" && bytes.Contains(e.Body, []byte(peerKey)) }
+
 // Request returns the body of the call, with the key filled in.
 func (e Entry) Request(key string) ([]byte, error) {
-	if e.KeyOf == "" {
+	if !e.sendsKey() {
 		return e.Body, nil
 	}
 	if key == "" {

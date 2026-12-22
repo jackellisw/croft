@@ -113,6 +113,14 @@ func TestParseAcceptsAPackThatOnlyChecks(t *testing.T) {
 	}
 }
 
+// One answer can also be neither good nor bad.
+func TestParseAcceptsAFilterForOneAnswer(t *testing.T) {
+	_, err := pack.Parse([]byte(strings.Replace(good, "    must: {at: ready, is: true}\n", "    must: {at: ready, is: true}\n    only: [{at: size, not_in: [0]}]\n    empty: {status: unknown, say: It has nothing yet.}\n", 1)))
+	if err != nil {
+		t.Error(err)
+	}
+}
+
 // An app that only reads a folder still needs it to be there.
 func TestParseAcceptsAFolderToMake(t *testing.T) {
 	p, err := pack.Parse([]byte(strings.Replace(good, "  ports: {web: 80}\n", "  ports: {web: 80}\n  makes: [library/films]\n", 1)))
@@ -148,6 +156,13 @@ func TestParseRejects(t *testing.T) {
 		{"a check that uses an unlisted call", "    call: items\n", "    call: secret\n", `no call named "secret"`},
 		{"a check that reads media without asking", "    call: items\n", "    call: file\n", "reads media"},
 		{"a list check that ignores an empty list", "    empty: {status: skipped, say: Nothing here.}\n", "", "each and empty"},
+		{"a filter that ignores what it leaves out", "    must: {at: ready, is: true}\n", "    must: {at: ready, is: true}\n    only: [{at: size, not_in: [0]}]\n", "only and empty"},
+		{"a check of one answer that is happy with one", "    must: {at: ready, is: true}\n", "    must: {at: ready, is: true}\n    enough: one\n", "enough needs each"},
+		{"variables and a call", "    call: status\n    must: {at: tunnel, is: up}\n    healthy: true\n    down: true\n", "    call: status\n    variables: [TUNNEL]\n    must: {at: value, is: up}\n    empty: {status: broken, say: It has none.}\n", "variables take the place of call"},
+		{"a variable that isn't one", "    call: status\n    must: {at: tunnel, is: up}\n    healthy: true\n    down: true\n", "    variables: [not a name]\n    must: {at: value, is: up}\n    empty: {status: broken, say: It has none.}\n", `can't read "not a name"`},
+		{"variables with nothing to say when none is set", "    call: status\n    must: {at: tunnel, is: up}\n    healthy: true\n    down: true\n", "    variables: [TUNNEL]\n    must: {at: value, is: up}\n", "only and empty"},
+		{"a sentence that shows a variable", "    call: status\n    must: {at: tunnel, is: up}\n    healthy: true\n    down: true\n    ok: The tunnel is up.", "    variables: [TUNNEL]\n    must: {at: value, is: up}\n    empty: {status: broken, say: It has none.}\n    ok: \"The tunnel is {value}.\"", "can't show"},
+		{"evidence that shows a variable", "    call: status\n    must: {at: tunnel, is: up}\n    healthy: true\n", "    variables: [TUNNEL]\n    must: {at: value, is: up}\n    empty: {status: broken, say: It has none.}\n", "variables take the place of call"},
 		{"a check that waits for a later one", "  - id: answers\n", "  - id: answers\n    after: [items]\n", "earlier check"},
 		{"a job Croft doesn't know", "job: media-server", "job: teapot", "job"},
 		{"a download client with no source", "job: media-server", "job: download-client", "has a source"},

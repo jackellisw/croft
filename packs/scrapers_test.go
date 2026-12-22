@@ -1,0 +1,298 @@
+package packs_test
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/jackellisw/croft/internal/engine"
+	"github.com/jackellisw/croft/internal/pack"
+)
+
+const stremthruImage = "muniftanjim/stremthru:latest"
+
+// onlyThese answers only these calls. A scraper that is asked to search goes to the
+// internet, and to the person's debrid account, so Croft must never ask.
+func onlyThese(t *testing.T, a map[string]string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if a[r.URL.Path] == "" || r.Method != http.MethodGet || r.URL.RawQuery != "" {
+			t.Errorf("Croft sent %s %s", r.Method, r.URL)
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte(a[r.URL.Path]))
+	}
+}
+
+func stremthru(count int) map[string]string {
+	return map[string]string{
+		"/v0/health":         `{"data":{"status":"ok"}}`,
+		"/v0/torrents/stats": fmt.Sprintf(`{"data":{"total_count":%d,"count_by_source":{"dmm":%d},"streams":{"total_count":0,"count_by_source":{}}}}`, count, count),
+	}
+}
+
+// torznab is one of Prowlarr's indexers, as it returns them.
+func torznab(name, url, path string, on bool) string {
+	return fmt.Sprintf(`{"name":%q,"enable":%t,"implementation":"Torznab","configContract":"TorznabSettings","fields":[
+		{"name":"baseUrl","value":%q},{"name":"apiPath","value":%q},{"name":"apiKey","value":"********"},{"name":"torrentBaseSettings.appMinimumSeeders","value":0}]}`, name, on, url, path)
+}
+
+const (
+	otherSite     = `{"name":"Other","enable":true,"implementation":"Cardigann","configContract":"CardigannSettings","fields":[{"name":"baseUrl","value":"https://site.example"}]}`
+	indexerFailed = `{"source":"IndexerStatusCheck","type":"error","message":"All indexers are unavailable due to failures"}`
+)
+
+func searching(indexers, health string) map[string]string {
+	return map[string]string{
+		"/api/v1/system/status": `{"appName":"Prowlarr"}`, "/api/v1/indexer": "[" + indexers + "]", "/api/v1/health": "[" + health + "]",
+		"/api/v1/applications": "[]", "/api/v1/indexerproxy": "[]",
+	}
+}
+
+// problemsIn lists the problems, by ID.
+func problemsIn(found map[string]engine.Result) string {
+	var all []string
+	for id, r := range found {
+		if r.Status == pack.Broken {
+			all = append(all, id+": "+r.Say)
+		}
+	}
+	slices.Sort(all)
+	return strings.Join(all, " ")
+}
+
+func TestStremThru(t *testing.T) {
+	const has = "stremthru/has-releases"
+	broken := func(status int) http.HandlerFunc {
+		return func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) }
+	}
+	for i, tt := range []struct {
+		name            string
+		app             http.HandlerFunc
+		answers, status pack.Status
+		say             string
+	}{
+		{"it works", onlyThese(t, stremthru(1200000)), pack.OK, pack.OK, "StremThru has releases to search."},
+		// A new one. This is no fault, and it isn't fine either.
+		{"its list is still empty", onlyThese(t, stremthru(0)), pack.OK, pack.Unknown, "StremThru had no releases when it last counted them. A new one fills its list first, and it counts again only after six hours."},
+		// This is what it says while an update moves its data, and if somebody switched off its torrents.
+		{"it doesn't say how many", onlyThese(t, map[string]string{"/v0/health": stremthru(0)["/v0/health"], "/v0/torrents/stats": `{"error":{"code":"SERVICE_UNAVAILABLE"}}`}), pack.OK, pack.Unknown, ""},
+		{"it has a fault", broken(http.StatusInternalServerError), pack.Broken, engine.Blocked, ""},
+		{"another app is there", broken(http.StatusNotFound), pack.Unknown, "", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ip := fmt.Sprintf("127.14.1.%d", i+1)
+			port := fake(t, ip, 0, false, tt.app)
+			// It can listen on one address only, and the port comes after it.
+			found := world{ports: map[string]int{"stremthru": 1}, boxes: []m{box("stremthru", stremthruImage, "media", ip, fmt.Sprintf("STREMTHRU_LISTEN_ADDR=0.0.0.0:%d", port))}}.look(t)
+			expect(t, found["stremthru/answers"], tt.answers, "")
+			if tt.status != "" {
+				expect(t, found[has], tt.status, tt.say)
+			}
+		})
+	}
+}
+
+func TestStremThruBehindProwlarr(t *testing.T) {
+	const (
+		link  = "prowlarr/reaches-scraper"
+		reach = link + "@stremthru"
+		path  = "/v0/torznab/api"
+	)
+	for i, tt := range []struct {
+		name, url, health string
+		off               bool
+		change            func(app m)
+		reach, indexers   pack.Status
+		problem           string
+	}{
+		{name: "it works", url: "http://stremthru:PORT", reach: pack.OK, indexers: pack.OK},
+		{name: "the path is in the address", url: "http://stremthru:PORT/v0/torznab", reach: pack.OK, indexers: pack.OK},
+		{name: "it is switched off", url: "http://stremthru:PORT", off: true, indexers: pack.OK},
+		{name: "it is on another machine", url: "https://scraper.example", indexers: pack.OK},
+		{
+			name: "it stopped", url: "http://stremthru:PORT", health: indexerFailed, change: func(app m) { app["State"] = m{"Running": false} },
+			reach: engine.Blocked, indexers: engine.Blocked, problem: "stremthru/running: StremThru stopped.",
+		},
+		{
+			name: "the port is wrong", url: "http://stremthru:1", health: indexerFailed,
+			reach: pack.Broken, indexers: engine.Blocked, problem: reach + ": Prowlarr looks for StremThru on the wrong port.",
+		},
+		{
+			name: "Prowlarr looks in its own container", url: "http://localhost:1", health: indexerFailed,
+			indexers: engine.Blocked, problem: link + ": Prowlarr looks for Scraper inside its own container.",
+		},
+		{
+			// Croft can't see that the path is wrong. Prowlarr can.
+			name: "Prowlarr has a fault that Croft can't see", url: "http://stremthru:PORT/wrong", health: indexerFailed,
+			reach: pack.OK, indexers: pack.Broken, problem: "prowlarr/indexers: Prowlarr says: All indexers are unavailable due to failures",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			at := func(app int) string { return fmt.Sprintf("127.14.%d.%d", i+10, app) }
+			sp := fake(t, at(1), 0, false, onlyThese(t, stremthru(5)))
+			url := strings.ReplaceAll(tt.url, "PORT", fmt.Sprint(sp))
+			pp := fake(t, at(2), 0, false, answers("", searching(otherSite+","+torznab("Scraper", url, path, !tt.off), tt.health)))
+			app := box("stremthru", stremthruImage, "media", at(1), fmt.Sprintf("STREMTHRU_PORT=%d", sp))
+			if tt.change != nil {
+				tt.change(app)
+			}
+			found := world{ports: map[string]int{"prowlarr": pp}, boxes: []m{app, box("prowlarr", prowlarrImage, "media", at(2))}}.look(t)
+			if got := found[reach].Status; got != tt.reach {
+				t.Errorf("%s is %q, want %q", reach, got, tt.reach)
+			}
+			if got := found["prowlarr/indexers"].Status; got != tt.indexers {
+				t.Errorf("prowlarr/indexers is %q, want %q", got, tt.indexers)
+			}
+			if got := problemsIn(found); got != tt.problem {
+				t.Errorf("got the problems %q, want %q", got, tt.problem)
+			}
+		})
+	}
+}
+
+// Prowlarr searches an indexer before it saves one that is switched on, and
+// refuses one that finds nothing. A new StremThru finds nothing yet.
+func TestNewStackWithStremThru(t *testing.T) {
+	work := bookStack(t, "stremthru")
+	var linked *engine.Entry
+	for _, step := range work.Steps {
+		if step.Do == engine.Add && step.Container == "croft-prowlarr" && step.Entry.What == "StremThru" {
+			linked = step.Entry
+		}
+	}
+	if linked == nil {
+		t.Fatal("Prowlarr doesn't get StremThru")
+	}
+	var body struct {
+		Enable         bool
+		Implementation string
+		Fields         []struct {
+			Name  string
+			Value any
+		}
+	}
+	// StremThru has no key, so Croft needs none to add it.
+	sent, err := linked.Request("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(sent, &body); err != nil {
+		t.Fatal(err)
+	}
+	fields := map[string]any{}
+	for _, f := range body.Fields {
+		fields[f.Name] = f.Value
+	}
+	if body.Enable || body.Implementation != "Torznab" || fields["baseUrl"] != "http://stremthru:8080" || fields["apiPath"] != "/v0/torznab/api" || fields["torrentBaseSettings.appMinimumSeeders"] != 0.0 {
+		t.Errorf("Prowlarr gets %s", sent)
+	}
+	for _, on := range []bool{false, true} { // Somebody switched it on since.
+		var there any
+		if err := json.Unmarshal([]byte("["+torznab("StremThru", "http://stremthru:8080", "/v0/torznab/api", on)+"]"), &there); err != nil {
+			t.Fatal(err)
+		}
+		if same, err := linked.Find(there); err != nil || same == nil {
+			t.Errorf("Croft would add it again: %v", err)
+		}
+	}
+	if !slices.ContainsFunc(work.Finish, func(say string) bool {
+		return strings.Contains(say, "switch StremThru on")
+	}) {
+		t.Errorf("left to do: %q", work.Finish)
+	}
+}
+
+const cometImage = "g0ldyy/comet:latest"
+
+func comet(t *testing.T) http.HandlerFunc {
+	return onlyThese(t, map[string]string{"/health": `{"status":"ok"}`})
+}
+
+// Comet starts with every scraper off. Only its variables show that.
+func TestComet(t *testing.T) {
+	const has = "comet/has-scrapers"
+	const none, some = "None of Comet's scrapers is switched on, so it can find nothing.", "Comet has a scraper that is switched on."
+	for i, tt := range []struct {
+		name   string
+		env    []string
+		status pack.Status
+		say    string
+	}{
+		{"it is new", nil, pack.Broken, none},
+		{"one is on", []string{"SCRAPE_NYAA=False", "SCRAPE_ZILEAN=True"}, pack.OK, some},
+		{"one is on, only while somebody searches", []string{"SCRAPE_TORRENTIO=live"}, pack.OK, some},
+		{"the older setting for Prowlarr", []string{"INDEXER_MANAGER_TYPE=prowlarr"}, pack.OK, some},
+		{"it asks other Comets", []string{"COMETNET_ENABLED=true"}, pack.OK, some},
+		{"all are off", []string{"SCRAPE_ZILEAN=false", "SCRAPE_TORRENTIO=", "INDEXER_MANAGER_TYPE=none", "COMETNET_ENABLED=False"}, pack.Broken, none},
+		{"only its address is there", []string{"ZILEAN_URL=http://zilean:8181"}, pack.Broken, none},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ip := fmt.Sprintf("127.14.2.%d", i+1)
+			port := fake(t, ip, 0, false, comet(t))
+			env := append([]string{fmt.Sprintf("FASTAPI_PORT=%d", port), "DATABASE_URL=rig:rig-only-database@db:5432/comet"}, tt.env...)
+			found := world{ports: map[string]int{"comet": 1}, boxes: []m{box("comet", cometImage, "media", ip, env...)}}.look(t)
+			expect(t, found["comet/answers"], pack.OK, "Comet answers. Croft doesn't test whether it can use its database.")
+			expect(t, found[has], tt.status, tt.say)
+			if out, _ := json.Marshal(found); strings.Contains(string(out), "rig-only") {
+				t.Errorf("the password is in the report: %s", out)
+			}
+		})
+	}
+	t.Run("it doesn't answer", func(t *testing.T) {
+		found := world{ports: map[string]int{"comet": 1}, boxes: []m{box("comet", cometImage, "media", "127.14.2.99")}}.look(t)
+		expect(t, found["comet/answers"], pack.Broken, "Comet isn't answering.")
+		expect(t, found[has], engine.Blocked, "")
+	})
+}
+
+// Comet can want a password, and it is part of its address.
+func TestCometBehindProwlarr(t *testing.T) {
+	const token = "tiny-secret"
+	const reach = "prowlarr/reaches-scraper@comet"
+	for i, tt := range []struct {
+		name, url, health string
+		change            func(app m)
+		reach             pack.Status
+		problem           string
+	}{
+		{name: "it works", url: "http://comet:PORT/s/" + token + "/torznab", reach: pack.OK},
+		{name: "the password is wrong", url: "http://comet:PORT/s/" + token + "-old/torznab", health: indexerFailed, reach: pack.OK, problem: "prowlarr/indexers: Prowlarr says: All indexers are unavailable due to failures"},
+		{name: "the port is wrong", url: "http://comet:1/s/" + token + "/torznab", health: indexerFailed, reach: pack.Broken, problem: reach + ": Prowlarr looks for Comet on the wrong port."},
+		{
+			name: "it stopped", url: "http://comet:PORT/s/" + token + "/torznab", health: indexerFailed,
+			change: func(app m) { app["State"] = m{"Running": false} }, reach: engine.Blocked, problem: "comet/running: Comet stopped.",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			at := func(app int) string { return fmt.Sprintf("127.14.%d.%d", i+30, app) }
+			cp := fake(t, at(1), 0, false, comet(t))
+			url := strings.ReplaceAll(tt.url, "PORT", fmt.Sprint(cp))
+			pp := fake(t, at(2), 0, false, answers("", searching(torznab("Scraper", url, "/api", true), tt.health)))
+			app := box("comet", cometImage, "media", at(1), fmt.Sprintf("FASTAPI_PORT=%d", cp), "SCRAPE_ZILEAN=true", "PUBLIC_API_TOKEN="+token)
+			if tt.change != nil {
+				tt.change(app)
+			}
+			report, err := engine.Check(t.Context(), world{ports: map[string]int{"prowlarr": pp}, boxes: []m{app, box("prowlarr", prowlarrImage, "media", at(2))}}.config(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			found := map[string]engine.Result{}
+			for _, r := range report.Results {
+				found[r.ID] = r
+			}
+			if got := found[reach].Status; got != tt.reach {
+				t.Errorf("%s is %q, want %q", reach, got, tt.reach)
+			}
+			if got := problemsIn(found); got != tt.problem {
+				t.Errorf("got the problems %q, want %q", got, tt.problem)
+			}
+			if out, err := json.Marshal(report); err != nil || strings.Contains(string(out), token) {
+				t.Errorf("the password is in the report, or there is none: %v %s", err, out)
+			}
+		})
+	}
+}

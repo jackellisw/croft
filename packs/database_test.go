@@ -228,10 +228,12 @@ func TestNoUpdateOfAnAppInADatabase(t *testing.T) {
 		// This one says nothing about the films, and Radarr doesn't start with it alone.
 		{name: "Radarr has one for its log", app: "radarr", env: "RADARR__POSTGRES__LOGDBCONNECTIONSTRING=" + login},
 		{name: "Radarr has none", app: "radarr"},
+		{name: "StremThru has the address of one", app: "stremthru", env: "STREMTHRU_DATABASE_URI=postgresql://rig:rig-only-database@db:5432/stremthru", refuses: true}, //nolint:gosec // It is made up.
+		{name: "StremThru has none", app: "stremthru"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			b := box("app", map[string]string{"sonarr": sonarrImage, "radarr": radarrImage}[tt.app], "media", "127.12.0.1", tt.env)
+			b := box("app", map[string]string{"sonarr": sonarrImage, "radarr": radarrImage, "stremthru": stremthruImage}[tt.app], "media", "127.12.0.1", tt.env)
 			b["Config"].(m)["Labels"] = m{"com.docker.compose.project": "media", "com.docker.compose.service": "app", "com.docker.compose.config-hash": "same", "com.docker.compose.project.config_files": "/srv/compose.yaml", "com.docker.compose.project.working_dir": "/srv"}
 			cfg := world{boxes: []m{b}}.config(t)
 			cfg.ReadKey = func(_ context.Context, _, _ string, source pack.KeySource) (string, appkey.State) {

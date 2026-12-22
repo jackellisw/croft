@@ -23,6 +23,9 @@ func (p planner) check(ctx context.Context, a app, c *client, k pack.Check) answ
 	} else {
 		result = judge(a, k, found)
 	}
+	if len(k.Variables) > 0 && result.status != pack.OK {
+		result.evidence = []string{"Croft looked only at the variables of container " + a.container.Name + "."}
+	}
 	if k.Healthy {
 		result = a.tested(k, result)
 	}
@@ -31,6 +34,9 @@ func (p planner) check(ctx context.Context, a app, c *client, k pack.Check) answ
 
 // items gets what a check looks at. When there is nothing to look at, it returns the answer instead.
 func (p planner) items(ctx context.Context, a app, c *client, k pack.Check) ([]any, *answer) {
+	if len(k.Variables) > 0 {
+		return a.kept(k, a.set(k.Variables))
+	}
 	doc, failed := c.ask(ctx, a.pack.Calls[k.Call])
 	if failed != nil {
 		if unclear, ok := failed.unclear(c); ok {
@@ -58,6 +64,23 @@ func (p planner) items(ctx context.Context, a app, c *client, k pack.Check) ([]a
 			return nil, confused(a, k)
 		}
 	}
+	return a.kept(k, items)
+}
+
+// set lists the variables of a's container that are there. The values can be
+// secrets, so they go no further than the tests.
+func (a app) set(names []string) []any {
+	var found []any
+	for _, name := range names {
+		if value, ok := a.container.Env[name]; ok {
+			found = append(found, map[string]any{"name": name, "value": value})
+		}
+	}
+	return found
+}
+
+// kept returns the items that a check looks at, or the answer if there are none.
+func (a app) kept(k pack.Check, items []any) ([]any, *answer) {
 	if len(k.Only) > 0 {
 		var kept []any
 		for _, item := range items {

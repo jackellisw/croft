@@ -1,0 +1,73 @@
+# Sources, read 22 December 2026, at release v2.59.0:
+#   Health    https://github.com/g0ldyy/comet/blob/a3b75ecbefc494747c30ab484ff86c07c61585f0/comet/api/endpoints/base.py
+#   Torznab   https://github.com/g0ldyy/comet/blob/a3b75ecbefc494747c30ab484ff86c07c61585f0/docs/integrations/torznab.md
+#   Settings  https://github.com/g0ldyy/comet/blob/a3b75ecbefc494747c30ab484ff86c07c61585f0/comet/core/models.py
+#             https://github.com/g0ldyy/comet/blob/a3b75ecbefc494747c30ab484ff86c07c61585f0/comet/core/server_settings.py
+#   Database  https://github.com/g0ldyy/comet/blob/a3b75ecbefc494747c30ab484ff86c07c61585f0/docs/advanced/05-database-and-operations.md
+#   Image     https://github.com/g0ldyy/comet/blob/a3b75ecbefc494747c30ab484ff86c07c61585f0/deployment/docker-compose.yml
+format: 1
+id: comet
+name: Comet
+what: Finds releases for debrid
+job: scraper
+
+recognise:
+  images: ["g0ldyy/comet"]
+
+# There is no image here, so Croft only checks it. Comet's makers advise
+# PostgreSQL, and Croft can't connect a new app to a database yet.
+run:
+  ports: {web: 8000}
+  folders: {data: /app/data}
+
+# With a password, every address starts with /s/ and the password. The one for
+# health never does.
+api:
+  port: web
+  port_in: [{env: FASTAPI_PORT}]
+
+# Croft never sends a search, because Comet would ask other servers for the
+# answer. It also has /torznab/api?t=caps, but that can need the password.
+calls:
+  health: {get: /health, effect: none}
+
+checks:
+  # Comet says this without a look at its database. It needs one to start.
+  - id: answers
+    call: health
+    must: {at: status, is: ok}
+    ok: Comet answers. Croft doesn't test whether it can use its database.
+    broken: Comet isn't answering.
+  # Only somebody who signs in can see on Comet's page which ones are on. The last
+  # two aren't scrapers, but they can find releases as well.
+  - id: has-scrapers
+    after: [answers]
+    variables:
+      - SCRAPE_AIOSTREAMS
+      - SCRAPE_ANIMETOSHO
+      - SCRAPE_BITMAGNET
+      - SCRAPE_COMET
+      - SCRAPE_DEBRIDIO
+      - SCRAPE_DMM
+      - SCRAPE_JACKETT
+      - SCRAPE_JACKETTIO
+      - SCRAPE_MEDIAFUSION
+      - SCRAPE_NEKOBT
+      - SCRAPE_NYAA
+      - SCRAPE_PEERFLIX
+      - SCRAPE_PROWLARR
+      - SCRAPE_SEADEX
+      - SCRAPE_STREMTHRU
+      - SCRAPE_TORBOX
+      - SCRAPE_TORRENTIO
+      - SCRAPE_TORRENTSDB
+      - SCRAPE_ZILEAN
+      - INDEXER_MANAGER_TYPE
+      - COMETNET_ENABLED
+    enough: one
+    must: {at: value, in: ["true", "True", "TRUE", "1", both, Both, BOTH, live, Live, LIVE, background, Background, BACKGROUND, jackett, prowlarr]}
+    empty: {status: broken, say: "None of Comet's scrapers is switched on, so it can find nothing."}
+    topic: accounts
+    short: {broken: Comet has no scraper switched on, empty: Comet has no scraper switched on}
+    ok: Comet has a scraper that is switched on.
+    broken: "None of Comet's scrapers is switched on, so it can find nothing."

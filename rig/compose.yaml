@@ -550,6 +550,51 @@ services:
       interval: 1s
       retries: 60
 
+  # Only the tests for scrapers start the next three. Nothing ever asks these to
+  # search. StremThru doesn't start before it has asked a website for this machine's
+  # address, and without its lists and its peer it asks for nothing else.
+  stremthru:
+    <<: *rig
+    container_name: rig-stremthru
+    profiles: [scrapers]
+    image: ghcr.io/muniftanjim/stremthru:0.106.0@sha256:cf2cb61ee80142c102b0a3be73885b528959e04944cc9e0280a8f39401ef53bf
+    user: "${RIG_UID:?}:${RIG_UID:?}"
+    environment:
+      STREMTHRU_PORT: "${RIG_STREMTHRU_PORT:-8080}"
+      STREMTHRU_FEATURE: "-dmm_hashlist,-imdb_title"
+      STREMTHRU_PEER_URI: "-"
+    ports: ["127.0.0.1:18085:8080"]
+    volumes: ["${RIG_DIR:?}/config/stremthru:/app/data"]
+
+  # Its image has no tag for a release. This is v2.59.0.
+  comet:
+    <<: *rig
+    container_name: rig-comet
+    profiles: [scrapers]
+    image: g0ldyy/comet:latest@sha256:3dcb2b1802bcc45ea9c1f1206088985baa88a8321ab3cb3408976356bfa8bbb3
+    depends_on:
+      comet-db: {condition: service_healthy}
+    environment:
+      DATABASE_TYPE: postgresql
+      DATABASE_URL: rig:rig-only-database@comet-db:5432/comet
+      PUBLIC_API_TOKEN: rig-only-token
+      SCRAPE_ZILEAN: "${RIG_COMET_SCRAPER:-true}"
+      ZILEAN_URL: http://nowhere.rig
+      ANIME_MAPPING_ENABLED: "false"
+      DOWNLOAD_GENERIC_TRACKERS: "false"
+    ports: ["127.0.0.1:18001:8000"]
+
+  comet-db:
+    <<: *rig
+    container_name: rig-comet-db
+    profiles: [scrapers]
+    image: postgres:18.7-alpine3.25@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+    environment: {POSTGRES_USER: rig, POSTGRES_PASSWORD: rig-only-database, POSTGRES_DB: comet}
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, rig, -d, comet]
+      interval: 1s
+      retries: 60
+
 networks:
   # The VPN server needs an address that doesn't change. Docker hands out the
   # upper half.

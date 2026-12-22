@@ -4,6 +4,9 @@
 #   Apps    https://github.com/Prowlarr/Prowlarr/tree/b0b5774bf3bd594d0fb2dcd151495b5d034920ef/src/NzbDrone.Core/Applications
 #   Proxies https://github.com/Prowlarr/Prowlarr/tree/b0b5774bf3bd594d0fb2dcd151495b5d034920ef/src/NzbDrone.Core/IndexerProxies
 #   Names   https://github.com/Prowlarr/Prowlarr/blob/b0b5774bf3bd594d0fb2dcd151495b5d034920ef/src/NzbDrone.Host/ConfigureHostFilteringOptions.cs
+#   Scraper https://github.com/Prowlarr/Prowlarr/blob/b0b5774bf3bd594d0fb2dcd151495b5d034920ef/src/NzbDrone.Core/Indexers/Definitions/Torznab/TorznabSettings.cs
+#           https://github.com/Prowlarr/Prowlarr/blob/b0b5774bf3bd594d0fb2dcd151495b5d034920ef/src/NzbDrone.Core/Indexers/HttpIndexerBase.cs
+#           https://github.com/Prowlarr/Prowlarr/blob/b0b5774bf3bd594d0fb2dcd151495b5d034920ef/src/Prowlarr.Api.V1/ProviderControllerBase.cs
 #   Sites   https://github.com/Prowlarr/Prowlarr/blob/b0b5774bf3bd594d0fb2dcd151495b5d034920ef/src/Prowlarr.Api.V1/Indexers/IndexerController.cs
 format: 1
 id: prowlarr
@@ -45,6 +48,9 @@ needs:
     optional: true
   - job: challenge-solver
     optional: true
+  - job: scraper
+    many: true
+    optional: true
 
 offers: [prowlarr]
 
@@ -65,8 +71,8 @@ api:
     refused: 400
     allow: Add {name} to Allowed Hosts in Prowlarr's settings, under General. Then restart Prowlarr.
 
-# Prowlarr also has /api/v1/indexer. Croft doesn't call it, because the answer
-# can hold the logins for the user's indexers.
+# The answer to /api/v1/indexer can hold the logins for the user's indexers. Croft
+# shows only an indexer's name, and the host and port of a scraper.
 calls:
   status: {get: /api/v1/system/status, effect: none}
   health: {get: /api/v1/health, effect: none}
@@ -150,6 +156,29 @@ calls:
         - {name: apiKey, value: "{usenet-indexer.key}"}
     effect: change
     why: Lets Prowlarr search the indexer, and pass it on to the other apps.
+  # Prowlarr searches an indexer before it saves one that is switched on, and
+  # refuses one that finds nothing. A new StremThru has nothing yet, so a person
+  # switches it on later. Its results often don't say how many people share them,
+  # and with a minimum of 1 the other apps would refuse those.
+  add-stremthru:
+    post: /api/v1/indexer
+    body:
+      name: "{peer.name}"
+      enable: false
+      priority: 25
+      appProfileId: 1
+      implementation: Torznab
+      configContract: TorznabSettings
+      fields:
+        - {name: baseUrl, value: "http://{peer.host}:{peer.port}"}
+        - {name: apiPath, value: /v0/torznab/api}
+        - {name: torrentBaseSettings.appMinimumSeeders, value: 0}
+    effect: change
+    why: Lets Prowlarr search StremThru, once a person switches it on there.
+  remove-indexer:
+    delete: /api/v1/indexer/{id}
+    effect: change
+    why: Removes an indexer that Croft added.
   remove-application:
     delete: /api/v1/applications/{id}
     effect: change
@@ -177,7 +206,7 @@ checks:
   # These are Prowlarr's own health checks. Each is matched by its source,
   # because the messages follow the language of Prowlarr's page.
   - id: indexers
-    after: [answers, has-indexers, reaches-challenge-solver]
+    after: [answers, has-indexers, reaches-challenge-solver, reaches-scraper]
     call: health
     refresh: check-health
     each: .
@@ -292,12 +321,26 @@ links:
     name: name
     url: "fields[name=host].value"
     elsewhere: true
+  # A scraper goes in as a "Generic Torznab" indexer, like any other site with that
+  # API, so most of these lead elsewhere. There is no "save", because Prowlarr
+  # searches an indexer when it changes. The address can have a password in its
+  # path. Croft reads only the host and the port, so it can't tell when the path is
+  # wrong. Prowlarr says so itself.
+  - job: scraper
+    call: indexers
+    each: .
+    only: [{at: enable, is: true}]
+    unless: [{at: implementation, not_in: [Torznab]}]
+    name: name
+    url: "fields[name=baseUrl].value"
+    elsewhere: true
 
 connect:
   radarr: {call: add-radarr, undo: remove-application}
   sonarr: {call: add-sonarr, undo: remove-application}
   lidarr: {call: add-lidarr, undo: remove-application}
   lazylibrarian: {call: add-lazylibrarian, undo: remove-application}
+  stremthru: {call: add-stremthru, undo: remove-indexer}
 
 backup:
   include: [/config]

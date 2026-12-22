@@ -67,10 +67,12 @@ const (
 	Database     Job = "database"
 	// ChallengeSolver opens a website that wants proof of a real browser.
 	ChallengeSolver Job = "challenge-solver"
+	// Scraper finds releases itself, and an indexer manager searches it like a site.
+	Scraper Job = "scraper"
 )
 
 // Jobs lists every job, from request to playback.
-var Jobs = []Job{RequestManager, SeriesManager, FilmManager, IndexerManager, DownloadClient, VPN, StreamMount, MediaServer, MusicManager, MusicServer, BookManager, BookServer, Subtitles, Statistics, ReverseProxy, Database, ChallengeSolver}
+var Jobs = []Job{RequestManager, SeriesManager, FilmManager, IndexerManager, DownloadClient, VPN, StreamMount, MediaServer, MusicManager, MusicServer, BookManager, BookServer, Subtitles, Statistics, ReverseProxy, Database, ChallengeSolver, Scraper}
 
 // A Source is how films arrive. Only a download client has one.
 type Source string
@@ -115,7 +117,7 @@ func (p Pack) Group() Group {
 		return Watch
 	case RequestManager:
 		return Request
-	case SeriesManager, FilmManager, IndexerManager:
+	case SeriesManager, FilmManager, IndexerManager, Scraper:
 		return Find
 	case DownloadClient:
 		if p.Source.Streams() {
@@ -517,8 +519,13 @@ type Check struct {
 	After   []string `yaml:"after"`
 	Call    string   `yaml:"call"`
 	Refresh string   `yaml:"refresh"`
+	// Variables takes the place of Call, for what an app shows only in the
+	// variables of its container. The items are the ones that are set, each with a
+	// name and a value. A value can be a secret, so no sentence can have it.
+	Variables []string `yaml:"variables"`
 	// Each finds the list to look at. "." is the whole answer.
 	Each string `yaml:"each"`
+	// Only picks the items to look at. Without Each, the answer itself is the only one.
 	Only []Test `yaml:"only"`
 	// Enough is "one" when a single passing item is enough.
 	Enough string `yaml:"enough"`

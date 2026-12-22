@@ -180,7 +180,9 @@ func (c *checker) database(where string, l Link) {
 	s := l.Settings
 	c.require(c.pack.API != nil && len(c.pack.Checks) > 0 && c.pack.Job != Database, "%s: only an app that has checks, and isn't a database itself, can use one", where)
 	c.require(l.Call == "" && l.Name == "" && l.Host == "" && l.URL == "" && l.Save == nil, "%s: settings take the place of call, name, host, url and save", where)
-	c.require(len(s.Host) > 0 && s.UsualPort > 0 && s.UsualPort < 65536, "%s.settings needs host and usual_port", where)
+	named := len(s.Host) > 0 && s.UsualPort > 0 && s.UsualPort < 65536
+	unnamed := len(s.Host)+len(s.Port)+s.UsualPort == 0 && len(s.Hidden) > 0
+	c.require(named || unnamed, "%s.settings needs host and usual_port, or only hidden", where)
 	c.sources(where+".settings.host", s.Host)
 	c.sources(where+".settings.port", s.Port)
 	c.sources(where+".settings.hidden", s.Hidden)
@@ -358,10 +360,11 @@ func (c *checker) checks() {
 		seen = append(seen, k.ID)
 
 		if k.Listens {
-			c.require(c.pack.API != nil && k.Call == "" && k.Each == "" && !k.Healthy, "%s: listens needs an api section, and no call, each or healthy", where)
-		} else {
+			c.require(c.pack.API != nil && k.Call == "" && k.Each == "" && len(k.Only) == 0 && !k.Healthy, "%s: listens needs an api section, and no call, each, only or healthy", where)
+		} else if len(k.Variables) == 0 {
 			c.uses(where+".call", k.Call, None)
 		}
+		c.variables(where, k)
 		if k.Refresh != "" {
 			c.uses(where+".refresh", k.Refresh, Refresh)
 		}
@@ -384,13 +387,13 @@ func (c *checker) checks() {
 			c.uses(where+".read", k.Read, None)
 			c.require(c.pack.Calls[k.Read].ReadsMedia, "%s: %q must be marked reads_media", where, k.Read)
 		}
-		c.require(!k.Healthy || k.Must != nil && k.Paths == "" && k.Each == "", "%s: healthy needs must, and no paths or each", where)
+		c.require(!k.Healthy || k.Must != nil && k.Paths == "" && k.Each == "" && len(k.Only) == 0, "%s: healthy needs must, and no paths, each or only", where)
 		c.require(k.Access == "" || k.Access == Write && asksAboutPaths, "%s: access can only be write, and it needs paths and must", where)
 		c.require((k.Read == "") == (k.File == ""), "%s: read and file go together", where)
 		c.require(k.Read == "" || k.Each != "", "%s: read needs each", where)
 		c.require(!c.pack.Calls[k.Call].ReadsMedia, "%s: use read for a call that reads media", where)
-		c.require((k.Each == "") == (k.Empty == nil), "%s: each and empty go together", where)
-		c.require(k.Each != "" || (len(k.Only) == 0 && k.Enough == ""), "%s: only and enough need each", where)
+		c.require((k.Each != "" || len(k.Only)+len(k.Variables) > 0) == (k.Empty != nil), "%s: each and empty go together, and so do only and empty, and variables and empty", where)
+		c.require(k.Each != "" || len(k.Variables) > 0 || k.Enough == "", "%s: enough needs each or variables", where)
 		c.require(k.Enough == "" || k.Enough == "one", "%s: enough must be one", where)
 		if k.Empty != nil {
 			known := slices.Contains([]Status{OK, Broken, Unknown, Skipped}, k.Empty.Status)
@@ -403,6 +406,25 @@ func (c *checker) checks() {
 		for _, short := range []string{k.Short.OK, k.Short.Broken, k.Short.Empty, k.Short.Note} {
 			c.require(words(short) <= longestShort, "%s: %q is too long for a short sentence, which has at most %d words", where, short, longestShort)
 		}
+	}
+}
+
+// variables checks what a check says about the variables of the app's container.
+func (c *checker) variables(where string, k Check) {
+	if len(k.Variables) == 0 {
+		return
+	}
+	alone := k.Call == "" && k.Each == "" && k.Refresh == "" && k.Paths == "" && k.Read == ""
+	c.require(alone && k.Must != nil && !k.Listens && !k.Healthy && !k.Down, "%s: variables take the place of call, and go with must, only, enough and empty", where)
+	for _, name := range k.Variables {
+		c.require(envPattern.MatchString(name), "%s: Croft can't read %q", where, name)
+	}
+	said := []string{k.OK, k.Broken, k.Short.OK, k.Short.Broken, k.Short.Note}
+	if k.Note != nil {
+		said = append(said, k.Note.Say)
+	}
+	for _, text := range said {
+		c.require(!strings.Contains(strings.ReplaceAll(text, "{name}", ""), "{"), "%s: %q can't show more of a variable than its {name}", where, text)
 	}
 }
 

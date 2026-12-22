@@ -1,0 +1,72 @@
+# Sources, read 22 December 2026, at release 0.106.0:
+#   Health    https://github.com/MunifTanjim/stremthru/blob/c40a8e79e6adff095fcc7ea403179edd6a1501d8/internal/endpoint/health.go
+#   Count     https://github.com/MunifTanjim/stremthru/blob/c40a8e79e6adff095fcc7ea403179edd6a1501d8/internal/endpoint/torrent.go
+#   Torznab   https://github.com/MunifTanjim/stremthru/blob/c40a8e79e6adff095fcc7ea403179edd6a1501d8/docs/api/torz.md
+#             https://github.com/MunifTanjim/stremthru/blob/c40a8e79e6adff095fcc7ea403179edd6a1501d8/internal/endpoint/torznab.go
+#   Lists     https://github.com/MunifTanjim/stremthru/blob/c40a8e79e6adff095fcc7ea403179edd6a1501d8/internal/worker/sync_dmm_hashlist.go
+#   Settings  https://github.com/MunifTanjim/stremthru/blob/c40a8e79e6adff095fcc7ea403179edd6a1501d8/internal/config/config.go
+#             https://github.com/MunifTanjim/stremthru/blob/c40a8e79e6adff095fcc7ea403179edd6a1501d8/internal/config/feature.go
+#   Image     https://github.com/MunifTanjim/stremthru/blob/c40a8e79e6adff095fcc7ea403179edd6a1501d8/Dockerfile
+format: 1
+id: stremthru
+name: StremThru
+what: Finds releases for debrid
+job: scraper
+
+recognise:
+  images: ["*/stremthru"]
+
+# It keeps its data in SQLite, unless somebody gives it another database.
+run:
+  image: ghcr.io/muniftanjim/stremthru
+  version: 0.106.0
+  digest: sha256:cf2cb61ee80142c102b0a3be73885b528959e04944cc9e0280a8f39401ef53bf
+  finish: "StremThru first fills its own list of releases, and Prowlarr refuses it until then. After that, open Prowlarr's indexers and switch StremThru on."
+  any_user: true
+  ports: {web: 8080}
+  folders: {data: /app/data}
+
+offers: [stremthru]
+
+# Its Torznab address takes no key. The login for its own page is for people.
+api:
+  port: web
+  port_in:
+    - {env: STREMTHRU_LISTEN_ADDR} # It wins, and can have an address in front.
+    - {env: STREMTHRU_PORT}
+
+# Croft never sends a search. StremThru would ask other servers for the answer, and
+# then look for more. The count comes from its own database.
+calls:
+  health: {get: /v0/health, effect: none}
+  count: {get: /v0/torrents/stats, effect: none}
+
+checks:
+  - id: answers
+    call: health
+    must: {at: data.status, is: ok}
+    ok: StremThru answers.
+    broken: StremThru isn't answering.
+  # StremThru keeps this count for six hours, so none can mean that it filled its
+  # list since. That is no fault, and it isn't fine either.
+  - id: has-releases
+    after: [answers]
+    call: count
+    only: [{at: data.total_count, not_in: [0]}]
+    must: {at: data.total_count, exists: true}
+    empty: {status: unknown, say: "StremThru had no releases when it last counted them. A new one fills its list first, and it counts again only after six hours."}
+    short: {empty: StremThru may have nothing to find yet}
+    ok: StremThru has releases to search.
+    broken: StremThru has no releases to search.
+
+# Somebody can give it another database. The login is in the same value, so Croft
+# can't name that database.
+links:
+  - job: database
+    settings:
+      hidden: [{env: STREMTHRU_DATABASE_URI}]
+
+# It downloads the rest of the folder again by itself.
+backup:
+  include: [/app/data]
+  skip: [/app/data/hashlists, /app/data/imdb]

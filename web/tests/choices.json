@@ -264,6 +264,17 @@
 			"usual": false,
 			"takes": null,
 			"accounts": []
+		},
+		{
+			"id": "stremthru",
+			"name": "StremThru",
+			"job": "scraper",
+			"source": "",
+			"short": "",
+			"say": "",
+			"usual": false,
+			"takes": null,
+			"accounts": []
 		}
 	],
 	"accounts": [

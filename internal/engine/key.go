@@ -126,7 +126,8 @@ func hider(keys []string) func(string) string {
 }
 
 // variables lists the environment variables that Croft reads. They hold a key,
-// a place, a version, or the number of the user that an app runs as.
+// a place, a version, the number of the user that an app runs as, or a setting
+// that a check looks at.
 func variables(packs []pack.Pack) []string {
 	var names []string
 	for _, p := range packs {
@@ -135,6 +136,9 @@ func variables(packs []pack.Pack) []string {
 		}
 		if p.Run != nil {
 			names = append(names, p.Run.UserEnv...)
+		}
+		for _, k := range p.Checks {
+			names = append(names, k.Variables...)
 		}
 		if p.API == nil {
 			continue
