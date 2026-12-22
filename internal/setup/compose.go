@@ -17,6 +17,8 @@ import (
 //
 // An app that saves in two of them gets the folder around them as one share.
 // Files can't be linked from one share to another, even on one disk.
+//
+// An app whose image wants a folder at a place of its own gets only that folder.
 const shared = "/data"
 
 // A service is one app in a Compose file. The order here is the order in the file.
@@ -197,7 +199,7 @@ func (s Stack) detailsFile(p pack.Pack) string { return s.Folder + "/" + p.ID + 
 
 // shares returns the shared folders that the app needs.
 func (s Stack) shares(p pack.Pack) []string {
-	var one []string
+	var one, parts []string
 	writes := 0
 	streams := ""
 	for _, n := range p.Needs {
@@ -207,6 +209,10 @@ func (s Stack) shares(p pack.Pack) []string {
 		option := ""
 		if n.Access == pack.Read {
 			option = ":ro"
+		}
+		if n.Part != "" {
+			parts = append(parts, s.Folder+shared+"/"+n.Folder+"/"+n.Part+":"+n.At+option)
+			continue
 		}
 		if n.Folder == pack.Streams {
 			// The mount can come, or come back, while the app runs, and the app has
@@ -224,9 +230,9 @@ func (s Stack) shares(p pack.Pack) []string {
 		one = append(one, s.Folder+shared+"/"+folder+":"+shared+"/"+folder+":rshared")
 	}
 	if writes > 1 {
-		return []string{s.Folder + shared + ":" + shared + streams}
+		one = []string{s.Folder + shared + ":" + shared + streams}
 	}
-	return one
+	return append(one, parts...)
 }
 
 // vpnFor returns the VPN that the app's traffic goes through, if any.

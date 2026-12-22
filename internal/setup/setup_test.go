@@ -50,6 +50,9 @@ var (
 	// Croft knows what the viewer's container is like, but has no image for it.
 	viewer  = made("viewer", "statistics", "run:\n  ports: {web: 9000}\n"+api)
 	watcher = made("watcher", "stream-mount", "provides: [streams]\n")
+	// The shelver's image looks for its folders only at places of its own.
+	shelver = made("shelver", "book-server", run("shelver", "  user_env: [PUID, PGID]\n  ports: {web: 8083}\n  folders: {config: /config}\n")+
+		"needs:\n  - {folder: library, part: books, at: /shelf, access: write}\n  - {folder: downloads, part: new-books, at: /new, access: read}\n"+api)
 	// The gauge downloads, but Croft has no image for it, so it can't offer it to the keeper.
 	gauge = made("gauge", "download-client", "source: debrid\nrun:\n  ports: {web: 7100}\n"+api)
 )
@@ -57,7 +60,7 @@ var (
 func packs(t *testing.T) []pack.Pack {
 	t.Helper()
 	var all []pack.Pack
-	for _, text := range []string{fountain, gauge, keeper, loader, mounter, player, sharer, streamer, tunnel, viewer, watcher} {
+	for _, text := range []string{fountain, gauge, keeper, loader, mounter, player, sharer, shelver, streamer, tunnel, viewer, watcher} {
 		p, err := pack.Parse([]byte(text))
 		if err != nil {
 			t.Fatal(err)
@@ -158,6 +161,15 @@ func TestComposeDetails(t *testing.T) {
 			if app := all[name]; !slices.Contains(app.Volumes, share) || len(app.DependsOn) > 0 {
 				t.Errorf("%s: %+v", name, app)
 			}
+		}
+	})
+	t.Run("an app gets only a part of the shared folders, at places of its own", func(t *testing.T) {
+		all := services(t, wanted("shelver, keeper, loader", ""))
+		if got, want := all["shelver"].Volumes, []string{"/srv/media/settings/shelver/config:/config", "/srv/media/data/library/books:/shelf", "/srv/media/data/downloads/new-books:/new:ro"}; !slices.Equal(got, want) {
+			t.Errorf("got %q, want %q", got, want)
+		}
+		if got := all["keeper"].Volumes; !slices.Contains(got, "/srv/media/data:/data") {
+			t.Errorf("the other app has %q", got)
 		}
 	})
 	t.Run("the user says what others can open", func(t *testing.T) {
@@ -363,6 +375,16 @@ func told(steps []engine.Step) string {
 		}
 	}
 	return strings.Join(list, ", ")
+}
+
+// Docker would make a folder that isn't there itself, and root would own it.
+func TestStepsMakeThePartOfAFolder(t *testing.T) {
+	made := plan(t, packs(t), "", wanted("shelver", "")).Steps[0].Folders.Paths
+	for _, folder := range []string{"library", "library/books", "downloads", "downloads/new-books"} {
+		if !slices.Contains(made, "/srv/media/data/"+folder) {
+			t.Errorf("Croft would make %q, without %s", made, folder)
+		}
+	}
 }
 
 func TestChange(t *testing.T) {

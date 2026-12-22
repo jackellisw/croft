@@ -39,6 +39,8 @@ type composed struct {
 	// read answers for a value in an app's settings. Without it, there is none.
 	read  func(pack.KeySource) (string, appkey.State)
 	scope docker.Scope
+	// packs take the place of the usual ones.
+	packs []pack.Pack
 }
 
 // images answers what each container's image name stands for.
@@ -103,8 +105,12 @@ func (s composed) config(t *testing.T) engine.Config {
 	server.Listener = l
 	server.Start()
 	t.Cleanup(server.Close)
+	packs := s.packs
+	if packs == nil {
+		packs = []pack.Pack{parse(t, providerPack), parse(t, strings.ReplaceAll(playerPack, "PORT", "80")+inDatabase), parse(t, tablesPack)}
+	}
 	return engine.Config{
-		Packs:      []pack.Pack{parse(t, providerPack), parse(t, strings.ReplaceAll(playerPack, "PORT", "80")+inDatabase), parse(t, tablesPack)},
+		Packs:      packs,
 		Docker:     docker.New(socket).Only(s.scope),
 		HostMounts: func() ([]mounts.Entry, error) { return s.table, nil },
 		ReadKey: func(_ context.Context, _, _ string, source pack.KeySource) (string, appkey.State) {

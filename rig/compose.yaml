@@ -440,6 +440,115 @@ services:
       - "${RIG_DIR:?}/config/chaptarr:/config"
       - "${RIG_DIR:?}/library:/library"
       - "${RIG_DIR:?}/downloads:/downloads"
+  # The apps for books see the folder around their books, so that a test can take
+  # one away while they run.
+  audiobookshelf:
+    <<: *rig
+    container_name: rig-audiobookshelf
+    profiles: [books]
+    image: ghcr.io/advplyr/audiobookshelf:3.0.0@sha256:fa87af8f53744247b52ccefbfa7a99e825eb561acad2012e41fe562387db97ef
+    user: "${RIG_UID:?}"
+    environment: {PORT: "13378"}
+    ports: ["127.0.0.1:13379:13378"]
+    volumes: ["${RIG_DIR:?}/config/audiobookshelf:/config", "${RIG_DIR:?}/config/audiobookshelf-metadata:/metadata", "${RIG_DIR:?}/library:/library"]
+
+  # This is Kavita's own image. The one that Croft sets up keeps its settings
+  # somewhere else.
+  kavita:
+    <<: *rig
+    container_name: rig-kavita
+    profiles: [books]
+    image: ghcr.io/kareadita/kavita:0.9.2@sha256:699638256eaf484bb634deb9a68dbf93b9aeb77562bfe2f90c9b57dbdfff2571
+    ports: ["127.0.0.1:15001:5000"]
+    volumes: ["${RIG_DIR:?}/config/kavita:/kavita/config", "${RIG_DIR:?}/library:/library:ro"]
+
+  komga:
+    <<: *rig
+    container_name: rig-komga
+    profiles: [books]
+    image: ghcr.io/gotson/komga:1.30.3@sha256:3585021bc37f2a6dd4247c7501c918cf5d760f4e20aaded6cbdc02730369e115
+    user: "${RIG_UID:?}"
+    ports: ["127.0.0.1:12560:25600"]
+    volumes: ["${RIG_DIR:?}/config/komga:/config", "${RIG_DIR:?}/library:/library"]
+
+  # It would make a new library when the old one is gone, and then nothing is wrong.
+  calibre-web-automated:
+    <<: *rig
+    container_name: rig-calibre-web-automated
+    profiles: [books]
+    image: crocodilestick/calibre-web-automated:v4.0.8@sha256:5e00373854247750cc3e4479b492ae09293ff5e06ed10177f226634d97888679
+    environment: {PUID: "${RIG_UID:?}", PGID: "${RIG_UID:?}", DISABLE_LIBRARY_AUTOMOUNT: "true"}
+    ports: ["127.0.0.1:18083:8083"]
+    volumes: ["${RIG_DIR:?}/config/calibre-web-automated:/config", "${RIG_DIR:?}/library/calibre-automated:/calibre-library", "${RIG_DIR:?}/downloads/books-to-add:/cwa-book-ingest"]
+
+  calibre-web:
+    <<: *rig
+    container_name: rig-calibre-web
+    profiles: [books]
+    image: ghcr.io/linuxserver/calibre-web:0.6.28-ls415@sha256:280408b88e21b7ea835ab8b2840ac042fe82b22dfa06623439dafe1c88ead430
+    environment: {PUID: "${RIG_UID:?}", PGID: "${RIG_UID:?}"}
+    ports: ["127.0.0.1:18084:8083"]
+    volumes: ["${RIG_DIR:?}/config/calibre-web:/config", "${RIG_DIR:?}/library:/library"]
+
+  bookorbit:
+    <<: *rig
+    container_name: rig-bookorbit
+    profiles: [books]
+    image: ghcr.io/bookorbit/bookorbit:3.13.0@sha256:35efa51e56a50dc37df2d864da497395f3900cf8dd747ce8d8dc12e721b3d898
+    depends_on:
+      bookorbit-db: {condition: service_healthy}
+    environment:
+      PUID: "${RIG_UID:?}"
+      PGID: "${RIG_UID:?}"
+      POSTGRES_HOST: bookorbit-db
+      POSTGRES_USER: rig
+      POSTGRES_PASSWORD: rig-only-database
+      POSTGRES_DB: bookorbit
+      JWT_SECRET: rig-only-secret-for-sessions
+      SETUP_BOOTSTRAP_TOKEN: rig-only-setup-token
+      APP_URL: http://127.0.0.1:13002
+    ports: ["127.0.0.1:13002:3000"]
+    volumes: ["${RIG_DIR:?}/config/bookorbit:/data", "${RIG_DIR:?}/library:/library"]
+
+  # While PostgreSQL sets itself up, it answers only on a socket.
+  bookorbit-db:
+    <<: *rig
+    container_name: rig-bookorbit-db
+    profiles: [books]
+    image: pgvector/pgvector:1.0.0-pg18-trixie@sha256:63e9cea029fb69c2afb405eadc3e39e40d0619028d7745d203c04fd3352d3f2d
+    environment: {POSTGRES_USER: rig, POSTGRES_PASSWORD: rig-only-database, POSTGRES_DB: bookorbit}
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, rig, -d, bookorbit]
+      interval: 1s
+      retries: 60
+
+  grimmory:
+    <<: *rig
+    container_name: rig-grimmory
+    profiles: [books]
+    image: ghcr.io/grimmory-tools/grimmory:v3.7.0@sha256:aab055e8fe7ab34d5821b7ab3ad7b2b118f9aa8dfdd7e74764f9ea3aa35cc241
+    depends_on:
+      grimmory-db: {condition: service_healthy}
+    environment:
+      USER_ID: "${RIG_UID:?}"
+      GROUP_ID: "${RIG_UID:?}"
+      DATABASE_URL: jdbc:mariadb://grimmory-db:3306/grimmory
+      DATABASE_USERNAME: rig
+      DATABASE_PASSWORD: rig-only-database
+    ports: ["127.0.0.1:16060:6060"]
+    volumes: ["${RIG_DIR:?}/config/grimmory:/app/data", "${RIG_DIR:?}/library:/library"]
+
+  # Croft doesn't know MariaDB.
+  grimmory-db:
+    <<: *rig
+    container_name: rig-grimmory-db
+    profiles: [books]
+    image: mariadb:11.4.8@sha256:bc474f00629f0123c10f9e1bca193a45d18af15a274cf0656acda64f1086c3b6
+    environment: {MARIADB_RANDOM_ROOT_PASSWORD: "yes", MARIADB_USER: rig, MARIADB_PASSWORD: rig-only-database, MARIADB_DATABASE: grimmory}
+    healthcheck:
+      test: [CMD, healthcheck.sh, --connect, --innodb_initialized]
+      interval: 1s
+      retries: 60
 
 networks:
   # The VPN server needs an address that doesn't change. Docker hands out the

@@ -1,0 +1,83 @@
+# Sources, read 22 December 2026, at release v3.13.0:
+#   Health    https://github.com/bookorbit/bookorbit/blob/c79c0a58346e229905ce894886e9cfe1333302fc/server/src/modules/health/health.controller.ts
+#   Calls     https://github.com/bookorbit/bookorbit/blob/c79c0a58346e229905ce894886e9cfe1333302fc/server/src/modules/auth/auth.controller.ts
+#             https://github.com/bookorbit/bookorbit/blob/c79c0a58346e229905ce894886e9cfe1333302fc/server/src/modules/library/library.service.ts
+#   Keys      https://github.com/bookorbit/bookorbit/blob/c79c0a58346e229905ce894886e9cfe1333302fc/docs/API_KEYS.md
+#   Database  https://github.com/bookorbit/bookorbit/blob/c79c0a58346e229905ce894886e9cfe1333302fc/server/entrypoint.sh
+#   Image     https://github.com/bookorbit/bookorbit/blob/c79c0a58346e229905ce894886e9cfe1333302fc/Dockerfile
+#             https://github.com/bookorbit/bookorbit/blob/c79c0a58346e229905ce894886e9cfe1333302fc/docker-compose.yml
+format: 1
+id: bookorbit
+name: BookOrbit
+what: Read books, comics and audiobooks
+job: book-server
+
+recognise:
+  images: ["*/bookorbit"]
+
+# There is no image here, so Croft only checks it. BookOrbit keeps its data in
+# PostgreSQL, and Croft can't connect a new app to a database yet.
+run:
+  ports: {web: 3000}
+  folders: {data: /data}
+  user_env: [PUID, PGID]
+
+needs:
+  # It can move files, and save what a person changes about a book.
+  - folder: library
+    access: write
+
+# A key is shown only once, and BookOrbit keeps no more than a proof of it.
+api:
+  port: web
+  header: X-Api-Key
+  value: "{key}"
+  port_in: [{env: PORT}]
+  ask: Open Settings in BookOrbit and create a key on the API keys page. Read access is enough.
+
+calls:
+  # Its status is 503 while BookOrbit can't use its database.
+  health: {get: /api/v1/health, effect: none, open: true, faults: [503]}
+  setup: {get: /api/v1/auth/setup-status, effect: none, open: true}
+  libraries: {get: /api/v1/libraries, effect: none}
+
+checks:
+  - id: answers
+    call: health
+    must: {at: status, exists: true}
+    ok: BookOrbit answers.
+    broken: BookOrbit isn't answering.
+  - id: database
+    after: [answers]
+    call: health
+    must: {at: details.database.status, is: up}
+    topic: connections
+    ok: BookOrbit can use its database.
+    broken: BookOrbit can't use its database.
+  - id: set-up
+    after: [database]
+    call: setup
+    must: {at: needsSetup, is: false}
+    topic: running
+    ok: BookOrbit is set up.
+    broken: Nobody has made the first account in BookOrbit.
+  # A key shows only the libraries that its owner can open.
+  - id: library-folders
+    after: [set-up]
+    call: libraries
+    each: .
+    paths: folders.path
+    empty: {status: broken, say: BookOrbit shows Croft no libraries.}
+    ok: BookOrbit can see its library folders.
+    broken: "BookOrbit can't see a folder in its {name} library."
+
+# An address for the whole database takes the place of the host and the port, and
+# holds the login too.
+links:
+  - job: database
+    settings:
+      host: [{env: POSTGRES_HOST}]
+      port: [{env: POSTGRES_PORT}]
+      usual_port: 5432
+      hidden: [{env: DATABASE_URL}, {env: DATABASE_URL_FILE}]
+    elsewhere: true

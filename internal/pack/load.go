@@ -99,9 +99,9 @@ func (c *checker) run() {
 	c.require((p.Source != "") == (p.Job == DownloadClient), "a download client has a source, and no other app does")
 	c.require(p.Source == "" || slices.Contains(Sources, p.Source), "source %q must be one of %v", p.Source, Sources)
 	c.require(len(p.Recognise.Images) > 0, "recognise.images is empty")
-	for _, pattern := range p.Recognise.Images {
-		_, err := path.Match(pattern, "")
-		c.require(err == nil, "recognise.images: bad pattern %q", pattern)
+	c.patterns("recognise.images", p.Recognise.Images)
+	if m := p.Recognise.Moved; m != nil {
+		c.moved(m)
 	}
 	if p.Run != nil {
 		c.runSection()
@@ -156,6 +156,22 @@ func (c *checker) run() {
 	}
 	for i, b := range p.Breaking {
 		c.require(b.Version != "" && b.Say != "", "breaking[%d]: version and say are required", i)
+	}
+}
+
+func (c *checker) patterns(where string, images []string) {
+	for _, pattern := range images {
+		_, err := path.Match(pattern, "")
+		c.require(err == nil, "%s: bad pattern %q", where, pattern)
+	}
+}
+
+func (c *checker) moved(m *Moved) {
+	c.require(len(m.Images) > 0 && len(m.Folders) > 0 && c.pack.Run != nil, "recognise.moved needs images and folders, and a run section that says where they usually are")
+	c.patterns("recognise.moved.images", m.Images)
+	for _, name := range slices.Sorted(maps.Keys(m.Folders)) {
+		known := c.pack.Run != nil && c.pack.Run.Folders[name] != ""
+		c.require(known && cleanAbsolute(m.Folders[name]), "recognise.moved.folders.%s must be a full path, and a folder in run", name)
 	}
 }
 
@@ -242,13 +258,17 @@ func (c *checker) needs() {
 		if n.Folder != "" {
 			c.require(n.Access == Read || n.Access == Write, "%s: access must be read or write", where)
 			c.require(!n.Many && !n.Network, "%s: many and network are only for a job", where)
+			c.require((n.Part == "") == (n.At == ""), "%s: part and at go together", where)
+			c.require(n.Part == "" || fs.ValidPath(n.Part) && n.Part != ".", "%s: part must be a folder inside the shared one", where)
+			c.require(n.At == "" || cleanAbsolute(n.At), "%s: at must be a full path", where)
+			c.require(n.Part == "" || n.Folder != Streams, "%s: a mount can't be in parts", where)
 			if n.Where != nil {
 				c.uses(where+".where", n.Where.Call, None)
 				c.require(n.Where.Paths != "", "%s: where needs paths", where)
 			}
 		} else {
 			c.require(n.Job == "" || slices.Contains(Jobs, n.Job), "%s: job %q must be one of %v", where, n.Job, Jobs)
-			c.require(n.Access == "" && n.Where == nil, "%s: access and where are only for a folder", where)
+			c.require(n.Access == "" && n.Where == nil && n.Part+n.At == "", "%s: access, where, part and at are only for a folder", where)
 			c.require(!n.Network || n.Job == VPN, "%s: network is only for a vpn", where)
 			c.require(!n.Network || c.pack.Job != VPN, "%s: a vpn can't need another", where)
 		}
@@ -299,6 +319,8 @@ func (c *checker) call(name string, call Call) {
 	c.require(call.Body == nil || call.Post+call.Patch != "", "%s: only post and patch can have a body", where)
 	c.require(!call.ReadsMedia || call.Get != "", "%s: only get can read media", where)
 	c.test(where+".none", call.None)
+	c.require(!call.Redirect || call.Get != "" && call.Open && !call.Text && !call.ReadsMedia && call.Faults == nil, "%s: redirect needs an open get call without text, faults or reads_media", where)
+	c.require(!slices.ContainsFunc(call.Faults, func(status int) bool { return status < 500 || status > 599 }), "%s: faults must be HTTP statuses from 500 to 599", where)
 	c.require((call.Done != nil) == (call.Effect == Refresh), "%s: done belongs to a call with effect refresh, and each needs one", where)
 	if call.Done != nil {
 		c.uses(where+".done", call.Done.Call, None)

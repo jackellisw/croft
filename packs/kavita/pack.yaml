@@ -1,0 +1,75 @@
+# Sources, read 22 December 2026, at release v0.9.2:
+#   Calls    https://github.com/Kareadita/Kavita/blob/4eac603f61e17a9813dd26f0b5bdd5f519a1bd52/Kavita.Server/Controllers/AdminController.cs
+#            https://github.com/Kareadita/Kavita/blob/4eac603f61e17a9813dd26f0b5bdd5f519a1bd52/Kavita.Server/Controllers/LibraryController.cs
+#   Keys     https://github.com/Kareadita/Kavita/blob/4eac603f61e17a9813dd26f0b5bdd5f519a1bd52/Kavita.Server/Middleware/AuthKeyAuthenticationHandler.cs
+#            https://github.com/Kareadita/Kavita/blob/4eac603f61e17a9813dd26f0b5bdd5f519a1bd52/Kavita.Models/Defaults.cs
+#   Database https://github.com/Kareadita/Kavita/blob/4eac603f61e17a9813dd26f0b5bdd5f519a1bd52/Kavita.Database/Extensions/ApplicationServiceExtensions.cs
+#   Images   https://github.com/Kareadita/Kavita/blob/4eac603f61e17a9813dd26f0b5bdd5f519a1bd52/Dockerfile
+#            https://github.com/linuxserver/docker-kavita/blob/a8b534958d9b679dca885cb34dcaf4c3989e2034/Dockerfile
+format: 1
+id: kavita
+name: Kavita
+what: Read books, comics and manga
+job: book-server
+
+recognise:
+  images: ["*/kavita"]
+  # The images from Kavita's own makers.
+  moved: {images: [jvmilazz0/kavita, kareadita/kavita], folders: {config: /kavita/config}}
+
+# Kavita's own image runs as root. This one can run as the user who owns the files.
+run:
+  image: ghcr.io/linuxserver/kavita
+  version: v0.9.2-ls137
+  digest: sha256:c2850420c2a3ae627ba50f69cc44ba83838bce687f65c882497aba54f460bbc6
+  finish: "Open Kavita at {page} to make your account. Add {library}/books as a library of books, and {library}/comics as one of comics."
+  user_env: [PUID, PGID]
+  ports: {web: 5000}
+  folders: {config: /config}
+  makes: [library/books, library/comics]
+
+needs:
+  # Covers and reading progress are in its own folder.
+  - folder: library
+    access: read
+
+# Each account has a key from the start, for apps that open its books. Croft uses
+# the one of the first account, which can manage Kavita. A key sees only the
+# libraries of its account.
+api:
+  port: web
+  header: x-api-key
+  value: "{key}"
+  key: [{file: /config/kavita.db, format: sqlite, table: AppUserAuthKey, where: {Name: opds, AppUserId: "1"}, at: Key}]
+  ask: Open your account's settings in Kavita and copy a key from the page Auth Keys / OPDS.
+
+calls:
+  exists: {get: /api/admin/exists, effect: none, open: true}
+  libraries: {get: /api/library/libraries, effect: none}
+
+checks:
+  - id: answers
+    call: exists
+    must: {at: ., in: [true, false]}
+    ok: Kavita answers.
+    broken: Kavita isn't answering.
+  # Until somebody makes the account, anyone who can open the page can do it.
+  - id: set-up
+    after: [answers]
+    call: exists
+    must: {at: ., is: true}
+    topic: running
+    ok: Kavita is set up.
+    broken: Nobody has made the first account in Kavita.
+  - id: library-folders
+    after: [set-up]
+    call: libraries
+    each: .
+    paths: folders
+    empty: {status: broken, say: Kavita shows Croft no libraries.}
+    ok: Kavita can see its library folders.
+    broken: "Kavita can't see a folder in its {name} library."
+
+backup:
+  include: [/config]
+  skip: [/config/cache, /config/logs, /config/temp]

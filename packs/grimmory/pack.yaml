@@ -1,0 +1,53 @@
+# Sources, read 22 December 2026, at release v3.7.0:
+#   Health    https://github.com/grimmory-tools/grimmory/blob/ca36554e0ffebebcb684bf813bff83421983c004/backend/src/main/java/org/booklore/controller/HealthcheckController.java
+#   Setup     https://github.com/grimmory-tools/grimmory/blob/ca36554e0ffebebcb684bf813bff83421983c004/backend/src/main/java/org/booklore/controller/SetupController.java
+#   Login     https://github.com/grimmory-tools/grimmory/blob/ca36554e0ffebebcb684bf813bff83421983c004/backend/src/main/java/org/booklore/config/security/SecurityConfig.java
+#   Settings  https://github.com/grimmory-tools/grimmory/blob/ca36554e0ffebebcb684bf813bff83421983c004/backend/src/main/resources/application.yaml
+#   Image     https://github.com/grimmory-tools/grimmory/blob/ca36554e0ffebebcb684bf813bff83421983c004/Dockerfile
+#             https://github.com/grimmory-tools/grimmory/blob/ca36554e0ffebebcb684bf813bff83421983c004/deploy/compose/docker-compose.yml
+format: 1
+id: grimmory
+name: Grimmory
+what: Read and organise books
+job: book-server
+
+recognise:
+  images: ["*/grimmory"]
+
+# There is no image here, so Croft only checks it. Grimmory keeps its data in
+# MariaDB, and Croft can't make that database yet.
+run:
+  ports: {web: 6060}
+  folders: {data: /app/data}
+  user_env: [USER_ID, GROUP_ID]
+
+needs:
+  # It can move files, and save what a person changes about a book.
+  - folder: library
+    access: write
+
+api:
+  port: web
+  port_in: [{env: SERVER_PORT}, {env: BOOKLORE_PORT}] # The first one wins.
+
+# These are the only calls that need no login, and Grimmory has no keys for other
+# apps. So Croft can't tell whether it sees its books.
+calls:
+  # It says UP without a look at anything, also when the database is gone.
+  health: {get: /api/v1/healthcheck, effect: none, open: true}
+  # This one asks the database. Without it, Grimmory gives no answer in time.
+  setup: {get: /api/v1/setup/status, effect: none, open: true}
+
+checks:
+  - id: answers
+    call: health
+    must: {at: data.status, is: UP}
+    ok: Grimmory answers.
+    broken: Grimmory isn't answering.
+  - id: set-up
+    after: [answers]
+    call: setup
+    must: {at: data, is: true}
+    topic: running
+    ok: Grimmory is set up.
+    broken: Nobody has made the first account in Grimmory.

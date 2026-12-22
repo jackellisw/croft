@@ -4,6 +4,17 @@
 	"room": "3.6 TB free",
 	"apps": [
 		{
+			"id": "audiobookshelf",
+			"name": "Audiobookshelf",
+			"job": "book-server",
+			"source": "",
+			"short": "",
+			"say": "",
+			"usual": false,
+			"takes": null,
+			"accounts": []
+		},
+		{
 			"id": "bazarr",
 			"name": "Bazarr",
 			"job": "subtitles",
@@ -22,6 +33,28 @@
 			"short": "The simplest to start with",
 			"say": "It finds books and audiobooks. You connect it to your other apps on its own page.",
 			"usual": true,
+			"takes": null,
+			"accounts": []
+		},
+		{
+			"id": "calibre-web",
+			"name": "Calibre-Web",
+			"job": "book-server",
+			"source": "",
+			"short": "",
+			"say": "",
+			"usual": false,
+			"takes": null,
+			"accounts": []
+		},
+		{
+			"id": "calibre-web-automated",
+			"name": "Calibre-Web Automated",
+			"job": "book-server",
+			"source": "",
+			"short": "",
+			"say": "",
+			"usual": false,
 			"takes": null,
 			"accounts": []
 		},
@@ -95,6 +128,28 @@
 			"short": "Free",
 			"say": "Free. You make your own login on your own server.",
 			"usual": true,
+			"takes": null,
+			"accounts": []
+		},
+		{
+			"id": "kavita",
+			"name": "Kavita",
+			"job": "book-server",
+			"source": "",
+			"short": "",
+			"say": "",
+			"usual": false,
+			"takes": null,
+			"accounts": []
+		},
+		{
+			"id": "komga",
+			"name": "Komga",
+			"job": "book-server",
+			"source": "",
+			"short": "",
+			"say": "",
+			"usual": false,
 			"takes": null,
 			"accounts": []
 		},

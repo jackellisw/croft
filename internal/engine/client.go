@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -121,6 +122,13 @@ func (c *client) askAbout(ctx context.Context, call pack.Call, item any) (any, *
 		return nil, failed
 	}
 	defer func() { _ = res.Body.Close() }()
+	if call.Redirect {
+		to, err := res.Location()
+		if err != nil {
+			return nil, &failure{reason: "It didn't send Croft to another page.", odd: true}
+		}
+		return to.Path, nil
+	}
 	body, err := io.ReadAll(io.LimitReader(res.Body, maxAnswer))
 	if err != nil {
 		return nil, &failure{reason: reason(err)}
@@ -216,7 +224,8 @@ func (c *client) open(ctx context.Context, call pack.Call, item any) (*http.Resp
 	if failed != nil {
 		return nil, failed
 	}
-	if res.StatusCode != http.StatusOK {
+	expected := res.StatusCode == http.StatusOK || slices.Contains(call.Faults, res.StatusCode) || call.Redirect && res.StatusCode >= 300 && res.StatusCode < 400
+	if !expected {
 		_ = res.Body.Close()
 		failed := badStatus(res)
 		if failed.refused {
@@ -224,7 +233,7 @@ func (c *client) open(ctx context.Context, call pack.Call, item any) (*http.Resp
 		}
 		return nil, failed
 	}
-	if !call.Open && c.key(ctx).key != "" {
+	if !call.Open && res.StatusCode == http.StatusOK && c.key(ctx).key != "" {
 		c.proved.Store(true)
 	}
 	return res, nil

@@ -155,6 +155,16 @@ func TestParseRejects(t *testing.T) {
 		{"a variable that Croft sets itself", "  ports: {web: 80}\n", "  ports: {web: 80}\n  env: {TZ: Etc/UTC}\n", `run.env: Croft can't set "TZ"`},
 		{"a variable that Docker Compose would change", "  ports: {web: 80}\n", "  ports: {web: 80}\n  env: {PLACE: $HOME}\n", "run.env.PLACE"},
 		{"a folder to make that the app has no part in", "  ports: {web: 80}\n", "  ports: {web: 80}\n  makes: [downloads/new]\n", "must be inside a shared folder that the app needs"},
+		{"a folder for an app that never uses one", "  ports: {web: 80}\n", "  ports: {web: 80}\n  makes: [downloads/films]\n", "inside a shared folder that the app needs"},
+		{"a folder outside the shared one", "  ports: {web: 80}\n", "  ports: {web: 80}\n  makes: [library/../films]\n", "inside a shared folder that the app needs"},
+		{"a part of a folder with no place for it", "{folder: library, access: read,", "{folder: library, part: books, access: read,", "part and at go together"},
+		{"a part outside its folder", "{folder: library, access: read,", "{folder: library, part: ../books, at: /books, access: read,", "part must be a folder inside"},
+		{"a part at no full path", "{folder: library, access: read,", "{folder: library, part: books, at: books, access: read,", "at must be a full path"},
+		{"a part of a mount", "{folder: library, access: read,", "{folder: streams, part: books, at: /books, access: read,", "a mount can't be in parts"},
+		{"a redirect with a key", "status: {get: /status, effect: none}", "status: {get: /status, effect: none, redirect: true}", "redirect needs an open get call"},
+		{"a status that is no fault", "status: {get: /status, effect: none}", "status: {get: /status, effect: none, faults: [200]}", "faults must be HTTP statuses from 500 to 599"},
+		{"another place for a folder that the app doesn't have", `{images: ["*/example"]}`, `{images: ["*/example"], moved: {images: [me/example], folders: {data: /data}}}`, "recognise.moved.folders.data"},
+		{"another place without an image", `{images: ["*/example"]}`, `{images: ["*/example"], moved: {folders: {config: /data}}}`, "recognise.moved needs images and folders"},
 		{"a permission with no reason", "  ports: {web: 80}\n", "  ports: {web: 80}\n  permissions: {security: [\"apparmor:unconfined\"]}\n", "run.permissions"},
 		{"a key for apps that have nothing to use", "  key:\n", "  key_for_apps: [{env: OTHER_KEY}]\n  key:\n", "api.key_for_apps needs offers"},
 		{"half of an image", "  version: \"1\"\n", "", "image and version are required"},
@@ -183,6 +193,13 @@ func TestParseRejects(t *testing.T) {
 				t.Errorf("got error %v, want one containing %q", err, tt.want)
 			}
 		})
+	}
+}
+
+// An app that only reads a folder needs it to be there too.
+func TestParseMakesAFolderToRead(t *testing.T) {
+	if _, err := pack.Parse([]byte(strings.Replace(good, "  ports: {web: 80}\n", "  ports: {web: 80}\n  makes: [library/films]\n", 1))); err != nil {
+		t.Error(err)
 	}
 }
 

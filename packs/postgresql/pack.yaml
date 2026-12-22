@@ -2,6 +2,7 @@
 #   Image     https://github.com/docker-library/postgres/blob/5f4fd2610c1a678ef1bc7ec2962e39f32d895387/docker-entrypoint.sh
 #             https://github.com/docker-library/postgres/blob/5f4fd2610c1a678ef1bc7ec2962e39f32d895387/Dockerfile-alpine.template
 #   Listening https://github.com/postgres/postgres/blob/f5c41f6681c910b3f69951bf6fb97c6d74605d25/src/backend/tcop/backend_startup.c
+#   pgvector  https://github.com/pgvector/pgvector/blob/b65745c5aaa9bfb76068b8691a6baefe28980aa6/Dockerfile
 #   Use       https://github.com/Sonarr/Sonarr/blob/cab419ade8ac7fcab5bf80394ee492abd35d5f5a/src/NzbDrone.Core/Configuration/ConfigFileProvider.cs
 #             https://github.com/Radarr/Radarr/blob/af772b051ac27a0615c7f8b7f78622b6dc183be0/src/NzbDrone.Core/Configuration/ConfigFileProvider.cs
 format: 1
@@ -11,7 +12,7 @@ what: Stores data for other apps
 job: database
 
 recognise:
-  images: ["postgres", "*/postgres"]
+  images: ["postgres", "*/postgres", "pgvector/pgvector"]
 
 # There is no image here, so Croft only checks it. Croft can't connect a new app
 # to a database yet. An update to a new major version can't open the old data,

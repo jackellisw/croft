@@ -1,0 +1,67 @@
+# Sources, read 22 December 2026, at release v4.0.8:
+#   Calls     https://github.com/crocodilestick/Calibre-Web-Automated/blob/3ce7bf80c8c66485eec7218c6b6c3fef8e6e6ba5/cps/web.py
+#             https://github.com/crocodilestick/Calibre-Web-Automated/blob/3ce7bf80c8c66485eec7218c6b6c3fef8e6e6ba5/cps/admin.py
+#   Library   https://github.com/crocodilestick/Calibre-Web-Automated/blob/3ce7bf80c8c66485eec7218c6b6c3fef8e6e6ba5/scripts/auto_library.py
+#             https://github.com/crocodilestick/Calibre-Web-Automated/blob/3ce7bf80c8c66485eec7218c6b6c3fef8e6e6ba5/cps/config_sql.py
+#   New books https://github.com/crocodilestick/Calibre-Web-Automated/blob/3ce7bf80c8c66485eec7218c6b6c3fef8e6e6ba5/root/etc/s6-overlay/s6-rc.d/cwa-ingest-service/run
+#   Folders   https://github.com/crocodilestick/Calibre-Web-Automated/blob/3ce7bf80c8c66485eec7218c6b6c3fef8e6e6ba5/dirs.json
+#   Image     https://github.com/crocodilestick/Calibre-Web-Automated/blob/3ce7bf80c8c66485eec7218c6b6c3fef8e6e6ba5/Dockerfile
+#             https://github.com/crocodilestick/Calibre-Web-Automated/blob/3ce7bf80c8c66485eec7218c6b6c3fef8e6e6ba5/docker-compose.yml
+format: 1
+id: calibre-web-automated
+name: Calibre-Web Automated
+what: Read and organise ebooks
+job: book-server
+
+recognise:
+  images: ["*/calibre-web-automated"]
+
+# It makes an empty Calibre library if there is none.
+run:
+  image: crocodilestick/calibre-web-automated
+  version: v4.0.8
+  digest: sha256:5e00373854247750cc3e4479b492ae09293ff5e06ed10177f226634d97888679
+  finish: "Open Calibre-Web Automated at {page} and sign in as admin with the password admin123. Change that password first. Put new books in your stack's folder data/downloads/books-to-add, and Calibre-Web Automated moves them to its library."
+  user_env: [PUID, PGID]
+  ports: {web: 8083}
+  folders: {config: /config}
+
+# The image looks nowhere else. It owns the whole library, and it empties the
+# folder for new books, so it gets a folder that nothing else uses.
+needs:
+  - {folder: library, part: books, at: /calibre-library, access: write}
+  - {folder: downloads, part: books-to-add, at: /cwa-book-ingest, access: write}
+
+# It has no API, only pages for people who sign in.
+api:
+  port: web
+  port_in: [{env: CWA_PORT_OVERRIDE}]
+
+# There is also /health, but Croft can't use it. That page opens the database of
+# the library, and SQLite makes an empty one if it is gone. The page then says
+# that all is well.
+calls:
+  login: {get: /login, effect: none, open: true, text: true}
+  settings: {get: /admin/view, effect: none, open: true, redirect: true}
+
+checks:
+  - id: answers
+    call: login
+    must: {at: ., exists: true}
+    ok: Calibre-Web Automated answers.
+    broken: Calibre-Web Automated isn't answering.
+  # Without a library, every page leads to the one that asks for it. With one,
+  # this page leads to the login. The app looks for the library when it starts,
+  # and doesn't notice at once if it goes later.
+  - id: library
+    after: [answers]
+    call: settings
+    must: {at: ., is: /login}
+    topic: storage
+    ok: Calibre-Web Automated found its library.
+    broken: Calibre-Web Automated can't find a Calibre library.
+
+# The books and their database are in the library, which no update replaces.
+backup:
+  include: [/config]
+  skip: [/config/log_archive]

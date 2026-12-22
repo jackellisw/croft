@@ -1,0 +1,83 @@
+# Sources, read 22 December 2026, at release 1.30.3:
+#   Calls     https://github.com/gotson/komga/blob/d47baee44c8382b3d2eb66d4b65a14d1dc9d6f30/komga/src/main/kotlin/org/gotson/komga/interfaces/api/rest/ClaimController.kt
+#             https://github.com/gotson/komga/blob/d47baee44c8382b3d2eb66d4b65a14d1dc9d6f30/komga/src/main/kotlin/org/gotson/komga/interfaces/api/rest/LibraryController.kt
+#   Keys      https://github.com/gotson/komga/blob/d47baee44c8382b3d2eb66d4b65a14d1dc9d6f30/komga/src/main/kotlin/org/gotson/komga/interfaces/api/rest/UserController.kt
+#   Scans     https://github.com/gotson/komga/blob/d47baee44c8382b3d2eb66d4b65a14d1dc9d6f30/komga/src/main/kotlin/org/gotson/komga/domain/service/LibraryContentLifecycle.kt
+#   Settings  https://github.com/gotson/komga/blob/d47baee44c8382b3d2eb66d4b65a14d1dc9d6f30/komga/src/main/resources/application.yml
+#   Image     https://github.com/gotson/komga/blob/d47baee44c8382b3d2eb66d4b65a14d1dc9d6f30/komga/docker/Dockerfile.tpl
+#             https://komga.org/docs/installation/docker
+format: 1
+id: komga
+name: Komga
+what: Read comics, manga and books
+job: book-server
+
+recognise:
+  images: ["*/komga"]
+
+run:
+  image: ghcr.io/gotson/komga
+  version: 1.30.3
+  digest: sha256:3585021bc37f2a6dd4247c7501c918cf5d760f4e20aaded6cbdc02730369e115
+  finish: "Open Komga at {page} to make your account. Add {library}/comics as a library."
+  any_user: true
+  ports: {web: 25600}
+  folders: {config: /config}
+  makes: [library/comics]
+
+needs:
+  # It writes there only if a person imports, converts or deletes a book.
+  - folder: library
+    access: write
+
+# It keeps no key that Croft could read, only a proof of each. Only the key of an
+# administrator shows where the libraries are.
+api:
+  port: web
+  header: X-API-Key
+  value: "{key}"
+  port_in:
+    - {env: SERVER_PORT} # It wins over the file.
+    - {file: /config/application.yml, format: yaml, at: server.port}
+  ask: Open My Account in Komga as an administrator, and generate a key on the API Keys page.
+
+calls:
+  claim: {get: /api/v1/claim, effect: none, open: true}
+  libraries: {get: /api/v1/libraries, effect: none}
+
+checks:
+  - id: answers
+    call: claim
+    must: {at: isClaimed, exists: true}
+    ok: Komga answers.
+    broken: Komga isn't answering.
+  # Until somebody makes the account, anyone who can open the page can do it.
+  - id: set-up
+    after: [answers]
+    call: claim
+    must: {at: isClaimed, is: true}
+    topic: running
+    ok: Komga is set up.
+    broken: Nobody has made the first account in Komga.
+  - id: library-folders
+    after: [set-up]
+    call: libraries
+    each: .
+    paths: root
+    empty: {status: broken, say: Komga shows Croft no libraries.}
+    ok: Komga can see its library folders.
+    broken: "Komga can't see a folder in its {name} library."
+  # Komga remembers that it couldn't open a folder until it looks again, which is
+  # every six hours at first. This also finds a folder that it isn't allowed to open.
+  - id: last-scan
+    after: [library-folders]
+    call: libraries
+    each: .
+    must: {at: unavailable, is: false}
+    empty: {status: skipped, say: Komga has no libraries to scan.}
+    ok: Komga could open its libraries at its last scan.
+    broken: "Komga couldn't open its {name} library at its last scan."
+
+backup:
+  include: [/config]
+  skip: [/config/logs]

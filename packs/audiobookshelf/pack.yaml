@@ -1,0 +1,77 @@
+# Sources, read 22 December 2026, at release v3.0.0:
+#   Calls    https://github.com/advplyr/audiobookshelf/blob/b92e7516cdc9c865a2ba6d8b19b3042155ae3fda/server/Server.js
+#            https://github.com/advplyr/audiobookshelf/blob/b92e7516cdc9c865a2ba6d8b19b3042155ae3fda/server/controllers/LibraryController.js
+#   Keys     https://github.com/advplyr/audiobookshelf/blob/b92e7516cdc9c865a2ba6d8b19b3042155ae3fda/server/controllers/ApiKeyController.js
+#   Image    https://github.com/advplyr/audiobookshelf/blob/b92e7516cdc9c865a2ba6d8b19b3042155ae3fda/Dockerfile
+#            https://github.com/advplyr/audiobookshelf/blob/b92e7516cdc9c865a2ba6d8b19b3042155ae3fda/docker-compose.yml
+#   3.0.0    https://github.com/advplyr/audiobookshelf/releases/tag/v3.0.0
+format: 1
+id: audiobookshelf
+name: Audiobookshelf
+what: Listen to audiobooks and podcasts
+job: book-server
+
+recognise:
+  images: ["*/audiobookshelf"]
+
+run:
+  image: ghcr.io/advplyr/audiobookshelf
+  version: 3.0.0
+  digest: sha256:fa87af8f53744247b52ccefbfa7a99e825eb561acad2012e41fe562387db97ef
+  finish: "Open Audiobookshelf at {page} to make your account. Add {library}/audiobooks as a library."
+  # The image uses port 80, which not every user may open.
+  env: {PORT: "13378"}
+  any_user: true
+  ports: {web: 13378}
+  folders: {config: /config, metadata: /metadata}
+  makes: [library/audiobooks]
+
+needs:
+  # It saves podcasts, and books that a person uploads.
+  - folder: library
+    access: write
+
+# It keeps no key that Croft could read, only a proof of each. A key can do what
+# the person can whose account it uses, and sees only that person's libraries.
+api:
+  port: web
+  header: Authorization
+  value: "Bearer {key}"
+  port_in: [{env: PORT}]
+  ask: Open Audiobookshelf's settings and add an API key on the API Keys page. Let it act for an administrator.
+
+calls:
+  status: {get: /status, effect: none, open: true}
+  libraries: {get: /api/libraries, effect: none}
+
+checks:
+  - id: answers
+    call: status
+    must: {at: app, is: audiobookshelf}
+    ok: Audiobookshelf answers.
+    broken: Audiobookshelf isn't answering.
+  # Until somebody makes the account, anyone who can open the page can do it.
+  - id: set-up
+    after: [answers]
+    call: status
+    must: {at: isInit, is: true}
+    topic: running
+    ok: Audiobookshelf is set up.
+    broken: Nobody has made the first account in Audiobookshelf.
+  - id: library-folders
+    after: [set-up]
+    call: libraries
+    each: libraries
+    paths: folders.fullPath
+    empty: {status: broken, say: Audiobookshelf shows Croft no libraries.}
+    ok: Audiobookshelf can see its library folders.
+    broken: "Audiobookshelf can't see a folder in its {name} library."
+
+# The database is in /config. Covers and the app's own backups are in /metadata.
+backup:
+  include: [/config, /metadata]
+  skip: [/metadata/cache, /metadata/logs, /metadata/streams, /metadata/tmp]
+
+breaking:
+  - version: "3.0.0"
+    say: Audiobookshelf 3 no longer accepts the API tokens from before version 2.26. An app that still uses one needs an API key.

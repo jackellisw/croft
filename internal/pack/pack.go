@@ -4,8 +4,11 @@
 // for the meaning of each field.
 package pack
 
-import "slices"
-import "strings"
+import (
+	"maps"
+	"slices"
+	"strings"
+)
 
 // Format is the version of the pack format this program reads.
 const Format = 1
@@ -143,6 +146,61 @@ type Recognise struct {
 	VersionEnv string `yaml:"version_env"`
 	// Command is a word the container's command must contain, for images that do several jobs.
 	Command string `yaml:"command"`
+	// Moved is for images that keep the app's own folders in other places than Run says.
+	Moved *Moved `yaml:"moved"`
+}
+
+// Moved says which images keep which folders elsewhere. Images are patterns as in
+// Recognise, and Folders has names from Run.
+type Moved struct {
+	Images  []string          `yaml:"images"`
+	Folders map[string]string `yaml:"folders"`
+}
+
+// MovedTo returns the pack for an image that keeps these folders elsewhere. The
+// pack itself stays as it is.
+func (p Pack) MovedTo(folders map[string]string) Pack {
+	move := func(file string) string {
+		for name, to := range folders {
+			if from := p.Run.Folders[name]; file == from || strings.HasPrefix(file, from+"/") {
+				return to + strings.TrimPrefix(file, from)
+			}
+		}
+		return file
+	}
+	all := func(files []string) []string {
+		files = slices.Clone(files)
+		for i := range files {
+			files[i] = move(files[i])
+		}
+		return files
+	}
+	sources := func(places []KeySource) []KeySource {
+		places = slices.Clone(places)
+		for i := range places {
+			places[i].File = move(places[i].File)
+		}
+		return places
+	}
+	run := *p.Run
+	run.Folders = maps.Clone(run.Folders)
+	maps.Copy(run.Folders, folders)
+	if p.API != nil {
+		api := *p.API
+		api.Key, api.KeyForApps, api.PortIn = sources(api.Key), sources(api.KeyForApps), sources(api.PortIn)
+		p.API = &api
+	}
+	p.Links = slices.Clone(p.Links)
+	for i, l := range p.Links {
+		if l.Settings != nil {
+			p.Links[i].Settings = &Settings{Host: sources(l.Settings.Host), Port: sources(l.Settings.Port), UsualPort: l.Settings.UsualPort, Hidden: sources(l.Settings.Hidden)}
+		}
+	}
+	if p.Backup != nil {
+		p.Backup = &Backup{Include: all(p.Backup.Include), Skip: all(p.Backup.Skip)}
+	}
+	p.Run = &run
+	return p
 }
 
 // Run says how to start the app in a stack Croft creates. Without an image,
@@ -264,6 +322,10 @@ type Need struct {
 	Job    Job    `yaml:"job"`
 	Folder string `yaml:"folder"`
 	Access Access `yaml:"access"`
+	// Part is a folder inside the shared one, for an app that gets only that, and
+	// At is the place where it wants it.
+	Part string `yaml:"part"`
+	At   string `yaml:"at"`
 	// Where says how to ask the app where it has the folder.
 	Where *Where `yaml:"where"`
 	Many  bool   `yaml:"many"`
@@ -415,6 +477,12 @@ type Call struct {
 	Open bool `yaml:"open"`
 	// Text marks an answer that is plain text instead of JSON.
 	Text bool `yaml:"text"`
+	// Redirect marks a call that the app answers by sending the caller to another
+	// page. The answer is the path of that page, and Croft doesn't go there.
+	Redirect bool `yaml:"redirect"`
+	// Faults are HTTP statuses that come with a proper answer, for an app that
+	// uses them to say what is wrong with it.
+	Faults []int `yaml:"faults"`
 	// None is what the answer looks like when there is nothing to list, for an
 	// app that then leaves the list out.
 	None *Test `yaml:"none"`

@@ -135,6 +135,15 @@
 		"usual": false
 	},
 	{
+		"pack": "audiobookshelf",
+		"name": "Audiobookshelf",
+		"what": "Listen to audiobooks and podcasts",
+		"group": "Books",
+		"installed": false,
+		"support": "sets up",
+		"usual": false
+	},
+	{
 		"pack": "bindery",
 		"name": "Bindery",
 		"what": "Finds and sorts books",
@@ -144,9 +153,63 @@
 		"usual": true
 	},
 	{
+		"pack": "bookorbit",
+		"name": "BookOrbit",
+		"what": "Read books, comics and audiobooks",
+		"group": "Books",
+		"installed": false,
+		"support": "checks only",
+		"usual": false
+	},
+	{
+		"pack": "calibre-web",
+		"name": "Calibre-Web",
+		"what": "Read books from Calibre",
+		"group": "Books",
+		"installed": false,
+		"support": "sets up",
+		"usual": false
+	},
+	{
+		"pack": "calibre-web-automated",
+		"name": "Calibre-Web Automated",
+		"what": "Read and organise ebooks",
+		"group": "Books",
+		"installed": false,
+		"support": "sets up",
+		"usual": false
+	},
+	{
 		"pack": "chaptarr",
 		"name": "Chaptarr",
 		"what": "Finds and sorts books",
+		"group": "Books",
+		"installed": false,
+		"support": "sets up",
+		"usual": false
+	},
+	{
+		"pack": "grimmory",
+		"name": "Grimmory",
+		"what": "Read and organise books",
+		"group": "Books",
+		"installed": false,
+		"support": "checks only",
+		"usual": false
+	},
+	{
+		"pack": "kavita",
+		"name": "Kavita",
+		"what": "Read books, comics and manga",
+		"group": "Books",
+		"installed": false,
+		"support": "sets up",
+		"usual": false
+	},
+	{
+		"pack": "komga",
+		"name": "Komga",
+		"what": "Read comics, manga and books",
 		"group": "Books",
 		"installed": false,
 		"support": "sets up",

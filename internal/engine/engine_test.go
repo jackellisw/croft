@@ -93,7 +93,11 @@ type stack struct {
 	// answers holds the player's answer for each path, with or without its query.
 	// A path without one gives 404.
 	answers map[string]string
-	key     string
+	// faulty is a path whose answer comes with the status 503.
+	faulty string
+	// moved holds the page that the player sends a caller to, for each path.
+	moved map[string]string
+	key   string
 	// saved is what reading the player's settings gives.
 	saved      string
 	savedState appkey.State
@@ -235,6 +239,10 @@ func (s *stack) serveApp(t *testing.T) string {
 			<-r.Context().Done()
 			return
 		}
+		if to := s.moved[r.URL.Path]; to != "" {
+			http.Redirect(w, r, to, http.StatusFound)
+			return
+		}
 		if r.URL.Path != "/info" && r.Header.Get("X-Key") != "right" {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
@@ -245,6 +253,11 @@ func (s *stack) serveApp(t *testing.T) string {
 		}
 		if !ok {
 			http.NotFound(w, r)
+			return
+		}
+		if r.URL.Path == s.faulty {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = io.WriteString(w, body)
 			return
 		}
 		if strings.HasPrefix(r.URL.Path, "/file/") {
@@ -626,6 +639,53 @@ func TestNotes(t *testing.T) {
 	}
 	if got := ask(`[{"type":"warning","name":"An update is out"},{"type":"error","name":"no disk"}]`); got.Status != pack.Broken || got.Say != "Player says no disk." || got.Down {
 		t.Errorf("an error: got %+v", got)
+	}
+}
+
+// An app without an API still shows by a redirect whether somebody set it up.
+func TestAnswerIsARedirect(t *testing.T) {
+	s := healthy()
+	s.extraCalls = "  home: {get: /home, effect: none, open: true, redirect: true}\n"
+	s.checks = `  - id: shelf
+    after: [answers]
+    call: home
+    must: {at: ., is: /login}
+    ok: Player has a shelf.
+    broken: Player has no shelf.
+`
+	for to, want := range map[string]string{"/login?next=/home": "Player has a shelf.", "/setup": "Player has no shelf."} {
+		s.moved, s.calls = map[string]string{"/home": to}, nil
+		r := s.check(t)
+		if got := r.Results[slices.IndexFunc(r.Results, func(r engine.Result) bool { return r.ID == "films/shelf" })].Say; got != want {
+			t.Errorf("with a redirect to %s, Croft says %q, want %q", to, got, want)
+		}
+		if slices.Contains(s.calls, "GET /setup") || slices.Contains(s.calls, "GET /login") {
+			t.Errorf("Croft followed the redirect: %q", s.calls)
+		}
+	}
+	s.moved, s.answers["/home"] = nil, "{}"
+	if got := statuses(s.check(t))["films/shelf"]; got != "unknown" {
+		t.Errorf("without a redirect, the shelf is %s", got)
+	}
+}
+
+// Some health pages say what is wrong with a status that usually means no answer.
+func TestAnswerWithAFault(t *testing.T) {
+	s := healthy()
+	s.answers["/health"], s.faulty = `{"shelf":"gone"}`, "/health"
+	s.checks = `  - id: shelf
+    after: [answers]
+    call: health
+    must: {at: shelf, is: here}
+    ok: Player has its shelf.
+    broken: Player has no shelf.
+`
+	for faults, want := range map[string]string{", faults: [503]": "Player has no shelf.", "": "Croft didn't get an answer from Player."} {
+		s.extraCalls = "  health: {get: /health, effect: none" + faults + "}\n"
+		r := s.check(t)
+		if got := r.Results[slices.IndexFunc(r.Results, func(r engine.Result) bool { return r.ID == "films/shelf" })].Say; got != want {
+			t.Errorf("with %q, Croft says %q, want %q", faults, got, want)
+		}
 	}
 }
 

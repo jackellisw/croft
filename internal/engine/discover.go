@@ -53,15 +53,24 @@ func Known(c docker.Container, packs []pack.Pack) (pack.Pack, bool) {
 	if i < 0 {
 		return pack.Pack{}, false
 	}
-	return packs[i], true
+	known := packs[i]
+	if m := known.Recognise.Moved; m != nil && imageIn(m.Images, c) {
+		known = known.MovedTo(m.Folders)
+	}
+	return known, true
 }
 
 func matches(r pack.Recognise, c docker.Container) bool {
 	if r.Command != "" && !slices.Contains(strings.Fields(strings.Join(c.Args, " ")), r.Command) {
 		return false
 	}
+	return imageIn(r.Images, c)
+}
+
+// imageIn reports whether the container's image has one of these names.
+func imageIn(images []string, c docker.Container) bool {
 	name := imageName(c.Image)
-	return slices.ContainsFunc(r.Images, func(pattern string) bool {
+	return slices.ContainsFunc(images, func(pattern string) bool {
 		ok, _ := path.Match(pattern, name) // The loader has checked the pattern.
 		return ok
 	})

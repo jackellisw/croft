@@ -90,6 +90,9 @@ func (s Stack) folders() []string {
 		for _, n := range p.Needs {
 			if n.Folder != "" && (n.Folder != pack.Streams || s.streams()) {
 				add(s.Folder + shared + "/" + n.Folder)
+				if n.Part != "" {
+					add(s.Folder + shared + "/" + n.Folder + "/" + n.Part)
+				}
 			}
 		}
 		for _, folder := range slices.Concat(p.Run.Makes, p.Provides) {
