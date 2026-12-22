@@ -1,0 +1,37 @@
+{
+	"film": "Sintel (2010)",
+	"health": "ok",
+	"say": "Nothing that Croft checked stops Sintel (2010) from playing in Jellyfin.",
+	"problem": "",
+	"choices": [],
+	"stops": [
+		{
+			"name": "Requested",
+			"app": "seerr",
+			"pack": "seerr",
+			"health": "ok",
+			"say": "Seerr passed on the request for Sintel (2010)."
+		},
+		{
+			"name": "Found",
+			"app": "radarr",
+			"pack": "radarr",
+			"health": "ok",
+			"say": "Radarr saved Sintel (2010)."
+		},
+		{
+			"name": "In the library",
+			"app": "radarr",
+			"pack": "radarr",
+			"health": "ok",
+			"say": "Its file is on disk."
+		},
+		{
+			"name": "In Jellyfin",
+			"app": "jellyfin",
+			"pack": "jellyfin",
+			"health": "ok",
+			"say": "Its file is on disk."
+		}
+	]
+}

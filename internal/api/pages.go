@@ -19,6 +19,10 @@ type Pages interface {
 	Storage(ctx context.Context) (Storage, error)
 	// Settings says whether there is a password, and which apps have a key. It never holds either.
 	Settings(ctx context.Context) (Settings, error)
+	// Films lists the films that the film manager knows, with the newest first.
+	Films(ctx context.Context) (Films, error)
+	// Film follows one film from a request to the media server. It never reads it.
+	Film(ctx context.Context, title string) (Journey, error)
 }
 
 // Health is how something is doing. Unknown means that Croft didn't check, and
@@ -121,12 +125,62 @@ type AppKey struct {
 	Where string `json:"where"`
 }
 
+// Films is what the film manager knows. Why says why there is no list, and is
+// empty if there is one.
+type Films struct {
+	Why   string `json:"why"`
+	Films []Film `json:"films"`
+}
+
+// A Film is one line of that list.
+type Film struct {
+	// Title is what to follow the film by.
+	Title string `json:"title"`
+	Year  int    `json:"year"`
+	// Health is OK if the file is there, and Unknown if it isn't yet.
+	Health Health `json:"health"`
+	Line   string `json:"line"`
+	// Added is a time, or empty if the film manager doesn't say.
+	Added string `json:"added"`
+}
+
+// A Journey is how far one film got.
+type Journey struct {
+	// Film is empty if Croft doesn't know which film is meant.
+	Film   string `json:"film"`
+	Health Health `json:"health"`
+	Say    string `json:"say"`
+	// Problem is the ID of the problem that explains it. It can be empty.
+	Problem string `json:"problem"`
+	// Choices are the films that the title could mean, if there are several.
+	Choices []string `json:"choices"`
+	Stops   []Stop   `json:"stops"`
+}
+
+// A Stop is one step of a journey.
+type Stop struct {
+	Name string `json:"name"`
+	// App is the container, and Pack the app in it.
+	App    string `json:"app"`
+	Pack   string `json:"pack"`
+	Health Health `json:"health"`
+	Say    string `json:"say"`
+}
+
 // shelf adds the calls that fill the pages.
 func shelf(mux *http.ServeMux, pages Pages) {
 	mux.HandleFunc("GET /api/activity", show(pages.Activity))
 	mux.HandleFunc("GET /api/catalog", show(pages.Catalog))
 	mux.HandleFunc("GET /api/storage", show(pages.Storage))
 	mux.HandleFunc("GET /api/settings", show(pages.Settings))
+	mux.HandleFunc("GET /api/films", show(pages.Films))
+	mux.HandleFunc("POST /api/film", func(w http.ResponseWriter, r *http.Request) {
+		var wanted struct{ Title string }
+		if read(w, r, &wanted) {
+			found, err := pages.Film(r.Context(), wanted.Title)
+			answer(w, found, err)
+		}
+	})
 }
 
 // show answers a call that has nothing to ask.

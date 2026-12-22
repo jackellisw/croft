@@ -410,6 +410,7 @@ func (c *checker) film() {
 	c.require(f.ID != "" && len(f.Titles) > 0 && f.Year != "", "film: id, titles and year are required")
 	c.require(f.Has != "" && f.Lacks.Say != "", "film: has and lacks.say are required")
 	c.explains("film.lacks", f.Lacks.After)
+	c.require(f.Added == "" || f.About == nil && f.File != "", "film: an app that says when a film was added also has its titles and its file")
 	if f.About != nil {
 		c.looks("film.about.call", f.About.Call)
 		c.tests("film.about.only", f.About.Only)

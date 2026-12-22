@@ -625,6 +625,9 @@ type Film struct {
 	About *About `yaml:"about"`
 	// File finds the saved file, as the app's container sees it.
 	File string `yaml:"file"`
+	// Added is when the film came into the app's list. Croft lists all the films
+	// of an app that says so.
+	Added string `yaml:"added"`
 	// Stops say why a film gets no further. With File, they matter only while
 	// there is no file. The first one that fits wins.
 	Stops []Stop `yaml:"stops"`

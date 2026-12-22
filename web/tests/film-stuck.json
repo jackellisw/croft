@@ -1,0 +1,37 @@
+{
+	"film": "Big Buck Bunny (2008)",
+	"health": "broken",
+	"say": "Radarr is looking for Big Buck Bunny (2008), but hasn't found a download yet. The likely cause: Radarr says: All indexers are unavailable due to failures for more than 6 hours",
+	"problem": "radarr/indexers",
+	"choices": [],
+	"stops": [
+		{
+			"name": "Requested",
+			"app": "seerr",
+			"pack": "seerr",
+			"health": "ok",
+			"say": "Seerr passed on the request for Big Buck Bunny (2008)."
+		},
+		{
+			"name": "Found",
+			"app": "radarr",
+			"pack": "radarr",
+			"health": "broken",
+			"say": "Radarr is looking for Big Buck Bunny (2008), but hasn't found a download yet."
+		},
+		{
+			"name": "In the library",
+			"app": "radarr",
+			"pack": "radarr",
+			"health": "unknown",
+			"say": "Waiting"
+		},
+		{
+			"name": "In Jellyfin",
+			"app": "jellyfin",
+			"pack": "jellyfin",
+			"health": "unknown",
+			"say": "Waiting"
+		}
+	]
+}

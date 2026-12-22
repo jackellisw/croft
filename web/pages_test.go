@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -98,12 +99,19 @@ func configure(t *testing.T, answers map[string]http.HandlerFunc) engine.Config 
 			}, nil
 		},
 		ReadKey: func(_ context.Context, root, _ string, source pack.KeySource) (string, appkey.State) {
-			// The port is the usual one, and one app keeps its key where Croft can't read it.
-			if strings.Contains(source.At, "ort") || filepath.Base(root) == "infinidysk" {
+			wants := strings.ReplaceAll(strings.ToLower(source.At), "_", "")
+			if !strings.HasSuffix(wants, "apikey") {
 				return "", appkey.Missing
 			}
 			return "a-key-for-" + filepath.Base(root), appkey.Found
 		},
+		Probe: func(context.Context, string) mounts.State { return mounts.Live },
+		Space: func(context.Context, string) (mounts.Space, mounts.State) {
+			return mounts.Space{Free: 5.6e12, Total: 14.3e12}, mounts.Live
+		},
+		FirstLink: func(context.Context, string) (mounts.Link, mounts.State) { return mounts.Link{}, mounts.Live },
+		Owner:     func(context.Context, string) (mounts.Owner, mounts.State) { return mounts.Owner{}, mounts.Denied },
+		SameUsers: func(int) bool { return false },
 	}
 }
 
@@ -182,10 +190,6 @@ func TestCatalogAnswer(t *testing.T) {
 
 func TestStorageAnswer(t *testing.T) {
 	cfg := configure(t, nil)
-	cfg.Probe = func(context.Context, string) mounts.State { return mounts.Live }
-	cfg.Space = func(context.Context, string) (mounts.Space, mounts.State) {
-		return mounts.Space{Free: 5.6e12, Total: 14.3e12}, mounts.Live
-	}
 	answer, err := pages.Pages{Configure: func() (engine.Config, error) { return cfg, nil }}.Storage(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -209,6 +213,101 @@ func TestSettingsAnswer(t *testing.T) {
 		t.Errorf("the settings hold a key: %s", text)
 	}
 	compare(t, "settings", answer)
+}
+
+// library is what the film manager in home knows: Blender's open films, by their
+// number at TMDB, with when they were added. Three of them have no file yet.
+var library = []struct {
+	title string
+	year  int
+	added string
+	here  bool
+}{
+	{"Elephants Dream", 2006, "2026-12-19T17:51:00Z", true},
+	{"Big Buck Bunny", 2008, "2026-12-21T09:30:00Z", false},
+	{"Sintel", 2010, "2026-12-20T20:14:00Z", true},
+	{"Tears of Steel", 2012, "2026-12-21T07:52:00Z", true},
+	{"Cosmos Laundromat", 2015, "2026-12-20T22:40:00Z", false},
+	{"Agent 327: Operation Barbershop", 2017, "2026-12-19T18:20:00Z", true},
+	{"Spring", 2019, "2026-12-19T17:58:00Z", true},
+	{"Coffee Run", 2020, "2026-12-19T18:01:00Z", true},
+	{"Sprite Fright", 2021, "2026-12-19T18:05:00Z", true},
+	{"Charge", 2022, "2026-12-21T19:10:00Z", false},
+}
+
+// homeAnswers are the apps in home that a film goes through.
+func homeAnswers() map[string]http.HandlerFunc {
+	var known, played, asked []object
+	numbers := map[string]object{}
+	for i, f := range library {
+		number := 1000 + i
+		file := object(nil)
+		at := fmt.Sprintf("/data/library/films/%s (%d)/%[1]s.mkv", f.title, f.year)
+		if f.here {
+			file = object{"path": at}
+			played = append(played, object{"Name": f.title, "ProductionYear": f.year, "Path": strings.TrimPrefix(at, "/data"), "ProviderIds": object{"Tmdb": strconv.Itoa(number)}, "Type": "Movie"})
+		}
+		known = append(known, object{"id": i + 1, "tmdbId": number, "title": f.title, "originalTitle": f.title, "alternateTitles": []object{}, "year": f.year, "monitored": true, "isAvailable": true, "added": f.added, "movieFile": file})
+		asked = append(asked, object{"id": i + 1, "status": map[bool]int{true: 5, false: 2}[f.here], "type": "movie", "media": object{"tmdbId": number}})
+		numbers["/api/v1/movie/"+strconv.Itoa(number)] = object{"title": f.title, "originalTitle": f.title, "releaseDate": fmt.Sprintf("%d-05-01", f.year)}
+	}
+	say := func(answers map[string]any) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			body, ok := answers[r.URL.Path]
+			if !ok {
+				http.NotFound(w, r)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(body)
+		}
+	}
+	none := []object{}
+	seerr := map[string]any{
+		"/api/v1/settings/public": object{"initialized": true}, "/api/v1/settings/radarr": none, "/api/v1/settings/sonarr": none,
+		"/api/v1/settings/jellyfin": object{"ip": "", "port": 8096}, "/api/v1/request": object{"results": asked},
+	}
+	for path, about := range numbers {
+		seerr[path] = about
+	}
+	return map[string]http.HandlerFunc{
+		"seerr": say(seerr),
+		"radarr": say(map[string]any{
+			"/api/v3/system/status": object{"appName": "Radarr"}, "/api/v3/rootfolder": []object{{"path": "/data/library/films", "accessible": true}},
+			"/api/v3/health":         []object{{"source": "IndexerLongTermStatusCheck", "type": "error", "message": "All indexers are unavailable due to failures for more than 6 hours"}},
+			"/api/v3/downloadclient": none, "/api/v3/queue/details": none, "/api/v3/movie": known,
+			"/api/v3/indexer": []object{{"name": "NZB One", "implementation": "Newznab", "enableRss": true, "enableAutomaticSearch": true, "enableInteractiveSearch": true, "fields": []object{{"name": "baseUrl", "value": "https://indexer.example/"}}}},
+		}),
+		"jellyfin": say(map[string]any{
+			"/System/Info/Public": object{"ProductName": "Jellyfin Server"}, "/Library/VirtualFolders": []object{{"Name": "Films", "Locations": []string{"/library/films"}}},
+			"/Items": object{"Items": played},
+		}),
+	}
+}
+
+func filmPages(t *testing.T) pages.Pages {
+	t.Helper()
+	cfg := configure(t, homeAnswers())
+	cfg.Keys = map[string]string{"jellyfin": "a-key-that-was-typed"}
+	return pages.Pages{Configure: func() (engine.Config, error) { return cfg, nil }}
+}
+
+func TestFilmsAnswer(t *testing.T) {
+	answer, err := filmPages(t).Films(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	compare(t, "films", answer)
+}
+
+func TestFilmAnswers(t *testing.T) {
+	p := filmPages(t)
+	for name, title := range map[string]string{"film-ready": "Sintel", "film-stuck": "Big Buck Bunny (2008)"} {
+		answer, err := p.Film(t.Context(), title)
+		if err != nil {
+			t.Fatal(err)
+		}
+		compare(t, name, answer)
+	}
 }
 
 // newStack is the plan for a stack of a few apps.

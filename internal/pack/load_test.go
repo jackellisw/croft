@@ -141,6 +141,7 @@ func TestParseRejects(t *testing.T) {
 		{"a stop that looks in no list", "- {call: items, each: queue, ", "- {call: items, ", "call and each go together"},
 		{"a film list found with a filter", "  each: .\n  id: id\n", "  each: a[b=c]\n  id: id\n", "film.each must be"},
 		{"an empty answer with no test", "items: {get: /items, effect: none}", "items: {get: /items, effect: none, none: {at: size}}", "calls.items.none: set one of is"},
+		{"a list of films that doesn't say whether the file is there", "  file: path\n", "  added: since\n", "also has its titles and its file"},
 		{"a film with no year", "  year: year\n", "", "id, titles and year are required"},
 		{"a stop explained by a check that isn't there", "after: [answers]}\n    - {say", "after: [weather]}\n    - {say", `"weather" must name a check or a link`},
 		{"a variable that Croft sets itself", "  ports: {web: 80}\n", "  ports: {web: 80}\n  env: {TZ: Etc/UTC}\n", `run.env: Croft can't set "TZ"`},

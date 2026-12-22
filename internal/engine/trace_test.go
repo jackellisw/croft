@@ -63,6 +63,7 @@ film:
   titles: [title, others.name]
   year: year
   file: file.path
+  added: since
   has: "Keeper saved {film}."
   lacks: {say: "Keeper doesn't have {film}."}
   stops:
@@ -117,7 +118,8 @@ func newChain() *chain {
 	return c
 }
 
-func (c *chain) trace(t *testing.T, title string) engine.Journey {
+// config connects the engine to the chain.
+func (c *chain) config(t *testing.T) engine.Config {
 	t.Helper()
 	player := strings.NewReplacer("PORT", c.player.serveApp(t), "backup:", playerFilm,
 		"checks:\n", "  search: {get: /search, query: {q: \"{title}\", limit: \"9\"}, effect: none}\nchecks:\n").Replace(playerPack)
@@ -129,6 +131,12 @@ func (c *chain) trace(t *testing.T, title string) engine.Journey {
 		cfg.Packs = append(cfg.Packs, c.also)
 		cfg.Keys["aaa"], cfg.Keys["zzz"] = c.alsoKey, c.alsoKey
 	}
+	return cfg
+}
+
+func (c *chain) trace(t *testing.T, title string) engine.Journey {
+	t.Helper()
+	cfg := c.config(t)
 	cfg.ReadMedia = true // Tracing must not play anything, even then.
 	found, err := engine.Trace(t.Context(), cfg, title)
 	if err != nil {
@@ -411,6 +419,20 @@ func TestTraceRefusesAnEmptyTitle(t *testing.T) {
 	for _, title := range []string{"", " ", "(1999)", "...", strings.Repeat("a", 500)} {
 		if found, err := engine.Trace(t.Context(), engine.Config{}, title); err == nil {
 			t.Errorf("%q: got %+v, want an error", title, found)
+		}
+	}
+}
+
+func TestTraceSaysWhereItStopped(t *testing.T) {
+	for title, want := range map[string]string{
+		"Third Film": "asking/film", "Fifth Film": "keeping/film", "Odd Film": "", "No Such Film": "",
+	} {
+		found := newChain().trace(t, title)
+		if found.Stuck != want {
+			t.Errorf("%s stopped at %q, want %q", title, found.Stuck, want)
+		}
+		if len(found.Apps) != 4 {
+			t.Errorf("got %d apps, want 4", len(found.Apps))
 		}
 	}
 }

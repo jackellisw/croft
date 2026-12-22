@@ -294,6 +294,7 @@ film:
   titles: [title, originalTitle, alternateTitles.title]
   year: year
   file: movieFile.path
+  added: added # In https://github.com/Radarr/Radarr/blob/af772b051ac27a0615c7f8b7f78622b6dc183be0/src/Radarr.Api.V3/Movies/MovieResource.cs
   has: "Radarr saved {film}."
   lacks: {say: "Radarr doesn't have {film}."}
   stops:

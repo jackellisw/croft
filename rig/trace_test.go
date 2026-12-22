@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -146,6 +147,39 @@ func (s *stack) followFilm(t *testing.T) {
 	for _, want := range []string{"Seerr passed on the request for Sintel (2010).", "Radarr saved Sintel (2010).", "Jellyfin has Sintel (2010).", "Its file is on disk."} {
 		if !strings.Contains(out, want) {
 			t.Errorf("croft trace doesn't say %q:\n%s", want, out)
+		}
+	}
+	s.showsOnPages(t)
+}
+
+// showsOnPages asks a real Radarr for the list on the Films page, and tries the
+// keys that Croft found on the real apps.
+func (s *stack) showsOnPages(t *testing.T) {
+	t.Helper()
+	p := s.opens(t)
+	var films struct {
+		Why   string
+		Films []struct{ Title, Health, Added string }
+	}
+	status, text := p.ask(t, "GET", "/api/films", "", "")
+	if err := json.Unmarshal([]byte(text), &films); err != nil || status != 200 || films.Why != "" {
+		t.Fatalf("the films: %d %s, %v", status, text, err)
+	}
+	if !slices.ContainsFunc(films.Films, func(f struct{ Title, Health, Added string }) bool {
+		return f.Title == "Sintel" && f.Health == "ok" && f.Added != ""
+	}) {
+		t.Errorf("the films don't have Sintel, with its file and when it was added: %s", text)
+	}
+	var settings struct {
+		Keys []struct{ App, Pack, State string }
+	}
+	status, text = p.ask(t, "GET", "/api/settings", "", "")
+	if err := json.Unmarshal([]byte(text), &settings); err != nil || status != 200 {
+		t.Fatalf("the settings: %d %s, %v", status, text, err)
+	}
+	for _, k := range settings.Keys {
+		if k.Pack == "radarr" && k.State != "found" {
+			t.Errorf("the key for %s is %s, want found", k.App, k.State)
 		}
 	}
 }
