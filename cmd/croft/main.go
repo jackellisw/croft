@@ -7,6 +7,8 @@ import (
 	"io"
 	"os"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/jackellisw/croft/internal/appkey"
 	"github.com/jackellisw/croft/internal/helper"
 	"github.com/jackellisw/croft/internal/mounts"
@@ -19,6 +21,7 @@ const usage = `Usage:
   croft check [--json] [--read-media] [--keys FILE]
   croft serve [--port 4747] [--keys FILE]
   croft key [--keys FILE] CONTAINER
+  croft mcp [--keys FILE]
   croft version
 `
 
@@ -43,6 +46,8 @@ func run(args []string, out, errOut io.Writer) int {
 		return serve(context.Background(), args[1:], out, errOut)
 	case len(args) >= 1 && args[0] == "key":
 		return saveKey(args[1:], os.Stdin, out, errOut)
+	case len(args) >= 1 && args[0] == "mcp":
+		return serveAgent(context.Background(), args[1:], &mcp.StdioTransport{}, errOut)
 	}
 	_, _ = fmt.Fprint(errOut, usage)
 	return 2
