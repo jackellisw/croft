@@ -7,6 +7,7 @@
 #   Scraper https://github.com/Prowlarr/Prowlarr/blob/b0b5774bf3bd594d0fb2dcd151495b5d034920ef/src/NzbDrone.Core/Indexers/Definitions/Torznab/TorznabSettings.cs
 #           https://github.com/Prowlarr/Prowlarr/blob/b0b5774bf3bd594d0fb2dcd151495b5d034920ef/src/NzbDrone.Core/Indexers/HttpIndexerBase.cs
 #           https://github.com/Prowlarr/Prowlarr/blob/b0b5774bf3bd594d0fb2dcd151495b5d034920ef/src/Prowlarr.Api.V1/ProviderControllerBase.cs
+#   Presets https://github.com/Prowlarr/Prowlarr/blob/b0b5774bf3bd594d0fb2dcd151495b5d034920ef/src/NzbDrone.Core/Indexers/Definitions/Newznab/Newznab.cs
 #   Sites   https://github.com/Prowlarr/Prowlarr/blob/b0b5774bf3bd594d0fb2dcd151495b5d034920ef/src/Prowlarr.Api.V1/Indexers/IndexerController.cs
 format: 1
 id: prowlarr
@@ -28,6 +29,8 @@ run:
       list: indexers
       each: .
       same: [{at: "fields[name=baseUrl].value", is: "{usenet-indexer.address}"}]
+      undo: remove-indexer
+      ours: [{at: name, is: "{usenet-indexer.host}"}]
   left: "Open Prowlarr at {page} to choose a login. Add any other sites that you search there too."
   user_env: [PUID, PGID]
   ports: {web: 9696}
@@ -138,6 +141,8 @@ calls:
         - {name: apiKey, value: "{peer.key}"}
     effect: change
     why: Lets Prowlarr pass its indexers on to LazyLibrarian.
+  # Prowlarr's presets for usenet indexers are this same Newznab, with only the
+  # address filled in. Croft has those addresses in packs/usenet.yaml.
   # Prowlarr tries the indexer before it saves it. 1 is the profile that Prowlarr
   # makes itself. Prowlarr refuses a usenet indexer without redirect.
   add-newznab:

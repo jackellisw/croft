@@ -257,6 +257,13 @@ func (c *checker) runSection() {
 		if a.Try != nil {
 			c.uses(where+".try", a.Try.Call, None)
 			c.require(c.pack.Calls[a.Try.Call].Post != "" && a.Try.Wrong != "", "%s.try needs a post call and wrong", where)
+			c.test(where+".try.must", a.Try.Must)
+		}
+		c.require((a.Undo == "") == (len(a.Ours) == 0), "%s: undo and ours go together", where)
+		if a.Undo != "" {
+			c.uses(where+".undo", a.Undo, Change)
+			c.tests(where+".ours", a.Ours)
+			c.require(len(a.Same) > 0, "%s: undo needs same, which finds the account", where)
 		}
 	}
 	for i, q := range r.Asks {
@@ -313,6 +320,7 @@ func (c *checker) api() {
 	_, known := c.pack.Run.Ports[a.Port]
 	c.require(known, "api.port %q is not in run.ports", a.Port)
 	c.require((a.Header == "") == (a.Value == ""), "api: header and value go together")
+	c.require(a.Param == "" || a.Header == "" && len(a.Key) > 0, "api: param needs key, and takes the place of header")
 	c.require(a.Value == "" || strings.Contains(a.Value, "{key}"), "api: value must contain {key}")
 	c.require(a.Header == "" || len(a.Key) > 0 || a.Ask != "", "api: say where to read the key, or what to ask")
 	c.require(!a.Optional || a.Ask != "", "api: optional needs ask, which says how to switch the API on")
@@ -350,6 +358,7 @@ func (c *checker) call(name string, call Call) {
 		c.require(strings.HasPrefix(p, "/") && !strings.ContainsAny(p, "?#"), "%s: the path must start with / and leave parameters to query", where)
 	}
 	c.require(call.Body == nil || call.Post+call.Patch != "", "%s: only post and patch can have a body", where)
+	c.require(!call.Form || call.Body != nil && call.Post != "", "%s: form needs post and a body", where)
 	c.require(!call.ReadsMedia || call.Get != "", "%s: only get can read media", where)
 	c.test(where+".none", call.None)
 	c.require(!call.Redirect || call.Get != "" && call.Open && !call.Text && !call.ReadsMedia && call.Faults == nil, "%s: redirect needs an open get call without text, faults or reads_media", where)

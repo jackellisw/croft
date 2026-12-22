@@ -1,0 +1,82 @@
+# The usenet services that many people have, so that nobody has to look for an
+# address. A person's password or key goes to the address here. So take it only
+# from the service's own page or from Prowlarr's source, put the link beside it,
+# and never guess. Croft uses only encrypted connections: port 563 for a
+# provider, and https for an indexer. Anything else that somebody has can go
+# under "other", and this file is no advice about which one to take.
+#
+# Confirmed on 22 December 2026. Each address also answered then, with a
+# certificate for its own name.
+#
+# AnimeTosho isn't here. Its feed server closed in October 2026, and its address
+# is gone: https://animetosho.org/
+
+usenet-provider:
+  - id: newshosting
+    name: Newshosting
+    site: newshosting.com
+    values: {address: news.newshosting.com}
+    source: https://support.newshosting.com/kb/article/1235-getting-started-with-newshosting/
+  - id: eweka
+    name: Eweka
+    site: eweka.nl
+    values: {address: news.eweka.nl}
+    source: https://help.eweka.nl/kb/article/730-how-do-you-use-ssl-on-usenet/
+  - id: easynews
+    name: Easynews
+    site: easynews.com
+    values: {address: news.easynews.com}
+    source: https://help.easynews.com/kb/article/561-legacy-domain-retirement/
+  - id: usenetserver
+    name: UsenetServer
+    site: usenetserver.com
+    values: {address: news.usenetserver.com}
+    source: https://support.usenetserver.com/kb/article/298-server-and-ports/
+  - id: frugal
+    name: Frugal Usenet
+    site: frugalusenet.com
+    values: {address: news.frugalusenet.com}
+    source: https://frugalusenet.com/faq-support/
+  - id: newsdemon
+    name: NewsDemon
+    site: newsdemon.com
+    values: {address: news.newsdemon.com}
+    source: https://www.newsdemon.com/faq
+
+# These are the addresses of Prowlarr's own Newznab presets.
+usenet-indexer:
+  - id: nzbgeek
+    name: NZBgeek
+    site: nzbgeek.info
+    values: {address: "https://api.nzbgeek.info"}
+    source: &presets https://github.com/Prowlarr/Prowlarr/blob/5cabfc8114179fd9c607bba1ef99e85b066bc044/src/NzbDrone.Core/Indexers/Definitions/Newznab/Newznab.cs
+  - id: drunkenslug
+    name: DrunkenSlug
+    site: drunkenslug.com
+    values: {address: "https://drunkenslug.com"}
+    source: *presets
+  - id: nzbfinder
+    name: NZBFinder
+    site: nzbfinder.ws
+    values: {address: "https://nzbfinder.ws"}
+    source: *presets
+  - id: nzbplanet
+    name: NZBPlanet
+    site: nzbplanet.net
+    values: {address: "https://api.nzbplanet.net"}
+    source: *presets
+  - id: althub
+    name: altHUB
+    site: althub.co.za
+    values: {address: "https://api.althub.co.za"}
+    source: *presets
+  - id: dognzb
+    name: DOGnzb
+    site: dognzb.cr
+    values: {address: "https://api.dognzb.cr"}
+    source: *presets
+  - id: abnzb
+    name: abNZB
+    site: abnzb.com
+    values: {address: "https://abnzb.com"}
+    source: *presets

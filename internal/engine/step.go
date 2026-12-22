@@ -260,6 +260,9 @@ func (s Step) Command() string {
 	case Add:
 		return s.Entry.command(s.Container)
 	case Remove:
+		if d := s.Entry.Drop; d != nil {
+			return fmt.Sprintf("%s %s to container %s, with %s.", d.Method, d.Path, s.Container, d.Body)
+		}
 		return "DELETE " + s.Entry.Delete + " to container " + s.Container + ", with the number that " + s.Entry.App + " gave it."
 	case Move:
 		return "PUT " + withQuery(s.Entry.Put, s.Entry.PutQuery) + " to container " + s.Container + ". This sends the whole entry back, with only the address changed. Croft skips this if the entry isn't at the first address any more."

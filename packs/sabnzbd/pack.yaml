@@ -2,6 +2,8 @@
 #   API       https://github.com/sabnzbd/sabnzbd/blob/12237bd1914b0beedf1cbd4a57d46dace3f9e5fd/sabnzbd/api.py
 #   Access    https://github.com/sabnzbd/sabnzbd/blob/12237bd1914b0beedf1cbd4a57d46dace3f9e5fd/sabnzbd/interface.py
 #   Settings  https://github.com/sabnzbd/sabnzbd/blob/12237bd1914b0beedf1cbd4a57d46dace3f9e5fd/sabnzbd/cfg.py
+#   Servers   https://github.com/sabnzbd/sabnzbd/blob/12237bd1914b0beedf1cbd4a57d46dace3f9e5fd/sabnzbd/config.py
+#   Priority  https://github.com/sabnzbd/sabnzbd/blob/12237bd1914b0beedf1cbd4a57d46dace3f9e5fd/sabnzbd/nzb/article.py
 format: 1
 id: sabnzbd
 name: SABnzbd
@@ -18,6 +20,15 @@ run:
   digest: sha256:21977cca8cc4a4ff31b0c0ae1469bc31d2c3b4265f9a9ad74186e40c8efde850
   choice: {short: "Saves to your disk", say: "Films are saved on your disk. They still play if you leave your provider."}
   finish: "Open SABnzbd at {page} to add your usenet provider."
+  accounts:
+    - ask: usenet-provider
+      call: add-server
+      list: servers
+      each: config.servers
+      same: [{at: host, is: "{usenet-provider.host}"}]
+      try: {call: try-server, must: {at: value.result, is: true}, wrong: value.message}
+      undo: remove-server
+      ours: [{at: name, is: "croft-{usenet-provider.host}"}]
   user_env: [PUID, PGID]
   ports: {web: 8080}
   folders: {config: /config}
@@ -54,9 +65,11 @@ needs:
 
 offers: [sabnzbd]
 
-# The one call below needs no key. The key is for the apps that connect to SABnzbd.
+# The call in the checks needs no key. The key is for the apps that connect to
+# SABnzbd, and for the changes. SABnzbd reads it only from the address or a form.
 api:
   port: web
+  param: apikey
   key:
     - {file: /config/sabnzbd.ini, format: ini, at: misc/api_key}
   port_in:
@@ -68,9 +81,56 @@ api:
     allow: Add {name} to host_whitelist in SABnzbd's settings, under Special.
 
 # SABnzbd pauses, deletes and shuts down on GET. Even reading its queue creates a
-# download folder that is missing, which would hide the fault. So Croft makes one call.
+# download folder that is missing, which would hide the fault. So a check makes
+# only the first call. The others are for the accounts in a new stack.
 calls:
   version: {get: /api, query: {mode: version, output: json}, effect: none, open: true}
+  # It hides the passwords.
+  servers:
+    get: /api
+    query: {mode: get_config, section: servers, output: json}
+    effect: none
+    none: {at: config, is: {}}
+  # It logs in to the provider once, and saves nothing. It answers with 200 and a
+  # message, whether the login works or not.
+  try-server:
+    post: /api
+    query: {mode: config, name: test_server, output: json}
+    form: true
+    body:
+      host: "{usenet-provider.host}"
+      port: "{usenet-provider.port}"
+      ssl: "{usenet-provider.encrypted}"
+      username: "{usenet-provider.name}"
+      password: "{usenet-provider.password}"
+      connections: 1
+    effect: none
+  # keyword is SABnzbd's own name for the server. People see displayname.
+  add-server:
+    post: /api
+    query: {mode: set_config, section: servers, output: json}
+    form: true
+    body:
+      keyword: "croft-{usenet-provider.host}"
+      displayname: "{usenet-provider.title}"
+      host: "{usenet-provider.host}"
+      port: "{usenet-provider.port}"
+      ssl: "{usenet-provider.encrypted}"
+      username: "{usenet-provider.name}"
+      password: "{usenet-provider.password}"
+      connections: "{usenet-provider.connections}"
+      # SABnzbd asks a higher number only for what the lower ones don't have.
+      priority: "{usenet-provider.priority}"
+      enable: true
+    effect: change
+    why: Lets SABnzbd download from the provider.
+  remove-server:
+    post: /api
+    query: {mode: del_config, section: servers, output: json}
+    form: true
+    body: {keyword: "croft-{usenet-provider.host}"}
+    effect: change
+    why: Removes a provider that Croft added.
 
 checks:
   - id: answers

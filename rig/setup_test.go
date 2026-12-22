@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -402,8 +403,57 @@ func TestSetupBesideAnotherStack(t *testing.T) {
 	asks("afterwards")
 }
 
-// hasAccounts signs in to InfiniDysk with the login from the page, and looks for the provider.
-func hasAccounts(t *testing.T, host string) {
+// A provider is a usenet server in the settings of an app.
+type provider struct {
+	Host                  string
+	Connections, Priority int
+}
+
+// another is a second address of this machine. The rig's provider and indexer
+// answer at every address, so to an app this is another provider.
+func another(t *testing.T, first string) string {
+	t.Helper()
+	all, err := net.InterfaceAddrs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range all {
+		if at, ok := a.(*net.IPNet); ok && at.IP.To4() != nil && !at.IP.IsLoopback() && at.IP.String() != first {
+			return at.IP.String()
+		}
+	}
+	t.Fatal("this machine has only one address, and the rig needs two providers")
+	return ""
+}
+
+// hasProviders compares the providers in an app with want, the main one first.
+func hasProviders(t *testing.T, app string, got []provider, want ...provider) {
+	t.Helper()
+	slices.SortFunc(got, func(a, b provider) int { return a.Priority - b.Priority })
+	if !slices.Equal(got, want) {
+		t.Errorf("%s has the providers %+v, want %+v", app, got, want)
+	}
+}
+
+// inSABnzbd reads SABnzbd's servers.
+// https://sabnzbd.org/wiki/configuration/5.0/api, under "get_config".
+func inSABnzbd(t *testing.T, folder string) []provider {
+	t.Helper()
+	settings, err := os.ReadFile(folder + "/settings/sabnzbd/config/sabnzbd.ini") //nolint:gosec // The test chose the folder.
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := regexp.MustCompile(`(?m)^api_key = (\w+)$`).FindSubmatch(settings)
+	if key == nil {
+		t.Fatal("SABnzbd has no key")
+	}
+	var found struct{ Config struct{ Servers []provider } }
+	service{url: "http://127.0.0.1:8080"}.must(t, "GET", "/api?mode=get_config&section=servers&output=json&apikey="+string(key[1]), nil, &found)
+	return found.Config.Servers
+}
+
+// inInfiniDysk signs in to InfiniDysk with the login from the page, and reads its providers.
+func inInfiniDysk(t *testing.T) []provider {
 	t.Helper()
 	const page = "http://127.0.0.1:3000/api/v1"
 	account, err := json.Marshal(object{"username": rigUser, "password": rigPassword})
@@ -427,16 +477,21 @@ func hasAccounts(t *testing.T, host string) {
 	var found struct {
 		Settings struct {
 			Providers []struct {
-				Hostname    string
-				Port        int
-				Connections int `json:"max_connections"`
+				Hostname       string
+				Connections    int `json:"max_connections"`
+				Port, Priority int
 			}
 		}
 	}
 	service{url: page, header: "Cookie", login: cookie.Name + "=" + cookie.Value}.must(t, "GET", "/settings", nil, &found)
-	if got := found.Settings.Providers; len(got) != 1 || got[0].Hostname != host || got[0].Port != 119 || got[0].Connections != 4 {
-		t.Errorf("InfiniDysk has the providers %+v", got)
+	var got []provider
+	for _, p := range found.Settings.Providers {
+		if p.Port != 119 {
+			t.Errorf("InfiniDysk has %s on port %d", p.Hostname, p.Port)
+		}
+		got = append(got, provider{p.Hostname, p.Connections, p.Priority})
 	}
+	return got
 }
 
 // setsUpOnThePage builds a stack with nothing but the page, and takes it away again.
@@ -480,8 +535,16 @@ func (s *stack) setsUpOnThePage(t *testing.T) {
 	p.does(t, "undo", "")
 	s.allGone(t)
 
-	typed["usenet-provider.password"] = newsPassword
-	typed["usenet-indexer.address"], typed["usenet-indexer.key"] = "http://"+host+indexerPort, "rig"
+	// Two providers and two indexers. The first one typed is only the backup.
+	main := another(t, host)
+	typed = object{
+		"login.name": rigUser, "login.password": rigPassword,
+		"usenet-provider@other.address": host + ":119", "usenet-provider@other.name": newsUser, "usenet-provider@other.password": newsPassword, "usenet-provider@other.connections": "4",
+		"usenet-provider@other-2.address": main + ":119", "usenet-provider@other-2.name": newsUser, "usenet-provider@other-2.password": newsPassword, "usenet-provider@other-2.connections": "7",
+		"usenet-provider@other-2.role": "main",
+		"usenet-indexer@other.address": "http://" + host + indexerPort, "usenet-indexer@other.key": "rig",
+		"usenet-indexer@other-2.address": "http://" + main + indexerPort, // This one needs no key.
+	}
 	builds("radarr", "prowlarr", "sabnzbd", "jellyfin", "infinidysk-v2")
 	if text := job(); strings.Contains(text, "didn't accept") || strings.Contains(text, "couldn't add") {
 		t.Errorf("an app refused an account: %s", text)
@@ -489,7 +552,17 @@ func (s *stack) setsUpOnThePage(t *testing.T) {
 	s.expect(t, "the stack from the page to work", []string{
 		"croft-radarr/reaches-download-client@croft-sabnzbd", "croft-prowlarr/reaches-film-manager@croft-radarr", "croft-prowlarr/has-indexers", "croft-jellyfin/answers",
 	}, nil)
-	hasAccounts(t, host)
+	indexers := func() int {
+		var all []object
+		withKey("http://127.0.0.1:9696/api/v1", madeKey(t, folder+"/settings/prowlarr/config/config.xml")).must(t, "GET", "/indexer", nil, &all)
+		return len(all)
+	}
+	if n := indexers(); n != 2 {
+		t.Errorf("Prowlarr has %d indexers, want 2", n)
+	}
+	// The two apps together stay within what each provider allows.
+	hasProviders(t, "SABnzbd", inSABnzbd(t, folder), provider{main, 4, 0}, provider{host, 2, 1})
+	hasProviders(t, "InfiniDysk", inInfiniDysk(t), provider{main, 3, 0}, provider{host, 2, 1})
 	if code, text := p.ask(t, "GET", "/api/setup", "", ""); code != 200 || !strings.Contains(text, "Croft built a stack in "+folder+" already.") {
 		t.Errorf("what a new stack can have, with one there: %d %s", code, text)
 	}
@@ -497,6 +570,22 @@ func (s *stack) setsUpOnThePage(t *testing.T) {
 	if out, err := s.terminal(rigCroftPassword+"\n", "setup", folder+"/croft.yaml"); err != nil || !strings.Contains(out, "Make sure that the stack in "+folder) {
 		t.Errorf("croft setup with the page's croft.yaml: %v\n%s", err, out)
 	}
+	// A provider and an indexer go away with their lines in croft.yaml.
+	wanted, err := os.ReadFile(folder + "/croft.yaml") //nolint:gosec // The test chose the folder.
+	if err != nil {
+		t.Fatal(err)
+	}
+	fewer := regexp.MustCompile(`(?m)^ *- "?(http://)?`+regexp.QuoteMeta(host)+`(:\d+)?"?\n`).ReplaceAllString(string(wanted), "")
+	s.write(t, "croft.yaml", fewer)
+	if out, err := s.terminal(rigCroftPassword+"\n", "setup", s.dir+"/croft.yaml"); err != nil || !strings.Contains(out, "Croft keeps no logins") {
+		t.Errorf("croft setup with a provider less: %v\n%s", err, out)
+	}
+	hasProviders(t, "SABnzbd", inSABnzbd(t, folder), provider{main, 4, 0})
+	hasProviders(t, "InfiniDysk", inInfiniDysk(t), provider{main, 3, 0})
+	if n := indexers(); n != 1 {
+		t.Errorf("Prowlarr has %d indexers, want 1", n)
+	}
+	p.does(t, "undo", "")
 	p.does(t, "undo", "")
 	s.allGone(t)
 }

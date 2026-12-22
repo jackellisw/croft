@@ -6,6 +6,7 @@ package pack
 
 import (
 	"maps"
+	"net/url"
 	"slices"
 	"strings"
 )
@@ -286,8 +287,8 @@ type Ask string
 // {usenet-provider.host} and so on.
 const (
 	Login          Ask = "login"           // name, password
-	UsenetProvider Ask = "usenet-provider" // host, port, encrypted, name, password, connections
-	UsenetIndexer  Ask = "usenet-indexer"  // address, host, key
+	UsenetProvider Ask = "usenet-provider" // host, port, encrypted, name, password, connections, priority, title, id
+	UsenetIndexer  Ask = "usenet-indexer"  // address, host, key, title
 )
 
 // Asks lists all of them.
@@ -304,6 +305,8 @@ type Question struct {
 	// Optional means that the app also works without it.
 	Optional bool    `yaml:"optional"`
 	Fields   []Field `yaml:"fields"`
+	// Many means that a person can have several. No pack can ask for that.
+	Many bool `yaml:"-"`
 }
 
 // A Field is one thing to type.
@@ -338,12 +341,18 @@ type Account struct {
 	Same []Test `yaml:"same"`
 	// Try tests the account first. It must not change anything.
 	Try *Try `yaml:"try"`
+	// Undo takes the account out again. Ours picks out an entry that Croft made,
+	// because Croft removes no other.
+	Undo string `yaml:"undo"`
+	Ours []Test `yaml:"ours"`
 }
 
-// A Try is a call whose answer has something at Wrong if the account doesn't work.
+// A Try is a call whose answer has something at Wrong if the account doesn't
+// work. If an app always has something there, Must says when the account works.
 type Try struct {
 	Call  string `yaml:"call"`
 	Wrong string `yaml:"wrong"`
+	Must  *Test  `yaml:"must"`
 }
 
 // A File is a settings file for an app that has never run. Text can have
@@ -454,10 +463,13 @@ const (
 // API says how to reach the app and log in to it. Without a header, Croft calls
 // it without a key, and the key is only for other apps.
 type API struct {
-	Port   string      `yaml:"port"`
-	Header string      `yaml:"header"`
-	Value  string      `yaml:"value"`
-	Key    []KeySource `yaml:"key"`
+	Port   string `yaml:"port"`
+	Header string `yaml:"header"`
+	Value  string `yaml:"value"`
+	// Param is for an app that takes its key as a part of the address, and not in
+	// a header. Croft sends it only when it changes the app.
+	Param string      `yaml:"param"`
+	Key   []KeySource `yaml:"key"`
 	// KeyForApps is where to read the key that other apps send to this one, if
 	// it isn't Key.
 	KeyForApps []KeySource `yaml:"key_for_apps"`
@@ -540,8 +552,10 @@ type Call struct {
 	Delete string            `yaml:"delete"`
 	Query  map[string]string `yaml:"query"`
 	Body   map[string]any    `yaml:"body"`
-	Effect Effect            `yaml:"effect"`
-	Why    string            `yaml:"why"`
+	// Form sends the body as a web form, for an app that doesn't take JSON.
+	Form   bool   `yaml:"form"`
+	Effect Effect `yaml:"effect"`
+	Why    string `yaml:"why"`
 	// Open marks a call that the app answers without a key.
 	Open bool `yaml:"open"`
 	// Text marks an answer that is plain text instead of JSON.
@@ -559,6 +573,19 @@ type Call struct {
 	Done *Done `yaml:"done"`
 	// ReadsMedia marks a call that may fetch data from a paid provider.
 	ReadsMedia bool `yaml:"reads_media"`
+}
+
+// Address is the path of the call, with its query.
+func (c Call) Address() string {
+	path := c.Get + c.Post + c.Put + c.Patch + c.Delete // Only one of them is set.
+	if len(c.Query) == 0 {
+		return path
+	}
+	query := url.Values{}
+	for name, value := range c.Query {
+		query.Set(name, value)
+	}
+	return path + "?" + query.Encode()
 }
 
 // Done is a call that tells how far the app is. The answer to the first call

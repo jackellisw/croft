@@ -83,7 +83,7 @@ func TestAsks(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			s := hidden(t)
-			if err := s.Take(tt.typed); err != nil {
+			if err := s.Take(tt.typed, nil); err != nil {
 				t.Fatal(err)
 			}
 			now := running(nil)
@@ -154,7 +154,7 @@ func TestAsksSayWhatIsWrong(t *testing.T) {
 		`doesn't ask for "sign-in-player.token"`:             asks([2]string{"sign-in-player.token", typedSecret}),
 	} {
 		s := hidden(t)
-		if err := s.Take(typed); err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), typedSecret) {
+		if err := s.Take(typed, nil); err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), typedSecret) {
 			t.Errorf("want %q, got %v", want, err)
 		}
 	}

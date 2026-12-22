@@ -241,7 +241,9 @@
 			"say": "Films are saved on your disk. They still play if you leave your provider.",
 			"usual": false,
 			"takes": null,
-			"accounts": []
+			"accounts": [
+				"usenet-provider"
+			]
 		},
 		{
 			"id": "seerr",
@@ -340,6 +342,57 @@
 					"secret": false,
 					"usual": "10"
 				}
+			],
+			"many": true,
+			"known": [
+				{
+					"id": "newshosting",
+					"name": "Newshosting",
+					"site": "newshosting.com",
+					"values": {
+						"address": "news.newshosting.com"
+					}
+				},
+				{
+					"id": "eweka",
+					"name": "Eweka",
+					"site": "eweka.nl",
+					"values": {
+						"address": "news.eweka.nl"
+					}
+				},
+				{
+					"id": "easynews",
+					"name": "Easynews",
+					"site": "easynews.com",
+					"values": {
+						"address": "news.easynews.com"
+					}
+				},
+				{
+					"id": "usenetserver",
+					"name": "UsenetServer",
+					"site": "usenetserver.com",
+					"values": {
+						"address": "news.usenetserver.com"
+					}
+				},
+				{
+					"id": "frugal",
+					"name": "Frugal Usenet",
+					"site": "frugalusenet.com",
+					"values": {
+						"address": "news.frugalusenet.com"
+					}
+				},
+				{
+					"id": "newsdemon",
+					"name": "NewsDemon",
+					"site": "newsdemon.com",
+					"values": {
+						"address": "news.newsdemon.com"
+					}
+				}
 			]
 		},
 		{
@@ -360,6 +413,65 @@
 					"note": "",
 					"secret": true,
 					"usual": ""
+				}
+			],
+			"many": true,
+			"known": [
+				{
+					"id": "nzbgeek",
+					"name": "NZBgeek",
+					"site": "nzbgeek.info",
+					"values": {
+						"address": "https://api.nzbgeek.info"
+					}
+				},
+				{
+					"id": "drunkenslug",
+					"name": "DrunkenSlug",
+					"site": "drunkenslug.com",
+					"values": {
+						"address": "https://drunkenslug.com"
+					}
+				},
+				{
+					"id": "nzbfinder",
+					"name": "NZBFinder",
+					"site": "nzbfinder.ws",
+					"values": {
+						"address": "https://nzbfinder.ws"
+					}
+				},
+				{
+					"id": "nzbplanet",
+					"name": "NZBPlanet",
+					"site": "nzbplanet.net",
+					"values": {
+						"address": "https://api.nzbplanet.net"
+					}
+				},
+				{
+					"id": "althub",
+					"name": "altHUB",
+					"site": "althub.co.za",
+					"values": {
+						"address": "https://api.althub.co.za"
+					}
+				},
+				{
+					"id": "dognzb",
+					"name": "DOGnzb",
+					"site": "dognzb.cr",
+					"values": {
+						"address": "https://api.dognzb.cr"
+					}
+				},
+				{
+					"id": "abnzb",
+					"name": "abNZB",
+					"site": "abnzb.com",
+					"values": {
+						"address": "https://abnzb.com"
+					}
 				}
 			]
 		},

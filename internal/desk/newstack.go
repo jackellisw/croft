@@ -9,7 +9,7 @@ import (
 
 // Offers lists the apps that Croft can start, and the accounts it can put in them.
 // signedIn reports whether Docker can get an app's image without a question.
-func Offers(packs []pack.Pack, signedIn func(pack.Pack) bool) (apps []api.Choice, accounts []api.Account) {
+func Offers(packs []pack.Pack, known pack.Known, signedIn func(pack.Pack) bool) (apps []api.Choice, accounts []api.Account) {
 	apps = []api.Choice{}
 	var own []api.Account
 	for _, p := range packs {
@@ -38,7 +38,12 @@ func Offers(packs []pack.Pack, signedIn func(pack.Pack) bool) (apps []api.Choice
 		apps = append(apps, c)
 	}
 	for _, q := range setup.Questions {
-		accounts = append(accounts, Account(q))
+		a := Account(q)
+		a.Many = q.Many
+		for _, s := range known[q.Ask] {
+			a.Known = append(a.Known, api.Service{ID: s.ID, Name: s.Name, Site: s.Site, Values: s.Values})
+		}
+		accounts = append(accounts, a)
 	}
 	return apps, append(accounts, own...)
 }

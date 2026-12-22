@@ -164,6 +164,7 @@ func (s Stack) onMachine(p pack.Pack, inside string) string {
 // values are what a pack can fill in about the stack. peer is the other app, if there is one.
 func (s Stack) values(p pack.Pack, peer *pack.Pack) map[string]any {
 	values := map[string]any{}
+	maps.Copy(values, s.own)
 	maps.Copy(values, s.answers)
 	for _, folder := range []string{pack.Library, pack.Downloads, pack.Streams} {
 		values[folder] = shared + "/" + folder
@@ -258,17 +259,27 @@ func (s Stack) entry(p pack.Pack, call, undo, what, list, each string, same []pa
 		return engine.Entry{}, err
 	}
 	c := p.Calls[call]
-	e := engine.Entry{App: p.Name, What: what, Post: c.Post, Query: c.Query, Body: body, Delete: p.Calls[undo].Delete, List: p.Calls[list].Get, Each: each}
-	for _, t := range same {
-		if t.Is, err = engine.Fill(t.Is, s.values(p, peer)); err != nil {
-			return engine.Entry{}, fmt.Errorf("%s, %s: %w", p.Name, call, err)
-		}
-		e.Same = append(e.Same, t)
+	e := engine.Entry{App: p.Name, What: what, Post: c.Post, Query: c.Query, Body: body, Delete: p.Calls[undo].Delete, List: p.Calls[list].Address(), None: p.Calls[list].None, Each: each}
+	if e.Same, err = s.tests(p, same, peer); err != nil {
+		return engine.Entry{}, err
 	}
 	if peer != nil {
 		e.KeyOf = s.container(*peer)
 	}
 	return e, nil
+}
+
+// tests fills in what an entry has to pass.
+func (s Stack) tests(p pack.Pack, tests []pack.Test, peer *pack.Pack) ([]pack.Test, error) {
+	var filled []pack.Test
+	for _, t := range tests {
+		var err error
+		if t.Is, err = engine.Fill(t.Is, s.values(p, peer)); err != nil {
+			return nil, fmt.Errorf("%s: %w", p.Name, err)
+		}
+		filled = append(filled, t)
+	}
+	return filled, nil
 }
 
 func (s Stack) body(p pack.Pack, call string, peer *pack.Pack) (json.RawMessage, error) {

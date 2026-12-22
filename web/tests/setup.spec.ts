@@ -82,6 +82,11 @@ test("a new server goes from Home to running apps", async ({ page }) => {
 	await expect(page.getByRole("radio", { name: /^qBittorrent/ })).toBeChecked();
 	await next(page);
 
+	await expect(title(page)).toHaveText("What do you use for usenet?");
+	await button(page, "Show 3 more").click();
+	await choice(page, "Another provider");
+	await next(page);
+
 	await expect(page.getByRole("checkbox", { name: /^VPN/ })).toBeChecked();
 	await next(page);
 
@@ -92,7 +97,7 @@ test("a new server goes from Home to running apps", async ({ page }) => {
 	await expect(page.getByText("Croft has home.conf")).toBeVisible();
 	await expect(page.getByText("a-secret")).toHaveCount(0);
 	// Half an account is no use, and an empty one is fine.
-	await button(page, "Add your usenet provider").click();
+	await button(page, "Add Another provider").click();
 	await expect(page.getByLabel("Connections allowed")).toHaveValue("10");
 	await page.getByLabel("Server address").fill("news.example.com");
 	await expect(page.getByText("Fill in the rest too")).toBeVisible();
@@ -138,15 +143,15 @@ test("a new server goes from Home to running apps", async ({ page }) => {
 				],
 				typed: {
 					gluetun: wireGuard.buffer.toString(),
-					"usenet-provider.address": "news.example.com",
-					"usenet-provider.name": "sam",
-					"usenet-provider.password": "not for you",
-					"usenet-provider.connections": "10",
+					"usenet-provider@other.address": "news.example.com",
+					"usenet-provider@other.name": "sam",
+					"usenet-provider@other.password": "not for you",
+					"usenet-provider@other.connections": "10",
 				},
 			},
 		},
 	]);
-	await expect(page.getByText("2 skipped, add later")).toBeVisible();
+	await expect(page.getByText("1 skipped, add later")).toBeVisible();
 	const compose = page.getByText("name: croft");
 	await expect(compose).toHaveCount(0);
 	await page.getByRole("button", { name: /^Compose file/ }).click();
@@ -301,9 +306,11 @@ test("only the steps that apply are there", async ({ page }) => {
 		...last,
 	]);
 	await button(page, "Back").click();
-	// Croft knows no service by name here, so there is nothing to pick.
 	await choice(page, "Usenet");
-	expect((await steps(page)).slice(4)).toEqual(["Extras", ...last]);
+	expect((await steps(page)).slice(4)).toEqual([
+		...["Usenet", "Extras"],
+		...last,
+	]);
 });
 
 test("music plays in its own app, or in the one for films", async ({

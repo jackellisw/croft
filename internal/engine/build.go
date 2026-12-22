@@ -134,14 +134,33 @@ type Entry struct {
 	Asked bool `json:"asked,omitempty"`
 	// Try is a call that tests the account before Croft adds it.
 	Try *Try `json:"try,omitempty"`
+	// Form sends the body as a web form.
+	Form bool `json:"form,omitempty"`
+	// None is what the answer to List looks like when there is nothing in it.
+	None *pack.Test `json:"none,omitempty"`
+	// Ours picks out an entry that Croft made. Croft removes no other.
+	Ours []pack.Test `json:"ours,omitempty"`
+	// Drop removes the entry, for an app that has no Delete.
+	Drop *Drop `json:"drop,omitempty"`
+}
+
+// A Drop is a call that removes an entry. Its body can have placeholders for
+// values from the app's answer to List, but none for what the person typed.
+type Drop struct {
+	Method string          `json:"method"`
+	Path   string          `json:"path"`
+	Body   json.RawMessage `json:"body"`
+	Form   bool            `json:"form,omitempty"`
 }
 
 // A Try is a call that tests an account and changes nothing. The account doesn't
-// work if there is something at Wrong in the answer.
+// work if there is something at Wrong in the answer, or if Must says so.
 type Try struct {
 	Post  string          `json:"post"`
 	Body  json.RawMessage `json:"body"`
+	Form  bool            `json:"form,omitempty"`
 	Wrong string          `json:"wrong"`
+	Must  *pack.Test      `json:"must,omitempty"`
 }
 
 // A Label is an entry in the app's list of tags.
@@ -160,11 +179,15 @@ var errNotUnderstood = errors.New("croft doesn't understand the answer")
 // for a password or key that the person typed, and the second for a value from
 // the app's answer to List.
 var (
-	typedText  = regexp.MustCompile(`^\{typed ([a-z.-]+)\}$`)
-	inTyped    = regexp.MustCompile(`\{typed ([a-z.-]+)\}`)
-	allTyped   = regexp.MustCompile(`"\{typed ([a-z.-]+)\}"`)
+	typedText  = regexp.MustCompile(`^\{typed ([a-z0-9@.-]+)\}$`)
+	inTyped    = regexp.MustCompile(`\{typed ([a-z0-9@.-]+)\}`)
+	allTyped   = regexp.MustCompile(`"\{typed ([a-z0-9@.-]+)\}"`)
 	answerText = regexp.MustCompile(`^\{answer ([A-Za-z_.]+)\}$`)
 )
+
+// theOthers is a placeholder in a list. It stands for all the entries that the app
+// has beside this one, for an app that replaces its whole list at once.
+const theOthers = "{others}"
 
 // Typed is the placeholder for something that the person typed and that a plan must not hold.
 func Typed(name string) string { return "{typed " + name + "}" }
@@ -245,6 +268,14 @@ func withQuery(path string, values map[string]string) string {
 // Find looks for the entry in the app's answer to List. It returns nil if it isn't there.
 func (e Entry) Find(answer any) (any, error) { return e.find(answer, e.Same) }
 
+// FindOurs looks for the entry, and passes over one that Croft didn't make.
+func (e Entry) FindOurs(answer any) (any, error) { return e.find(answer, e.ours()) }
+
+func (e Entry) ours() []pack.Test { return slices.Concat(e.Same, e.Ours) }
+
+// Removable reports whether Croft can take the entry out again.
+func (e Entry) Removable() bool { return e.Delete != "" || e.Drop != nil }
+
 // FindNamed looks for the entry by its name. It returns nil if there is none.
 func (e Entry) FindNamed(answer any) (any, error) {
 	if e.Named == nil {
@@ -265,6 +296,9 @@ func (e Entry) Moved(answer any) (bool, error) {
 }
 
 func (e Entry) find(answer any, same []pack.Test) (any, error) {
+	if e.None != nil && test(e.None, answer) == yes {
+		return nil, nil
+	}
 	items, ok := list(answer, e.Each)
 	if one, _ := lookup(answer, e.Each); !ok {
 		if _, ok = one.(map[string]any); !ok {
@@ -280,8 +314,17 @@ func (e Entry) find(answer any, same []pack.Test) (any, error) {
 	return nil, nil
 }
 
-// Gone is the call that removes an entry that Find found.
-func (e Entry) Gone(item any) (string, error) { return fillPath(e.Delete, item) }
+// Gone is the call that removes an entry that FindOurs found in the app's answer to List.
+func (e Entry) Gone(answer, item any) (Drop, error) {
+	if e.Drop == nil {
+		path, err := fillPath(e.Delete, item)
+		return Drop{Method: http.MethodDelete, Path: path}, err
+	}
+	call := *e.Drop
+	body, err := e.fill(call.Body, nil, answer, e.ours())
+	call.Body = body
+	return call, err
+}
 
 // Change is the call that gives an entry that Find found its new address.
 func (e Entry) Change(item any) (path string, body []byte, err error) {
@@ -375,12 +418,24 @@ func (e Entry) Fill(body []byte, typed map[string]string, answer any) ([]byte, e
 	if !e.Asked {
 		return body, nil
 	}
+	return e.fill(body, typed, answer, e.Same)
+}
+
+// fill does what Fill says. this finds the entry that isn't one of the others.
+func (e Entry) fill(body []byte, typed map[string]string, answer any, this []pack.Test) ([]byte, error) {
 	var bad error
 	var decoded any
 	if err := json.Unmarshal(body, &decoded); err != nil {
 		return nil, err
 	}
 	filled := replaceIn(decoded, func(text string) any {
+		if text == theOthers {
+			items, ok := list(answer, e.Each)
+			if !ok {
+				bad = errNotUnderstood
+			}
+			return spread(slices.DeleteFunc(slices.Clone(items), func(item any) bool { return all(this, item) == yes }))
+		}
 		if m := typedText.FindStringSubmatch(text); m != nil {
 			value, ok := typed[m[1]]
 			if !ok {
@@ -403,13 +458,35 @@ func (e Entry) Fill(body []byte, typed map[string]string, answer any) ([]byte, e
 	return json.Marshal(filled)
 }
 
-// Fault is the app's reason why an account doesn't work, from its answer to Try. It is empty if the account works.
-func (t Try) Fault(answer any) string {
-	value, ok := lookup(answer, t.Wrong)
-	if !ok || value == nil {
-		return ""
+// Fault reports whether an account doesn't work, from the app's answer to Try.
+// why is the app's reason. It can be empty.
+func (t Try) Fault(answer any) (why string, bad bool) {
+	if value, ok := lookup(answer, t.Wrong); ok && value != nil {
+		why = fmt.Sprint(value)
 	}
-	return fmt.Sprint(value)
+	if t.Must != nil {
+		return why, test(t.Must, answer) != yes
+	}
+	return why, why != ""
+}
+
+// WebForm turns a JSON object into the body of a web form. Yes is 1, and no is 0.
+func WebForm(body []byte) ([]byte, error) {
+	var fields map[string]any
+	if err := json.Unmarshal(body, &fields); err != nil {
+		return nil, err
+	}
+	form := url.Values{}
+	for name, value := range fields {
+		switch value {
+		case true:
+			value = 1
+		case false:
+			value = 0
+		}
+		form.Set(name, fmt.Sprint(value))
+	}
+	return []byte(form.Encode()), nil
 }
 
 // Fill puts values into every text in body. The value of a text that is only
@@ -418,7 +495,7 @@ func Fill(body any, values map[string]any) (any, error) {
 	var bad error
 	value := func(name string) (any, bool) {
 		v, ok := values[name]
-		if !ok && "{"+name+"}" != peerKey && !strings.HasPrefix(name, "random ") && !strings.HasPrefix(name, "answer ") {
+		if !ok && "{"+name+"}" != peerKey && "{"+name+"}" != theOthers && !strings.HasPrefix(name, "random ") && !strings.HasPrefix(name, "answer ") {
 			bad = fmt.Errorf("there is no value for {%s}. There is %v", name, slices.Sorted(maps.Keys(values)))
 		}
 		return v, ok
@@ -440,15 +517,23 @@ func Fill(body any, values map[string]any) (any, error) {
 	return filled, bad
 }
 
+// spread is a list whose entries go into the list around it.
+type spread []any
+
 // replaceIn returns a copy of a decoded value with every text changed.
 func replaceIn(value any, change func(string) any) any {
 	switch v := value.(type) {
 	case string:
 		return change(v)
 	case []any:
-		made := make([]any, len(v))
+		made := make([]any, 0, len(v))
 		for i := range v {
-			made[i] = replaceIn(v[i], change)
+			next := replaceIn(v[i], change)
+			if several, ok := next.(spread); ok {
+				made = append(made, several...)
+			} else {
+				made = append(made, next)
+			}
 		}
 		return made
 	case map[string]any:

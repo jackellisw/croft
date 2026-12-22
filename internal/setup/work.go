@@ -111,6 +111,7 @@ func (s *Stack) runs(now Now) bool {
 // what the Compose file says now, if Croft wrote one.
 func (s *Stack) Settle(old *Stack, now Now) {
 	s.busy = now.Ports
+	s.join(old)
 	if old == nil {
 		return
 	}
@@ -125,8 +126,11 @@ func (s *Stack) Settle(old *Stack, now Now) {
 
 // Work plans the way to s. old is what the Compose file says now, if Croft wrote one.
 func (s Stack) Work(old *Stack, now Now) (Work, error) {
-	was := ""
+	was, runs := "", old.runs(now)
 	s.Settle(old, now)
+	if err := s.clash(old); err != nil {
+		return Work{}, err
+	}
 	if old != nil {
 		if old.UID != s.UID || old.GID != s.GID {
 			return Work{}, fmt.Errorf("the files in %s belong to user %d:%d. Croft can't give them to another one", s.Folder, old.UID, old.GID)
@@ -152,7 +156,7 @@ func (s Stack) Work(old *Stack, now Now) (Work, error) {
 		}
 		w.Title, w.Say = s.differs(*old, text)
 	}
-	notes := append(s.dangers(), s.older(old, now)...)
+	notes := slices.Concat(s.dangers(), s.older(old, now), s.aboutAccounts(runs))
 	do := func(step engine.Step) { w.Steps = append(w.Steps, step) }
 
 	do(engine.Step{Do: engine.MakeFolders, Folders: &engine.Folders{In: s.Folder, Paths: s.folders(), UID: s.UID, GID: s.GID}})
@@ -223,6 +227,17 @@ func (s Stack) Work(old *Stack, now Now) (Work, error) {
 			return Work{}, err
 		}
 	}
+	if old != nil {
+		drops, err := s.drops(old)
+		if err != nil {
+			return Work{}, err
+		}
+		for _, step := range drops {
+			if err := tell(step); err != nil {
+				return Work{}, err
+			}
+		}
+	}
 	for _, step := range links {
 		if there, back, ok := held(before, step); ok {
 			if err := tell(there, back); err != nil {
@@ -260,7 +275,7 @@ func (s Stack) Work(old *Stack, now Now) (Work, error) {
 		w.Undo = "There is nothing to undo. This only makes sure that everything is as croft.yaml says."
 	default:
 		for i, step := range w.Steps {
-			if step.Do == engine.Add && !step.Entry.Again && !leaves(step.Container, s, *old) && step.Entry.Delete != "" {
+			if step.Do == engine.Add && !step.Entry.Again && !leaves(step.Container, s, *old) && step.Entry.Removable() {
 				step.Do = engine.Remove
 				w.Back = append(w.Back, engine.Return{Step: step, From: i + 1})
 			}
@@ -270,6 +285,9 @@ func (s Stack) Work(old *Stack, now Now) (Work, error) {
 		w.Undo = "To go back, run: croft undo. Croft deletes no films, and no settings folder, not even that of an app that goes away."
 		if slices.ContainsFunc(w.Steps, func(step engine.Step) bool { return step.Do == engine.Remove }) {
 			w.Undo += " What Croft removes from an app comes back with Croft's own settings, not with yours."
+		}
+		if gone := s.dropped(); len(gone) > 0 {
+			w.Undo += " Croft keeps no logins, so it can't put " + addresses(gone) + " back. You would add that in the apps again."
 		}
 		w.Costs = noFilms(streaming(without(s.Apps, old)))
 		w.Undone = "The stack is as it was. Your croft.yaml still asks for the change, so take it out there too."
@@ -341,6 +359,14 @@ func (s Stack) differs(old Stack, text string) (title, say string) {
 	if apps := stopped(old, s); len(apps) > 0 {
 		parts = append(parts, "send new downloads to "+names(apps)+" again")
 	}
+	for _, a := range s.typedIn {
+		if !slices.Contains(s.before[a.ask], a.at) {
+			parts = append(parts, "add "+s.called(a))
+		}
+	}
+	if gone := s.dropped(); len(gone) > 0 {
+		parts = append(parts, "remove "+addresses(gone))
+	}
 	if len(parts) == 0 {
 		return "Change the stack in " + s.Folder + ".", ""
 	}
@@ -368,6 +394,14 @@ func names(apps []pack.Pack) string {
 	var list []string
 	for _, p := range apps {
 		list = append(list, p.Name)
+	}
+	return strings.Join(list, " and ")
+}
+
+func addresses(accounts []account) string {
+	var list []string
+	for _, a := range accounts {
+		list = append(list, a.at)
 	}
 	return strings.Join(list, " and ")
 }

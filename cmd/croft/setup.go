@@ -97,7 +97,7 @@ func setUp(ctx context.Context, args []string, in *os.File, out, errOut io.Write
 			return change.Plan{}, err
 		}
 		cfg.SignIns.Typed = typed
-		if err := stack.Take(typed); err != nil {
+		if err := stack.Take(typed, nil); err != nil {
 			return change.Plan{}, err
 		}
 		plan, left, err := planStack(ctx, cfg, &stack)

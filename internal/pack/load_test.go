@@ -20,6 +20,8 @@ run:
   digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
   ports: {web: 80}
   folders: {config: /config}
+  accounts:
+    - {ask: login, call: add-login, list: items, each: ., same: [{at: name, is: "{login.name}"}], undo: remove, ours: [{at: made, is: croft}]}
 needs:
   - {folder: library, access: read, where: {call: items, each: ., paths: path}}
   - {job: vpn, network: true, optional: true, why: It hides your address.}
@@ -36,6 +38,7 @@ calls:
   recheck: {post: /recheck, effect: refresh, why: Looks again., done: {call: progress, must: {at: state, is: over}}}
   progress: {get: "/recheck/{id}", effect: none}
   add: {post: /links, effect: change, why: Adds a link.}
+  add-login: {post: /logins, form: true, body: {name: "{login.name}"}, effect: change, why: Adds a login.}
   remove: {delete: "/links/{id}", effect: change, why: Removes a link.}
 checks:
   - id: answers
@@ -260,6 +263,11 @@ func TestParseRejects(t *testing.T) {
 		{"a media server with a source", "job: media-server", "job: media-server\nsource: debrid", "no other app does"},
 		{"a mount that downloads", "job: media-server", "job: stream-mount\nsource: torrents", "one that streams"},
 		{"a topic that the page doesn't have", "    down: true\n", "    down: true\n    topic: weather\n", "topic must be one of"},
+		{"an account that Croft can't tell from others", ", ours: [{at: made, is: croft}]", "", "undo and ours go together"},
+		{"an account that nothing finds", `same: [{at: name, is: "{login.name}"}], `, "", "undo needs same"},
+		{"an account that undo only reads", "undo: remove, ours", "undo: items, ours", `"items" must have effect change`},
+		{"a form with nothing in it", `form: true, body: {name: "{login.name}"}`, "form: true", "form needs post and a body"},
+		{"a key in two places", "  header: X-Key\n", "  header: X-Key\n  param: apikey\n", "param needs key"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

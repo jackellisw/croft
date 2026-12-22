@@ -20,12 +20,15 @@ func New(w Wanted, packs []pack.Pack) (Stack, error) {
 	if err != nil {
 		return Stack{}, err
 	}
-	text, err := yaml.Dump(w)
-	if err != nil {
-		return Stack{}, err
-	}
-	s.list = string(seal(append([]byte("# What Croft built this stack from. To change the stack, edit this file and run\n# croft setup with it.\n"), text...)))
+	s.unlisted = true
 	return s, nil
+}
+
+// choices is what the user wants, with the accounts that the stack has now.
+func (s Stack) choices() Wanted {
+	w := s.wanted
+	w.Accounts = s.listed
+	return w
 }
 
 // List is where New keeps the choices.
@@ -34,9 +37,14 @@ func (s Stack) List() string { return s.Folder + "/croft.yaml" }
 // keepList writes the choices down. It replaces the ones from an earlier try,
 // but nothing that somebody has edited.
 func (s Stack) keepList(now Now, do func(engine.Step)) error {
-	if s.list == "" {
+	if !s.unlisted {
 		return nil
 	}
+	text, err := yaml.Dump(s.choices())
+	if err != nil {
+		return err
+	}
+	list := string(seal(append([]byte("# What Croft built this stack from. To change the stack, edit this file and run\n# croft setup with it.\n"), text...)))
 	there, err := now.Read(s.List())
 	if err != nil {
 		return err
@@ -44,7 +52,7 @@ func (s Stack) keepList(now Now, do func(engine.Step)) error {
 	if there != nil && !sealed(there) {
 		return fmt.Errorf("there is a file at %s already, and Croft didn't write it. Use it with croft setup, or move it away", s.List())
 	}
-	do(engine.Step{Do: engine.WriteFile, File: &engine.File{Path: s.List(), Old: string(there), Text: s.list, UID: s.UID, GID: s.GID}})
+	do(engine.Step{Do: engine.WriteFile, File: &engine.File{Path: s.List(), Old: string(there), Text: list, UID: s.UID, GID: s.GID}})
 	return nil
 }
 

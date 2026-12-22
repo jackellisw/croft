@@ -30,7 +30,7 @@ func Recheck(ctx context.Context, open func(context.Context, string) (engine.Doo
 	defer transport.CloseIdleConnections()
 	client := http.Client{Transport: transport, CheckRedirect: engine.SameApp}
 	// The app may live in a folder below its address. Only a GET finds that out.
-	res, err := send(ctx, client, door, http.MethodGet, door.URL+r.Get, nil)
+	res, err := send(ctx, client, door, http.MethodGet, door.URL+r.Get, nil, false)
 	if err != nil {
 		return err
 	}
@@ -59,7 +59,7 @@ func Recheck(ctx context.Context, open func(context.Context, string) (engine.Doo
 }
 
 func say(ctx context.Context, client http.Client, door engine.Door, method, address string, body []byte) (any, error) {
-	res, err := send(ctx, client, door, method, address, body)
+	res, err := send(ctx, client, door, method, address, body, false)
 	if err != nil {
 		return nil, err
 	}

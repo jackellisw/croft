@@ -18,6 +18,7 @@ import (
 	"github.com/jackellisw/croft/internal/engine"
 	"github.com/jackellisw/croft/internal/pack"
 	"github.com/jackellisw/croft/internal/setup"
+	"github.com/jackellisw/croft/packs"
 )
 
 // findChoices lists the apps that Croft can start, and says where the stack would go.
@@ -39,7 +40,11 @@ func findChoices(ctx context.Context, keysFile string) (api.Choices, error) {
 	case os.Getuid() == 0:
 		found.Why = "Croft runs as root now, and root would then own your films. Stop Croft, and start it as an ordinary user who can use Docker."
 	}
-	found.Apps, found.Accounts = desk.Offers(cfg.Packs, func(p pack.Pack) bool {
+	known, err := pack.LoadKnown(packs.FS)
+	if err != nil {
+		return api.Choices{}, err
+	}
+	found.Apps, found.Accounts = desk.Offers(cfg.Packs, known, func(p pack.Pack) bool {
 		in, err := cfg.SignIns.For(p, p.Run.Image)
 		return in != nil && err == nil
 	})
@@ -61,7 +66,11 @@ func planNew(ctx context.Context, keysFile string, wanted api.Wanted) (desk.Work
 			return change.Plan{}, no(err)
 		}
 		cfg.SignIns.Typed = wanted.Typed
-		if err := stack.Take(wanted.Typed); err != nil {
+		known, err := pack.LoadKnown(packs.FS)
+		if err != nil {
+			return change.Plan{}, err
+		}
+		if err := stack.Take(wanted.Typed, known); err != nil {
 			return change.Plan{}, no(err)
 		}
 		plan, finish, err := planStack(ctx, cfg, &stack)

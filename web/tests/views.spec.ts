@@ -268,6 +268,16 @@ const views: Record<string, View> = {
 		(page) => button(page, "Add your debrid service").click(),
 		streaming(),
 	),
+	"setup-usenet-real": {
+		at: "/#/setup",
+		answers: { ...none, setup: [{ body: read("choices") }] },
+		before: async (page) => {
+			await onTo(page, "Source");
+			await pick(page, "Usenet");
+			await onTo(page, "Usenet");
+			await pick(page, "Newshosting", "Eweka", "NZBgeek");
+		},
+	},
 	"setup-torrents-real": setup("Torrents", async (page) => {
 		await button(page, "Back").click();
 		await pick(page, "Torrents");

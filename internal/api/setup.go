@@ -32,6 +32,20 @@ type Account struct {
 	Fields []Field `json:"fields"`
 	// Needed means that an app can't start without it.
 	Needed bool `json:"needed,omitempty"`
+	// Many means that the person can have several. Then the names in Typed have an
+	// ID in them, such as "usenet-provider@example.password". It is the ID of one
+	// of Known, or "other", "other-2" and so on.
+	Many  bool      `json:"many,omitempty"`
+	Known []Service `json:"known,omitempty"`
+}
+
+// A Service is one whose address Croft knows. The person doesn't have to type
+// what is in Values. An empty value means that the service has no such thing.
+type Service struct {
+	ID     string            `json:"id"`
+	Name   string            `json:"name"`
+	Site   string            `json:"site"`
+	Values map[string]string `json:"values"`
 }
 
 // A Field is one part of an account.

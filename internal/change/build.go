@@ -200,7 +200,7 @@ func (c Changer) try(ctx context.Context, client http.Client, door engine.Door, 
 	if err != nil {
 		return refused{err}
 	}
-	res, err := send(ctx, client, door, http.MethodPost, app+e.Try.Post, body)
+	res, err := send(ctx, client, door, http.MethodPost, app+e.Try.Post, body, e.Try.Form)
 	if err != nil {
 		return err
 	}
@@ -212,8 +212,11 @@ func (c Changer) try(ctx context.Context, client http.Client, door engine.Door, 
 	if err := json.NewDecoder(io.LimitReader(res.Body, maxAnswer)).Decode(&said); err != nil {
 		return fmt.Errorf("croft doesn't understand the answer from %s", e.App)
 	}
-	if fault := e.Try.Fault(said); fault != "" {
-		return refused{fmt.Errorf("%s didn't accept %s, and said %s", e.App, e.What, quote(fault, c.keys(e, door)...))}
+	switch why, bad := e.Try.Fault(said); {
+	case bad && why != "":
+		return refused{fmt.Errorf("%s didn't accept %s, and said %s", e.App, e.What, quote(why, c.keys(e, door)...))}
+	case bad:
+		return refused{fmt.Errorf("%s didn't accept %s, and didn't say why", e.App, e.What)}
 	}
 	return nil
 }
@@ -267,19 +270,25 @@ func (c Changer) entryOnce(ctx context.Context, step engine.Step) error {
 	if err != nil {
 		return err
 	}
-	there, err := e.Find(answer)
+	find := e.Find
+	if step.Do == engine.Remove {
+		find = e.FindOurs
+	}
+	there, err := find(answer)
 	if err != nil {
 		return err
 	}
-	method, address := e.Method(), e.Address()
+	method, address, form := e.Method(), e.Address(), e.Form
 	switch step.Do {
 	case engine.Remove:
 		if there == nil {
 			c.Tell(e.Missing())
 			return nil
 		}
-		method = http.MethodDelete
-		address, err = e.Gone(there)
+		var gone engine.Drop
+		if gone, err = e.Gone(answer, there); err == nil {
+			method, address, body, form = gone.Method, gone.Path, gone.Body, gone.Form
+		}
 	case engine.Move:
 		if moved, err := e.Moved(answer); err != nil || moved {
 			return err
@@ -338,7 +347,7 @@ func (c Changer) entryOnce(ctx context.Context, step engine.Step) error {
 		return err
 	}
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	made, err := send(ctx, client, door, method, app+address, body)
+	made, err := send(ctx, client, door, method, app+address, body, form)
 	if err != nil {
 		return err
 	}
@@ -346,12 +355,31 @@ func (c Changer) entryOnce(ctx context.Context, step engine.Step) error {
 	if made.StatusCode < 200 || made.StatusCode > 299 {
 		return c.no(*e, made, door, key)
 	}
+	if step.Do == engine.Add && e.Asked {
+		return c.kept(ctx, client, door, *e, made)
+	}
 	return nil
+}
+
+// kept makes sure that an app has an account that it accepted. Some apps answer
+// a call that did nothing as if it worked, and say so only in words.
+func (c Changer) kept(ctx context.Context, client http.Client, door engine.Door, e engine.Entry, made *http.Response) error {
+	said := complaint(made.Body, c.keys(e, door)...)
+	client.CheckRedirect = engine.SameApp
+	answer, _, err := list(ctx, client, door, e)
+	if err != nil {
+		return err
+	}
+	there, err := e.Find(answer)
+	if err == nil && there == nil {
+		err = refused{fmt.Errorf("%s answered%s, but it doesn't have %s now", e.App, said, e.What)}
+	}
+	return err
 }
 
 // list asks an app for its entries. It also returns the app's address.
 func list(ctx context.Context, client http.Client, door engine.Door, e engine.Entry) (answer any, app string, err error) {
-	res, err := send(ctx, client, door, http.MethodGet, door.URL+e.List, nil)
+	res, err := send(ctx, client, door, http.MethodGet, door.URL+e.List, nil, false)
 	if err != nil {
 		return nil, "", err
 	}

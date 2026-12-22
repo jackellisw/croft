@@ -36,7 +36,7 @@ func TestNewStackWithZurg(t *testing.T) {
 		"debrid.service": "torbox", "debrid.token": secret, "dmm.key": secret,
 		"sign-in-zurg.name": "sam", "sign-in-zurg.token": secret,
 	}
-	if err := s.Take(typed); err != nil {
+	if err := s.Take(typed, nil); err != nil {
 		t.Fatal(err)
 	}
 	work, err := s.Work(nil, setup.Now{
@@ -159,7 +159,7 @@ func TestNewStackWithTheFreeZurg(t *testing.T) {
 	if _, err := s.Work(nil, now); err == nil || err.Error() != "croft needs your Real-Debrid account first" {
 		t.Errorf("without a token: %v", err)
 	}
-	if err := s.Take(map[string]string{"real-debrid.token": secret}); err != nil {
+	if err := s.Take(map[string]string{"real-debrid.token": secret}, nil); err != nil {
 		t.Fatal(err)
 	}
 	work, err := s.Work(nil, now)

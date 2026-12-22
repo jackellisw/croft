@@ -50,7 +50,7 @@ func TestTake(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := typing(t, "sharer, tunnel")
-			if err := s.Take(map[string]string{"tunnel": wireGuard}); err != nil {
+			if err := s.Take(map[string]string{"tunnel": wireGuard}, nil); err != nil {
 				t.Fatal(err)
 			}
 			if d := s.Details(); len(d) != 0 {
@@ -102,14 +102,14 @@ func TestTakeSaysWhatIsWrong(t *testing.T) {
 		"an app not wanted": {"player", wireGuard, `no use for a file for "player"`},
 	} {
 		s := typing(t, "sharer, tunnel")
-		err := s.Take(map[string]string{tt.app: tt.text})
+		err := s.Take(map[string]string{tt.app: tt.text}, nil)
 		if err == nil || !strings.Contains(err.Error(), tt.want) || strings.Contains(err.Error(), secret) || strings.Contains(err.Error(), "example.test") {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
 	// Case and comments mean nothing in this format.
 	s := typing(t, "sharer, tunnel")
-	if err := s.Take(map[string]string{"tunnel": "# mine\n" + strings.ReplaceAll(strings.ToLower(wireGuard), " = ", "=")}); err != nil {
+	if err := s.Take(map[string]string{"tunnel": "# mine\n" + strings.ReplaceAll(strings.ToLower(wireGuard), " = ", "=")}, nil); err != nil {
 		t.Error(err)
 	}
 }

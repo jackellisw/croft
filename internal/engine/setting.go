@@ -212,6 +212,8 @@ type Door struct {
 	Host string
 	// Header and Value are what the app wants to see before it answers.
 	Header, Value string
+	// Param is where Value goes in the address, for an app that takes no header.
+	Param string
 	// Key is the key that other apps send to this one, from its own settings. It
 	// is empty if Croft can't read it.
 	Key string
@@ -236,6 +238,9 @@ func Open(ctx context.Context, cfg Config, container string) (Door, error) {
 	door := Door{URL: "http://" + address, Host: a.calledBy(), Key: p.keyForApps(ctx, a)}
 	if a.pack.API.Header != "" && key.key != "" {
 		door.Header, door.Value = a.pack.API.Header, strings.ReplaceAll(a.pack.API.Value, "{key}", key.key)
+	}
+	if a.pack.API.Param != "" {
+		door.Param, door.Value = a.pack.API.Param, key.key
 	}
 	return door, nil
 }

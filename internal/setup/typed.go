@@ -17,11 +17,12 @@ import (
 // such as the one from their VPN provider. The stack then asks for no details
 // about that app. By a name such as "login.password" it is part of an account.
 // The stack keeps no file and no secret, because a plan must not hold them.
-func (s *Stack) Take(typed map[string]string) error {
+// known are the services whose address the user doesn't have to type.
+func (s *Stack) Take(typed map[string]string, known pack.Known) error {
 	accounts := map[string]string{}
 	maps.Copy(accounts, typed)
 	maps.DeleteFunc(accounts, func(name, _ string) bool { return !strings.Contains(name, ".") }) // An app's ID has no dot.
-	errs := []error{s.accounts(accounts)}
+	errs := []error{s.accounts(accounts, known)}
 	for id, text := range typed {
 		if _, ok := accounts[id]; ok {
 			continue
@@ -38,6 +39,7 @@ func (s *Stack) Take(typed map[string]string) error {
 		s.typed = append(s.typed, id)
 	}
 	slices.Sort(s.typed)
+	s.join(nil)
 	return errors.Join(errs...)
 }
 

@@ -66,7 +66,7 @@ func (u Unanswered) Error() string {
 
 // told reports whether the person answered a question that only one app asks.
 func (s Stack) told(q pack.Question) bool {
-	return slices.ContainsFunc(q.Fields, func(f pack.Field) bool { _, ok := s.answers[string(q.Ask)+"."+f.ID]; return ok })
+	return slices.ContainsFunc(q.Fields, func(f pack.Field) bool { _, ok := s.own[string(q.Ask)+"."+f.ID]; return ok })
 }
 
 // unanswered finds what is missing before s can be built. An app that has its

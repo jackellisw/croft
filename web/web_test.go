@@ -197,8 +197,12 @@ func TestNewStack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	known, err := pack.LoadKnown(packs.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
 	choices := api.Choices{Folder: "/srv/media", Room: "3.6 TB free"}
-	choices.Apps, choices.Accounts = desk.Offers(all, func(pack.Pack) bool { return false })
+	choices.Apps, choices.Accounts = desk.Offers(all, known, func(pack.Pack) bool { return false })
 	compare(t, "choices", choices)
 
 	stack, err := setup.New(setup.Wanted{Folder: "/srv/media", User: "1000:1000", Timezone: "Europe/London", Apps: []string{
@@ -212,7 +216,7 @@ func TestNewStack(t *testing.T) {
 		"login.name": "sam", "login.password": "a good one",
 		"usenet-provider.address": "news.example.com", "usenet-provider.name": "sam", "usenet-provider.password": "a good one", "usenet-provider.connections": "10",
 		"usenet-indexer.address": "https://indexer.example.com", "usenet-indexer.key": "a good one",
-	}); err != nil {
+	}, known); err != nil {
 		t.Fatal(err)
 	}
 	work, err := stack.Work(nil, setup.Now{Used: func(string) bool { return false }, Read: func(string) ([]byte, error) { return nil, nil }})

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -35,7 +36,7 @@ func (c Changer) set(ctx context.Context, step engine.Step) error {
 		return unchanged{err}
 	}
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	res, err := send(ctx, client, door, http.MethodPut, address, body)
+	res, err := send(ctx, client, door, http.MethodPut, address, body, false)
 	if err != nil {
 		return err // The app may have changed it without saying so.
 	}
@@ -66,7 +67,7 @@ func (c Changer) prepare(ctx context.Context, client http.Client, step engine.St
 			return fail(fmt.Errorf("croft can't read the key of container %s any more", s.KeyOf))
 		}
 	}
-	res, err := send(ctx, client, door, http.MethodGet, door.URL+s.Read, nil)
+	res, err := send(ctx, client, door, http.MethodGet, door.URL+s.Read, nil, false)
 	if err != nil {
 		return fail(err)
 	}
@@ -90,12 +91,20 @@ func (c Changer) prepare(ctx context.Context, client http.Client, step engine.St
 // base is the app's address. The app may have sent Croft to a folder below the
 // one that Croft asked, and then that is part of it.
 func base(res *http.Response, path string) string {
+	path, _, _ = strings.Cut(path, "?")
 	at := *res.Request.URL
 	at.Path, at.RawPath, at.RawQuery = "", "", ""
 	return at.String() + strings.TrimSuffix(res.Request.URL.Path, path)
 }
 
-func send(ctx context.Context, client http.Client, door engine.Door, method, address string, body []byte) (*http.Response, error) {
+// send makes one call. form turns the JSON in body into a web form.
+func send(ctx context.Context, client http.Client, door engine.Door, method, address string, body []byte, form bool) (*http.Response, error) {
+	if form {
+		var err error
+		if body, err = engine.WebForm(body); err != nil {
+			return nil, err
+		}
+	}
 	req, err := http.NewRequestWithContext(ctx, method, address, bytes.NewReader(body))
 	if err != nil {
 		return nil, errors.New("the app's address isn't valid")
@@ -104,11 +113,22 @@ func send(ctx context.Context, client http.Client, door engine.Door, method, add
 	if door.Header != "" {
 		req.Header.Set(door.Header, door.Value)
 	}
-	if method != http.MethodGet {
+	if door.Param != "" {
+		query := req.URL.Query()
+		query.Set(door.Param, door.Value)
+		req.URL.RawQuery = query.Encode()
+	}
+	switch {
+	case form:
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	case method != http.MethodGet:
 		req.Header.Set("Content-Type", "application/json")
 	}
 	res, err := client.Do(req)
 	if err != nil {
+		if at, ok := errors.AsType[*url.Error](err); ok {
+			err = at.Err // The address can have a key in it.
+		}
 		return nil, fmt.Errorf("the app didn't answer: %w", err)
 	}
 	return res, nil

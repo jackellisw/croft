@@ -38,6 +38,10 @@ type Wanted struct {
 	// NoNewDownloads names download clients that keep what they have and get
 	// nothing new. This is the step before removing one.
 	NoNewDownloads []string `yaml:"no_new_downloads,omitempty"`
+	// Accounts lists the addresses of the usenet providers and indexers that
+	// Croft put in the apps. The first provider is the main one. Without a list,
+	// Croft leaves the apps as they are. It never holds a login.
+	Accounts map[pack.Ask][]string `yaml:"accounts,omitempty"`
 }
 
 // A Stack is what somebody wants, with the packs that go with it. It has been
@@ -52,10 +56,18 @@ type Stack struct {
 	wanted   Wanted
 	// typed names the apps whose details the user gave Croft.
 	typed []string
-	// answers holds the accounts that the user typed, without the secrets.
+	// typedIn holds the accounts that the user typed, without the secrets, and
+	// answers the values of the one that goes into an app now.
+	typedIn []account
 	answers map[string]any
-	// list is the croft.yaml to write, if the user has none.
-	list string
+	// own holds the answers that only one app asks for, such as "service.key".
+	own map[string]any
+	// before is wanted.Accounts from before this change, and listed what it is
+	// after it. unsure means that the stack may have others.
+	before, listed map[pack.Ask][]string
+	unsure         bool
+	// unlisted means that the user has no croft.yaml yet.
+	unlisted bool
 	// These are set if Croft read the stack back from its Compose file. An app
 	// that is there keeps its image, its container's name, and its ports on this
 	// machine.
@@ -129,6 +141,11 @@ func check(w Wanted, packs []pack.Pack) (Stack, error) {
 			wrong("no_new_downloads names %q, which isn't a download client in apps", id)
 		}
 	}
+	var badAccounts error
+	if s.wanted.Accounts, badAccounts = checkListed(w.Accounts); badAccounts != nil {
+		errs = append(errs, badAccounts)
+	}
+	s.listed = s.wanted.Accounts
 	if len(errs) == 0 { // An app that Croft doesn't know could be the one that is missing.
 		errs = append(errs, s.missing(packs)...)
 	}

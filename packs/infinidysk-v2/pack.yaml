@@ -6,6 +6,7 @@
 #   Downloads  https://github.com/infinidysk/infinidysk/blob/6d2fbf00f583d8ffc7e5ee7066d57d13d6b5a623/crates/infinidysk/src/sab.rs
 #   Retries    https://github.com/infinidysk/infinidysk/blob/6d2fbf00f583d8ffc7e5ee7066d57d13d6b5a623/crates/infinidysk/src/app.rs
 #   Account    https://github.com/infinidysk/infinidysk/blob/6d2fbf00f583d8ffc7e5ee7066d57d13d6b5a623/crates/infinidysk/src/admin/settings.rs
+#   Priority   https://github.com/infinidysk/infinidysk/blob/6d2fbf00f583d8ffc7e5ee7066d57d13d6b5a623/crates/infinidysk/src/config/providers.rs
 #   Mount      https://github.com/infinidysk/infinidysk/blob/6d2fbf00f583d8ffc7e5ee7066d57d13d6b5a623/crates/infinidysk/src/config/mount.rs
 format: 1
 id: infinidysk-v2
@@ -30,7 +31,10 @@ run:
       call: add-provider
       list: settings
       each: settings.providers
+      same: [{at: hostname, is: "{usenet-provider.host}"}]
       try: {call: try-provider, wrong: error}
+      undo: remove-provider
+      ours: [{at: id, is: "{usenet-provider.id}"}]
   user_env: [PUID, PGID]
   # The mount goes in a folder inside the shared one. A container that starts
   # after InfiniDysk would otherwise share the mount itself, and lose it for good
@@ -91,22 +95,33 @@ calls:
   try-provider:
     post: /api/v1/providers/check
     body: &provider
-      id: 00000000-0000-4000-8000-000000000001
+      id: "{usenet-provider.id}"
+      name: "{usenet-provider.title}"
       hostname: "{usenet-provider.host}"
       port: "{usenet-provider.port}"
       tls: "{usenet-provider.encrypted}"
       username: "{usenet-provider.name}"
       password: "{usenet-provider.password}"
       max_connections: "{usenet-provider.connections}"
+      # InfiniDysk asks a higher number only for what the lower ones don't have.
+      priority: "{usenet-provider.priority}"
     effect: none
-  # The list replaces the one that is there, so Croft does this only when it is empty.
+  # The list replaces the one that is there, so the others go back in with it. An
+  # entry that keeps its ID keeps its password too.
   add-provider:
     patch: /api/v1/settings
     body:
       revision: "{answer revision}"
-      changes: {providers: [*provider]}
+      changes: {providers: ["{others}", *provider]}
     effect: change
     why: Lets InfiniDysk fetch films from the provider.
+  remove-provider:
+    patch: /api/v1/settings
+    body:
+      revision: "{answer revision}"
+      changes: {providers: ["{others}"]}
+    effect: change
+    why: Removes a provider that Croft added.
 
 checks:
   - id: answers
