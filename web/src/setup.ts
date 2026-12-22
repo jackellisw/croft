@@ -21,6 +21,8 @@ export type Choice = {
 	also?: string;
 	/** speed means that the speed of the stack makes a difference to it. */
 	speed?: boolean;
+	/** only_films means that it finds no music and no books. */
+	only_films?: boolean;
 	/** accounts names what Croft can put in the app. */
 	accounts: string[];
 };
@@ -32,6 +34,11 @@ export type Site = {
 	site: string;
 	/** values holds the fields that nobody has to type. */
 	values: Record<string, string>;
+	/** The rest is only there for a scraper. key says how to ask for its key, and same names
+	    a question of an app that wants the same one. */
+	short?: string;
+	only_films?: boolean;
+	key?: { name: string; why: string; say: string; same?: string };
 };
 
 /** An Account is something to type once, for every app that needs it. */
@@ -206,9 +213,8 @@ export function options(apps: Choice[], draft: Draft, way: Way): Choice[] {
 	const both = way === "usenet" && takesBoth(apps, draft);
 	if (both) return [both];
 	const all = apps.filter((a) => does(a, way, draft)).sort(usualFirst);
-	// What scrapers find is for a debrid service. An app that shares files itself can't use it.
 	if (way === "scraper")
-		return picked(apps, draft, "torrents")?.source === "debrid" ? all : [];
+		return scrapes(apps, draft) ? all.filter((a) => suits(a, draft)) : [];
 	const told = all.filter((a) => a.say);
 	const list = told.length > 0 ? told : all.slice(0, 1);
 	if (way !== "music-server") return list;
@@ -221,6 +227,29 @@ export function options(apps: Choice[], draft: Draft, way: Way): Choice[] {
 			: options(apps, draft, "media-server")),
 	];
 }
+
+/** scrapes says whether scrapers are any use. What they find is for a debrid service. An app
+    that shares files itself can't use it. */
+const scrapes = (apps: Choice[], draft: Draft) =>
+	has(draft, "torrents") &&
+	picked(apps, draft, "torrents")?.source === "debrid";
+
+const suits = (a: { only_films?: boolean }, draft: Draft) =>
+	!a.only_films || wants(draft, "films");
+
+const scraper = "scraper";
+
+/** scraperSites are the scrapers that somebody else runs, for a person with a key. */
+export function scraperSites(found: Choices, draft: Draft): Site[] {
+	const known = found.accounts.find((a) => a.id === scraper)?.known ?? [];
+	return scrapes(found.apps, draft) ? known.filter((s) => suits(s, draft)) : [];
+}
+
+/** pickedSites are the ones that the person picked. */
+export const pickedSites = (found: Choices, draft: Draft): Site[] =>
+	scraperSites(found, draft).filter((s) =>
+		draft.sites[scraper]?.includes(s.id),
+	);
 
 /** takesBoth is the app for torrents if it takes usenet too, so that no other app has to. */
 function takesBoth(apps: Choice[], draft: Draft): Choice | undefined {
@@ -309,6 +338,7 @@ function taken(found: Choices, draft: Draft): Account[] {
 	return found.accounts
 		.filter(
 			(a) =>
+				a.id !== scraper &&
 				apps.some((app) => app.accounts.includes(a.id)) &&
 				// The app that searches takes a usenet account, also if files only come as torrents.
 				(!a.id.startsWith("usenet-") || has(draft, "usenet")),
@@ -348,11 +378,50 @@ export function nameOf(a: Account, site: string): string {
 }
 
 /** An Entry is one account to type. Its ID also names the service, as in "usenet-provider@example". */
-export type Entry = Account & { of: string; site?: string };
+export type Entry = Account & {
+	of: string;
+	site?: string;
+	/** why says what it is for, if the page has no words of its own. */
+	why?: string;
+	/** sends names the accounts that get the answers, if that isn't just this one. */
+	sends?: string[];
+};
+
+/** scraperKeys asks for the key of each scraper that needs one. An app can want the same key,
+    and then a person types it once. */
+function scraperKeys(found: Choices, draft: Draft): Entry[] {
+	const a = found.accounts.find((a) => a.id === scraper);
+	const apps = chosen(found.apps, draft);
+	return pickedSites(found, draft).flatMap((site): Entry[] => {
+		const { key } = site;
+		if (!a || !key) return [];
+		const own = `${scraper}@${site.id}`;
+		const same = apps.some((app) => app.accounts.includes(key.same ?? ""));
+		return [
+			{
+				...a,
+				of: scraper,
+				site: site.id,
+				id: key.same ?? own,
+				sends: key.same && same ? [own, key.same] : [own],
+				name: key.name,
+				say: key.say,
+				why: key.why,
+				// Without it, the scraper that the person picked wouldn't be there.
+				needed: true,
+				fields: a.fields.filter((f) => !site.values[f.id]),
+			},
+		];
+	});
+}
 
 /** asked lists what the person can type now. */
 export function asked(found: Choices, draft: Draft): Entry[] {
-	const all = taken(found, draft).flatMap((a): Entry[] => {
+	const keys = scraperKeys(found, draft);
+	const accounts = taken(found, draft).filter(
+		(a) => !keys.some((k) => k.id === a.id),
+	);
+	const all = accounts.flatMap((a): Entry[] => {
 		if (!a.known?.length || (a.needed && !draft.sites[a.id]?.length))
 			return [{ ...a, of: a.id }];
 		return (draft.sites[a.id] ?? []).map((site) => {
@@ -371,7 +440,7 @@ export function asked(found: Choices, draft: Draft): Entry[] {
 	// What can't wait goes first, and the usenet services last.
 	const rank = (e: Entry) =>
 		e.needed ? 0 : e.of.startsWith("usenet-") ? 2 : 1;
-	return all.sort((a, b) => rank(a) - rank(b));
+	return [...all, ...keys].sort((a, b) => rank(a) - rank(b));
 }
 
 export type Role = "main" | "backup";
@@ -436,10 +505,9 @@ export function askFor(found: Choices, draft: Draft): Ask {
 	// One that the person skipped can't be the main one.
 	const sites = full.flatMap((e) => (e.of === provider && e.site) || []);
 	for (const e of full) {
-		Object.assign(
-			typed,
-			Object.fromEntries(answer(draft, e).filter(([, value]) => value)),
-		);
+		for (const [id, value] of answer(draft, e))
+			for (const to of e.sends ?? [e.id])
+				if (value) typed[to + id.slice(e.id.length)] = value;
 		if (e.of === provider && sites.length > 1)
 			typed[`${e.id}.role`] =
 				e.site === mainOf(draft, sites) ? "main" : "backup";

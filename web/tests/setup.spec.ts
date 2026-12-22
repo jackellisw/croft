@@ -713,6 +713,103 @@ test("new apps for torrents appear by themselves", async ({ page }) => {
 	});
 });
 
+test("a person picks their scrapers, and types each key once", async ({
+	page,
+}) => {
+	const asked = await pretend(page, all);
+	await walk(page, "Torrents", "Torrents");
+	await expect(choiceOf(page, "StremThru")).toBeChecked();
+	await expect(yours(page)).toContainText("Find4 apps");
+	for (const name of ["Comet", "Debrid Media Manager"]) {
+		await expect(choiceOf(page, name)).not.toBeChecked();
+		await choice(page, name);
+	}
+	await expect(choiceOf(page, "Comet")).toHaveAccessibleName(
+		/Many scrapers in one, such as Torrentio/,
+	);
+	// Croft runs Comet, and nobody has to run the other one.
+	await expect(yours(page)).toContainText("Find5 apps");
+	await onTo(page, "Accounts");
+	await expect(page.getByText(/^Croft needs .*your DMM API key/)).toBeVisible();
+	// Zurg wants the same key, so there is one question for both.
+	await expect(page.getByRole("heading", { name: /DMM/ })).toHaveCount(1);
+	await expect(page.getByText("From your DMM sponsorship")).toBeVisible();
+	await button(page, "Add your DMM API key").click();
+	await expect(
+		page.getByText("gatekeeper.debridmediamanager.com"),
+	).toBeVisible();
+	await page.getByLabel("API key").fill("dmm-secret");
+	await button(page, "Add account").click();
+	await button(page, "Add your debrid service").click();
+	await page.getByLabel("Service").selectOption("Real-Debrid");
+	await page.getByLabel("API token").fill("debrid-token");
+	await button(page, "Add account").click();
+	await button(page, "Add GitHub sign-in for Zurg").click();
+	await page.getByLabel("GitHub name").fill("sam");
+	await page.getByLabel("GitHub token").fill("github-token");
+	await button(page, "Add account").click();
+	await onTo(page, "Review");
+	await expect(page.getByText("What Croft will do")).toBeVisible();
+	await expect(
+		page.getByText("StremThru, Comet, Debrid Media Manager"),
+	).toBeVisible();
+	await expect(page.getByText("dmm-secret")).toHaveCount(0);
+	expect(asks(asked).at(-1)).toMatchObject({
+		setup: {
+			apps: expect.arrayContaining(["stremthru", "comet", "zurg"]),
+			typed: { "scraper@dmm.key": "dmm-secret", "dmm.key": "dmm-secret" },
+		},
+	});
+});
+
+test("a scraper's key is for the scraper alone if no app wants it", async ({
+	page,
+}) => {
+	const asked = await pretend(page, all);
+	await walk(page, "Torrents", "Torrents");
+	await choice(page, "Decypharr");
+	await onTo(page, "Accounts");
+	await expect(page.getByText(/DMM/)).toHaveCount(0);
+	await backTo(page, "Torrents");
+	await choice(page, "Debrid Media Manager");
+	await onTo(page, "Accounts");
+	await button(page, "Add your debrid service").click();
+	await page.getByLabel("Service").selectOption("Real-Debrid");
+	await page.getByLabel("API token").fill("debrid-token");
+	await button(page, "Add account").click();
+	// Without its key, the scraper couldn't work.
+	await expect(button(page, "Continue")).toBeDisabled();
+	await button(page, "Add your DMM API key").click();
+	await page.getByLabel("API key").fill("dmm-secret");
+	await button(page, "Add account").click();
+	await onTo(page, "Review");
+	await expect(page.getByText("What Croft will do")).toBeVisible();
+	const { setup } = asks(asked).at(-1) as {
+		setup: { typed: Record<string, string> };
+	};
+	expect(setup.typed["scraper@dmm.key"]).toBe("dmm-secret");
+	expect(setup.typed).not.toHaveProperty(["dmm.key"]);
+});
+
+test("scrapers are there only where they find something", async ({ page }) => {
+	await pretend(page, all);
+	await walk(page, "Torrents", "Torrents");
+	await choice(page, "Debrid Media Manager");
+	await choice(page, "qBittorrent");
+	await expect(page.getByText("Which scrapers")).toHaveCount(0);
+	await onTo(page, "Accounts");
+	await expect(page.getByText(/DMM/)).toHaveCount(0);
+	// These two find only films and shows.
+	await backTo(page, "Library");
+	await choice(page, "Music");
+	await choice(page, "Films and TV");
+	await onTo(page, "Torrents");
+	await choice(page, "Zurg");
+	await expect(choiceOf(page, "StremThru")).toBeVisible();
+	await expect(choiceOf(page, "Comet")).toHaveCount(0);
+	await expect(choiceOf(page, "Debrid Media Manager")).toHaveCount(0);
+});
+
 test("a reload starts over, because the choices are gone", async ({ page }) => {
 	await pretend(page, {});
 	await walk(page, "Usenet", "Server");

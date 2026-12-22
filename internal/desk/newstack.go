@@ -21,7 +21,7 @@ func Offers(packs []pack.Pack, known pack.Known, signedIn func(pack.Pack) bool) 
 		}
 		c := api.Choice{ID: p.ID, Name: p.Name, Job: string(p.Job), Source: string(p.Source), Alone: p.Run.Library != nil, Speed: hasSpeed(p), Accounts: []string{}}
 		if o := p.Run.Choice; o != nil {
-			c.Short, c.Say, c.Usual = o.Short, o.Say, o.Usual
+			c.Short, c.Say, c.Usual, c.OnlyFilms = o.Short, o.Say, o.Usual, o.OnlyFilms
 		}
 		if t := p.Run.Takes; t != nil {
 			c.Takes = &api.Takes{Name: t.Name, Say: t.Say, File: t.File}
@@ -47,7 +47,11 @@ func Offers(packs []pack.Pack, known pack.Known, signedIn func(pack.Pack) bool) 
 		a := Account(q)
 		a.Many = q.Many
 		for _, s := range known[q.Ask] {
-			a.Known = append(a.Known, api.Service{ID: s.ID, Name: s.Name, Site: s.Site, Values: s.Values})
+			service := api.Service{ID: s.ID, Name: s.Name, Site: s.Site, Values: s.Values, Short: s.Short, OnlyFilms: s.OnlyFilms}
+			if k := s.Key; k != nil {
+				service.Key = &api.ServiceKey{Name: k.Name, Why: k.Why, Say: k.Say, Same: string(k.Same)}
+			}
+			a.Known = append(a.Known, service)
 		}
 		accounts = append(accounts, a)
 	}

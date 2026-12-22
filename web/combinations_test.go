@@ -21,6 +21,10 @@ type combination struct {
 	From     string   `json:"from"`
 	Kinds    []string `json:"kinds"`
 	Torrents string   `json:"torrents,omitempty"`
+	// Scrapers and Sites are there if the person picks every scraper that the page
+	// offers. Sites are those that somebody else runs.
+	Scrapers []string `json:"scrapers,omitempty"`
+	Sites    []string `json:"sites,omitempty"`
 	Apps     []string `json:"apps"`
 }
 
@@ -94,9 +98,32 @@ func (o offers) appsFor(from string, kinds []string, torrents api.Choice) []stri
 	return apps
 }
 
+// everyScraper is c with all the scrapers that suit it, and not just the usual one.
+func (o offers) everyScraper(c combination, known pack.Known) combination {
+	films, usual := slices.Contains(c.Kinds, "films"), o.usual(pack.Scraper, func(api.Choice) bool { return true })
+	c.Apps = slices.DeleteFunc(slices.Clone(c.Apps), func(id string) bool { return id == usual })
+	for _, a := range o {
+		if a.Job == string(pack.Scraper) && (films || !a.OnlyFilms) {
+			c.Scrapers = append(c.Scrapers, a.ID)
+		}
+	}
+	for _, s := range known[pack.ScraperSite] {
+		if films || !s.OnlyFilms {
+			c.Sites = append(c.Sites, s.ID)
+		}
+	}
+	c.Apps = append(c.Apps, c.Scrapers...)
+	slices.Sort(c.Apps)
+	return c
+}
+
 // Whatever a person chooses, Croft has a plan for it once the accounts are typed.
 func TestEveryCombination(t *testing.T) {
 	all, err := pack.Load(packs.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	known, err := pack.LoadKnown(packs.FS)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,8 +141,14 @@ func TestEveryCombination(t *testing.T) {
 			}
 			for _, client := range clients {
 				c := combination{From: from, Kinds: kinds, Torrents: client.ID, Apps: offers(apps).appsFor(from, kinds, client)}
-				list = append(list, c)
-				t.Run(strings.Join(append([]string{from, client.ID}, kinds...), " "), func(t *testing.T) { plans(t, all, c) })
+				both := []combination{c}
+				if client.Source == string(pack.Debrid) {
+					both = append(both, offers(apps).everyScraper(c, known))
+				}
+				for _, c := range both {
+					list = append(list, c)
+					t.Run(strings.Join(slices.Concat([]string{from, client.ID}, kinds, c.Scrapers), " "), func(t *testing.T) { plans(t, all, known, c) })
+				}
 			}
 		}
 	}
@@ -123,7 +156,7 @@ func TestEveryCombination(t *testing.T) {
 }
 
 // plans makes sure that Croft can plan the stack, and that nothing is left to ask.
-func plans(t *testing.T, all []pack.Pack, c combination) {
+func plans(t *testing.T, all []pack.Pack, known pack.Known, c combination) {
 	t.Helper()
 	stack, err := setup.New(setup.Wanted{Folder: "/srv/media", User: "1000:1000", Timezone: "Europe/London", Apps: c.Apps}, all)
 	if err != nil {
@@ -139,6 +172,9 @@ func plans(t *testing.T, all []pack.Pack, c combination) {
 		} {
 			typed[name] = value
 		}
+	}
+	for _, id := range c.Sites {
+		typed["scraper@"+id+".key"] = madeUp
 	}
 	for _, p := range stack.Apps {
 		if p.Run.Takes != nil {
@@ -159,7 +195,7 @@ func plans(t *testing.T, all []pack.Pack, c combination) {
 		delete(typed, "login.name")
 		delete(typed, "login.password")
 	}
-	if err := stack.Take(typed, nil); err != nil {
+	if err := stack.Take(typed, known); err != nil {
 		t.Fatal(err)
 	}
 	work, err := stack.Work(nil, setup.Now{
@@ -172,7 +208,7 @@ func plans(t *testing.T, all []pack.Pack, c combination) {
 	if _, err := desk.Review(stack); err != nil {
 		t.Fatal(err)
 	}
-	asked := false
+	asked, sites := false, 0
 	for _, step := range work.Steps {
 		if step.File != nil && step.File.Asks() {
 			_, missing := step.File.Fill(typed)
@@ -181,8 +217,12 @@ func plans(t *testing.T, all []pack.Pack, c combination) {
 			}
 			asked = asked || strings.Contains(step.File.Text, "news.example.com")
 		}
-		if step.Entry != nil && strings.Contains(string(step.Entry.Body), "news.example.com") {
-			asked = true
+		if step.Entry != nil {
+			body := string(step.Entry.Body)
+			asked = asked || strings.Contains(body, "news.example.com")
+			if strings.Contains(body, "{typed scraper@") {
+				sites++
+			}
 		}
 		if strings.Contains(step.Say()+step.Command(), madeUp) {
 			t.Errorf("the plan has a secret in it: %s", step.Say())
@@ -190,6 +230,9 @@ func plans(t *testing.T, all []pack.Pack, c combination) {
 	}
 	if asked != (c.From != "torrents") {
 		t.Errorf("an app gets the usenet provider: %t", asked)
+	}
+	if sites != len(c.Sites) {
+		t.Errorf("Prowlarr gets %d scrapers, want %q", sites, c.Sites)
 	}
 	for _, p := range stack.Apps {
 		for _, say := range work.Finish {

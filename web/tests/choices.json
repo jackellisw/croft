@@ -72,6 +72,18 @@
 			"accounts": []
 		},
 		{
+			"id": "comet",
+			"name": "Comet",
+			"job": "scraper",
+			"source": "",
+			"short": "Many scrapers in one, such as Torrentio",
+			"say": "It runs on your server, and asks Torrentio and other scrapers for you. They don't get your debrid key.",
+			"usual": false,
+			"only_films": true,
+			"takes": null,
+			"accounts": []
+		},
+		{
 			"id": "decypharr",
 			"name": "Decypharr",
 			"job": "download-client",
@@ -223,7 +235,8 @@
 			"usual": false,
 			"takes": null,
 			"accounts": [
-				"usenet-indexer"
+				"usenet-indexer",
+				"scraper"
 			]
 		},
 		{
@@ -491,6 +504,46 @@
 					"site": "abnzb.com",
 					"values": {
 						"address": "https://abnzb.com"
+					}
+				}
+			]
+		},
+		{
+			"id": "scraper",
+			"name": "Your scraper",
+			"say": "A scraper that somebody else runs, and that has a Torznab address.",
+			"fields": [
+				{
+					"id": "address",
+					"name": "Web address",
+					"note": "",
+					"secret": false,
+					"usual": ""
+				},
+				{
+					"id": "key",
+					"name": "API key",
+					"note": "",
+					"secret": true,
+					"usual": ""
+				}
+			],
+			"many": true,
+			"known": [
+				{
+					"id": "dmm",
+					"name": "Debrid Media Manager",
+					"site": "debridmediamanager.com",
+					"values": {
+						"address": "https://debridmediamanager.com/api/torznab"
+					},
+					"short": "Its own search, for its sponsors",
+					"only_films": true,
+					"key": {
+						"name": "Your DMM API key",
+						"why": "From your DMM sponsorship",
+						"say": "You get it at gatekeeper.debridmediamanager.com when you sponsor DMM. For TorBox, Premiumize or Offcloud, first link your key for that service at debridmediamanager.com/torznab.",
+						"same": "dmm"
 					}
 				}
 			]

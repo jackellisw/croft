@@ -52,6 +52,20 @@ type Service struct {
 	Name   string            `json:"name"`
 	Site   string            `json:"site"`
 	Values map[string]string `json:"values"`
+	// The rest is only there for a scraper. Short says what it is, and OnlyFilms
+	// that it finds no music and no books.
+	Short     string      `json:"short,omitempty"`
+	OnlyFilms bool        `json:"only_films,omitempty"`
+	Key       *ServiceKey `json:"key,omitempty"`
+}
+
+// A ServiceKey says how to ask for the key of a service.
+type ServiceKey struct {
+	Name string `json:"name"`
+	Why  string `json:"why"`
+	Say  string `json:"say"`
+	// Same is the ID of an account of an app that wants the same key.
+	Same string `json:"same,omitempty"`
 }
 
 // A Field is one part of an account.
@@ -84,8 +98,10 @@ type Choice struct {
 	Short  string `json:"short"`
 	Say    string `json:"say"`
 	// Usual is true for the app that Croft suggests for the job.
-	Usual bool   `json:"usual"`
-	Takes *Takes `json:"takes"`
+	Usual bool `json:"usual"`
+	// OnlyFilms means that it is no use to somebody who wants no films or shows.
+	OnlyFilms bool   `json:"only_films,omitempty"`
+	Takes     *Takes `json:"takes"`
 	// Speed means that the speed of the stack makes a difference to it.
 	Speed bool `json:"speed,omitempty"`
 	// Alone means that films and shows can come from no other download client in

@@ -4,7 +4,7 @@ package packs
 import "embed"
 
 // FS holds one folder per app, each with a pack.yaml, and the usenet services
-// that Croft knows.
+// and scrapers that Croft knows.
 //
-//go:embed */pack.yaml usenet.yaml
+//go:embed */pack.yaml usenet.yaml scrapers.yaml
 var FS embed.FS

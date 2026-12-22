@@ -247,6 +247,7 @@ func (c *checker) runSection() {
 	for i, f := range r.Files {
 		c.require(c.inFolders(f.Path) && f.Text != "", "run.files[%d] needs a path inside run.folders, and a text", i)
 	}
+	c.require(r.EnvFile == "" || slices.ContainsFunc(r.Files, func(f File) bool { return f.Path == r.EnvFile }), "run.env_file must be the path of one of run.files")
 	if o := r.Choice; o != nil {
 		c.require(c.pack.Starts() && o.Short != "" && o.Say != "", "run.choice needs short and say, and an app that Croft can start")
 	}

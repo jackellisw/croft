@@ -230,10 +230,12 @@ func TestNoUpdateOfAnAppInADatabase(t *testing.T) {
 		{name: "Radarr has none", app: "radarr"},
 		{name: "StremThru has the address of one", app: "stremthru", env: "STREMTHRU_DATABASE_URI=postgresql://rig:rig-only-database@db:5432/stremthru", refuses: true}, //nolint:gosec // It is made up.
 		{name: "StremThru has none", app: "stremthru"},
+		{name: "Comet has the address of one", app: "comet", env: "DATABASE_URL=rig:rig-only-database@db:5432/comet", refuses: true},
+		{name: "Comet has none", app: "comet"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			b := box("app", map[string]string{"sonarr": sonarrImage, "radarr": radarrImage, "stremthru": stremthruImage}[tt.app], "media", "127.12.0.1", tt.env)
+			b := box("app", map[string]string{"sonarr": sonarrImage, "radarr": radarrImage, "stremthru": stremthruImage, "comet": cometImage}[tt.app], "media", "127.12.0.1", tt.env)
 			b["Config"].(m)["Labels"] = m{"com.docker.compose.project": "media", "com.docker.compose.service": "app", "com.docker.compose.config-hash": "same", "com.docker.compose.project.config_files": "/srv/compose.yaml", "com.docker.compose.project.working_dir": "/srv"}
 			cfg := world{boxes: []m{b}}.config(t)
 			cfg.ReadKey = func(_ context.Context, _, _ string, source pack.KeySource) (string, appkey.State) {

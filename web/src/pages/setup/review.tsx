@@ -22,8 +22,9 @@ import {
 	partsOf,
 	picked,
 	pickedAll,
+	pickedSites,
 	rowOf,
-	type Several,
+	scraperSites,
 	wants,
 } from "@/setup";
 import { list } from "@/words";
@@ -56,10 +57,11 @@ export function Review({
 }) {
 	const [commands, setCommands] = useState(false);
 	const { skipped } = missing(found, draft);
-	const namesOf = (way: Several) =>
-		pickedAll(found.apps, draft, way)
-			.map((a) => a.name)
-			.join(", ");
+	const scrapers = [
+		...pickedAll(found.apps, draft, "scraper"),
+		...pickedSites(found, draft),
+	];
+	const names = (all: { name: string }[]) => all.map((a) => a.name).join(", ");
 	const rows = [
 		row("For", kindsOf(draft).join(", "), "library"),
 		wants(draft, "films") &&
@@ -74,7 +76,12 @@ export function Review({
 				picked(found.apps, draft, "music-server")?.name,
 				"music",
 			),
-		wants(draft, "books") && row("Read with", namesOf("book-server"), "books"),
+		wants(draft, "books") &&
+			row(
+				"Read with",
+				names(pickedAll(found.apps, draft, "book-server")),
+				"books",
+			),
 		finds(draft) && row("Files from", titleOf(draft.from), "source"),
 		has(draft, "torrents") &&
 			row(
@@ -82,9 +89,9 @@ export function Review({
 				picked(found.apps, draft, "torrents")?.name,
 				"torrents",
 			),
-		has(draft, "torrents") &&
-			options(found.apps, draft, "scraper").length > 0 &&
-			row("Scrapers", namesOf("scraper") || "None yet", "torrents"),
+		options(found.apps, draft, "scraper").length +
+			scraperSites(found, draft).length >
+			0 && row("Scrapers", names(scrapers) || "None yet", "torrents"),
 		...listed(found, draft).map((a) =>
 			row(
 				a.id === "usenet-provider" ? "Providers" : "Indexers",

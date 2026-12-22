@@ -1,0 +1,30 @@
+# Scrapers that somebody else runs, for people who have a key for one. A person's
+# key goes to the address here. So take it only from the service's own page, put
+# the link beside it, and never guess. Prowlarr adds /api to each address.
+#
+# Read on 22 December 2026. Nobody has tried it with an account.
+#
+# Torrentio isn't here, because it has no address that Prowlarr can search. Comet
+# asks it instead. See docs/decisions/0037-more-scrapers.md.
+
+scraper:
+  - id: dmm
+    name: Debrid Media Manager
+    site: debridmediamanager.com
+    short: Its own search, for its sponsors
+    only_films: true
+    values: {address: "https://debridmediamanager.com/api/torznab"}
+    # Each one has only what this service can play at once.
+    feeds:
+      realdebrid: rd/cached
+      alldebrid: ad/cached
+      debridlink: dl/cached
+      torbox: tb/cached
+      premiumize: pm/cached
+      offcloud: oc/cached
+    key:
+      name: Your DMM API key
+      why: From your DMM sponsorship
+      say: "You get it at gatekeeper.debridmediamanager.com when you sponsor DMM. For TorBox, Premiumize or Offcloud, first link your key for that service at debridmediamanager.com/torznab."
+      same: dmm
+    source: https://notes.debridmediamanager.com/dmm/sonarr-radarr-indexer/

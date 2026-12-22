@@ -31,6 +31,13 @@ run:
       same: [{at: "fields[name=baseUrl].value", is: "{usenet-indexer.address}"}]
       undo: remove-indexer
       ours: [{at: name, is: "{usenet-indexer.host}"}]
+    - ask: scraper
+      call: add-scraper
+      list: indexers
+      each: .
+      same: [{at: "fields[name=baseUrl].value", is: "{scraper.address}"}]
+      undo: remove-indexer
+      ours: [{at: name, is: "{scraper.host}"}]
   left: "Open Prowlarr at {page} to choose a login. Add any other sites that you search there too."
   user_env: [PUID, PGID]
   ports: {web: 9696}
@@ -180,6 +187,41 @@ calls:
         - {name: torrentBaseSettings.appMinimumSeeders, value: 0}
     effect: change
     why: Lets Prowlarr search StremThru, once a person switches it on there.
+  # The same goes for a new Comet, until somebody has searched once. Its password
+  # goes in the path and not in the address, because Croft looks at the address to
+  # find the entry again.
+  add-comet:
+    post: /api/v1/indexer
+    body:
+      name: "{peer.name}"
+      enable: false
+      priority: 25
+      appProfileId: 1
+      implementation: Torznab
+      configContract: TorznabSettings
+      fields:
+        - {name: baseUrl, value: "http://{peer.host}:{peer.port}"}
+        - {name: apiPath, value: "/s/{peer.key}/torznab/api"}
+        - {name: torrentBaseSettings.appMinimumSeeders, value: 0}
+    effect: change
+    why: Lets Prowlarr search Comet, once a person switches it on there.
+  # A scraper that somebody else runs. Prowlarr tries it before it saves it, and
+  # says so if the key is wrong. Croft has the address in packs/scrapers.yaml.
+  add-scraper:
+    post: /api/v1/indexer
+    body:
+      name: "{scraper.host}"
+      enable: true
+      priority: 25
+      appProfileId: 1
+      implementation: Torznab
+      configContract: TorznabSettings
+      fields:
+        - {name: baseUrl, value: "{scraper.address}"}
+        - {name: apiPath, value: /api}
+        - {name: apiKey, value: "{scraper.key}"}
+    effect: change
+    why: Lets Prowlarr search the scraper, and pass it on to the other apps.
   remove-indexer:
     delete: /api/v1/indexer/{id}
     effect: change
@@ -346,6 +388,7 @@ connect:
   lidarr: {call: add-lidarr, undo: remove-application}
   lazylibrarian: {call: add-lazylibrarian, undo: remove-application}
   stremthru: {call: add-stremthru, undo: remove-indexer}
+  comet: {call: add-comet, undo: remove-indexer}
 
 backup:
   include: [/config]

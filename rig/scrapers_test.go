@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -226,20 +228,12 @@ func TestScrapersSetup(t *testing.T) {
 		t.Error("Croft doesn't say that a person has to switch StremThru on")
 	}
 	app := withKey("http://127.0.0.1:9696/api/v1", madeKey(t, home+"/settings/prowlarr/config/config.xml"))
-	added := func() []object {
-		var all []object
-		app.must(t, "GET", "/indexer", nil, &all)
-		return all
-	}
+	added := func() []object { return indexersIn(t, app) }
 	first := added()
 	if len(first) != 1 || first[0]["enable"] != false {
 		t.Fatalf("Prowlarr has %v, want StremThru, switched off", first)
 	}
-	values := map[string]any{}
-	for _, f := range first[0]["fields"].([]any) {
-		field := f.(object)
-		values[fmt.Sprint(field["name"])] = field["value"]
-	}
+	values := valuesOf(first[0])
 	if values["baseUrl"] != "http://stremthru:8080" || values["apiPath"] != "/v0/torznab/api" || values["torrentBaseSettings.appMinimumSeeders"] != 0.0 {
 		t.Errorf("Prowlarr has StremThru as %v", values)
 	}
@@ -277,4 +271,138 @@ func TestScrapersSetup(t *testing.T) {
 		t.Errorf("Prowlarr still has %v", left)
 	}
 	s.expect(t, "StremThru to be gone", []string{"croft-prowlarr/answers"}, []string{"croft-stremthru/answers", link})
+}
+
+func indexersIn(t *testing.T, app service) []object {
+	t.Helper()
+	var all []object
+	app.must(t, "GET", "/indexer", nil, &all)
+	return all
+}
+
+// valuesOf returns the settings of an indexer by their names.
+func valuesOf(indexer object) map[string]any {
+	values := map[string]any{}
+	for _, f := range indexer["fields"].([]any) {
+		field := f.(object)
+		values[fmt.Sprint(field["name"])] = field["value"]
+	}
+	return values
+}
+
+// Croft builds a Comet with SQLite and passwords of its own, links it to Prowlarr,
+// and takes it back. This Comet has only a scraper that leads nowhere, so it asks
+// nobody for anything. It hasn't run yet.
+//
+// Sources, read 22 December 2026:
+//
+//	https://github.com/g0ldyy/comet/blob/a3b75ecbefc494747c30ab484ff86c07c61585f0/comet/api/app.py
+//	https://github.com/g0ldyy/comet/blob/a3b75ecbefc494747c30ab484ff86c07c61585f0/comet/api/endpoints/config.py
+//	https://github.com/Prowlarr/Prowlarr/blob/b0b5774bf3bd594d0fb2dcd151495b5d034920ef/frontend/src/Store/Actions/Creators/createSaveProviderHandler.js
+func TestScrapersSetupComet(t *testing.T) {
+	const page = "http://127.0.0.1:8000"
+	s, home := building(t)
+	s.vpn = noVPN
+	quiet := s.changedPack(t, "comet", [2]string{`(?m)(?:^    SCRAPE_\w+: "true"\n)+`, `    SCRAPE_ZILEAN: "true"
+    ZILEAN_URL: http://nowhere.rig
+    ANIME_MAPPING_ENABLED: "false"
+    DOWNLOAD_GENERIC_TRACKERS: "false"
+`})
+	s.must(t, "go", "build", "-overlay", quiet, "-o", s.croft, "../cmd/croft")
+	s.setPassword(t)
+	s.setUp(t, home, "prowlarr", "")
+	out := s.setUp(t, home, "prowlarr, comet", "")
+	if !strings.Contains(strings.Join(strings.Fields(out), " "), "switch Comet on, and press Save twice") {
+		t.Error("Croft doesn't say that a person has to switch Comet on")
+	}
+
+	file := home + "/settings/comet/data/croft.env"
+	if about, err := os.Stat(file); err != nil || about.Mode().Perm() != 0o600 {
+		t.Errorf("Comet's passwords: %v, %v", about, err)
+	}
+	text, err := os.ReadFile(file) //nolint:gosec // Croft wrote it.
+	if err != nil {
+		t.Fatal(err)
+	}
+	made := map[string]string{}
+	for line := range strings.Lines(string(text)) {
+		name, value, _ := strings.Cut(strings.TrimSpace(line), "=")
+		made[name] = value
+	}
+	password, token := made["CONFIGURE_PAGE_PASSWORD"], made["PUBLIC_API_TOKEN"]
+	if len(password) != 32 || len(token) != 32 || password == token {
+		t.Fatal("Croft didn't make two passwords")
+	}
+	for _, secret := range []string{password, token} {
+		if strings.Contains(out, secret) {
+			t.Error("Croft shows a password")
+		}
+		if found, _ := s.command("sudo", "-n", "grep", "--recursive", "--files-with-matches", "--fixed-strings", secret, s.dir+"/home", home+"/compose.yaml", s.dir+"/croft.yaml"); found != "" {
+			t.Errorf("a password is also in %s", found)
+		}
+	}
+
+	eventually(t, "Comet to start", func() error { return service{url: page}.call(t, "GET", "/health", nil, nil) })
+	for path, want := range map[string]int{"/torznab/api?t=caps": http.StatusNotFound, "/s/" + token + "/torznab/api?t=caps": http.StatusOK} {
+		if got := status(t, page+path, nil); got != want {
+			t.Errorf("without a search, Comet answers with %d, want %d", got, want)
+		}
+	}
+	for typed, want := range map[string]int{password: http.StatusSeeOther, "wrong": http.StatusOK} { // It shows the form again.
+		if got := status(t, page+"/configure/login", url.Values{"password": {typed}}); got != want {
+			t.Errorf("Comet's page answers a password with %d, want %d", got, want)
+		}
+	}
+
+	app := withKey("http://127.0.0.1:9696/api/v1", madeKey(t, home+"/settings/prowlarr/config/config.xml"))
+	first := indexersIn(t, app)
+	if len(first) != 1 || first[0]["enable"] != false {
+		t.Fatalf("Prowlarr has %d indexers, want only Comet, switched off", len(first))
+	}
+	if values := valuesOf(first[0]); values["baseUrl"] != "http://comet:8000" || values["apiPath"] != "/s/"+token+"/torznab/api" {
+		t.Error("Prowlarr has another address for Comet")
+	}
+	// Prowlarr's page sends the second Save with forceSave, as switchOn does.
+	first[0]["enable"] = true
+	if err := app.call(t, "PUT", fmt.Sprintf("/indexer/%v", first[0]["id"]), first[0], nil); err == nil {
+		t.Error("Prowlarr takes a new Comet at once, so nobody has to press Save twice")
+	}
+	switchOn(t, app, first[0])
+	const link = "croft-prowlarr/reaches-scraper@croft-comet"
+	works := []string{"croft-comet/answers", "croft-comet/has-scrapers", link}
+	s.expect(t, "Prowlarr to reach Comet", works, nil)
+	s.setUp(t, home, "prowlarr, comet", "")
+	if again := indexersIn(t, app); len(again) != 1 || again[0]["enable"] != true {
+		t.Errorf("a second time, Prowlarr has %d indexers", len(again))
+	}
+
+	if out, err := s.terminal(rigCroftPassword+"\n", "undo"); err != nil || !strings.Contains(out, "The stack is as it was.") {
+		t.Errorf("croft undo of Comet: %v\n%s", err, out)
+	}
+	if left := indexersIn(t, app); len(left) != 0 {
+		t.Errorf("Prowlarr still has %d indexers", len(left))
+	}
+	s.expect(t, "Comet to be gone", []string{"croft-prowlarr/answers"}, []string{"croft-comet/answers", link})
+}
+
+// status is what an address answers with, without going where it leads. With a
+// form, it sends that.
+func status(t *testing.T, address string, form url.Values) int {
+	t.Helper()
+	method := http.MethodGet
+	if form != nil {
+		method = http.MethodPost
+	}
+	req, err := http.NewRequestWithContext(t.Context(), method, address, strings.NewReader(form.Encode()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	res, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	return res.StatusCode
 }

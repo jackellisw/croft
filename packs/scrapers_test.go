@@ -10,6 +10,8 @@ import (
 
 	"github.com/jackellisw/croft/internal/engine"
 	"github.com/jackellisw/croft/internal/pack"
+	"github.com/jackellisw/croft/internal/setup"
+	"github.com/jackellisw/croft/packs"
 )
 
 const stremthruImage = "muniftanjim/stremthru:latest"
@@ -154,31 +156,32 @@ func TestStremThruBehindProwlarr(t *testing.T) {
 	}
 }
 
-// Prowlarr searches an indexer before it saves one that is switched on, and
-// refuses one that finds nothing. A new StremThru finds nothing yet.
-func TestNewStackWithStremThru(t *testing.T) {
-	work := bookStack(t, "stremthru")
-	var linked *engine.Entry
+// linkedTo is what Croft adds to Prowlarr for this app or account, or nil.
+func linkedTo(work setup.Work, what string) *engine.Entry {
 	for _, step := range work.Steps {
-		if step.Do == engine.Add && step.Container == "croft-prowlarr" && step.Entry.What == "StremThru" {
-			linked = step.Entry
+		if step.Do == engine.Add && step.Container == "croft-prowlarr" && step.Entry.What == what {
+			return step.Entry
 		}
 	}
-	if linked == nil {
-		t.Fatal("Prowlarr doesn't get StremThru")
-	}
+	return nil
+}
+
+// An indexer is what Prowlarr gets.
+type indexer struct {
+	Name, Implementation string
+	Enable               bool
+	fields               map[string]any
+}
+
+func indexerOf(t *testing.T, sent []byte) indexer {
+	t.Helper()
 	var body struct {
-		Enable         bool
-		Implementation string
-		Fields         []struct {
+		Name, Implementation string
+		Enable               bool
+		Fields               []struct {
 			Name  string
 			Value any
 		}
-	}
-	// StremThru has no key, so Croft needs none to add it.
-	sent, err := linked.Request("")
-	if err != nil {
-		t.Fatal(err)
 	}
 	if err := json.Unmarshal(sent, &body); err != nil {
 		t.Fatal(err)
@@ -187,6 +190,24 @@ func TestNewStackWithStremThru(t *testing.T) {
 	for _, f := range body.Fields {
 		fields[f.Name] = f.Value
 	}
+	return indexer{body.Name, body.Implementation, body.Enable, fields}
+}
+
+// Prowlarr searches an indexer before it saves one that is switched on, and
+// refuses one that finds nothing. A new StremThru finds nothing yet.
+func TestNewStackWithStremThru(t *testing.T) {
+	work := bookStack(t, "stremthru")
+	linked := linkedTo(work, "StremThru")
+	if linked == nil {
+		t.Fatal("Prowlarr doesn't get StremThru")
+	}
+	// StremThru has no key, so Croft needs none to add it.
+	sent, err := linked.Request("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := indexerOf(t, sent)
+	fields := body.fields
 	if body.Enable || body.Implementation != "Torznab" || fields["baseUrl"] != "http://stremthru:8080" || fields["apiPath"] != "/v0/torznab/api" || fields["torrentBaseSettings.appMinimumSeeders"] != 0.0 {
 		t.Errorf("Prowlarr gets %s", sent)
 	}
@@ -294,5 +315,150 @@ func TestCometBehindProwlarr(t *testing.T) {
 				t.Errorf("the password is in the report, or there is none: %v %s", err, out)
 			}
 		})
+	}
+}
+
+// Comet starts with scrapers that need no account. Its passwords are in a file that
+// only the person can read, so neither the Compose file nor the plan has them.
+func TestNewStackWithComet(t *testing.T) {
+	work := bookStack(t, "comet")
+	compose := composeOf(t, work)
+	for _, want := range []string{
+		"image: ghcr.io/g0ldyy/comet:latest@sha256:", "user: 1000:1000\n", "- /srv/media/settings/comet/data:/app/data\n", "- /srv/media/settings/comet/data/croft.env\n", `- "127.0.0.1:8000:8000"`,
+		"DATABASE_TYPE: sqlite\n", `SCRAPE_TORRENTIO: "true"`, `SCRAPE_ZILEAN: "true"`,
+	} {
+		if !strings.Contains(compose, want) {
+			t.Errorf("%q isn't in\n%s", want, compose)
+		}
+	}
+	const file = "CONFIGURE_PAGE_PASSWORD={random 32 page}\nADMIN_DASHBOARD_PASSWORD={random 32 page}\nPUBLIC_API_TOKEN={random 32}\n"
+	if !slices.ContainsFunc(work.Steps, func(s engine.Step) bool {
+		return s.File != nil && s.File.Path == "/srv/media/settings/comet/data/croft.env" && s.File.Text == file && s.File.Settings
+	}) {
+		t.Error("Croft doesn't make the passwords, or the plan doesn't show that it does")
+	}
+	if strings.Contains(compose, "PASSWORD") || strings.Contains(compose, "TOKEN") {
+		t.Errorf("the Compose file has a password in it:\n%s", compose)
+	}
+
+	linked := linkedTo(work, "Comet")
+	if linked == nil {
+		t.Fatal("Prowlarr doesn't get Comet")
+	}
+	const token = "tiny-secret"
+	if text := string(linked.Body); linked.KeyOf != "croft-comet" || !strings.Contains(text, "/s/{peer.key}/torznab/api") {
+		t.Errorf("the plan says %s", text)
+	}
+	if _, err := linked.Request(""); err == nil {
+		t.Error("Croft would add Comet without its password")
+	}
+	sent, err := linked.Request(token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A new Comet has found nothing, and Prowlarr refuses one like that if it is on.
+	got := indexerOf(t, sent)
+	if got.Enable || got.Implementation != "Torznab" || got.fields["baseUrl"] != "http://comet:8000" || got.fields["apiPath"] != "/s/"+token+"/torznab/api" || got.fields["torrentBaseSettings.appMinimumSeeders"] != 0.0 {
+		t.Errorf("Prowlarr gets %s", sent)
+	}
+	for _, on := range []bool{false, true} { // Somebody switched it on since.
+		var there any
+		if err := json.Unmarshal([]byte("["+torznab("Comet", "http://comet:8000", "/s/"+token+"/torznab/api", on)+"]"), &there); err != nil {
+			t.Fatal(err)
+		}
+		if same, err := linked.Find(there); err != nil || same == nil {
+			t.Errorf("Croft would add it again: %v", err)
+		}
+	}
+	if !slices.ContainsFunc(work.Finish, func(say string) bool { return strings.Contains(say, "switch Comet on, and press Save twice") }) {
+		t.Errorf("left to do: %q", work.Finish)
+	}
+}
+
+// A scraper that somebody else runs has an address for each debrid service. The
+// person picked theirs already, whichever app it was for.
+func TestScraperWithAKey(t *testing.T) {
+	const secret = "made-up-key" //nolint:gosec // It is made up.
+	known, err := pack.LoadKnown(packs.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	all, err := pack.Load(packs.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	account := map[string]map[string]string{
+		"zurg":      {"debrid.token": secret, "sign-in-zurg.name": "sam", "sign-in-zurg.token": secret, "dmm.key": secret},
+		"decypharr": {"debrid-account.token": secret},
+	}
+	service := map[string]string{"zurg": "debrid.service", "decypharr": "debrid-account.service"}
+	for _, p := range all {
+		if account[p.ID] == nil {
+			continue
+		}
+		for _, q := range setup.Asks(p) {
+			for _, f := range q.Fields {
+				if string(q.Ask)+"."+f.ID != service[p.ID] {
+					continue
+				}
+				if len(f.Options) < 2 {
+					t.Fatalf("%s knows only %d services", p.Name, len(f.Options))
+				}
+				// So the page can offer every scraper to everybody who picked one of these.
+				for _, o := range f.Options {
+					for _, s := range known[pack.ScraperSite] {
+						typed := map[string]string{service[p.ID]: o.ID, "scraper@" + s.ID + ".key": secret}
+						for name, value := range account[p.ID] {
+							typed[name] = value
+						}
+						t.Run(p.ID+" "+o.ID+" "+s.ID, func(t *testing.T) { getsScraper(t, p.ID, s, o.ID, typed, secret) })
+					}
+				}
+			}
+		}
+	}
+	for want, typed := range map[string]map[string]string{
+		"has an address for each debrid service": {"scraper@dmm.key": secret},
+		"Debrid Media Manager has no API key":    {"scraper@dmm.address": "https://debridmediamanager.com/x", "scraper@dmm.key": ""},
+	} {
+		s, err := zurgStack(t, "radarr, prowlarr, zurg, jellyfin")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Take(typed, known); err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), secret) {
+			t.Errorf("want %q, got %v", want, err)
+		}
+	}
+}
+
+func getsScraper(t *testing.T, app string, s pack.Service, debrid string, typed map[string]string, secret string) {
+	_, work := zurgWork(t, "radarr, prowlarr, "+app+", jellyfin", typed)
+	at := slices.IndexFunc(work.Steps, func(step engine.Step) bool {
+		return step.Entry != nil && step.Entry.Asked && step.Container == "croft-prowlarr"
+	})
+	if at < 0 {
+		t.Fatal("Prowlarr doesn't get it")
+	}
+	entry := work.Steps[at].Entry
+	got := indexerOf(t, entry.Body)
+	if !got.Enable || got.Name != s.Site || got.fields["baseUrl"] != s.For(debrid) || got.fields["apiPath"] != "/api" || got.fields["apiKey"] != "{typed scraper@"+s.ID+".key}" || !entry.Removable() {
+		t.Errorf("Prowlarr gets %s", entry.Body)
+	}
+	if plan, err := json.Marshal(work); err != nil || strings.Contains(string(plan), secret) {
+		t.Errorf("the plan has a key in it, %v", err)
+	}
+	for _, step := range work.Steps {
+		if strings.Contains(step.Say()+step.Command(), secret) {
+			t.Errorf("the plan shows a key: %s", step.Command())
+		}
+	}
+}
+
+// Without a scraper, Prowlarr says the same as before there were any.
+func TestNoScraperWithoutAKey(t *testing.T) {
+	typed := map[string]string{"debrid.service": "torbox", "debrid.token": "made-up", "dmm.key": "made-up", "sign-in-zurg.name": "sam", "sign-in-zurg.token": "made-up"}
+	_, work := zurgWork(t, "radarr, prowlarr, zurg, jellyfin", typed)
+	if slices.ContainsFunc(work.Steps, func(s engine.Step) bool { return s.Entry != nil && s.Entry.Asked && s.Container == "croft-prowlarr" }) {
+		t.Error("Prowlarr gets a scraper that nobody picked")
 	}
 }

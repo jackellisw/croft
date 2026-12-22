@@ -188,6 +188,9 @@ func (s Stack) service(p pack.Pack) (service, error) {
 	if r.Details != "" {
 		made.EnvFile = []string{s.detailsFile(p)}
 	}
+	if r.EnvFile != "" {
+		made.EnvFile = append(made.EnvFile, s.onMachine(p, r.EnvFile))
+	}
 	for _, name := range slices.Sorted(maps.Keys(r.Folders)) {
 		made.Volumes = append(made.Volumes, s.settings(p, name)+":"+r.Folders[name])
 	}

@@ -738,3 +738,26 @@ func TestWhatTheLibraryIsFor(t *testing.T) {
 		}
 	}
 }
+
+// Some apps take a password only as a variable. It is in a file, so that neither
+// the plan nor the Compose file shows it.
+func TestVariablesInAFile(t *testing.T) {
+	known := linked(t)
+	for i := range known {
+		if known[i].ID == "sharer" {
+			known[i].Run.Files = append(known[i].Run.Files, pack.File{Path: "/config/own.env", Text: "PASSWORD={random 8}\n"})
+			known[i].Run.EnvFile = "/config/own.env"
+		}
+	}
+	s, err := setup.Read([]byte(wanted("sharer", "")), known)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := s.Compose()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(file), "env_file:\n      - /srv/media/settings/sharer/config/own.env\n") || strings.Contains(string(file), "PASSWORD") {
+		t.Errorf("got\n%s", file)
+	}
+}

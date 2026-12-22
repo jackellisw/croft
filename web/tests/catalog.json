@@ -41,7 +41,7 @@
 		"what": "Finds releases for debrid",
 		"group": "Find",
 		"installed": false,
-		"support": "checks only",
+		"support": "sets up",
 		"usual": false
 	},
 	{

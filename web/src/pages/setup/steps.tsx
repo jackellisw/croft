@@ -19,7 +19,9 @@ import {
 	paceOf,
 	picked,
 	pickedAll,
+	pickedSites,
 	saver,
+	scraperSites,
 	type Way,
 	wants,
 } from "@/setup";
@@ -236,6 +238,12 @@ export function Source({ found, draft, change }: StepProps) {
 export function Torrents({ found, draft, change }: StepProps) {
 	const scrapers = options(found.apps, draft, "scraper");
 	const on = pickedAll(found.apps, draft, "scraper");
+	const sites = scraperSites(found, draft);
+	const pick = (id: string) => {
+		const had = draft.sites.scraper ?? [];
+		const next = had.includes(id) ? had.filter((s) => s !== id) : [...had, id];
+		change({ sites: { ...draft.sites, scraper: next } });
+	};
 	const app = picked(found.apps, draft, "torrents");
 	const saves = app?.source === "debrid" && saver(found.apps, draft);
 	return (
@@ -252,33 +260,52 @@ export function Torrents({ found, draft, change }: StepProps) {
 					{app.name} only streams. {saves.name} saves your books.
 				</p>
 			)}
-			{scrapers.length > 0 && (
+			{scrapers.length + sites.length > 0 && (
 				<>
 					<Question
 						title="Which scrapers should it search?"
 						line="They find the torrents. Pick one or more."
 					/>
 					<Services
-						open={on.some((a) => scrapers.indexOf(a) >= familiar)}
+						open={
+							on.some((a) => scrapers.indexOf(a) >= familiar) ||
+							pickedSites(found, draft).some(
+								(s) => scrapers.length + sites.indexOf(s) >= familiar,
+							)
+						}
 						first={familiar}
 					>
-						{scrapers.map((a) => (
-							<Choice
-								key={a.id}
-								kind="checkbox"
-								group="scrapers"
-								on={on.includes(a)}
-								onPick={() =>
-									change({
-										several: { ...draft.several, scraper: toggledApp(on, a) },
-									})
-								}
-								icon={null}
-								title={a.name}
-								line={a.short}
-								note={a.usual ? "Best for most" : undefined}
-							/>
-						))}
+						{[
+							...scrapers.map((a) => (
+								<Choice
+									key={a.id}
+									kind="checkbox"
+									group="scrapers"
+									on={on.includes(a)}
+									onPick={() =>
+										change({
+											several: { ...draft.several, scraper: toggledApp(on, a) },
+										})
+									}
+									icon={null}
+									title={a.name}
+									line={a.short}
+									note={a.usual ? "Best for most" : undefined}
+								/>
+							)),
+							...sites.map((s) => (
+								<Choice
+									key={s.id}
+									kind="checkbox"
+									group="scrapers"
+									on={!!draft.sites.scraper?.includes(s.id)}
+									onPick={() => pick(s.id)}
+									icon={null}
+									title={s.name}
+									line={s.short ?? ""}
+								/>
+							)),
+						]}
 					</Services>
 				</>
 			)}

@@ -528,3 +528,97 @@ func TestListFromThePage(t *testing.T) {
 		t.Errorf("croft setup would %q and says %q, %v", work.Title, work.Say, err)
 	}
 }
+
+// scraping is a stack whose keeper takes a scraper, and whose loader asks for the
+// debrid service.
+func scraping(t *testing.T, more string) (setup.Stack, []pack.Pack) {
+	t.Helper()
+	_, known := several(t, "keeper, loader", "")
+	for i := range known {
+		switch known[i].ID {
+		case "keeper":
+			known[i].Calls["add-scraper"] = pack.Call{Post: "/sites", Body: map[string]any{"name": "{scraper.host}", "at": "{scraper.address}", "key": "{scraper.key}"}}
+			known[i].Run.Accounts = append(known[i].Run.Accounts, pack.Account{
+				Ask: pack.ScraperSite, Call: "add-scraper", List: "sites", Each: ".", Same: []pack.Test{{At: "at", Is: "{scraper.address}"}},
+				Undo: "remove-site", Ours: []pack.Test{{At: "name", Is: "{scraper.host}"}},
+			})
+			known[i].Run.Finish, known[i].Run.Left = "Add your sites.", "Make a login."
+		case "loader":
+			known[i].Run.Files = []pack.File{{Path: "/config/own.yml", Text: "cloud: {cloud.service}\n"}}
+			known[i].Run.Asks = []pack.Question{{Ask: "cloud", Name: "Your cloud", Fields: []pack.Field{{ID: "service", Name: "Service", Options: []pack.Option{{ID: "one", Name: "One"}, {ID: "two", Name: "Two"}, {ID: "three", Name: "Three"}}}}}}
+		}
+	}
+	s, err := setup.Read([]byte(wanted("keeper, loader", more)), known)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s, known
+}
+
+var scrapers = pack.Known{pack.ScraperSite: {{
+	ID: "quick", Name: "Quick Search", Site: "quick.example.test", Values: map[string]string{"address": "https://quick.example.test/api"},
+	Feeds: map[string]string{"one": "a", "two": "b/cached"},
+}}}
+
+// A scraper has an address for each debrid service, and the person says only once
+// which one they have.
+func TestScraper(t *testing.T) {
+	typed := map[string]string{"cloud.service": "two", "scraper@quick.key": typedSecret}
+	s, known := scraping(t, "")
+	if err := s.Take(typed, scrapers); err != nil {
+		t.Fatal(err)
+	}
+	now := running(nil)
+	now.Read = func(string) ([]byte, error) { return nil, nil }
+	work, err := s.Work(nil, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	contains(t, asked(work), []string{`{"at":"https://quick.example.test/api/b/cached","key":"{typed scraper@quick.key}","name":"quick.example.test"}`})
+	if text, err := json.Marshal(work); err != nil || strings.Contains(string(text), typedSecret) {
+		t.Errorf("the plan holds the key: %s, %v", text, err)
+	}
+	// The usenet indexer is still left to do.
+	if !slices.Contains(work.Finish, "Add your sites.") {
+		t.Errorf("it says %q", work.Finish)
+	}
+
+	file, err := s.Compose()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(file), typedSecret) || !strings.Contains(string(file), "https://quick.example.test/api/b/cached") {
+		t.Errorf("the Compose file has the key, or not the scraper:\n%s", file)
+	}
+	old, err := setup.Written(file, known)
+	if err != nil {
+		t.Fatal(err)
+	}
+	less, _ := scraping(t, "accounts: {scraper: []}")
+	now = running(&old)
+	now.Read = func(string) ([]byte, error) { return []byte("cloud: two\n"), nil }
+	if work, err = less.Work(&old, now); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(work.Steps, func(step engine.Step) bool { return step.Do == engine.Remove && step.Entry.Delete == "/sites/{id}" }) {
+		t.Errorf("Croft wouldn't take the scraper away: %q", work.Title)
+	}
+}
+
+func TestScraperSaysWhatIsWrong(t *testing.T) {
+	const none = "Quick Search has an address for each debrid service, and none for the one that you picked"
+	for name, tt := range map[string]struct {
+		typed map[string]string
+		want  string
+	}{
+		"no debrid service":      {map[string]string{"scraper@quick.key": typedSecret}, none},
+		"another debrid service": {map[string]string{"scraper@quick.key": typedSecret, "cloud.service": "three"}, none},
+		"nobody knows it":        {map[string]string{"scraper@nobody.key": typedSecret}, `doesn't ask for "scraper@nobody.key"`},
+		"a key in the address":   {map[string]string{"scraper@other.key": typedSecret, "scraper@other.address": "https://a.example.test/?key=" + typedSecret}, "without a key in it"},
+	} {
+		s, _ := scraping(t, "")
+		if err := s.Take(tt.typed, scrapers); err == nil || !strings.Contains(err.Error(), tt.want) || strings.Contains(err.Error(), typedSecret) {
+			t.Errorf("%s: want %q, got %v", name, tt.want, err)
+		}
+	}
+}

@@ -40,6 +40,14 @@ var Questions = []pack.Question{
 		},
 	},
 	{
+		Ask: pack.ScraperSite, Name: "Your scraper", What: "your scraper", Many: true,
+		Say: "A scraper that somebody else runs, and that has a Torznab address.",
+		Fields: []pack.Field{
+			{ID: "address", Name: "Web address"},
+			{ID: "key", Name: "API key", Secret: true},
+		},
+	},
+	{
 		Ask: pack.Login, Name: "Your login", What: "your login",
 		Say: "Make one up. Croft makes this account in the apps that need one before they work.",
 		Fields: []pack.Field{
@@ -92,9 +100,10 @@ func (s *Stack) accounts(typed map[string]string, known pack.Known) error {
 		}
 		found[of][field] = value
 	}
+	debrid := debridOf(questions, found)
 	for _, q := range questions {
 		for _, id := range ids(q, found, known) {
-			a, err := readAccount(q, id, found[nameOf(q, id)], known)
+			a, err := readAccount(q, id, found[nameOf(q, id)], known, debrid)
 			switch {
 			case err != nil:
 				errs = append(errs, err)
@@ -173,8 +182,22 @@ func ids(q pack.Question, found map[string]map[string]string, known pack.Known) 
 	return slices.DeleteFunc(all, func(id string) bool { return found[nameOf(q, id)] == nil })
 }
 
-// readAccount checks one account. It returns nil if there is nothing in it.
-func readAccount(q pack.Question, id string, typed map[string]string, known pack.Known) (*account, error) {
+// debridField is what a pack calls the field in which a person picks their debrid service.
+const debridField = "service"
+
+// debridOf is the ID of the debrid service that the person picked for one of the apps.
+func debridOf(questions []pack.Question, found map[string]map[string]string) string {
+	for _, q := range questions {
+		if service := found[string(q.Ask)][debridField]; service != "" {
+			return service
+		}
+	}
+	return ""
+}
+
+// readAccount checks one account. It returns nil if there is nothing in it. debrid
+// is the person's debrid service, because a scraper can have an address for each.
+func readAccount(q pack.Question, id string, typed map[string]string, known pack.Known, debrid string) (*account, error) {
 	var values map[string]string
 	what := q.What
 	has := knownService(known, q.Ask, id)
@@ -184,6 +207,9 @@ func readAccount(q pack.Question, id string, typed map[string]string, known pack
 	all, empty, missing := map[string]string{}, true, []string{}
 	for _, f := range q.Fields {
 		always, ok := values[f.ID]
+		if has != nil && len(has.Feeds) > 0 && f.ID == "address" {
+			always = has.For(debrid)
+		}
 		all[f.ID] = cmp.Or(typed[f.ID], always)
 		empty = empty && typed[f.ID] == ""
 		// Croft can't know whether a site that it doesn't know wants a key.
@@ -193,6 +219,9 @@ func readAccount(q pack.Question, id string, typed map[string]string, known pack
 	}
 	if empty && (has == nil || len(missing) > 0) {
 		return nil, nil
+	}
+	if has != nil && len(has.Feeds) > 0 && all["address"] == "" {
+		return nil, fmt.Errorf("%s has an address for each debrid service, and none for the one that you picked", what)
 	}
 	if len(missing) > 0 {
 		return nil, fmt.Errorf("%s has no %s", what, strings.Join(missing, " and no "))
@@ -247,7 +276,7 @@ func read(q pack.Question, name string, typed map[string]string) (*account, erro
 		if len([]rune(typed["password"])) < 8 {
 			return nil, errors.New("the new password needs at least 8 characters")
 		}
-	case pack.UsenetIndexer:
+	case pack.UsenetIndexer, pack.ScraperSite:
 		address, host, err := readIndexer(typed["address"])
 		if err != nil {
 			return nil, err

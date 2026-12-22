@@ -11,19 +11,22 @@ import (
 	"github.com/jackellisw/croft/internal/pack"
 )
 
+// listable are the accounts of which a person can have several. Each has an address.
+var listable = []pack.Ask{pack.UsenetProvider, pack.UsenetIndexer, pack.ScraperSite}
+
 // checkListed cleans the addresses in croft.yaml.
 func checkListed(listed map[pack.Ask][]string) (map[pack.Ask][]string, error) {
 	var errs []error
 	clean := map[pack.Ask][]string{}
 	for _, ask := range slices.Sorted(maps.Keys(listed)) {
-		if !slices.ContainsFunc(Questions, func(q pack.Question) bool { return q.Ask == ask && q.Many }) {
-			errs = append(errs, fmt.Errorf("accounts can only have %s and %s", pack.UsenetProvider, pack.UsenetIndexer))
+		if !slices.Contains(listable, ask) {
+			errs = append(errs, fmt.Errorf("accounts can only have %s and %s, besides %s", pack.UsenetProvider, pack.UsenetIndexer, pack.ScraperSite))
 			continue
 		}
 		clean[ask] = []string{}
 		for i, at := range listed[ask] {
 			read := readServer
-			if ask == pack.UsenetIndexer {
+			if ask != pack.UsenetProvider {
 				read = func(at string) (string, error) { at, _, err := readIndexer(at); return at, err }
 			}
 			at, err := read(at)
@@ -49,7 +52,7 @@ func (s *Stack) join(old *Stack) {
 		s.before = old.wanted.Accounts
 		s.unsure = s.before[pack.UsenetProvider] == nil && len(old.takers(pack.UsenetProvider)) > 0
 	}
-	for _, ask := range []pack.Ask{pack.UsenetProvider, pack.UsenetIndexer} {
+	for _, ask := range listable {
 		list, said := s.wanted.Accounts[ask]
 		if !said {
 			list, said = s.before[ask]
@@ -122,7 +125,7 @@ func (s Stack) clash(old *Stack) error {
 // dropped lists the accounts that the stack had and that croft.yaml doesn't list any more.
 func (s Stack) dropped() []account {
 	var list []account
-	for _, ask := range []pack.Ask{pack.UsenetProvider, pack.UsenetIndexer} {
+	for _, ask := range listable {
 		for _, at := range s.before[ask] {
 			if slices.Contains(s.listed[ask], at) {
 				continue
@@ -174,7 +177,7 @@ func (s Stack) aboutAccounts(runs bool) []string {
 			notes = append(notes, fmt.Sprintf("%s share the %d connections of %s.", names(takers), a.allowed, s.called(a)))
 		}
 	}
-	for _, ask := range []pack.Ask{pack.UsenetProvider, pack.UsenetIndexer} {
+	for _, ask := range listable {
 		for _, at := range s.listed[ask] {
 			if !slices.Contains(s.before[ask], at) && !slices.ContainsFunc(s.typedIn, func(a account) bool { return a.ask == ask && a.at == at }) {
 				there = append(there, at)

@@ -455,3 +455,16 @@ func TestTopicOf(t *testing.T) {
 		}
 	}
 }
+
+func TestParseEnvFile(t *testing.T) {
+	with := func(path string) error {
+		_, err := pack.Parse([]byte(strings.Replace(loads, "  folders: {config: /config}\n", "  folders: {config: /config}\n  env_file: "+path+"\n", 1)))
+		return err
+	}
+	if err := with("/config/app.yml"); err != nil {
+		t.Error(err)
+	}
+	if err := with("/config/other.env"); err == nil || !strings.Contains(err.Error(), "run.env_file must be the path of one of run.files") {
+		t.Errorf("Croft never makes this file: %v", err)
+	}
+}

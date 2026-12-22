@@ -60,7 +60,8 @@ func (s Stack) finish(apps []pack.Pack) ([]string, error) {
 	var list []string
 	for _, p := range apps {
 		say := p.Run.Finish
-		if len(p.Run.Accounts) > 0 && !slices.ContainsFunc(p.Run.Accounts, func(a pack.Account) bool { return !s.answered(a.Ask) }) {
+		// A scraper is one more place to search, so without one nothing is left to do.
+		if len(p.Run.Accounts) > 0 && !slices.ContainsFunc(p.Run.Accounts, func(a pack.Account) bool { return a.Ask != pack.ScraperSite && !s.answered(a.Ask) }) {
 			say = p.Run.Left
 		}
 		if say == "" {

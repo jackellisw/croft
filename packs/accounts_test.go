@@ -115,6 +115,9 @@ func TestKnownServices(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if len(known[pack.ScraperSite]) == 0 { // TestScraperWithAKey goes through them.
+		t.Error("Croft knows no scraper")
+	}
 	for ask, field := range map[pack.Ask]string{pack.UsenetProvider: "password", pack.UsenetIndexer: "key"} {
 		if len(known[ask]) < 2 {
 			t.Errorf("Croft knows only %d services for %s", len(known[ask]), ask)

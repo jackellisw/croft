@@ -39,6 +39,7 @@ function whyOf(found: Choices, draft: Draft, e: Entry) {
 		a.accounts.includes(e.of),
 	);
 	const say =
+		e.why ??
 		why[e.site ? `${e.of}@` : e.of] ??
 		`${e.of.startsWith("sign-in-") ? "Unlocks the download of" : "For"} ${list(users.map((a) => a.name))}`;
 	return roleOf(draft, e) === "backup" ? `${say}, as a backup` : say;

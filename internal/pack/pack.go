@@ -253,6 +253,9 @@ type Run struct {
 	Makes []string `yaml:"makes"`
 	// Files are the first settings of a new app.
 	Files []File `yaml:"files"`
+	// EnvFile is the path of the one in Files that holds variables. It is for an
+	// app that takes a password only from those, so that no plan has to show it.
+	EnvFile string `yaml:"env_file"`
 	// Finish is what the user has to do in the app after its first start.
 	// {page} is the address of its page.
 	Finish string `yaml:"finish"`
@@ -317,10 +320,12 @@ const (
 	Login          Ask = "login"           // name, password
 	UsenetProvider Ask = "usenet-provider" // host, port, encrypted, name, password, connections, priority, title, id
 	UsenetIndexer  Ask = "usenet-indexer"  // address, host, key, title
+	// ScraperSite is a scraper that somebody else runs, for people with a key.
+	ScraperSite Ask = "scraper" // address, host, key, title
 )
 
 // Asks lists all of them.
-var Asks = []Ask{Login, UsenetProvider, UsenetIndexer}
+var Asks = []Ask{Login, UsenetProvider, UsenetIndexer, ScraperSite}
 
 // A Question asks a person for one account. Several apps can use the answer, or
 // it is in the Asks of the one app that needs it.
@@ -398,6 +403,8 @@ type Choice struct {
 	Short string `yaml:"short"`
 	Say   string `yaml:"say"`
 	Usual bool   `yaml:"usual"`
+	// OnlyFilms means that the app is no use to somebody who wants no films or shows.
+	OnlyFilms bool `yaml:"only_films"`
 }
 
 // Takes is a file that holds everything in Details, such as the one that a VPN

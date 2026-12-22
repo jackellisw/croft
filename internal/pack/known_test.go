@@ -48,3 +48,58 @@ func TestLoadKnown(t *testing.T) {
 		t.Errorf("the same ID twice: %v", err)
 	}
 }
+
+const scraper = `scraper:
+  - id: quick
+    name: Quick
+    site: quick.example.test
+    short: Its own search
+    only_films: true
+    values: {address: "https://quick.example.test/api"}
+    feeds: {one: a/cached, two: b/cached}
+    key: {name: Your Quick key, why: From Quick, say: Quick shows it., same: quick-key}
+    source: https://quick.example.test/help
+`
+
+func TestLoadKnownScrapers(t *testing.T) {
+	load := func(files map[string]string) (pack.Known, error) {
+		fsys := fstest.MapFS{}
+		for name, text := range files {
+			fsys[name] = &fstest.MapFile{Data: []byte(text)}
+		}
+		return pack.LoadKnown(fsys)
+	}
+	known, err := load(map[string]string{"usenet.yaml": services, "scrapers.yaml": scraper})
+	if err != nil || len(known[pack.UsenetIndexer]) != 1 || len(known[pack.ScraperSite]) != 1 {
+		t.Fatalf("got %+v, %v", known, err)
+	}
+	s := known[pack.ScraperSite][0]
+	for debrid, want := range map[string]string{"one": "https://quick.example.test/api/a/cached", "two": "https://quick.example.test/api/b/cached", "three": "", "": ""} {
+		if got := s.For(debrid); got != want {
+			t.Errorf("for %q the address is %q, want %q", debrid, got, want)
+		}
+	}
+	if s.Key.Same != "quick-key" || !s.OnlyFilms {
+		t.Errorf("got %+v", s)
+	}
+	for name, tt := range map[string][3]string{
+		"no encryption":            {`"https://quick.example.test/api"`, `"http://quick.example.test/api"`, "must start with https://"},
+		"no few words":             {"    short: Its own search\n", "", "a scraper needs short and feeds"},
+		"no feeds":                 {"    feeds: {one: a/cached, two: b/cached}\n", "", "a scraper needs short and feeds"},
+		"a feed that leaves":       {"a/cached", "../other", "must be the end of an address"},
+		"a feed with a query":      {"a/cached", "\"a?key=1\"", "must be the end of an address"},
+		"no words about its key":   {"why: From Quick, ", "", "a scraper needs key"},
+		"a question with no name":  {"same: quick-key", "same: Quick.1", "a scraper needs key"},
+		"feeds for something else": {"scraper:", "usenet-indexer:", "only for a scraper"},
+	} {
+		if !strings.Contains(scraper, tt[0]) {
+			t.Fatalf("%s: the test changes nothing", name)
+		}
+		if _, err := load(map[string]string{"scrapers.yaml": strings.Replace(scraper, tt[0], tt[1], 1)}); err == nil || !strings.Contains(err.Error(), tt[2]) {
+			t.Errorf("%s: want %q, got %v", name, tt[2], err)
+		}
+	}
+	if _, err := load(nil); err == nil {
+		t.Error("there are no services, and nobody hears of it")
+	}
+}

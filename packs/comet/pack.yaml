@@ -4,7 +4,15 @@
 #   Settings  https://github.com/g0ldyy/comet/blob/a3b75ecbefc494747c30ab484ff86c07c61585f0/comet/core/models.py
 #             https://github.com/g0ldyy/comet/blob/a3b75ecbefc494747c30ab484ff86c07c61585f0/comet/core/server_settings.py
 #   Database  https://github.com/g0ldyy/comet/blob/a3b75ecbefc494747c30ab484ff86c07c61585f0/docs/advanced/05-database-and-operations.md
+#   SQLite    https://github.com/g0ldyy/comet/blob/a3b75ecbefc494747c30ab484ff86c07c61585f0/comet/core/database.py
+#   Password  https://github.com/g0ldyy/comet/blob/a3b75ecbefc494747c30ab484ff86c07c61585f0/comet/api/endpoints/config.py
+#   Scrapers  https://github.com/g0ldyy/comet/tree/a3b75ecbefc494747c30ab484ff86c07c61585f0/comet/scrapers
+#   Log       https://github.com/g0ldyy/comet/blob/a3b75ecbefc494747c30ab484ff86c07c61585f0/comet/core/logger.py
+#   Tags      https://github.com/g0ldyy/comet/blob/a3b75ecbefc494747c30ab484ff86c07c61585f0/.github/workflows/docker-build-push.yml
 #   Image     https://github.com/g0ldyy/comet/blob/a3b75ecbefc494747c30ab484ff86c07c61585f0/deployment/docker-compose.yml
+#
+# The rig tests how Croft checks a Comet with PostgreSQL. It has a test for the
+# Comet that croft setup starts, with SQLite, and that one hasn't run yet.
 format: 1
 id: comet
 name: Comet
@@ -14,16 +22,44 @@ job: scraper
 recognise:
   images: ["g0ldyy/comet"]
 
-# There is no image here, so Croft only checks it. Comet's makers advise
-# PostgreSQL, and Croft can't connect a new app to a database yet.
+# Its makers have no tag for a release, so the digest says which one this is. The
+# image itself names the commit of v2.59.0.
 run:
+  image: ghcr.io/g0ldyy/comet
+  version: latest
+  digest: sha256:3dcb2b1802bcc45ea9c1f1206088985baa88a8321ab3cb3408976356bfa8bbb3
+  choice: {short: "Many scrapers in one, such as Torrentio", say: "It runs on your server, and asks Torrentio and other scrapers for you. They don't get your debrid key.", only_films: true}
+  finish: "Open Prowlarr's indexers, switch Comet on, and press Save twice. Prowlarr refuses a new Comet the first time, because it has found nothing yet. The password for Comet's own page is in settings/comet/data/croft.env."
+  any_user: true
   ports: {web: 8000}
   folders: {data: /app/data}
+  # SQLite is what Comet uses by itself. Its makers advise PostgreSQL for many
+  # searches at the same time, and one home doesn't have those. These scrapers
+  # need no account, and Comet sends them no key. It has their addresses.
+  env:
+    DATABASE_TYPE: sqlite
+    SCRAPE_NYAA: "true"
+    SCRAPE_PEERFLIX: "true"
+    SCRAPE_TORRENTIO: "true"
+    SCRAPE_TORRENTSDB: "true"
+    SCRAPE_ZILEAN: "true"
+  # Comet takes the first two only as variables. Without the second one, it makes up
+  # a new password at each start and writes it in its log.
+  env_file: /app/data/croft.env
+  files:
+    - path: /app/data/croft.env
+      text: |
+        CONFIGURE_PAGE_PASSWORD={random 32 page}
+        ADMIN_DASHBOARD_PASSWORD={random 32 page}
+        PUBLIC_API_TOKEN={random 32}
+
+offers: [comet]
 
 # With a password, every address starts with /s/ and the password. The one for
 # health never does.
 api:
   port: web
+  key: [{env: PUBLIC_API_TOKEN}]
   port_in: [{env: FASTAPI_PORT}]
 
 # Croft never sends a search, because Comet would ask other servers for the
@@ -71,3 +107,14 @@ checks:
     short: {broken: Comet has no scraper switched on, empty: Comet has no scraper switched on}
     ok: Comet has a scraper that is switched on.
     broken: "None of Comet's scrapers is switched on, so it can find nothing."
+
+# Somebody can give it PostgreSQL. The login is in the same value, so Croft can't
+# name that database.
+links:
+  - job: database
+    settings:
+      hidden: [{env: DATABASE_URL}]
+
+# Everything that it found, and the passwords that Croft made.
+backup:
+  include: [/app/data]

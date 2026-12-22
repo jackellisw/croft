@@ -165,7 +165,7 @@ const views: Record<string, View> = {
 	"checks-only": {
 		at: "/#/apps/add",
 		answers: busy,
-		before: (page) => button(page, "Comet: checks only").click(),
+		before: (page) => button(page, "Tautulli: checks only").click(),
 	},
 	requests: {
 		at: "/#/requests",
