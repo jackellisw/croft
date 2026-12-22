@@ -73,8 +73,10 @@ func (a app) provides() bool { return len(a.pack.Provides) > 0 }
 // belongs to the app whose command names its path.
 func (p planner) mountsOf(a app) []mounts.Entry {
 	var named, unclaimed []mounts.Entry
-	for _, e := range p.table {
+	for i, e := range p.table {
 		switch {
+		case slices.ContainsFunc(p.table[i+1:], func(later mounts.Entry) bool { return later.Path == e.Path }):
+			// Another mount covers this one, so nobody sees it.
 		case !e.FUSE() || !slices.ContainsFunc(a.sharedFolders(), func(f string) bool { return within(e.Path, f) }):
 		case a.names(e):
 			named = append(named, e)
@@ -82,10 +84,19 @@ func (p planner) mountsOf(a app) []mounts.Entry {
 			unclaimed = append(unclaimed, e)
 		}
 	}
-	if len(named) > 0 {
+	if len(named) > 0 || a.saysWhere() {
 		return named
 	}
 	return unclaimed
+}
+
+// saysWhere reports whether the app's command names a place in a folder that it
+// shares. Then a mount anywhere else belongs to another program.
+func (a app) saysWhere() bool {
+	return slices.ContainsFunc(a.container.Args, func(arg string) bool {
+		host, ok := a.hostPath(arg)
+		return ok && strings.HasPrefix(arg, "/") && slices.ContainsFunc(a.sharedFolders(), func(f string) bool { return within(host, f) })
+	})
 }
 
 // names reports whether the app's command mentions the place where e is mounted.

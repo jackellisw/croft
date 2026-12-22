@@ -391,3 +391,34 @@ func TestExtraHosts(t *testing.T) {
 	found := world{ports: map[string]int{"radarr": rp, "sabnzbd": sab}, boxes: []m{r, s}}.look(t)
 	expect(t, found["radarr/reaches-download-client@sabnzbd"], pack.OK, "Radarr can reach SABnzbd.")
 }
+
+// A long message is cut before the key is hidden, so part of the key stays.
+func TestKeyAtTheCut(t *testing.T) {
+	message := strings.Repeat("a long message ", 12) + " key " + ownKey + " was refused by the server"
+	health, _ := json.Marshal([]m{{"source": "UpdateCheck", "type": "warning", "message": message}})
+	out, _ := json.Marshal(check(t, "radarr", arr("Radarr", map[string]string{"/api/v3/health": string(health)})))
+	for n := len(ownKey); n >= 6; n-- {
+		if strings.Contains(string(out), ownKey[:n]) {
+			t.Fatalf("the report holds the first %d of the key's %d characters", n, len(ownKey))
+		}
+	}
+}
+
+// Radarr and an indexer proxy that Croft doesn't know share a VPN container's
+// network. This machine reaches them only through published ports, as with
+// Docker without root, where container addresses don't work from outside.
+func TestListensOnTheWrongMachine(t *testing.T) {
+	inside := fake(t, "127.7.0.20", 0, false, answers("r", nil)) // Only finds a free port number.
+	rp := fake(t, "127.0.0.1", 0, false, answers("r", arr("Radarr", map[string]string{"/api/v3/indexer": fmt.Sprintf(
+		`[{"name":"Jackett","implementation":"Torznab","enableRss":true,"fields":[{"name":"baseUrl","value":"http://localhost:%d/api"}]}]`, inside)})))
+	vpn := box("gluetun", "qmcgaw/gluetun", "media", "127.7.0.98") // Nothing answers there from this machine.
+	publish(vpn, rp, rp, "")
+	found := world{ports: map[string]int{"radarr": rp}, boxes: []m{
+		vpn, box("jackett", "linuxserver/jackett", "container:id-gluetun", ""),
+		box("radarr", radarrImage, "container:id-gluetun", "", "RADARR__AUTH__APIKEY=r"),
+	}}.look(t)
+	expect(t, found["radarr/answers"], pack.OK, "")
+	if got := found["radarr/reaches-indexer-manager"]; got.Status == pack.Broken {
+		t.Errorf("Croft can't see that port from here, but says: %s %v", got.Say, got.Evidence)
+	}
+}

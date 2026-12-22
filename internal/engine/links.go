@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/jackellisw/croft/internal/docker"
 	"github.com/jackellisw/croft/internal/pack"
 )
 
@@ -194,6 +196,10 @@ func (p planner) listens(ctx context.Context, b app, port int) bool {
 		return true // Croft can't look, so it doesn't claim a fault.
 	}
 	host, _, _ := net.SplitHostPort(address)
+	home := p.home(b.container)
+	if !home.HostNetwork && !slices.ContainsFunc(home.Networks, func(n docker.Network) bool { return n.Address == host }) {
+		return true // Croft reaches b through a port on this machine, where the port in question means something else.
+	}
 	return p.cfg.Dial(ctx, net.JoinHostPort(host, strconv.Itoa(port))) == nil
 }
 

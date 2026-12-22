@@ -81,7 +81,8 @@ func fill(sentence string, item any) string {
 	})
 }
 
-const maxText = 200
+// maxText is the most that a report quotes in one place.
+const maxText = 300
 
 const hidden = "[hidden]"
 
@@ -100,7 +101,12 @@ func clean(value any) string {
 		}
 		return -1
 	}, fmt.Sprint(value))
-	text = userinfo.ReplaceAllString(secret.ReplaceAllString(text, "$1="+hidden), "://"+hidden+"@")
+	return userinfo.ReplaceAllString(secret.ReplaceAllString(text, "$1="+hidden), "://"+hidden+"@")
+}
+
+// shorten cuts a text that is too long. It must come after the keys are
+// hidden, because half a key would no longer look like one.
+func shorten(text string) string {
 	if runes := []rune(text); len(runes) > maxText {
 		return string(runes[:maxText]) + "…"
 	}

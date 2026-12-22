@@ -79,6 +79,8 @@ type Container struct {
 	ExtraHosts map[string]string
 	// Env holds only the variables that Containers was asked to keep.
 	Env map[string]string
+	// User is who Docker runs it as. It is empty if that is up to the image.
+	User string
 	// ExtraGroups is true when the container's user was given more groups.
 	ExtraGroups bool
 }
@@ -178,6 +180,7 @@ type inspect struct {
 	RestartCount int
 	Config       struct {
 		Image string
+		User  string
 		Env   []string
 	}
 	HostConfig struct {
@@ -213,6 +216,7 @@ func (i inspect) container(env []string, drivers map[string]string) Container {
 		Restarts:    i.RestartCount,
 		Mounts:      i.Mounts,
 		HostNetwork: i.HostConfig.NetworkMode == "host",
+		User:        i.Config.User,
 		ExtraGroups: len(i.HostConfig.GroupAdd) > 0,
 	}
 	if owner, ok := strings.CutPrefix(i.HostConfig.NetworkMode, "container:"); ok {

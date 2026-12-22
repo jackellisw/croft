@@ -67,7 +67,7 @@ func (a app) settings(inside string) (root, file string, ok bool) {
 }
 
 // hideKeys takes every key that Croft holds out of the results. An app's own
-// messages can quote one.
+// messages can quote one. It also cuts what is too long.
 func (p planner) hideKeys(results []Result) {
 	const shortest = 8 // A shorter text could be an ordinary word.
 	var pairs []string
@@ -82,7 +82,8 @@ func (p planner) hideKeys(results []Result) {
 	for _, c := range p.clients {
 		add(c.found.key)
 	}
-	hide := strings.NewReplacer(pairs...).Replace
+	replace := strings.NewReplacer(pairs...).Replace
+	hide := func(text string) string { return shorten(replace(text)) }
 	for i := range results {
 		r := &results[i]
 		r.Say = hide(r.Say)
@@ -93,7 +94,7 @@ func (p planner) hideKeys(results []Result) {
 			r.Notes[j] = hide(r.Notes[j])
 		}
 		if r.Fix != nil {
-			r.Fix = &Fix{hide(r.Fix.Say), hide(r.Fix.Command)}
+			r.Fix = &Fix{hide(r.Fix.Say), replace(r.Fix.Command)}
 		}
 	}
 }

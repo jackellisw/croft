@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"path"
@@ -22,8 +23,8 @@ func (p planner) sees(a app) []question {
 		list = append(list, question{
 			id: a.seesID(provider), app: a.name, container: a.container.Name, place: provider.container.Name,
 			after: []string{a.id("running")}, first: []string{mount},
-			askWith: func(_ context.Context, earlier func(string) Result) answer {
-				found := p.compareMounts(a, provider)
+			askWith: func(ctx context.Context, earlier func(string) Result) answer {
+				found := p.compareMounts(ctx, a, provider)
 				if cause := causeOf(earlier(mount)); cause != "" && !found.moot {
 					return blocked(cause)
 				}
@@ -36,7 +37,7 @@ func (p planner) sees(a app) []question {
 
 func (a app) seesID(provider app) string { return a.id("sees-mount") + "@" + provider.container.Name }
 
-func (p planner) compareMounts(a, provider app) answer {
+func (p planner) compareMounts(ctx context.Context, a, provider app) answer {
 	none := answer{status: pack.Skipped, moot: true}
 	if a.container.State.Pid == 0 {
 		return none
@@ -47,23 +48,32 @@ func (p planner) compareMounts(a, provider app) answer {
 	}
 	looked := false
 	for _, e := range p.mountsOf(provider) {
-		m, inside, ok := a.shareOf(e.Path)
-		if !ok {
+		shares := a.sharesOf(e.Path)
+		if len(shares) == 0 {
 			continue // The container never had this one.
 		}
 		looked = true
-		if filesystem(table, inside).Device == e.Device {
+		if slices.ContainsFunc(shares, func(s share) bool { return filesystem(table, s.inside).Device == e.Device }) {
 			continue
 		}
-		fix := &Fix{Say: "Restart it, so that it picks up the mount.", Command: "docker restart " + a.container.Name}
-		if !strings.Contains(m.Propagation, "slave") && !strings.Contains(m.Propagation, "shared") {
-			fix.Say = fmt.Sprintf("Restart it, so that it picks up the mount. This will happen again until you add :rslave after %s in your Compose file.", clean(m.Destination))
-		}
-		return answer{
-			status: pack.Broken, down: a.plays(), fix: fix,
+		m := shares[0]
+		found := answer{
+			status: pack.Broken, down: a.plays(),
 			say:      a.name + " can't see the mount, although this machine can.",
-			evidence: []string{fmt.Sprintf("%s on this machine should be %s in container %s, but the container has a different folder there.", e.Path, clean(inside), a.container.Name)},
+			evidence: []string{fmt.Sprintf("%s on this machine should be %s in container %s, but the container has a different folder there.", e.Path, clean(m.inside), a.container.Name)},
+			fix:      &Fix{Say: "Restart it, so that it picks up the mount.", Command: "docker restart " + a.container.Name},
 		}
+		if !strings.Contains(m.Propagation, "slave") && !strings.Contains(m.Propagation, "shared") {
+			found.fix.Say = fmt.Sprintf("Restart it, so that it picks up the mount. This will happen again until you add :rslave after %s in your Compose file.", clean(m.Destination))
+		}
+		switch p.needs(ctx, a, provider) {
+		case no:
+			return none
+		case missing:
+			found.status, found.down = pack.Unknown, false
+			found.say = a.name + " can't see the mount, and Croft can't tell whether it needs to."
+		}
+		return found
 	}
 	if !looked {
 		return none
@@ -71,27 +81,65 @@ func (p planner) compareMounts(a, provider app) answer {
 	return answer{status: pack.OK, say: a.name + " sees the same mount as this machine."}
 }
 
+// needs reports whether a folder or a recent film of a's is in provider's
+// mount. Containers often share a folder that holds more than they use.
+func (p planner) needs(ctx context.Context, a, provider app) verdict {
+	c, sure := p.clients[a.container.Name], false
+	for _, k := range a.pack.Checks {
+		if k.Paths == "" && k.Read == "" {
+			continue
+		}
+		items, early := p.items(ctx, a, c, k)
+		if early != nil && early.status != pack.Skipped {
+			return missing
+		}
+		sure = true
+		for _, item := range items[:min(len(items), newest)] {
+			paths, _ := texts(item, cmp.Or(k.Paths, k.File))
+			for _, inside := range paths {
+				host, _ := a.hostPath(inside)
+				if k.Paths != "" && p.mountHolding(ctx, a, host) == provider.container.Name || k.Read != "" && p.placeOf(ctx, a, inside) == provider.container.Name {
+					return yes
+				}
+			}
+		}
+	}
+	if !sure {
+		return missing
+	}
+	return no
+}
+
 // plays reports whether Croft can test playback through the app.
 func (a app) plays() bool {
 	return slices.ContainsFunc(a.pack.Checks, func(k pack.Check) bool { return k.Read != "" })
 }
 
-// shareOf returns where the container should have what is at host on this
-// machine, and the share that puts it there.
-func (a app) shareOf(host string) (docker.Mount, string, bool) {
+// A share is a folder that a container has, and where something in it should be.
+type share struct {
+	docker.Mount
+	inside string
+}
+
+// sharesOf returns every place where the container should have what is at host
+// on this machine. The closest share comes first.
+func (a app) sharesOf(host string) []share {
+	var found []share
 	for _, m := range a.container.Mounts {
 		switch {
 		case within(host, m.Source):
-			return m, path.Join(m.Destination, strings.TrimPrefix(path.Clean(host), path.Clean(m.Source))), true
+			found = append(found, share{m, path.Join(m.Destination, strings.TrimPrefix(path.Clean(host), path.Clean(m.Source)))})
 		case within(m.Source, host):
-			return m, m.Destination, true
+			found = append(found, share{m, m.Destination})
 		}
 	}
-	return docker.Mount{}, "", false
+	slices.SortStableFunc(found, func(a, b share) int { return cmp.Compare(len(b.Source), len(a.Source)) })
+	return found
 }
 
 // ordinary lists the filesystems whose owners and modes mean what they say.
-var ordinary = []string{"ext2", "ext3", "ext4", "xfs", "btrfs", "zfs", "f2fs", "tmpfs"}
+// ZFS isn't one, because it can have rules that Croft doesn't see.
+var ordinary = []string{"ext2", "ext3", "ext4", "xfs", "btrfs", "f2fs", "tmpfs"}
 
 // cannotWrite returns a fault if a's user can't save files in a folder. It
 // returns nil if the user can, or if Croft isn't sure.
@@ -135,7 +183,7 @@ func (p planner) cannotWrite(ctx context.Context, a app, inside string) *answer 
 // user returns the user and group that the app runs as, if its settings say so.
 func (a app) user() (user, group int, ok bool) {
 	names := a.pack.Run.UserEnv
-	if len(names) != 2 {
+	if len(names) != 2 || a.container.User != "" { // Images ignore the variables when Docker sets the user.
 		return 0, 0, false
 	}
 	user, badUser := strconv.Atoi(a.container.Env[names[0]])

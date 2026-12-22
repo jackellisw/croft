@@ -225,8 +225,9 @@ func TestFaults(t *testing.T) {
 				t.Errorf("exit code %d, want 1", code)
 			}
 			f.repair(t)
+			// An app that is still starting is "unknown", and would spoil the next fault.
 			eventually(t, "everything to work again", func() error {
-				if _, r, code := s.check(t); code != 0 {
+				if _, r, code := s.check(t); code != 0 || !strings.HasPrefix(r.says(), "Everything") {
 					return errors.New(r.says())
 				}
 				return nil
