@@ -156,12 +156,23 @@ checks:
     refresh: check-health
     each: .
     only:
-      - {at: source, not_in: [IndexerCheck, IndexerStatusCheck, IndexerLongTermStatusCheck, ApplicationStatusCheck, ApplicationLongTermStatusCheck, IndexerProxyStatusCheck]}
+      - {at: source, not_in: [IndexerCheck, IndexerStatusCheck, IndexerLongTermStatusCheck, ApplicationStatusCheck, ApplicationLongTermStatusCheck, IndexerProxyStatusCheck, NotificationStatusCheck, IndexerNoDefinitionCheck, IndexerVIPExpiredCheck]}
     must: {at: type, not_in: [error]}
     note: {only: [{at: type, in: [warning]}], say: "{message}"}
     empty: {status: ok, say: Prowlarr reports no problems.}
     ok: Prowlarr has a warning.
     broken: "Prowlarr says: {message}"
+  # Prowlarr calls some of these errors, but its other indexers still work.
+  - id: other-warnings
+    after: [answers]
+    call: health
+    each: .
+    only: [{at: source, in: [NotificationStatusCheck, IndexerNoDefinitionCheck, IndexerVIPExpiredCheck]}]
+    must: {at: type, exists: true}
+    note: {only: [{at: type, in: [error, warning]}], say: "{message}"}
+    empty: {status: ok, say: Prowlarr has no other warnings.}
+    ok: Prowlarr has a warning, but it still works.
+    broken: Prowlarr has a warning.
 
 links:
   - job: film-manager

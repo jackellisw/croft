@@ -210,12 +210,23 @@ checks:
     each: .
     only:
       - at: source
-        not_in: [RootFolderCheck, DownloadClientCheck, DownloadClientStatusCheck, IndexerRssCheck, IndexerSearchCheck, IndexerStatusCheck, IndexerLongTermStatusCheck]
+        not_in: [RootFolderCheck, DownloadClientCheck, DownloadClientStatusCheck, IndexerRssCheck, IndexerSearchCheck, IndexerStatusCheck, IndexerLongTermStatusCheck, RemovedSeriesCheck, NotificationStatusCheck, ImportListStatusCheck, ImportListRootFolderCheck]
     must: {at: type, not_in: [error]}
     note: {only: [{at: type, in: [warning]}], say: "{message}"}
     empty: {status: ok, say: Sonarr reports no problems.}
     ok: Sonarr has a warning.
     broken: "Sonarr says: {message}"
+  # Sonarr calls some of these errors, but what a person asks for still arrives.
+  - id: other-warnings
+    after: [answers]
+    call: health
+    each: .
+    only: [{at: source, in: [RemovedSeriesCheck, NotificationStatusCheck, ImportListStatusCheck, ImportListRootFolderCheck]}]
+    must: {at: type, exists: true}
+    note: {only: [{at: type, in: [error, warning]}], say: "{message}"}
+    empty: {status: ok, say: Sonarr has no other warnings.}
+    ok: Sonarr has a warning, but it still works.
+    broken: Sonarr has a warning.
 
 links:
   # Sonarr keeps its data in a file of its own unless its settings name a

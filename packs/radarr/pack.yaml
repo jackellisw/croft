@@ -217,12 +217,23 @@ checks:
     each: .
     only:
       - at: source
-        not_in: [RootFolderCheck, DownloadClientCheck, DownloadClientStatusCheck, IndexerRssCheck, IndexerSearchCheck, IndexerStatusCheck, IndexerLongTermStatusCheck]
+        not_in: [RootFolderCheck, DownloadClientCheck, DownloadClientStatusCheck, IndexerRssCheck, IndexerSearchCheck, IndexerStatusCheck, IndexerLongTermStatusCheck, RemovedMovieCheck, NotificationStatusCheck, ImportListStatusCheck, ImportListRootFolderCheck, MovieCollectionRootFolderCheck]
     must: {at: type, not_in: [error]}
     note: {only: [{at: type, in: [warning]}], say: "{message}"}
     empty: {status: ok, say: Radarr reports no problems.}
     ok: Radarr has a warning.
     broken: "Radarr says: {message}"
+  # Radarr calls some of these errors, but what a person asks for still arrives.
+  - id: other-warnings
+    after: [answers]
+    call: health
+    each: .
+    only: [{at: source, in: [RemovedMovieCheck, NotificationStatusCheck, ImportListStatusCheck, ImportListRootFolderCheck, MovieCollectionRootFolderCheck]}]
+    must: {at: type, exists: true}
+    note: {only: [{at: type, in: [error, warning]}], say: "{message}"}
+    empty: {status: ok, say: Radarr has no other warnings.}
+    ok: Radarr has a warning, but it still works.
+    broken: Radarr has a warning.
 
 links:
   # Radarr keeps its data in a file of its own unless its settings name a
