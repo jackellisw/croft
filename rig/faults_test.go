@@ -4,6 +4,8 @@ package rig
 
 import (
 	"errors"
+	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -18,7 +20,11 @@ func TestNothingBroken(t *testing.T) {
 			t.Errorf("%s is %s (%s), want ok", one.ID, one.Status, one.Say)
 		}
 	}
-	for _, id := range []string{"rig-mount/mount", "rig-jellyfin/library-folders", "rig-jellyfin/plays-a-file", "rig-jellyfin/plays-a-file@rig-mount"} {
+	for _, id := range []string{"rig-mount/mount", "rig-jellyfin/library-folders", "rig-jellyfin/plays-a-file", "rig-jellyfin/plays-a-file@rig-mount",
+		"rig-seerr/reaches-film-manager@rig-radarr", "rig-seerr/reaches-series-manager@rig-sonarr", "rig-seerr/reaches-media-server@rig-jellyfin",
+		"rig-prowlarr/reaches-film-manager@rig-radarr", "rig-prowlarr/reaches-series-manager@rig-sonarr",
+		"rig-radarr/reaches-download-client@rig-sabnzbd", "rig-radarr/reaches-indexer-manager@rig-prowlarr",
+		"rig-sonarr/reaches-download-client@rig-sabnzbd", "rig-sonarr/reaches-indexer-manager@rig-prowlarr"} {
 		if _, asked := results[id]; !asked {
 			t.Errorf("%s was never checked", id)
 		}
@@ -64,7 +70,7 @@ func TestMountKilled(t *testing.T) {
 	if got := results["rig-jellyfin/answers"]; got.Status != "ok" {
 		t.Errorf("Jellyfin is %s, want ok, because it still answers", got.Status)
 	}
-	if got := r.says(); got != "Streamed films won't play. The mount is down. Films on disk still play." {
+	if got := r.says(); got != "Streamed films won't play. The mount is down. Downloaded films still play." {
 		t.Errorf("Croft says %q", got)
 	}
 	if code != 1 {
@@ -83,4 +89,117 @@ func TestMountKilled(t *testing.T) {
 		}
 		return nil
 	})
+}
+
+// The faults below share one stack. Each is undone before the next, so this
+// also checks that Croft stops reporting a problem once it is fixed.
+func TestFaults(t *testing.T) {
+	s := healthy(t)
+	sonarr := s.sonarr(t)
+	faults := []struct {
+		name             string
+		sabotage, repair func(*testing.T)
+		// want holds every problem, by ID.
+		want map[string]string
+		// waiting names checks that must point at the first problem.
+		waiting []string
+	}{
+		{
+			name:     "4: mount reads hang",
+			sabotage: func(t *testing.T) { s.compose(t, "kill", "--signal", "SIGSTOP", "mount") },
+			repair:   func(t *testing.T) { s.compose(t, "kill", "--signal", "SIGCONT", "mount") },
+			want:     map[string]string{"rig-mount/mount": "The mount isn't responding."},
+			waiting:  []string{"rig-jellyfin/plays-a-file@rig-mount"},
+		},
+		{
+			name:     "5: Radarr stops",
+			sabotage: func(t *testing.T) { s.compose(t, "stop", "radarr") },
+			repair:   func(t *testing.T) { s.compose(t, "start", "radarr") },
+			want:     map[string]string{"rig-radarr/running": "Radarr stopped."},
+			waiting:  []string{"rig-seerr/reaches-film-manager@rig-radarr", "rig-prowlarr/reaches-film-manager@rig-radarr"},
+		},
+		{
+			name: "6: Seerr has a wrong key for Radarr",
+			sabotage: func(t *testing.T) {
+				seerr.must(t, "PUT", "/settings/radarr/0", seerrServer("Radarr", "radarr", 7878, "wrong", "/library/films"), nil)
+			},
+			repair: func(t *testing.T) {
+				seerr.must(t, "PUT", "/settings/radarr/0", seerrServer("Radarr", "radarr", 7878, rigKey, "/library/films"), nil)
+			},
+			want: map[string]string{"rig-seerr/reaches-film-manager@rig-radarr": "Seerr's key for Radarr is wrong."},
+		},
+		{
+			name:     "8: a library folder is deleted",
+			sabotage: func(t *testing.T) { s.must(t, "mv", s.dir+"/library/tv", s.dir+"/library/gone") },
+			repair:   func(t *testing.T) { s.must(t, "mv", s.dir+"/library/gone", s.dir+"/library/tv") },
+			want:     map[string]string{"rig-sonarr/root-folders": "Sonarr can't open its library folder /library/tv."},
+		},
+		{
+			name: "7: the download client is on another network",
+			sabotage: func(t *testing.T) {
+				s.must(t, "docker", "network", "disconnect", "croft-rig_default", "rig-sabnzbd")
+				s.must(t, "docker", "network", "connect", "--alias", "sabnzbd", "croft-rig_island", "rig-sabnzbd")
+			},
+			repair: func(t *testing.T) {
+				s.must(t, "docker", "network", "disconnect", "croft-rig_island", "rig-sabnzbd")
+				s.must(t, "docker", "network", "connect", "--alias", "sabnzbd", "croft-rig_default", "rig-sabnzbd")
+			},
+			want: map[string]string{
+				"rig-radarr/reaches-download-client@rig-sabnzbd": "Radarr can't reach SABnzbd.",
+				"rig-sonarr/reaches-download-client@rig-sabnzbd": "Sonarr can't reach SABnzbd.",
+			},
+		},
+		{
+			name:     "7: the download client has the wrong port",
+			sabotage: func(t *testing.T) { setPort(t, sonarr, 8081) },
+			repair:   func(t *testing.T) { setPort(t, sonarr, 8080) },
+			want:     map[string]string{"rig-sonarr/reaches-download-client@rig-sabnzbd": "Sonarr looks for SABnzbd on the wrong port."},
+		},
+	}
+	for _, f := range faults {
+		ok := t.Run(f.name, func(t *testing.T) {
+			f.sabotage(t)
+			results, r, code := s.check(t)
+			got := map[string]string{}
+			for _, one := range r.Results {
+				if one.Status == "broken" {
+					got[one.ID] = one.Say
+				}
+			}
+			if !maps.Equal(got, f.want) {
+				t.Errorf("Croft reports %q, want %q", got, f.want)
+			}
+			for _, id := range f.waiting {
+				if _, known := f.want[results[id].BlockedBy]; results[id].Status != "blocked" || !known {
+					t.Errorf("%s is %s by %q, want it blocked by the problem", id, results[id].Status, results[id].BlockedBy)
+				}
+			}
+			if code != 1 {
+				t.Errorf("exit code %d, want 1", code)
+			}
+			f.repair(t)
+			eventually(t, "everything to work again", func() error {
+				if _, r, code := s.check(t); code != 0 {
+					return errors.New(r.says())
+				}
+				return nil
+			})
+		})
+		if !ok {
+			return // The stack may still be broken, so the next result would mean nothing.
+		}
+	}
+}
+
+// setPort changes where an app looks for its only download client, without testing it.
+func setPort(t *testing.T, app service, port int) {
+	t.Helper()
+	var clients []object
+	app.must(t, "GET", "/downloadclient", nil, &clients)
+	for _, f := range clients[0]["fields"].([]any) {
+		if field := f.(object); field["name"] == "port" {
+			field["value"] = port
+		}
+	}
+	app.must(t, "PUT", fmt.Sprintf("/downloadclient/%v?forceSave=true", clients[0]["id"]), clients[0], nil)
 }

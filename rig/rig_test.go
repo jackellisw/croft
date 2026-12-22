@@ -61,17 +61,19 @@ type stack struct {
 	keys  string
 }
 
-// healthy starts a new stack with one film on the mount and one on disk.
+// healthy starts a new stack with every app connected, one film on the mount
+// and one on disk.
 func healthy(t *testing.T) *stack {
 	t.Helper()
 	dir := t.TempDir()
 	s := &stack{dir: dir, croft: filepath.Join(dir, "croft"), keys: filepath.Join(dir, "keys.json")}
-	for _, folder := range []string{"media", "mnt/remote", "library/Test Film (2020)", "library/Disk Film (2021)"} {
+	for _, folder := range []string{"media", "mnt/remote", "library/films/Test Film (2020)", "library/films/Disk Film (2021)", "library/tv",
+		"downloads/complete", "downloads/incomplete", "config/sonarr", "config/sabnzbd"} {
 		if err := os.MkdirAll(filepath.Join(dir, folder), 0o755); err != nil { //nolint:gosec // The apps run as other users.
 			t.Fatal(err)
 		}
 	}
-	if err := os.Symlink("/data/remote/film.mkv", filepath.Join(dir, "library/Test Film (2020)/Test Film (2020).mkv")); err != nil {
+	if err := os.Symlink("/data/remote/film.mkv", filepath.Join(dir, "library/films/Test Film (2020)/Test Film (2020).mkv")); err != nil {
 		t.Fatal(err)
 	}
 	s.must(t, "go", "build", "-o", s.croft, "../cmd/croft")
@@ -82,17 +84,24 @@ func healthy(t *testing.T) *stack {
 		"--entrypoint", "/usr/lib/jellyfin-ffmpeg/ffmpeg", "jellyfin",
 		"-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=24", "-t", "60",
 		"-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "/out/film.mkv")
-	s.must(t, "cp", filepath.Join(dir, "media/film.mkv"), filepath.Join(dir, "library/Disk Film (2021)/Disk Film (2021).mkv"))
+	s.must(t, "cp", filepath.Join(dir, "media/film.mkv"), filepath.Join(dir, "library/films/Disk Film (2021)/Disk Film (2021).mkv"))
+	s.write(t, "config/sabnzbd/sabnzbd.ini", sabnzbdSettings)
 	s.compose(t, "up", "--detach")
 
 	keys, err := json.Marshal(map[string]string{"rig-jellyfin": setUpJellyfin(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(s.keys, keys, 0o600); err != nil {
+	s.write(t, "keys.json", string(keys))
+	s.connect(t)
+	return s
+}
+
+func (s *stack) write(t *testing.T, file, text string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(s.dir, file), []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	return s
 }
 
 func (s *stack) stop(t *testing.T) {
@@ -102,6 +111,10 @@ func (s *stack) stop(t *testing.T) {
 	}
 	if out, err := s.command("docker", "compose", "down", "--volumes", "--timeout", "5"); err != nil {
 		t.Errorf("can't remove the rig: %v\n%s", err, out)
+	}
+	// Some apps leave files that belong to another user.
+	if out, err := s.command("sudo", "-n", "rm", "-rf", filepath.Join(s.dir, "config"), filepath.Join(s.dir, "downloads")); err != nil {
+		t.Errorf("can't clean up: %v\n%s", err, out)
 	}
 	// A mount outlives the container that made it. This fails when there is none left.
 	_, _ = s.command("sudo", "-n", "umount", "--lazy", filepath.Join(s.dir, "mnt/remote"))
@@ -121,7 +134,7 @@ func (s *stack) must(t *testing.T, name string, args ...string) {
 
 func (s *stack) command(name string, args ...string) (string, error) {
 	cmd := exec.Command(name, args...) //nolint:gosec,noctx // Only this file chooses the arguments, and cleanup runs after the test's context ends.
-	cmd.Env = append(os.Environ(), "RIG_DIR="+s.dir, "RIG_UID="+strconv.Itoa(os.Getuid()))
+	cmd.Env = append(os.Environ(), "RIG_DIR="+s.dir, "RIG_UID="+strconv.Itoa(os.Getuid()), "RIG_KEY="+rigKey)
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }

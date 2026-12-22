@@ -3,11 +3,7 @@
 package rig
 
 import (
-	"bytes"
-	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
 	"net/url"
 	"testing"
 	"time"
@@ -24,7 +20,7 @@ func setUpJellyfin(t *testing.T) string {
 	t.Helper()
 	login := `MediaBrowser Client="Rig", Device="Rig", DeviceId="rig", Version="1"`
 	call := func(method, path string, body, into any) error {
-		return callJellyfin(t, login, method, path, body, into)
+		return service{url: jellyfin, header: "Authorization", login: login}.call(t, method, path, body, into)
 	}
 	must := func(err error) {
 		t.Helper()
@@ -32,7 +28,7 @@ func setUpJellyfin(t *testing.T) string {
 			t.Fatal(err)
 		}
 	}
-	user := map[string]string{"Name": "rig", "Password": "rig-only"}
+	user := map[string]string{"Name": rigUser, "Password": rigPassword}
 
 	// Jellyfin answers its first page before it is ready for this call.
 	eventually(t, "Jellyfin to start", func() error {
@@ -46,7 +42,7 @@ func setUpJellyfin(t *testing.T) string {
 	must(call("POST", "/Users/AuthenticateByName", map[string]string{"Username": user["Name"], "Pw": user["Password"]}, &session))
 	login += fmt.Sprintf(`, Token="%s"`, session.AccessToken)
 
-	library := url.Values{"name": {"Films"}, "collectionType": {"movies"}, "paths": {"/library"}, "refreshLibrary": {"false"}}
+	library := url.Values{"name": {"Films"}, "collectionType": {"movies"}, "paths": {"/library/films"}, "refreshLibrary": {"false"}}
 	must(call("POST", "/Library/VirtualFolders?"+library.Encode(), map[string]any{
 		"LibraryOptions": map[string]any{"EnableInternetProviders": false},
 	}, nil))
@@ -74,37 +70,6 @@ func setUpJellyfin(t *testing.T) string {
 	}
 	t.Fatal("Jellyfin didn't create an API key")
 	return ""
-}
-
-func callJellyfin(t *testing.T, login, method, path string, body, into any) error {
-	var data bytes.Buffer
-	if body != nil {
-		if err := json.NewEncoder(&data).Encode(body); err != nil {
-			return err
-		}
-	}
-	req, err := http.NewRequestWithContext(t.Context(), method, jellyfin+path, &data)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Authorization", login)
-	req.Header.Set("Content-Type", "application/json")
-	res, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = res.Body.Close() }()
-	answer, err := io.ReadAll(res.Body)
-	if err != nil {
-		return err
-	}
-	if res.StatusCode >= 300 {
-		return fmt.Errorf("%s %s: %s %.300s", method, path, res.Status, answer)
-	}
-	if into == nil {
-		return nil
-	}
-	return json.Unmarshal(answer, into)
 }
 
 // eventually tries until it works, for up to two minutes.
