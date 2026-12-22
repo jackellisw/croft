@@ -310,6 +310,8 @@ func test(t *pack.Test, item any) verdict {
 	switch {
 	case t.Exists:
 		pass = found && value != nil && value != ""
+	case t.Future:
+		pass = found && dateOf(fmt.Sprint(value)).After(time.Now())
 	case !found:
 		return missing
 	case t.Is != nil:
@@ -323,4 +325,14 @@ func test(t *pack.Test, item any) verdict {
 		return yes
 	}
 	return no
+}
+
+// dateOf reads a date with or without a time. It is zero if there is none.
+func dateOf(text string) time.Time {
+	for _, form := range []string{time.RFC3339, time.DateOnly} {
+		if at, err := time.Parse(form, text); err == nil {
+			return at
+		}
+	}
+	return time.Time{}
 }

@@ -9,6 +9,12 @@
 #   Tags     https://github.com/Lidarr/Lidarr/blob/da7b4dfb1a9e7e1d6625c2dbc3fff96971ab26bd/src/NzbDrone.Core/Download/DownloadClientProvider.cs
 #            https://github.com/Lidarr/Lidarr/blob/da7b4dfb1a9e7e1d6625c2dbc3fff96971ab26bd/src/NzbDrone.Core/Download/TrackedDownloads/DownloadMonitoringService.cs
 #   Names    https://github.com/Lidarr/Lidarr/blob/da7b4dfb1a9e7e1d6625c2dbc3fff96971ab26bd/src/NzbDrone.Host/ConfigureHostFilteringOptions.cs
+#   Albums   https://github.com/Lidarr/Lidarr/blob/da7b4dfb1a9e7e1d6625c2dbc3fff96971ab26bd/src/Lidarr.Api.V1/Albums/AlbumController.cs
+#            https://github.com/Lidarr/Lidarr/blob/da7b4dfb1a9e7e1d6625c2dbc3fff96971ab26bd/src/Lidarr.Api.V1/Albums/AlbumResource.cs
+#            https://github.com/Lidarr/Lidarr/blob/da7b4dfb1a9e7e1d6625c2dbc3fff96971ab26bd/src/NzbDrone.Core/ArtistStats/ArtistStatisticsRepository.cs
+#            https://github.com/Lidarr/Lidarr/blob/da7b4dfb1a9e7e1d6625c2dbc3fff96971ab26bd/src/NzbDrone.Core/DecisionEngine/Specifications/RssSync/MonitoredAlbumSpecification.cs
+#   Queue    https://github.com/Lidarr/Lidarr/blob/da7b4dfb1a9e7e1d6625c2dbc3fff96971ab26bd/src/Lidarr.Api.V1/Queue/QueueDetailsController.cs
+#            https://github.com/Lidarr/Lidarr/blob/da7b4dfb1a9e7e1d6625c2dbc3fff96971ab26bd/src/Lidarr.Api.V1/Queue/QueueResource.cs
 format: 1
 id: lidarr
 name: Lidarr
@@ -67,6 +73,12 @@ calls:
   root-folders: {get: /api/v1/rootfolder, effect: none}
   download-clients: {get: /api/v1/downloadclient, effect: none}
   indexers: {get: /api/v1/indexer, effect: none}
+  # Every album of every artist, from Lidarr's own database. It can't be made
+  # shorter: an album comes with its artist, its releases and its pictures, which
+  # is about 10 kB. So 1,000 albums are about 10 MB, and 5,000 about 50 MB. Croft
+  # asks for it only when somebody opens the Requests page or follows an album.
+  albums: {get: /api/v1/album, effect: none}
+  downloads: {get: /api/v1/queue/details, query: {includeArtist: "false", includeAlbum: "false"}, effect: none}
   # Lidarr also has /downloadclient/testall. Croft doesn't use it, because each
   # failed test makes Lidarr ignore that client for longer.
   check-health:
@@ -300,6 +312,67 @@ links:
     name: name
     url: "fields[name=baseUrl].value"
     elsewhere: true
+
+# An album is the item, because people ask for one and Lidarr downloads it as one.
+# Its tracks are only counted. Lidarr has all albums of an artist in its list, so
+# "only" keeps the ones that nobody wants off the page.
+follow:
+  - call: albums
+    each: .
+    only: [{at: monitored, is: true}, {at: artist.monitored, is: true}]
+    ids: {musicbrainz: {at: foreignAlbumId}} # The release group.
+    titles: [title]
+    by: artist.artistName
+    year: releaseDate
+    parts:
+      one: track
+      many: tracks
+      wanted: statistics.trackCount # It leaves out an album that isn't out yet.
+      here: statistics.trackFileCount
+      while: [{at: monitored, is: true}, {at: artist.monitored, is: true}]
+    queue: {call: downloads, each: ., item: albumId, item_id: id, size: size, left: sizeleft, client: downloadClient}
+    has: "Lidarr saved {item}."
+    lacks: {say: "Lidarr doesn't have {item}."}
+    stops:
+      # A release that waits has none of the fields that begin with "tracked".
+      - queued: true
+        only: [{at: status, is: delay}]
+        state: waiting
+        short: Found, waiting to download
+        say: "Lidarr found {item}, and waits before it downloads it, as its delay profile says."
+      - queued: true
+        only: [{at: status, is: downloadClientUnavailable}]
+        short: No download client took it
+        say: "Lidarr found {item}, but couldn't give it to a download client."
+        after: [download-clients]
+      - queued: true
+        only: [{at: trackedDownloadStatus, in: [warning, error]}]
+        short: Stuck in Lidarr
+        quote: statusMessages.messages
+        say: "The download of {item} is stuck in Lidarr."
+        after: [download-clients]
+      - queued: true
+        only: [{at: status, is: failed}]
+        state: failed
+        short: Download failed
+        quote: errorMessage
+        say: "The download of {item} has a problem."
+        after: [download-clients]
+      # A stalled torrent, for example.
+      - queued: true
+        only: [{at: status, is: warning}]
+        short: Download has a problem
+        quote: errorMessage
+        say: "The download of {item} has a problem."
+        after: [download-clients]
+      - {queued: true, only: [{at: status, is: paused}], short: Download paused, say: "The download of {item} is paused."}
+      - {queued: true, only: [{at: status, is: queued}], state: waiting, short: Waiting to download, say: "The download of {item} is waiting for its turn."}
+      - {queued: true, only: [{at: status, is: completed}], state: waiting, short: Downloaded, say: "{item} has finished downloading, but Lidarr hasn't put it in the library yet."}
+      - {queued: true, state: waiting, short: "Downloading, {progress}", say: "{item} is downloading now."}
+      - {only: [{at: monitored, is: false}], short: Lidarr isn't looking for it, say: "Lidarr has {item} in its list, but isn't looking for it, because it isn't monitored."}
+      - {only: [{at: artist.monitored, is: false}], short: Lidarr isn't looking for it, say: "Lidarr isn't looking for {item}, because its artist isn't monitored."}
+      - {only: [{at: statistics.trackCount, is: 0}], state: waiting, short: Not out yet, say: "{item} isn't out yet, as far as Lidarr knows."}
+      - {short: Nothing found yet, say: "Lidarr is looking for {item}, but hasn't found a download yet.", after: [indexers, download-clients]}
 
 connect:
   sabnzbd: {call: add-sabnzbd, undo: remove-download-client}

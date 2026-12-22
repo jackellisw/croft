@@ -317,12 +317,18 @@ test("requests show what is still to come, and a search finds the rest", async (
 		row(page, /^1 film.*Waits for your yes.*Open Seerr/),
 	).toHaveAttribute("href", /:5055$/);
 	await expect(row(page, /^Sintel/)).toHaveCount(0);
-	// Nobody here has an app for music or books.
 	await expect(page.getByRole("radio")).toHaveText([
-		"All 6",
+		"All 8",
 		"TV 2",
 		"Films 4",
+		"Music 1",
+		"Books 1",
 	]);
+	await page.getByRole("radio", { name: /^Music/ }).click();
+	await expect(row(page, /^Ghosts I-IV 2008.*Nothing found yet/)).toBeVisible();
+	await expect(row(page, /^Frankenstein/)).toHaveCount(0);
+	await page.getByRole("radio", { name: /^Books/ }).click();
+	await expect(row(page, /^Frankenstein 1818.*Download failed/)).toBeVisible();
 	await page.getByRole("radio", { name: /^TV/ }).click();
 	await expect(row(page, /^Big Buck Bunny/)).toHaveCount(0);
 	await page.getByRole("radio", { name: /^All/ }).click();
@@ -347,6 +353,17 @@ test("a series says which episodes are missing", async ({ page }) => {
 	).toContainText("Downloading, 62%");
 	await expect(page.getByText("And 7 more")).toBeVisible();
 	await expect(row(page, /^Open Sonarr/)).toHaveAttribute("href", /:8989$/);
+});
+
+test("an album in the library isn't on its way, and isn't seen in an app", async ({
+	page,
+}) => {
+	await pretend(page, {});
+	await page.goto("/#/requests");
+	await expect(row(page, /^Ghosts/)).toBeVisible();
+	await expect(row(page, /^The Slip/)).toHaveCount(0);
+	await page.getByLabel("Search everything").fill("slip");
+	await expect(row(page, /^The Slip 2008.*In the library/)).toBeVisible();
 });
 
 test("a title that is a film and a show asks which one", async ({ page }) => {

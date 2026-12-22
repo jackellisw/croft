@@ -68,6 +68,11 @@ checks:
     ok: Audiobookshelf can see its library folders.
     broken: "Audiobookshelf can't see a folder in its {name} library."
 
+# There is no "follow", so Croft doesn't say whether a book arrived here.
+# Audiobookshelf lists books only for one library at a time, and "follow" asks an
+# app for everything at once:
+# https://github.com/advplyr/audiobookshelf/blob/b92e7516cdc9c865a2ba6d8b19b3042155ae3fda/server/routers/ApiRouter.js
+
 # The database is in /config. Covers and the app's own backups are in /metadata.
 backup:
   include: [/config, /metadata]

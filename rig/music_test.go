@@ -53,6 +53,8 @@ func TestMusicFaults(t *testing.T) {
 		return
 	}
 
+	s.followAlbum(t)
+
 	const still = " Downloaded films and streamed films still play."
 	for _, f := range []struct {
 		name             string

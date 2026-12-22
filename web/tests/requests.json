@@ -2,7 +2,9 @@
 	"why": "",
 	"kinds": [
 		"tv",
-		"film"
+		"film",
+		"music",
+		"book"
 	],
 	"items": [
 		{
@@ -307,6 +309,67 @@
 				{
 					"name": "In Jellyfin",
 					"health": "ok"
+				}
+			]
+		},
+		{
+			"kind": "music",
+			"title": "Ghosts I-IV",
+			"year": 2008,
+			"health": "warning",
+			"line": "Nothing found yet",
+			"waiting": true,
+			"added": "",
+			"stops": [
+				{
+					"name": "Found",
+					"health": "warning"
+				},
+				{
+					"name": "In the library",
+					"health": "unknown"
+				}
+			]
+		},
+		{
+			"kind": "music",
+			"title": "The Slip",
+			"year": 2008,
+			"health": "unknown",
+			"line": "In the library",
+			"waiting": false,
+			"added": "",
+			"stops": [
+				{
+					"name": "Found",
+					"health": "ok"
+				},
+				{
+					"name": "In the library",
+					"health": "ok"
+				}
+			]
+		},
+		{
+			"kind": "book",
+			"title": "Frankenstein",
+			"year": 1818,
+			"health": "broken",
+			"line": "Download failed",
+			"waiting": true,
+			"added": "2026-12-20T18:30:00Z",
+			"stops": [
+				{
+					"name": "Found",
+					"health": "ok"
+				},
+				{
+					"name": "Fetched",
+					"health": "broken"
+				},
+				{
+					"name": "In the library",
+					"health": "unknown"
 				}
 			]
 		}

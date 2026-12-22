@@ -333,7 +333,7 @@ func search(ctx context.Context, tracers []tracer, wanted item) []match {
 			break
 		}
 	}
-	if exact := slices.DeleteFunc(slices.Clone(fitting), func(m match) bool { return !m.shares(wanted.names[0]) }); len(exact) > 0 {
+	if exact := slices.DeleteFunc(slices.Clone(fitting), func(m match) bool { return !m.called(wanted.names[0]) }); len(exact) > 0 {
 		fitting = exact
 	}
 	var matches []match
@@ -354,7 +354,7 @@ func (t tracer) look(ctx context.Context, wanted item, titled bool) []item {
 	for _, a := range slices.Concat(t.stages()...) {
 		switch how := t.how(a); {
 		case how == nil:
-			t.silent[a.container.Name] = &answer{status: pack.Unknown, say: fmt.Sprintf("Croft can't follow a %s through %s yet.", t.kind.One(), a.name)}
+			t.silent[a.container.Name] = &answer{status: pack.Unknown, say: cantFollow(t.kind, a)}
 			continue
 		case (how.About == nil) != titled:
 			continue
@@ -368,12 +368,31 @@ func (t tracer) look(ctx context.Context, wanted item, titled bool) []item {
 	return fitting
 }
 
+func cantFollow(kind pack.Kind, a app) string {
+	return "Croft can't follow " + aOrAn(kind.One()) + " through " + a.name + " yet."
+}
+
+func aOrAn(word string) string {
+	if strings.ContainsAny(word[:1], "aeiou") {
+		return "an " + word
+	}
+	return "a " + word
+}
+
 func (t tracer) choose(wanted item, matches []match) Journey {
 	const most = 20
 	slices.SortStableFunc(matches, func(a, b match) int { return cmp.Compare(a.year, b.year) })
 	what, which := matches[0].by.kind.One()+"s", "with its year"
+	named := map[string]int{}
+	key := func(m match) string { return string(m.by.kind) + " " + plain(m.String()) }
+	for _, m := range matches {
+		named[key(m)]++
+	}
 	var twice bool
 	for i, m := range matches {
+		if named[key(m)] > 1 && m.item.by != "" {
+			matches[i].item, which = m.apart(), "with its maker"
+		}
 		if m.by.kind != matches[0].by.kind {
 			what = "titles"
 		}
@@ -663,7 +682,8 @@ func (t tracer) partsOf(ctx context.Context, a app, entry any, downloads []any) 
 }
 
 // pick finds an item among the ones that an app gave earlier. The first one
-// counts, unless another one still waits for a yes.
+// counts, unless another one still waits for a yes. An app that finds items can
+// list one twice, to read and to hear. Then the one that is still to come counts.
 func (t tracer) pick(a app, f item) (any, bool) {
 	var found any
 	for _, g := range t.found[a.container.Name] {
@@ -673,11 +693,23 @@ func (t tracer) pick(a app, f item) (any, bool) {
 		if s, v := stand(t.how(a), g.entry, nil); v == yes && s.State == pack.Approval {
 			return g.entry, true
 		}
-		if found == nil {
+		if found == nil || a.pack.Job.Finds() && matters(t.how(a), g.entry) > matters(t.how(a), found) {
 			found = g.entry
 		}
 	}
 	return found, found != nil
+}
+
+// matters ranks what somebody wants and lacks above what is here, and that above
+// what nobody wants.
+func matters(how *pack.Follow, entry any) int {
+	switch {
+	case hold(how, entry, nil).here:
+		return 1
+	case all(how.Only, entry) == no:
+		return 0
+	}
+	return 2
 }
 
 // lookAgain asks for an item by its own titles, which can differ from what the person typed.
@@ -768,11 +800,11 @@ func (t tracer) conclude(hops []hop, label string) Journey {
 	}
 	switch {
 	case len(hops) == 0:
-		return Journey{Status: pack.Unknown, Say: "Croft knows no app here that it can follow a " + t.one() + " through."}
+		return Journey{Status: pack.Unknown, Say: "Croft knows no app here that it can follow " + aOrAn(t.one()) + " through."}
 	case unknown != nil:
 		return Journey{Status: pack.Unknown, Say: "Croft can't tell where " + label + " stopped. " + unknown.Say + others(*unknown, hops), Stuck: unknown.ID}
 	case stopped == nil && !rest[0].app.pack.Job.Shows():
-		return Journey{Status: pack.Unknown, Say: "Croft can't follow " + label + " any further, because it doesn't know the media server here."}
+		return Journey{Status: pack.Unknown, Say: "Croft can't follow " + label + " any further, because " + t.unseen()}
 	case stopped == nil:
 		return Journey{Status: pack.OK, Say: "Nothing that Croft checked stops " + label + " from playing in " + rest[0].App + "."}
 	case last < 0 && t.kind == "":
@@ -785,6 +817,23 @@ func (t tracer) conclude(hops []hop, label string) Journey {
 		stopped = h
 	}
 	return t.stoppedAt(*stopped, hops)
+}
+
+// unseen says why Croft can't look for an item that an app here saved.
+func (t tracer) unseen() string {
+	var shows []string
+	for _, a := range t.apps {
+		if kind := a.pack.Job.Kind(); a.pack.Job.Shows() && (kind == "" || kind == t.kind) {
+			shows = append(shows, a.name)
+		}
+	}
+	switch {
+	case len(shows) > 0:
+		return "it can't look for " + t.kind.One() + "s in " + either(shows) + "."
+	case t.kind == pack.TV || t.kind == pack.Film:
+		return "it doesn't know the media server here."
+	}
+	return "it doesn't know the app that would show it here."
 }
 
 func (t tracer) one() string {
@@ -892,6 +941,10 @@ func names(hops []hop) string {
 			apps = append(apps, h.App)
 		}
 	}
+	return either(apps)
+}
+
+func either(apps []string) string {
 	if len(apps) == 1 {
 		return apps[0]
 	}

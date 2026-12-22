@@ -71,6 +71,11 @@ checks:
     ok: BookOrbit can see its library folders.
     broken: "BookOrbit can't see a folder in its {name} library."
 
+# There is no "follow", so Croft doesn't say whether a book arrived here.
+# BookOrbit's full list needs a POST, which Croft sends only to change something,
+# and gives at most 200 books at a time:
+# https://github.com/bookorbit/bookorbit/blob/c79c0a58346e229905ce894886e9cfe1333302fc/server/src/modules/book/book.controller.ts
+
 # An address for the whole database takes the place of the host and the port, and
 # holds the login too.
 links:

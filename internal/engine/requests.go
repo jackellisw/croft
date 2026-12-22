@@ -3,7 +3,6 @@ package engine
 import (
 	"cmp"
 	"context"
-	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -162,7 +161,7 @@ type holding struct {
 func (s *shelf) fill(ctx context.Context, c *client) {
 	switch {
 	case s.how == nil:
-		s.why = fmt.Sprintf("Croft can't follow a %s through %s yet.", s.kind.One(), s.app.name)
+		s.why = cantFollow(s.kind, s.app)
 		return
 	case !s.app.container.State.Running:
 		s.why = s.app.name + " isn't running."
@@ -182,6 +181,9 @@ func (s *shelf) fill(ctx context.Context, c *client) {
 		h := holding{}
 		if !s.app.pack.Job.Shows() {
 			h = hold(s.how, entry, downloads[queueID(s.how, entry)])
+		}
+		if !h.here && !h.queued && all(s.how.Only, entry) == no {
+			return // Nobody wants it.
 		}
 		if blind && !h.here {
 			h.state, h.say, h.queued = Unsure, cantTell, false
@@ -241,7 +243,7 @@ func (h holding) further(other holding) int {
 // combine puts together what the apps say about the items of one kind.
 func combine(kind pack.Kind, shelves []*shelf) (items []Listed, unnamed []Unnamed) {
 	known, best := newIndex(), []holding{}
-	var askers, showers []*shelf
+	var askers, showers, from []*shelf
 	for _, s := range shelves {
 		switch {
 		case s.app.pack.Job.Shows():
@@ -251,16 +253,29 @@ func combine(kind pack.Kind, shelves []*shelf) (items []Listed, unnamed []Unname
 		default:
 			for i, f := range s.index.items {
 				at := known.find(f)
-				if at < 0 {
+				switch {
+				case at < 0:
 					known.add(f)
-					best = append(best, s.has[i])
-				} else if s.has[i].further(best[at]) > 0 {
-					best[at] = s.has[i]
+					best, from = append(best, s.has[i]), append(from, s)
+				case from[at] == s && s.has[i].here != best[at].here:
+					// An app can list a book twice, to read and to hear. The one that is still to come counts.
+					if best[at].here {
+						best[at] = s.has[i]
+					}
+				case s.has[i].further(best[at]) > 0:
+					best[at], from[at] = s.has[i], s
 				}
 			}
 		}
 	}
+	named := map[string]int{}
+	for _, f := range known.items {
+		named[plain(f.String())]++
+	}
 	for i, f := range known.items {
+		if named[plain(f.String())] > 1 {
+			f = f.apart()
+		}
 		one := Listed{Kind: kind, Title: f.names[0], Year: f.year}
 		if added := best[i].added; added.Year() > 1 {
 			one.Added = added.UTC()

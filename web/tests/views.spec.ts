@@ -162,6 +162,14 @@ const views: Record<string, View> = {
 		at: "/#/requests?pick=film%2FSintel+%282010%29",
 		answers: { ...busy, request: [{ body: read("request-ready") }] },
 	},
+	"request-album": {
+		at: "/#/requests?pick=music%2FGhosts+I-IV+%282008%29",
+		answers: { ...busy, request: [{ body: read("request-album") }] },
+	},
+	"request-book": {
+		at: "/#/requests?pick=book%2FFrankenstein+%281818%29",
+		answers: { ...busy, request: [{ body: read("request-book") }] },
+	},
 	"requests-nothing": {
 		at: "/#/requests",
 		answers: {

@@ -31,7 +31,8 @@ api:
   port_in: [{env: SERVER_PORT}, {env: BOOKLORE_PORT}] # The first one wins.
 
 # These are the only calls that need no login, and Grimmory has no keys for other
-# apps. So Croft can't tell whether it sees its books.
+# apps. So Croft can't tell whether it sees its books. That is also
+# why there is no "follow".
 calls:
   # It says UP without a look at anything, also when the database is gone.
   health: {get: /api/v1/healthcheck, effect: none, open: true}

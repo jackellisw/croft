@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -35,8 +36,11 @@ type object = map[string]any
 
 const data = "/srv/media/data"
 
+// A part is a container in a stack, with the folders that it shares.
+type part struct{ name, image, folders string }
+
 // home is a stack with a source on disk and one behind a mount.
-var home = []struct{ name, image, folders string }{
+var home = []part{
 	{"bazarr", "lscr.io/linuxserver/bazarr:latest", data + "/library:/library"},
 	{"infinidysk", "ghcr.io/infinidysk/infinidysk:latest", ""},
 	{"jellyfin", "lscr.io/linuxserver/jellyfin:latest", data + "/library:/library " + data + "/streams:/streams:rslave"},
@@ -49,10 +53,16 @@ var home = []struct{ name, image, folders string }{
 	{"homepage", "example.org/homepage:latest", ""},
 }
 
-// containers describes home the way that Docker does.
-func containers() []object {
+// finders are the apps for music and books. Only the answers about requests have them.
+var finders = []part{
+	{"bindery", "ghcr.io/vavallee/bindery:latest", data + ":/data:rslave"},
+	{"lidarr", "lscr.io/linuxserver/lidarr:latest", data + ":/data:rslave"},
+}
+
+// containers describes a stack the way that Docker does.
+func containers(stack []part) []object {
 	var list []object
-	for _, h := range home {
+	for _, h := range stack {
 		mounts := []object{{"Source": "/srv/media/settings/" + h.name, "Destination": "/config", "RW": true}}
 		for _, share := range strings.Fields(h.folders) {
 			parts := append(strings.Split(share, ":"), "")
@@ -71,9 +81,9 @@ func containers() []object {
 	return list
 }
 
-// configure connects the engine to home. answers has a server for each app that
-// answers, by pack. The others don't.
-func configure(t *testing.T, answers map[string]http.HandlerFunc) engine.Config {
+// configure connects the engine to home, and to more. answers has a server for
+// each app that answers, by pack. The others don't.
+func configure(t *testing.T, answers map[string]http.HandlerFunc, more ...part) engine.Config {
 	t.Helper()
 	all, err := pack.Load(packs.FS)
 	if err != nil {
@@ -92,7 +102,7 @@ func configure(t *testing.T, answers map[string]http.HandlerFunc) engine.Config 
 		all[i].Run.Ports = map[string]int{all[i].API.Port: port}
 	}
 	return engine.Config{
-		Packs: all, Docker: docker.New(serveDocker(t, containers())),
+		Packs: all, Docker: docker.New(serveDocker(t, containers(slices.Concat(home, more)))),
 		HostMounts: func() ([]mounts.Entry, error) {
 			return []mounts.Entry{
 				{Path: "/srv/media", Type: "ext4", Device: "8:1"},
@@ -316,6 +326,22 @@ func tv() (known, queue, played, asked []object, episodes map[string][]object) {
 	return known, queue, played, asked, episodes
 }
 
+// albums is Lidarr's list. Nobody wants the last one, so the page leaves it out.
+func albums() (known []object) {
+	for i, a := range []struct {
+		title        string
+		year         int
+		wanted       bool
+		tracks, here int
+	}{{"Ghosts I-IV", 2008, true, 36, 0}, {"The Slip", 2008, true, 10, 10}, {"Year Zero", 2007, false, 16, 0}} {
+		known = append(known, object{
+			"id": i + 1, "title": a.title, "foreignAlbumId": fmt.Sprintf("group-%d", i), "monitored": a.wanted, "releaseDate": fmt.Sprintf("%d-05-05T00:00:00Z", a.year),
+			"artist": object{"artistName": "Nine Inch Nails", "monitored": true}, "statistics": object{"trackCount": a.tracks, "trackFileCount": a.here},
+		})
+	}
+	return known
+}
+
 // homeAnswers are the apps in home that an item goes through. sabnzbd is the port of the download client.
 func homeAnswers(sabnzbd *int) map[string]http.HandlerFunc {
 	none := []object{}
@@ -346,7 +372,20 @@ func homeAnswers(sabnzbd *int) map[string]http.HandlerFunc {
 		}
 		return serve(answers)
 	}
+	book := object{"items": []object{{
+		"id": 1, "foreignBookId": "OL450125W", "title": "Frankenstein", "releaseDate": "1818-01-01T00:00:00Z", "monitored": true, "status": "wanted", "mediaType": "ebook",
+		"createdAt": "2026-12-20T18:30:00Z", "author": object{"authorName": "Mary Shelley"},
+	}}}
 	return map[string]http.HandlerFunc{
+		"lidarr": serve(map[string]any{
+			"/api/v1/system/status": object{"appName": "Lidarr"}, "/api/v1/health": none, "/api/v1/rootfolder": []object{{"path": "/data/library/music", "accessible": true}},
+			"/api/v1/downloadclient": none, "/api/v1/indexer": []object{{"name": "NZB One", "implementation": "Newznab", "enableRss": true}}, "/api/v1/album": albums(), "/api/v1/queue/details": none,
+		}),
+		"bindery": serve(map[string]any{
+			"/api/v1/health": object{"status": "ok"}, "/api/v1/downloadclient": []object{{"name": "SABnzbd", "enabled": true, "host": "sabnzbd", "port": sabnzbd, "health": object{"status": "ok"}}},
+			"/api/v1/system/health": object{"checks": none}, "/api/v1/wanted/missing": book, "/api/v1/book": book,
+			"/api/queue": object{"records": []object{{"bookId": 1, "status": "failed", "trackedDownloadStatus": "error", "size": 100, "sizeleft": 0, "downloadClient": "SABnzbd"}}},
+		}),
 		"seerr":   serve(seerr),
 		"sabnzbd": serve(map[string]any{"/api": object{"version": "4.5.5"}}),
 		"radarr": finder("Radarr", "/data/library/films", "All indexers are unavailable due to failures for more than 6 hours",
@@ -367,13 +406,13 @@ func homeAnswers(sabnzbd *int) map[string]http.HandlerFunc {
 func requestPages(t *testing.T) pages.Pages {
 	t.Helper()
 	sabnzbd := 0
-	cfg := configure(t, homeAnswers(&sabnzbd))
+	cfg := configure(t, homeAnswers(&sabnzbd), finders...)
 	for _, p := range cfg.Packs {
 		if p.ID == "sabnzbd" {
 			sabnzbd = p.Run.Ports[p.API.Port]
 		}
 	}
-	cfg.Keys = map[string]string{"jellyfin": "a-key-that-was-typed"}
+	cfg.Keys = map[string]string{"jellyfin": "a-key-that-was-typed", "bindery": "a-key-that-was-typed"}
 	return pages.Pages{Configure: func() (engine.Config, error) { return cfg, nil }}
 }
 
@@ -389,6 +428,7 @@ func TestRequestAnswers(t *testing.T) {
 	p := requestPages(t)
 	for name, title := range map[string]string{
 		"request-ready": "Sintel", "request-stuck": "Big Buck Bunny (2008)", "request-failed": "Cosmos Laundromat", "request-series": "Pioneer One", "request-approval": "Charge",
+		"request-album": "Ghosts I-IV", "request-book": "Frankenstein",
 	} {
 		answer, err := p.Request(t.Context(), "", title)
 		if err != nil {

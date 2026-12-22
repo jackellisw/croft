@@ -727,14 +727,17 @@ func (p Pack) TopicOf(k Check) Topic {
 	}
 }
 
-// A Test looks at one value. Exactly one of Is, In, NotIn and Exists is set.
-// A value that is missing makes the check unknown, unless the test is Exists.
+// A Test looks at one value. Exactly one of Is, In, NotIn, Exists and Future is
+// set. A value that is missing makes the check unknown, unless the test is Exists
+// or Future. Future passes for a date that hasn't come yet.
 type Test struct {
 	At     string `yaml:"at"`
 	Is     any    `yaml:"is"`
 	In     []any  `yaml:"in"`
 	NotIn  []any  `yaml:"not_in"`
 	Exists bool   `yaml:"exists"`
+	// Plans hold tests, and a plan's ID comes from its text. So it is there only when set.
+	Future bool `yaml:"future" json:",omitempty"`
 }
 
 // Empty is the result when a list has nothing to look at.
@@ -910,12 +913,19 @@ type Follow struct {
 	// All lists every item, for an app whose Call needs a title.
 	All  string `yaml:"all"`
 	Each string `yaml:"each"`
+	// Only are tests that an item passes when somebody wants it, for an app that
+	// also lists others. The Requests page leaves out an item that fails one,
+	// unless it is here or on its way.
+	Only []Test `yaml:"only"`
 	// IDs finds the item's numbers in the catalogues that the apps share, by
 	// the catalogue's name. Two apps mean the same item if one number is equal.
 	IDs map[string]ID `yaml:"ids"`
 	// Titles and Year find what the item is called. Year can also be a date.
 	Titles []string `yaml:"titles"`
 	Year   string   `yaml:"year"`
+	// By finds who made the item, such as the artist. It tells two items with the
+	// same title apart.
+	By string `yaml:"by"`
 	// About is for an app whose list has only numbers. Then Titles and Year are
 	// in the answer to this call.
 	About *About `yaml:"about"`

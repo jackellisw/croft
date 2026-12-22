@@ -490,12 +490,12 @@ func (c *checker) test(where string, t *Test) {
 	}
 	c.require(t.At != "", "%s: at is missing", where)
 	kinds := 0
-	for _, set := range []bool{t.Is != nil, len(t.In) > 0, len(t.NotIn) > 0, t.Exists} {
+	for _, set := range []bool{t.Is != nil, len(t.In) > 0, len(t.NotIn) > 0, t.Exists, t.Future} {
 		if set {
 			kinds++
 		}
 	}
-	c.require(kinds == 1, "%s: set one of is, in, not_in and exists", where)
+	c.require(kinds == 1, "%s: set one of is, in, not_in, exists and future", where)
 }
 
 // fill adds what a pack doesn't have to say.
@@ -543,6 +543,8 @@ func (c *checker) items(where string, f Follow) {
 	}
 	c.require(!needsTitle, "%s: a call that needs a title also needs all, which lists every item without one", where)
 	c.list(where, f.Each)
+	c.tests(where+".only", f.Only)
+	c.require(len(f.Only) == 0 || c.pack.Job.Finds(), "%s: only is for an app that finds items", where)
 	c.require(len(f.IDs) > 0 && len(f.Titles) > 0 && f.Year != "", "%s: ids, titles and year are required", where)
 	for name, id := range f.IDs {
 		c.require(id.At != "", "%s.ids.%s: at is missing", where, name)

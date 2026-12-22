@@ -84,6 +84,9 @@ checks:
 # There is no link here. LazyLibrarian shows its download clients only one value
 # at a time, and only to a caller with the key.
 
+# There is no "follow" for the same reason. Its lists of books and downloads need
+# the key in the address.
+
 backup:
   include: [/config]
   skip: [/config/log, /config/cache]

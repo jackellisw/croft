@@ -37,7 +37,8 @@ func stand(how *pack.Follow, entry any, downloads []any) (standing, verdict) {
 			} else if v == yes {
 				found := standing{Stop: s, at: i, entry: one}
 				if s.Queued {
-					found.downloads = downloads
+					// Another one can have failed, and says nothing about the progress.
+					found.downloads = slices.DeleteFunc(slices.Clone(downloads), func(d any) bool { return all(s.Only, d) != yes })
 				}
 				return found, yes
 			}

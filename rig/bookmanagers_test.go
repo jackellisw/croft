@@ -64,6 +64,7 @@ func TestBooks(t *testing.T) {
 		return
 	}
 
+	s.followBook(t)
 	for _, f := range s.bookFaults() {
 		if !t.Run(f.name, func(t *testing.T) { s.bookFault(t, f) }) {
 			return // The stack may still be broken, so the next result would mean nothing.

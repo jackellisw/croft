@@ -79,6 +79,12 @@ checks:
     ok: Komga could open its libraries at its last scan.
     broken: "Komga couldn't open its {name} library at its last scan."
 
+# There is no "follow", so Croft doesn't say whether a book arrived here.
+# Komga is for comics, which none of the apps that find books looks for. Its list
+# has every issue at about 1.5 kB, so 30,000 issues are 45 MB, and it can't leave
+# out the comics. The GET for it is also marked to go away:
+# https://github.com/gotson/komga/blob/d47baee44c8382b3d2eb66d4b65a14d1dc9d6f30/komga/src/main/kotlin/org/gotson/komga/interfaces/api/rest/BookController.kt
+
 backup:
   include: [/config]
   skip: [/config/logs]

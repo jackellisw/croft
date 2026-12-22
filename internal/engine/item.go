@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"regexp"
@@ -17,6 +18,8 @@ type item struct {
 	// names holds every title. The first one is for people.
 	names []string
 	year  int
+	// by is who made it, such as the artist. It is empty if the app doesn't say.
+	by string
 	// ids holds its numbers, by the name of the catalogue.
 	ids map[string]string
 	// entry is the item as the app returned it.
@@ -65,6 +68,30 @@ func (f item) shares(name string) bool {
 	return slices.ContainsFunc(f.names, func(own string) bool { return plain(own) != "" && plain(own) == plain(name) })
 }
 
+// called reports whether a person means f by name. Between two items with the
+// same title, the name of the maker comes after it.
+func (f item) called(name string) bool {
+	return f.shares(name) || f.by != "" && slices.ContainsFunc(f.names, func(own string) bool { return plain(own+" "+f.by) == plain(name) })
+}
+
+// apart returns f with its maker in the title. Without a maker it stays the same.
+func (f item) apart() item {
+	if f.by != "" {
+		f.names = append([]string{f.names[0] + ", " + f.by}, f.names...)
+	}
+	return f
+}
+
+// sameMaker compares two names that can be written in different ways, such as
+// "Mary Shelley" and "Shelley, Mary W.". A name that isn't known fits any other.
+func sameMaker(a, b string) bool {
+	if a, b = plain(a), plain(b); a == "" || b == "" || a == b {
+		return true
+	}
+	others := strings.Fields(b)
+	return slices.ContainsFunc(strings.Fields(a), func(word string) bool { return word != "the" && word != "and" && slices.Contains(others, word) })
+}
+
 // is reports whether f and g are the same item. Not every app knows the same
 // numbers, and two apps can differ by a year.
 func (f item) is(g item) bool {
@@ -78,7 +105,7 @@ func (f item) is(g item) bool {
 			shared = true
 		}
 	}
-	if shared {
+	if shared || !sameMaker(f.by, g.by) {
 		return false
 	}
 	near := f.year == 0 || g.year == 0 || max(f.year, g.year)-min(f.year, g.year) <= 1
@@ -87,14 +114,15 @@ func (f item) is(g item) bool {
 
 // fits reports whether f could be the item that a person asked for.
 func (f item) fits(wanted item) bool {
-	return (wanted.year == 0 || wanted.year == f.year) && slices.ContainsFunc(f.names, func(name string) bool {
-		return strings.Contains(" "+plain(name)+" ", " "+plain(wanted.names[0])+" ")
-	})
+	name := wanted.names[0]
+	return (wanted.year == 0 || wanted.year == f.year) && (f.called(name) || slices.ContainsFunc(f.names, func(own string) bool {
+		return strings.Contains(" "+plain(own)+" ", " "+plain(name)+" ")
+	}))
 }
 
 // read finds the numbers and the names of an entry in an app's list.
 func read(entry any, how *pack.Follow) item {
-	f := item{ids: map[string]string{}, entry: entry}
+	f := item{ids: map[string]string{}, by: textAt(entry, how.By), entry: entry}
 	for catalogue, id := range how.IDs {
 		for _, text := range every(entry, id.At) {
 			// Some apps write 0 for a number that they don't know.
@@ -140,7 +168,7 @@ func (f item) merge(g item) item {
 	f.names = slices.Concat(f.names, g.names)
 	ids := maps.Clone(g.ids)
 	maps.Copy(ids, f.ids)
-	f.ids = ids
+	f.ids, f.by = ids, cmp.Or(f.by, g.by)
 	if f.year == 0 {
 		f.year = g.year
 	}

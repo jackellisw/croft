@@ -245,13 +245,19 @@ type listed struct {
 // requests asks for the list on the Requests page, by the kind and the title.
 func (s *stack) requests(t *testing.T) (map[string]listed, string) {
 	t.Helper()
+	return s.requestsBut(t, "")
+}
+
+// requestsBut is for a stack with an app that Croft can't ask. why is what the page says about it.
+func (s *stack) requestsBut(t *testing.T, why string) (map[string]listed, string) {
+	t.Helper()
 	p := s.opens(t)
 	var answer struct {
 		Why   string
 		Items []listed
 	}
 	status, text := p.ask(t, "GET", "/api/requests", "", "")
-	if err := json.Unmarshal([]byte(text), &answer); err != nil || status != 200 || answer.Why != "" {
+	if err := json.Unmarshal([]byte(text), &answer); err != nil || status != 200 || answer.Why != why {
 		t.Fatalf("the requests: %d %s, %v", status, text, err)
 	}
 	items := map[string]listed{}

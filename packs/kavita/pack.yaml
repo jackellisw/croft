@@ -71,6 +71,11 @@ checks:
     ok: Kavita can see its library folders.
     broken: "Kavita can't see a folder in its {name} library."
 
+# There is no "follow", so Croft doesn't say whether a book arrived here.
+# Kavita's full list needs a POST, which Croft sends only to change something. It
+# has series and not books, without their authors:
+# https://github.com/Kareadita/Kavita/blob/4eac603f61e17a9813dd26f0b5bdd5f519a1bd52/Kavita.Server/Controllers/SeriesController.cs
+
 backup:
   include: [/config]
   skip: [/config/cache, /config/logs, /config/temp]

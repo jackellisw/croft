@@ -62,6 +62,9 @@ checks:
     ok: Calibre-Web Automated found its library.
     broken: Calibre-Web Automated can't find a Calibre library.
 
+# There is no "follow", so Croft doesn't say whether a book arrived here.
+# The app has no API and no keys for other apps.
+
 # The books and their database are in the library, which no update replaces.
 backup:
   include: [/config]

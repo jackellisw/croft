@@ -1,0 +1,27 @@
+{
+	"kind": "music",
+	"title": "Ghosts I-IV (2008)",
+	"health": "warning",
+	"say": "Lidarr is looking for Ghosts I-IV (2008), but hasn't found a download yet.",
+	"app": "lidarr",
+	"problem": "",
+	"choices": [],
+	"stops": [
+		{
+			"name": "Found",
+			"app": "lidarr",
+			"pack": "lidarr",
+			"health": "warning",
+			"say": "Lidarr is looking for Ghosts I-IV (2008), but hasn't found a download yet."
+		},
+		{
+			"name": "In the library",
+			"app": "lidarr",
+			"pack": "lidarr",
+			"health": "unknown",
+			"say": "Waiting"
+		}
+	],
+	"missing": [],
+	"missing_total": 36
+}

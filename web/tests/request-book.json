@@ -1,0 +1,34 @@
+{
+	"kind": "book",
+	"title": "Frankenstein (1818)",
+	"health": "broken",
+	"say": "The download of Frankenstein (1818) failed.",
+	"app": "bindery",
+	"problem": "",
+	"choices": [],
+	"stops": [
+		{
+			"name": "Found",
+			"app": "bindery",
+			"pack": "bindery",
+			"health": "ok",
+			"say": "Found a download"
+		},
+		{
+			"name": "Fetched",
+			"app": "sabnzbd",
+			"pack": "sabnzbd",
+			"health": "broken",
+			"say": "Download failed"
+		},
+		{
+			"name": "In the library",
+			"app": "bindery",
+			"pack": "bindery",
+			"health": "unknown",
+			"say": "Waiting"
+		}
+	],
+	"missing": [],
+	"missing_total": 0
+}

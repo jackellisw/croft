@@ -235,6 +235,8 @@ func TestParseRejects(t *testing.T) {
 		{"a long reason", "It can't play the sound", "It can't play the sound that this film has in it", "at most 8 words"},
 		{"an empty answer with no test", "items: {get: /items, effect: none}", "items: {get: /items, effect: none, none: {at: size}}", "calls.items.none: set one of is"},
 		{"a list of films that doesn't say whether the file is there", "    file: path\n", "    added: since\n", "also has its titles and its file"},
+		{"a media server that says what somebody wants", "    each: .\n    ids: {tmdb", "    each: .\n    only: [{at: wanted, is: true}]\n    ids: {tmdb", "only is for an app that finds items"},
+		{"a test with two questions", "only: [{at: late, is: true}]", "only: [{at: late, is: true, future: true}]", "set one of is, in, not_in, exists and future"},
 		{"a film with no year", "    year: year\n", "", "ids, titles and year are required"},
 		{"a stop explained by a check that isn't there", "after: [answers]}\n      - {short", "after: [weather]}\n      - {short", `"weather" must name a check or a link`},
 		{"a variable that Croft sets itself", "  ports: {web: 80}\n", "  ports: {web: 80}\n  env: {TZ: Etc/UTC}\n", `run.env: Croft can't set "TZ"`},

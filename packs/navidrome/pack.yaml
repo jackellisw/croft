@@ -55,6 +55,10 @@ checks:
     ok: Navidrome answers. Croft doesn't test whether it finds your music.
     broken: Navidrome isn't answering.
 
+# There is no "follow", so Croft doesn't say whether an album arrived here.
+# Navidrome takes a login only as a part of the address, where it ends up in logs:
+# https://www.subsonic.org/pages/api.jsp
+
 # The rest of the folder is a database with the playlists, the ratings and the
 # accounts. Navidrome fills its cache again by itself.
 backup:
