@@ -165,6 +165,9 @@ func startable(packs []pack.Pack) []string {
 // missing says which apps can't work without another one that isn't in the stack.
 func (s Stack) missing(packs []pack.Pack) []error {
 	var errs []error
+	if own := s.ownLibrary(); own != nil && len(s.doing(pack.DownloadClient)) > 1 {
+		errs = append(errs, fmt.Errorf("%s keeps your library in its own mount, where no other download client can put a film. So it has to be the only one", own.Name))
+	}
 	for _, p := range s.Apps {
 		for _, n := range p.Needs {
 			switch {

@@ -2,9 +2,17 @@ package engine_test
 
 import (
 	"maps"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strconv"
+	"strings"
 	"testing"
 
+	"github.com/jackellisw/croft/internal/engine"
 	"github.com/jackellisw/croft/internal/mounts"
+	"github.com/jackellisw/croft/internal/pack"
 )
 
 // senderPack is an app that streams films. By default another app mounts them.
@@ -147,6 +155,105 @@ func withSender(propagation string) *stack {
 	return s
 }
 
+// mountsItself is a stack in which no other app mounts anything.
+func mountsItself() *stack {
+	s := withSender("rshared")
+	s.containers = append(s.containers[:1], s.containers[2])
+	return s
+}
+
 func (s *stack) stopSender() {
 	s.containers[2]["State"] = map[string]any{"ExitCode": 1}
+}
+
+// loadingPack is an app that mounts the films it streams, and that needs a while
+// to load them. It says so with an HTTP status, or in its answer.
+var loadingPack = strings.NewReplacer("  - id: accounts\n    after: [answers]\n    call: accounts\n    must: {at: state, is: good}\n    down: true\n",
+	"  - id: library\n    after: [answers]\n    call: accounts\n    must: {at: state, is: good}\n    down: true\n    loading: {LOADING, say: Sender is still loading.}\n").Replace(senderPack)
+
+// While an app loads its library, its folder can look empty, dead or stuck.
+// That is no fault. Croft must not blame the mount, and must not offer to
+// restart anything, because then the loading begins again.
+func TestStillLoading(t *testing.T) {
+	const busy = `{"state":"busy"}`
+	ways := []struct {
+		name, when string
+		loading    func(*stack)
+	}{
+		{"it says so with an HTTP status", "status: 503", func(s *stack) { delete(s.answers, "/accounts") }},
+		{"it says so in its answer", "when: {at: state, is: busy}", func(s *stack) { s.answers["/accounts"] = busy }},
+	}
+	states := map[string]func(*stack){
+		"a mount that opens": func(*stack) {},
+		"a dead mount":       func(s *stack) { s.folders["/srv/mnt/remote"] = mounts.Dead },
+		"a stuck mount":      func(s *stack) { s.folders["/srv/mnt/remote"] = mounts.Stuck },
+		"no mount yet": func(s *stack) {
+			s.table = s.table[:1]
+			s.gone = []string{"/srv/mnt/remote/a/film.mkv"}
+			delete(s.answers, "/file/10000000")
+		},
+	}
+	mounter := map[string]func() *stack{
+		"sender": mountsItself,
+		"source": func() *stack { return withSender("rprivate") },
+	}
+	for i := range len(ways) * len(mounter) {
+		way, by := ways[i/2], []string{"sender", "source"}[i%2]
+		for name, state := range states {
+			t.Run(way.name+", "+name+", by "+by, func(t *testing.T) {
+				s := mounter[by]()
+				s.more = strings.Replace(loadingPack, "LOADING", way.when, 1)
+				way.loading(s)
+				state(s)
+				r := s.check(t)
+				got := statuses(r)
+				if got["sender/library"] != "unknown" || got[by+"/mount"] != "blocked sender/library" {
+					t.Errorf("got %v", got)
+				}
+				if playing, asked := got["films/plays@"+by]; asked && playing != "blocked sender/library" {
+					t.Errorf("playing a film from it is %s", playing)
+				}
+				for _, result := range r.Results {
+					if result.Status == pack.Broken || result.Fix != nil {
+						t.Errorf("%s is %s, and offers %+v", result.ID, result.Say, result.Fix)
+					}
+				}
+				for _, container := range []string{"sender", by, "films"} {
+					if names, no := restarts(t, r, container); len(names) > 0 || !strings.Contains(no, "ready") {
+						t.Errorf("a restart of %s is offered: %q (%q)", container, names, no)
+					}
+				}
+			})
+		}
+	}
+
+	t.Run("ready", func(t *testing.T) {
+		s := mountsItself()
+		s.more = strings.Replace(loadingPack, "LOADING", "status: 503", 1)
+		if got := statuses(s.check(t)); got["sender/library"] != "ok" || got["sender/mount"] != "ok" || got["films/plays@sender"] != "ok" {
+			t.Errorf("got %v", got)
+		}
+	})
+}
+
+// The page about storage must not call it a dead mount either.
+func TestStorageWhileLoading(t *testing.T) {
+	for i, state := range []mounts.State{mounts.Live, mounts.Dead, mounts.Stuck, mounts.Dead} {
+		s := mountsItself()
+		if i == 3 {
+			s = withSender("rprivate")
+		}
+		app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) }))
+		t.Cleanup(app.Close)
+		s.folders["/srv/mnt/remote"] = state
+		text := strings.NewReplacer("LOADING", "status: 503", "PORT", strconv.Itoa(app.Listener.Addr().(*net.TCPAddr).Port)).Replace(loadingPack)
+		got, err := engine.StorageOf(t.Context(), s.config(t, parse(t, providerPack), parse(t, text)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		i := slices.IndexFunc(got.Places, func(p engine.Place) bool { return p.Path == "/srv/mnt/remote" })
+		if i < 0 || got.Places[i].Status != pack.Unknown || got.Places[i].Say != "Sender is still loading." {
+			t.Errorf("a %s mount: got %+v", state, got.Places)
+		}
+	}
 }

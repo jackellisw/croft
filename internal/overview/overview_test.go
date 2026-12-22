@@ -63,6 +63,15 @@ func twoClients(r *engine.Report) {
 	r.Results = append(r.Results, engine.Result{ID: "finder/clients", Container: "finder", App: "Finder", Status: engine.Blocked, BlockedBy: "sharer/running"})
 }
 
+// load says that the streamer isn't ready yet, so nothing that it streams can be checked.
+func load(r *engine.Report) {
+	r.Results = append(r.Results, engine.Result{
+		ID: "stream/library", Container: "stream", App: "Streamer", Topic: pack.Reports, Status: pack.Unknown, Loading: true, Say: "Streamer is still loading its library.",
+	})
+	block(r, "player/plays@mounter", "stream/library")
+	set(r, "player/plays@mounter", func(res *engine.Result) { res.Say = "Croft can check this when Streamer is ready." })
+}
+
 func TestBuild(t *testing.T) {
 	const (
 		disk     = "Usenet, downloaded, Working: Find, Fetch, Play"
@@ -95,6 +104,11 @@ func TestBuild(t *testing.T) {
 			},
 			"No problems found, but streamed playback isn't tested.", "Downloaded films play.",
 			[]string{"Usenet, streamed, Playback not checked: Find, Fetch, Mount, Play (Not checked)", disk},
+		},
+		{
+			"an app is still loading", load,
+			"No problems found, but Streamer is still loading its library.", "Downloaded films play.",
+			[]string{"Usenet, streamed, Not fully checked: Find, Fetch (Not checked), Mount, Play (Waiting)", disk},
 		},
 		{
 			"the player stopped", func(r *engine.Report) {

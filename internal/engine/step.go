@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/jackellisw/croft/internal/docker"
@@ -50,6 +51,8 @@ type Step struct {
 	Container string `json:"container"`
 	ID        string `json:"container_id,omitempty"`
 	Image     string `json:"image,omitempty"`
+	// SignIn is for Pull, if not everybody can have the image.
+	SignIn *SignIn `json:"sign_in,omitempty"`
 	// Path is the mount to clear, for Unmount.
 	Path string `json:"path,omitempty"`
 	// Ref is the new name, for Tag.
@@ -104,10 +107,14 @@ func (s Step) Say() string {
 	case Unmount:
 		return "Clear the mount at " + s.Path + ". This uses a throwaway container that can see " + path.Dir(s.Path) + " and may change its mounts."
 	case Pull:
+		say := "Download the image. Nothing uses it yet."
 		if s.Container != "" {
-			return "Download the image for " + s.Container + ". Nothing uses it yet."
+			say = "Download the image for " + s.Container + ". Nothing uses it yet."
 		}
-		return "Download the image. Nothing uses it yet."
+		if s.SignIn != nil {
+			say += " " + s.SignIn.say()
+		}
+		return say
 	case Measure:
 		return "Measure " + s.From.String() + ", and stop here if there is no room for a copy."
 	case Tag:
@@ -134,6 +141,9 @@ func (s Step) Say() string {
 		}
 		if s.File.Typed != "" {
 			return "Put your " + s.File.Typed + " in the settings of " + s.Container + "."
+		}
+		if s.File.Asks() {
+			return "Write the first settings for " + s.Container + ", with the key that you typed. Croft doesn't show that here, or keep it in its history."
 		}
 		if s.File.Settings {
 			return "Write the first settings for " + s.Container + ", unless it has some."
@@ -177,7 +187,11 @@ func (s Step) Docker() []string {
 		return s.throwaway([]string{"SYS_ADMIN", "DAC_READ_SEARCH"}, []string{Folder{Path: path.Dir(s.Path)}.at(inside, ",bind-propagation=rshared")},
 			"umount", "-l", path.Join(inside, path.Base(s.Path)))
 	case Pull:
-		return []string{"pull", "--quiet", s.Image}
+		pull := []string{"pull", "--quiet", s.Image}
+		if s.SignIn != nil && s.SignIn.Way == ByCroft {
+			return append([]string{"--config", s.SignIn.Folder}, pull...)
+		}
+		return pull
 	case Tag:
 		return []string{"tag", s.Image, s.Ref}
 	case Measure:
@@ -257,6 +271,9 @@ func (s Step) Command() string {
 		return fmt.Sprintf("PUT %s to container %s. This sends the whole entry back, with only the %s changed.", s.Setting.path(), s.Container, s.Setting.Field)
 	}
 	words := append([]string{"docker"}, s.Docker()...)
+	if s.SignIn != nil && s.SignIn.Way == ByHand {
+		words = slices.Insert(words, 1, "--config", "a new folder with your "+s.SignIn.Name)
+	}
 	for i, w := range words {
 		if !plainWord.MatchString(w) {
 			words[i] = "'" + strings.ReplaceAll(w, "'", `'\''`) + "'"

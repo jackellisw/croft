@@ -69,6 +69,8 @@ type failure struct {
 	refused bool
 	// unsent means Croft couldn't make the request, which says nothing about the app.
 	unsent bool
+	// status is the HTTP status, if there was one.
+	status int
 	// odd means something answered, but not the way Croft expected. That can be
 	// the app with a setting Croft doesn't know, such as HTTPS.
 	odd bool
@@ -245,6 +247,7 @@ func badStatus(res *http.Response) *failure {
 	login := err == nil && res.StatusCode < 400 && path.Base(to.Path) == "login"
 	return &failure{
 		reason:  "It answered with HTTP status " + strconv.Itoa(res.StatusCode) + ".",
+		status:  res.StatusCode,
 		refused: res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden || login,
 		odd:     res.StatusCode >= 300 && res.StatusCode < 500,
 	}

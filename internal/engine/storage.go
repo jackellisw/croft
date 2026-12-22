@@ -48,6 +48,9 @@ func StorageOf(ctx context.Context, cfg Config) (Storage, error) {
 		return Storage{}, err
 	}
 	streamed := p.streamed()
+	if slices.ContainsFunc(p.apps, app.canLoad) {
+		p.findPorts(ctx)
+	}
 	var streams []string
 	for _, place := range streamed {
 		streams = append(streams, place.Path)
@@ -288,7 +291,52 @@ func (p planner) measurePlace(ctx context.Context, place *Place) mounts.Space {
 	return space
 }
 
+// canLoad reports whether Croft can see that a is still busy with its start.
+func (a app) canLoad() bool {
+	return slices.ContainsFunc(a.pack.Checks, func(k pack.Check) bool { return k.Loading != nil })
+}
+
+// loadingAt says that the films at a place aren't there yet, or returns "".
+// While one of the apps behind a mount works, Croft can't tell which one it uses.
+func (p planner) loadingAt(ctx context.Context, at string) string {
+	for _, a := range p.apps {
+		if !a.provides() || !slices.Contains(p.streamsOf(a), at) {
+			continue
+		}
+		say := ""
+		for _, b := range p.gets(a) {
+			if say = p.loading(ctx, b); say == "" {
+				break
+			}
+		}
+		if say != "" {
+			return say
+		}
+	}
+	return ""
+}
+
+func (p planner) loading(ctx context.Context, a app) string {
+	if !a.container.State.Running {
+		return ""
+	}
+	c := p.newClient(a)
+	for _, k := range a.pack.Checks {
+		if k.Loading == nil {
+			continue
+		}
+		if _, found := p.items(ctx, a, c, k); found != nil && found.loading {
+			return found.say
+		}
+	}
+	return ""
+}
+
 func (p planner) lookAtStream(ctx context.Context, place *Place) {
+	if say := p.loadingAt(ctx, place.Path); say != "" {
+		place.Status, place.Say = pack.Unknown, say // Its folder can look empty, dead or stuck now.
+		return
+	}
 	mounted := slices.ContainsFunc(p.table, func(e mounts.Entry) bool { return e.FUSE() && path.Clean(e.Path) == place.Path })
 	if !mounted {
 		place.Status, place.Say = pack.Broken, "Nothing is mounted here"

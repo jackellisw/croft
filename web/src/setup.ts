@@ -14,6 +14,8 @@ export type Choice = {
 	say: string;
 	usual: boolean;
 	takes: { name: string; say: string; file: string } | null;
+	/** alone means that no other app can download next to it. */
+	alone?: boolean;
 	/** accounts names what Croft can put in the app. */
 	accounts: string[];
 };
@@ -45,6 +47,8 @@ export type Account = {
 	/** many is true if a person can have several. */
 	many?: boolean;
 	known?: Site[];
+	/** needed means that an app can't start without it. */
+	needed?: boolean;
 };
 
 export type Choices = {
@@ -176,7 +180,8 @@ function does(app: Choice, way: Way, draft: Draft): boolean {
 	if (way === "torrents")
 		return (
 			app.job === "download-client" &&
-			(app.source === "torrents" || app.source === "debrid")
+			(app.source === "torrents" || app.source === "debrid") &&
+			!(app.alone && has(draft, "usenet"))
 		);
 	return app.job === way;
 }
@@ -330,8 +335,10 @@ export function asked(found: Choices, draft: Draft): Entry[] {
 			};
 		});
 	});
-	const usenet = (e: Entry) => Number(e.of.startsWith("usenet-"));
-	return all.sort((a, b) => usenet(a) - usenet(b));
+	// What can't wait goes first, and the usenet services last.
+	const rank = (e: Entry) =>
+		e.needed ? 0 : e.of.startsWith("usenet-") ? 2 : 1;
+	return all.sort((a, b) => rank(a) - rank(b));
 }
 
 export type Role = "main" | "backup";

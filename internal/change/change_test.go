@@ -22,6 +22,7 @@ import (
 	"github.com/jackellisw/croft/internal/engine"
 	"github.com/jackellisw/croft/internal/history"
 	"github.com/jackellisw/croft/internal/pack"
+	"github.com/jackellisw/croft/internal/signin"
 )
 
 const password = "a good one"
@@ -46,6 +47,9 @@ type stack struct {
 	typed map[string]string
 	// during is called while a step runs.
 	during func()
+	// own is the folder for Croft's keys, and told what Croft said on the way.
+	own  signin.Folder
+	told []string
 }
 
 func (s *stack) look(_ context.Context, reads bool) (engine.Report, error) {
@@ -135,7 +139,7 @@ func (s *stack) apply(t *testing.T, ctx context.Context) (change.Outcome, histor
 		t.Fatal(err)
 	}
 	s.files = filepath.Join(dir, "files")
-	c := change.Changer{Typed: s.typed, Look: s.look, Docker: s.docker, Open: s.open, Files: s.files, Log: log, Tell: func(string) {}, Settle: cmp.Or(s.settle, 50*time.Millisecond), Pause: time.Millisecond, Down: cmp.Or(s.down, time.Hour)}
+	c := change.Changer{Typed: s.typed, Look: s.look, Docker: s.docker, Open: s.open, Files: s.files, Log: log, Own: s.own, Tell: func(say string) { s.told = append(s.told, say) }, Settle: cmp.Or(s.settle, 50*time.Millisecond), Pause: time.Millisecond, Down: cmp.Or(s.down, time.Hour)}
 	out, failed := c.Apply(ctx, plan.ID, again, yes)
 	entries, err := log.Entries(t.Context())
 	if err != nil {
@@ -275,6 +279,24 @@ func TestApplyWaitsForAnAppToStart(t *testing.T) {
 	}
 	if len(s.looks[0].Results) != 3 {
 		t.Error("Croft stopped looking while the app was still starting")
+	}
+}
+
+// An app that loads its library again after an update isn't broken by it.
+func TestUpdateOfAnAppThatLoads(t *testing.T) {
+	works := report(ok("films/running"), ok("films/library"), ok("films/mount"))
+	loading := report(ok("films/running"),
+		engine.Result{ID: "films/library", Status: pack.Unknown, Loading: true, Say: "Films is still loading."},
+		engine.Result{ID: "films/mount", Status: engine.Blocked, BlockedBy: "films/library"})
+	s := &stack{looks: []engine.Report{works, loading}, settle: time.Hour}
+	s.again = func(context.Context) (change.Plan, error) {
+		return change.Update(updateOf(t.TempDir(), t.TempDir()+"/1/1"), false), nil
+	}
+	first, err := s.again(t.Context())
+	s.again = func(context.Context) (change.Plan, error) { return first, err }
+	out, _, err := s.apply(t, t.Context())
+	if err != nil || out.Result != history.Worked || len(out.Unsure) != 1 || out.Unsure[0].Say != "Films is still loading." {
+		t.Errorf("got %+v, %v", out, err)
 	}
 }
 
@@ -458,6 +480,7 @@ func TestFixedNeedsProof(t *testing.T) {
 	for name, after := range map[string]engine.Report{
 		"the restart killed the app": report(broken("source/running"), engine.Result{ID: "source/mount", Status: engine.Blocked, BlockedBy: "source/running"}),
 		"Croft can't tell any more":  report(ok("source/running"), engine.Result{ID: "source/mount", Status: pack.Unknown}),
+		"the app is loading":         report(ok("source/running"), engine.Result{ID: "source/library", Status: pack.Unknown, Loading: true}, engine.Result{ID: "source/mount", Status: engine.Blocked, BlockedBy: "source/library"}),
 		"the container has gone":     report(),
 	} {
 		t.Run(name, func(t *testing.T) {

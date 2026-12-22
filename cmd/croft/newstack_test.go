@@ -36,13 +36,14 @@ func TestPlanNew(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	usual := func(source, job string) string {
-		return found.Apps[slices.IndexFunc(found.Apps, func(c api.Choice) bool { return c.Usual && c.Job == job && c.Source == source })].ID
+	// The app that shares files itself isn't the usual one, and is the one that uses the VPN.
+	pick := func(source, job string) string {
+		return found.Apps[slices.IndexFunc(found.Apps, func(c api.Choice) bool { return c.Job == job && c.Source == source && (c.Usual || source != "") })].ID
 	}
-	vpn := usual("", "vpn")
+	vpn := pick("", "vpn")
 	const key = "yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk="
 	wanted := api.Wanted{
-		Folder: t.TempDir() + "/media", Apps: []string{usual("", "media-server"), usual("torrents", "download-client"), vpn},
+		Folder: t.TempDir() + "/media", Apps: []string{pick("", "media-server"), pick("torrents", "download-client"), vpn},
 		Typed: map[string]string{vpn: "[Interface]\nPrivateKey = " + key + "\nAddress = 10.0.0.2/32\n[Peer]\nPublicKey = " + key + "\nEndpoint = 203.0.113.7:51820\n"},
 	}
 	work, err := planNew(t.Context(), "", wanted)

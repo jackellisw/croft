@@ -30,6 +30,8 @@ type Account struct {
 	Name   string  `json:"name"`
 	Say    string  `json:"say"`
 	Fields []Field `json:"fields"`
+	// Needed means that an app can't start without it.
+	Needed bool `json:"needed,omitempty"`
 }
 
 // A Field is one part of an account.
@@ -40,6 +42,16 @@ type Field struct {
 	Secret bool   `json:"secret"`
 	// Usual is what the field holds at first.
 	Usual string `json:"usual"`
+	// Options are the only answers, if there are any.
+	Options []Option `json:"options,omitempty"`
+	// Optional fields can stay empty.
+	Optional bool `json:"optional,omitempty"`
+}
+
+// An Option is one answer to choose. ID is what to send.
+type Option struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 // A Choice is one app.
@@ -54,6 +66,8 @@ type Choice struct {
 	// Usual is true for the app that Croft suggests for the job.
 	Usual bool   `json:"usual"`
 	Takes *Takes `json:"takes"`
+	// Alone means that no other download client can be in the same stack.
+	Alone bool `json:"alone,omitempty"`
 	// Accounts names the ones that the app can use.
 	Accounts []string `json:"accounts"`
 }

@@ -124,7 +124,12 @@ func configure(keysFile string, readMedia bool) (engine.Config, error) {
 	if err != nil {
 		return engine.Config{}, err
 	}
+	private, err := signIns()
+	if err != nil {
+		return engine.Config{}, err
+	}
 	return engine.Config{
+		SignIns:         private,
 		Packs:           known,
 		Docker:          client,
 		Keys:            keys,

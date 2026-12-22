@@ -466,7 +466,7 @@ func (s *Step) problem(r engine.Report, res engine.Result) Detail {
 	return d
 }
 
-// causeOf returns the problem that a blocked result waits for.
+// causeOf returns the problem that a blocked result waits for, or the app that isn't ready yet.
 func causeOf(r engine.Report, res engine.Result) engine.Result {
 	return r.Results[slices.IndexFunc(r.Results, func(c engine.Result) bool { return c.ID == res.BlockedBy })]
 }
@@ -475,6 +475,9 @@ func (s *Step) waiting(r engine.Report, k kind, res engine.Result) Detail {
 	cause := causeOf(r, res)
 	if cause.FullDisk != "" {
 		return Detail{Title: res.App + " needs a disk that is full", Text: cause.Say}
+	}
+	if cause.Loading {
+		return Detail{Title: res.App + " wasn't fully checked", Text: cause.Say + " " + res.Say}
 	}
 	if s.stage == play && cause.Container != res.Container {
 		return Detail{

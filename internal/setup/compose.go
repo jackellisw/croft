@@ -27,6 +27,7 @@ type service struct {
 	ContainerName string                `yaml:"container_name"`
 	Restart       string                `yaml:"restart"`
 	User          quoted                `yaml:"user,omitempty"`
+	Command       []string              `yaml:"command,omitempty"`
 	NetworkMode   string                `yaml:"network_mode,omitempty"`
 	DependsOn     map[string]dependency `yaml:"depends_on,omitempty"`
 	CapAdd        []string              `yaml:"cap_add,omitempty"`
@@ -152,7 +153,11 @@ func (s Stack) image(p pack.Pack) string {
 	if has := s.images[p.ID]; has != "" {
 		return has
 	}
-	return fmt.Sprintf("%s:%s@%s", p.Run.Image, p.Run.Version, p.Run.Digest)
+	image := p.Run.Image + ":" + p.Run.Version
+	if p.Run.Digest == "" {
+		return image // It isn't public, so nobody could look up which one that is.
+	}
+	return image + "@" + p.Run.Digest
 }
 
 func (s Stack) service(p pack.Pack) (service, error) {
@@ -161,6 +166,7 @@ func (s Stack) service(p pack.Pack) (service, error) {
 		Image:         s.image(p),
 		ContainerName: s.container(p),
 		Restart:       "unless-stopped",
+		Command:       r.Command,
 		Environment:   map[string]string{"TZ": s.Timezone},
 	}
 	for name, value := range r.Env {

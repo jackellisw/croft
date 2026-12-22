@@ -1,6 +1,7 @@
 package pack
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -63,6 +64,7 @@ func Parse(data []byte) (Pack, error) {
 
 var (
 	idPattern     = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+	askPattern    = regexp.MustCompile(`^[a-z]+(-[a-z]+)*$`)
 	envPattern    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 	namesOnly     = regexp.MustCompile(`^[^.\[]+(\.[^.\[]+)*$`)
 	digestPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
@@ -99,7 +101,7 @@ func (c *checker) run() {
 	c.require(p.Name != "", "name is missing")
 	c.require(words(p.What) <= longestWhat, "what can have at most %d words", longestWhat)
 	c.require(slices.Contains(Jobs, p.Job), "job %q must be one of %v", p.Job, Jobs)
-	c.require((p.Source != "") == (p.Job == DownloadClient), "a download client has a source, and no other app does")
+	c.require((p.Source != "") == (p.Job == DownloadClient) || p.Job == StreamMount && p.Source.Streams(), "a download client has a source. A stream mount can have one that streams, and no other app does")
 	c.require(p.Source == "" || slices.Contains(Sources, p.Source), "source %q must be one of %v", p.Source, Sources)
 	c.require(len(p.Recognise.Images) > 0, "recognise.images is empty")
 	c.patterns("recognise.images", p.Recognise.Images)
@@ -199,7 +201,12 @@ func (c *checker) runSection() {
 	r := c.pack.Run
 	if r.Image+r.Version+r.Digest != "" { // Without all three, Croft only checks the app.
 		c.require(r.Image != "" && r.Version != "", "run: image and version are required")
-		c.require(digestPattern.MatchString(r.Digest), "run.digest must be sha256: and 64 hex digits")
+		// Nobody can look up the digest of a private image without a sign-in.
+		c.require(digestPattern.MatchString(r.Digest) || r.Digest == "" && r.SignIn != nil, "run.digest must be sha256: and 64 hex digits")
+	}
+	if i := r.SignIn; i != nil {
+		complete := i.Name != "" && i.Say != "" && i.User != "" && i.Token != "" && i.Note != "" && i.Ended != ""
+		c.require(c.pack.Starts() && complete, "run.sign_in needs an image, and name, say, user, token, note and ended")
 	}
 	c.require(len(r.UserEnv) == 0 || len(r.UserEnv) == 2, "run.user_env must name the user and group variables")
 	for _, name := range slices.Sorted(maps.Keys(r.Env)) {
@@ -212,6 +219,13 @@ func (c *checker) runSection() {
 	}
 	for _, name := range slices.Sorted(maps.Keys(r.Folders)) {
 		c.require(cleanAbsolute(r.Folders[name]), "run.folders.%s must be a full path", name)
+	}
+	for _, word := range r.Command {
+		c.require(word != "" && !strings.ContainsAny(word, "$\n"), "run.command: Docker Compose gives $ and a line break a meaning")
+	}
+	if l := r.Library; l != nil {
+		c.require(c.pack.Job == DownloadClient && slices.Contains(c.pack.Provides, Streams), "run.library is only for a download client that provides streams")
+		c.require(strings.HasPrefix(l.Films, "{streams}/") && strings.HasPrefix(l.TV, "{streams}/"), "run.library: films and tv must be folders in {streams}")
 	}
 	for i, folder := range r.Makes {
 		c.require(slices.ContainsFunc(c.pack.Needs, func(n Need) bool {
@@ -245,12 +259,28 @@ func (c *checker) runSection() {
 			c.require(c.pack.Calls[a.Try.Call].Post != "" && a.Try.Wrong != "", "%s.try needs a post call and wrong", where)
 		}
 	}
+	for i, q := range r.Asks {
+		c.question(fmt.Sprintf("run.asks[%d]", i), q)
+	}
 	c.require(r.Left == "" || len(r.Accounts) > 0, "run.left is only for an app with accounts")
 	c.require(r.Finish == "" || c.pack.API != nil, "run.finish needs an api section, which says which port has the page")
 	c.require(r.PortEnv == "" || c.pack.API != nil, "run.port_env needs an api section, which says which port it moves")
 	c.require(!r.AnyUser || len(r.UserEnv) == 0, "run: set user_env or any_user, not both")
 	if m := r.Permissions; m != nil {
 		c.require(len(m.Capabilities)+len(m.Devices)+len(m.Security) > 0 && m.Why != "" && !strings.Contains(m.Why, "\n"), "run.permissions needs capabilities, devices or security, and one sentence that says why")
+	}
+}
+
+// question checks what only this app asks for.
+func (c *checker) question(where string, q Question) {
+	c.require(c.pack.Starts() && len(c.pack.Run.Files) > 0, "%s: the answers go in run.files, and there are none", where)
+	c.require(askPattern.MatchString(string(q.Ask)) && !slices.Contains(Asks, q.Ask) && !strings.HasPrefix(string(q.Ask), "sign-in"), "%s: Croft can't use the name %q", where, q.Ask)
+	c.require(q.Name != "" && q.What != "" && q.Say != "" && len(q.Fields) > 0, "%s needs name, what, say and fields", where)
+	for _, f := range q.Fields {
+		c.require(askPattern.MatchString(f.ID) && f.Name != "", "%s: each field needs an id and a name", where)
+		for _, o := range f.Options {
+			c.require(o.ID != "" && o.Name != "", "%s: each option of %s needs an id and a name", where, f.ID)
+		}
 	}
 }
 
@@ -365,6 +395,14 @@ func (c *checker) checks() {
 			c.uses(where+".call", k.Call, None)
 		}
 		c.variables(where, k)
+		if l := k.Loading; l != nil {
+			c.require((l.Status == 0) != (l.When == nil) && l.Say != "", "%s: loading needs status or when, and a sentence", where)
+			c.require(l.Status == 0 || l.Status > 400 && l.Status < 600 && l.Status != 401 && l.Status != 403, "%s: loading.status must be an HTTP status that isn't about a login", where)
+			c.require(k.Must != nil && k.Paths == "" && k.Each == "", "%s: loading needs must, and no paths or each", where)
+			c.require(len(k.Only)+len(k.Variables) == 0, "%s: loading goes without only and variables", where)
+			c.test(where+".loading.when", l.When)
+			c.require(words(cmp.Or(l.Short, l.Say)) <= longestShort, "%s: loading needs a short sentence, which has at most %d words", where, longestShort)
+		}
 		if k.Refresh != "" {
 			c.uses(where+".refresh", k.Refresh, Refresh)
 		}

@@ -177,7 +177,11 @@ func (p painter) checks(a engine.App, res engine.Result) []Check {
 	case res.NeedsYes:
 		return []Check{unplayed}
 	case res.Status == engine.Blocked:
-		unplayed.Saw = []string{"First fix this: " + title(causeOf(p.r, res))}
+		cause := causeOf(p.r, res)
+		unplayed.Saw = []string{"First fix this: " + title(cause)}
+		if cause.Loading {
+			unplayed.Saw = []string{cause.Say}
+		}
 		if topic == pack.Playback {
 			return []Check{unplayed}
 		}
@@ -258,6 +262,9 @@ func (p painter) state(a engine.App, results []engine.Result) (Health, string) {
 		}
 	}
 	if res, ok := find(func(res engine.Result) bool { return res.NeedsKey }); ok {
+		return Unknown, p.without(a, brief(res))
+	}
+	if res, ok := find(func(res engine.Result) bool { return res.Loading }); ok {
 		return Unknown, p.without(a, brief(res))
 	}
 	if res, ok := find(func(res engine.Result) bool { return res.Status == engine.Blocked }); ok {

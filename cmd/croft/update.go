@@ -15,6 +15,7 @@ import (
 
 	"github.com/jackellisw/croft/internal/api"
 	"github.com/jackellisw/croft/internal/change"
+	"github.com/jackellisw/croft/internal/desk"
 	"github.com/jackellisw/croft/internal/docker"
 	"github.com/jackellisw/croft/internal/engine"
 	"github.com/jackellisw/croft/internal/pack"
@@ -55,6 +56,13 @@ func update(ctx context.Context, args []string, in *os.File, out, errOut io.Writ
 		return change.Update(u, !*noRead), nil
 	}
 	plan, err := again(ctx)
+	if no, ok := errors.AsType[engine.NoSignIn](err); ok {
+		_, _ = fmt.Fprintf(out, "%v.\n\n", err)
+		cfg.SignIns.Typed, err = askAll(in, out, []pack.Question{setup.AskSignIn(no.Pack)})
+		if err == nil {
+			plan, err = again(ctx)
+		}
+	}
 	if errors.Is(err, engine.UpToDate) {
 		_, _ = fmt.Fprintf(out, "There is nothing newer for %s.\n", name)
 		return 0
@@ -63,7 +71,7 @@ func update(ctx context.Context, args []string, in *os.File, out, errOut io.Writ
 		_, _ = fmt.Fprintf(errOut, "Croft can't update %s. %v.\n", name, err)
 		return 2
 	}
-	return carryOut(ctx, plan, again, *keysFile, in, out, errOut)
+	return carryOut(ctx, plan, again, *keysFile, cfg.SignIns.Typed, in, out, errOut)
 }
 
 func planUpdate(ctx context.Context, cfg engine.Config, container string) (engine.Update, error) {
@@ -159,10 +167,14 @@ func findUpdates(ctx context.Context, cfg engine.Config) ([]api.Update, error) {
 		u := api.Update{Container: a.Container, App: a.Name, From: a.Version}
 		next, err := planUpdate(ctx, cfg, a.Container)
 		var no engine.Refusal
+		var ask engine.NoSignIn
 		switch {
 		case err == nil:
 			u.Newer, u.To = true, next.To
 		case errors.Is(err, engine.UpToDate):
+		case errors.As(err, &ask):
+			u.Why = fmt.Sprintf("%v. To type it, run: croft update %s", err, a.Container)
+			u.SignIn = new(desk.Account(setup.AskSignIn(ask.Pack)))
 		case errors.As(err, &no):
 			u.Why = fmt.Sprintf("Croft can't update %s. %v.", a.Name, no)
 		default:
@@ -198,7 +210,7 @@ func undo(ctx context.Context, args []string, in *os.File, out, errOut io.Writer
 		_, _ = fmt.Fprintf(errOut, "Croft can't undo anything. %v.\n", err)
 		return 2
 	}
-	return carryOut(ctx, plan, again, *keysFile, in, out, errOut)
+	return carryOut(ctx, plan, again, *keysFile, nil, in, out, errOut)
 }
 
 // planUndo returns what makes the plan to take back the last change.

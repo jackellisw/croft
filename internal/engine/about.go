@@ -31,13 +31,13 @@ type Shared struct {
 	What string `json:"what"`
 }
 
-// about describes an app. fault returns the cause behind the result with an ID, or "".
-func (p planner) about(a app, fault func(id string) string) About {
+// about describes an app. found returns the result with an ID.
+func (p planner) about(a app, found func(id string) Result) About {
 	about := About{
 		What: a.pack.What, Group: a.pack.Group(),
 		Port: p.page(a), Folders: p.folderNames(a),
 	}
-	about.Restart, about.NoRestart = p.restartAll(a.container, fault, nil)
+	about.Restart, about.NoRestart = p.restartAll(a.container, found, nil)
 	return about
 }
 
@@ -130,7 +130,7 @@ func plainName(name string) string {
 // restartAll returns the steps that restart a container, and then every one that
 // uses its network, because those lose it. It refuses if something could stay
 // broken afterwards. earlier lists the containers that a step restarts already.
-func (p planner) restartAll(c docker.Container, fault func(id string) string, earlier []string) ([]Step, Refusal) {
+func (p planner) restartAll(c docker.Container, found func(id string) Result, earlier []string) ([]Step, Refusal) {
 	a, known := p.appIn(c)
 	if !known {
 		a = app{container: c, name: "container " + c.Name}
@@ -142,7 +142,7 @@ func (p planner) restartAll(c docker.Container, fault func(id string) string, ea
 		return nil, Refusal(a.name + " couldn't start again, because the network that it uses is gone")
 	}
 	if known {
-		if no := p.keepsFromStarting(a, fault); no != "" {
+		if no := p.keepsFromStarting(a, found); no != "" {
 			return nil, no
 		}
 	}
@@ -157,7 +157,7 @@ func (p planner) restartAll(c docker.Container, fault func(id string) string, ea
 		if !usesNetwork(other, c) || !other.State.Running || slices.Contains(earlier, other.ID) {
 			continue
 		}
-		more, no := p.restartAll(other, fault, earlier)
+		more, no := p.restartAll(other, found, earlier)
 		if no != "" {
 			return nil, no
 		}
@@ -168,11 +168,16 @@ func (p planner) restartAll(c docker.Container, fault func(id string) string, ea
 
 // keepsFromStarting says why a might not work again after a restart, or why
 // another app might not. It returns "" if there is no such reason.
-func (p planner) keepsFromStarting(a app, fault func(id string) string) Refusal {
+func (p planner) keepsFromStarting(a app, found func(id string) Result) Refusal {
 	broken := func(ids ...string) bool {
-		return slices.ContainsFunc(ids, func(id string) bool { return fault(id) != "" })
+		return slices.ContainsFunc(ids, func(id string) bool { return causeOf(found(id)) != "" })
+	}
+	loading := func(b app) bool {
+		return slices.ContainsFunc(b.pack.Checks, func(k pack.Check) bool { return found(b.id(k.ID)).Loading })
 	}
 	switch {
+	case loading(a):
+		return Refusal(a.name + " isn't ready yet, and a restart would make it begin again")
 	case broken(p.settingsDisks(a)...):
 		return Refusal(a.name + " might not start again, because the disk with its settings is full")
 	case broken(p.databaseWorks(a)...):
@@ -180,7 +185,13 @@ func (p planner) keepsFromStarting(a app, fault func(id string) string) Refusal 
 	}
 	for _, provider := range p.apps {
 		mine := provider.container.ID == a.container.ID
-		if provider.provides() && (mine || a.uses(provider)) && broken(provider.id("running"), provider.id("mount")) {
+		if !provider.provides() || !mine && !a.uses(provider) {
+			continue
+		}
+		if behind := found(causeOf(found(provider.id("mount")))); behind.Loading {
+			return Refusal("the films from " + behind.App + " aren't there yet. Wait until it is ready")
+		}
+		if broken(provider.id("running"), provider.id("mount")) {
 			return Refusal(a.name + " might not start again, because the mount of " + provider.name + " doesn't work. Fix that first")
 		}
 	}

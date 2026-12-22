@@ -94,6 +94,8 @@ func PlanUpdate(ctx context.Context, cfg Config, hash ComposeHash, newer Newer, 
 		return Update{}, Refusal(a.name + " isn't running. Fix that first, so that Croft can tell whether the update broke anything")
 	case c.Compose == nil:
 		return Update{}, Refusal("Docker Compose didn't start " + a.name + ", so Croft can't tell how to start it again")
+	case stillLoading(ctx, planner{cfg: cfg, containers: containers, apps: apps}, i):
+		return Update{}, Refusal(a.name + " isn't ready yet, and an update would make it begin again. Try later")
 	case inDatabase:
 		return Update{}, Refusal(a.name + " keeps its data in a database, and Croft can't copy that yet. So it couldn't undo the update")
 	}
@@ -129,6 +131,10 @@ func PlanUpdate(ctx context.Context, cfg Config, hash ComposeHash, newer Newer, 
 		}
 		return Update{}, Refusal(fmt.Sprintf("%s would lose the mount, because it only sees a mount that was there first. Add :rslave to that folder of %s in your Compose file, and start it again", other.name, other.name))
 	}
+	in, err := cfg.SignIns.For(a.pack, c.Image)
+	if err != nil {
+		return Update{}, err
+	}
 	var pinned *Pinned
 	if strings.Contains(c.Image, "@") {
 		found, err := newer(c)
@@ -139,7 +145,15 @@ func PlanUpdate(ctx context.Context, cfg Config, hash ComposeHash, newer Newer, 
 		_, u.Newest, _ = strings.Cut(found.Image, "@")
 		u.To = newVersion(ctx, cfg, a, found.Image, u.Newest)
 	} else {
-		digest, have, err := cfg.Docker.Newest(ctx, c.Image, c.ImageID)
+		digest, have, err := "", false, error(nil)
+		if in == nil {
+			digest, have, err = cfg.Docker.Newest(ctx, c.Image, c.ImageID)
+		} else {
+			digest, have, err = cfg.SignIns.newest(ctx, cfg.Docker, c.Image, c.ImageID, *in)
+		}
+		if no, ok := errors.AsType[Refusal](err); ok {
+			return Update{}, no
+		}
 		if err != nil {
 			return Update{}, fmt.Errorf("croft can't find out what is new for %s: %w", a.name, err)
 		}
@@ -160,16 +174,25 @@ func PlanUpdate(ctx context.Context, cfg Config, hash ComposeHash, newer Newer, 
 	if !copyable(copies) {
 		return Update{}, Refusal(fmt.Sprintf("Croft can't keep a copy in %q, because its name has a comma, a quote or a line break in it", copies))
 	}
-	u.plan(a, pinned, data, services, copies, old)
+	u.plan(a, pinned, in, data, services, copies, old)
 	if pinned == nil {
 		err = u.sharedName(ctx, cfg, all, c)
 	}
 	return u, err
 }
 
+// stillLoading reports whether the app at i isn't ready yet.
+func stillLoading(ctx context.Context, p planner, i int) bool {
+	if !p.apps[i].canLoad() {
+		return false
+	}
+	p.findPorts(ctx)
+	return p.loading(ctx, p.apps[i]) != ""
+}
+
 // plan fills in the steps. The order matters: nothing that the old version
 // needs changes before there is a whole copy of its data.
-func (u *Update) plan(a app, pinned *Pinned, data []Folder, services []string, copies string, old []string) {
+func (u *Update) plan(a app, pinned *Pinned, in *SignIn, data []Folder, services []string, copies string, old []string) {
 	c := a.container
 	tagless, _ := splitTag(c.Image)
 	newest := tagless + "@" + u.Newest
@@ -192,7 +215,7 @@ func (u *Update) plan(a app, pinned *Pinned, data []Folder, services []string, c
 	}
 	compose := func(action Action) Step { return Step{Do: action, Compose: c.Compose, Services: services} }
 
-	do(Step{Do: Pull, Image: newest})
+	do(Step{Do: Pull, Image: newest, SignIn: in})
 	// Without a name of its own, "docker image prune" would delete the old image.
 	do(Step{Do: Tag, Image: c.ImageID, Ref: "croft-undo/" + strings.ToLower(c.Name) + ":" + path.Base(copies)})
 	for i, folder := range data {

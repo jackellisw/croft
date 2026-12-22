@@ -38,7 +38,7 @@ run:
   folders: {config: /config}
   # Plex tells a TV where to find it, but in Docker's network it doesn't know this
   # machine's address. See docs/decisions/0015-plex-and-its-account.md.
-  finish: "Plex needs a free account. Sign in at {page}/web in a browser on this machine, or through an SSH tunnel to it, because a new Plex lets nobody in from another computer. Add {library}/films as a library of films, and {library}/tv as one of shows. In Plex's network settings, add {page} to the custom server access URLs, with this machine's address instead of localhost, so that your TV can find it."
+  finish: "Plex needs a free account. Sign in at {page}/web in a browser on this machine, or through an SSH tunnel to it, because a new Plex lets nobody in from another computer. Add {films} as a library of films, and {tv} as one of shows. In Plex's network settings, add {page} to the custom server access URLs, with this machine's address instead of localhost, so that your TV can find it."
 
 needs:
   - folder: library

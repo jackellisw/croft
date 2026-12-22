@@ -87,7 +87,7 @@
 		"group": "Download",
 		"installed": false,
 		"support": "sets up",
-		"usual": true
+		"usual": false
 	},
 	{
 		"pack": "sabnzbd",
@@ -132,6 +132,24 @@
 		"group": "Stream",
 		"installed": true,
 		"support": "checks only",
+		"usual": false
+	},
+	{
+		"pack": "zurg",
+		"name": "Zurg",
+		"what": "Streams from a debrid service",
+		"group": "Stream",
+		"installed": false,
+		"support": "sets up",
+		"usual": true
+	},
+	{
+		"pack": "zurg-free",
+		"name": "Zurg (free)",
+		"what": "Shows your debrid films as files",
+		"group": "Stream",
+		"installed": false,
+		"support": "sets up",
 		"usual": false
 	},
 	{

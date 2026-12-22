@@ -38,6 +38,9 @@ func (p planner) items(ctx context.Context, a app, c *client, k pack.Check) ([]a
 		return a.kept(k, a.set(k.Variables))
 	}
 	doc, failed := c.ask(ctx, a.pack.Calls[k.Call])
+	if l := k.Loading; l != nil && (failed != nil && failed.status == l.Status || failed == nil && l.When != nil && test(l.When, doc) == yes) {
+		return nil, &answer{status: pack.Unknown, loading: true, say: l.Say, short: l.Short}
+	}
 	if failed != nil {
 		if unclear, ok := failed.unclear(c); ok {
 			return nil, &unclear

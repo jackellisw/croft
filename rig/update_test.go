@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-// The rig's own registry holds one tag, and each test step gives it another image.
+// The rig's registry holds one tag, and each test step gives it another image.
 const rigImage = "127.0.0.1:15000/rig/radarr:latest"
 
 // An update that breaks the app must leave no trace. One that works must stay,
@@ -108,16 +108,17 @@ func (p page) offers(t *testing.T, container string) {
 }
 
 // release puts a new version of Radarr behind the tag, and leaves the old one on this machine.
-func (s *stack) release(t *testing.T, change string) {
+// flags are for the docker program that sends it to the registry.
+func (s *stack) release(t *testing.T, change string, flags ...string) {
 	t.Helper()
 	old := s.image(t)
-	cmd := exec.Command("docker", "build", "--quiet", "--tag", rigImage, "-") //nolint:gosec,noctx // Fixed arguments.
-	cmd.Stdin = strings.NewReader("FROM " + rigImage + "\n" + change + "\n")
+	cmd := exec.Command("docker", "build", "--quiet", "--tag", s.radarr, "-") //nolint:gosec,noctx // Only the tests choose the arguments.
+	cmd.Stdin = strings.NewReader("FROM " + s.radarr + "\n" + change + "\n")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("docker build: %v\n%s", err, out)
 	}
-	s.must(t, "docker", "push", "--quiet", rigImage)
-	s.must(t, "docker", "tag", old, rigImage)
+	s.must(t, "docker", append(flags, "push", "--quiet", s.radarr)...)
+	s.must(t, "docker", "tag", old, s.radarr)
 }
 
 // image returns the ID of the image that Radarr's container runs.

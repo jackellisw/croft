@@ -1,0 +1,142 @@
+# Zurg for sponsors. The free version is another build with another image, other
+# settings and another API, and it takes no downloads, so it has its own pack.
+# Zurg is closed source. This pack comes from its public pages alone, read
+# 22 December 2026:
+#   Start      https://notes.debridmediamanager.com/zurg/setup/docker/
+#   Ready      https://notes.debridmediamanager.com/zurg/setup/docker/#up-versus-ready
+#   Settings   https://notes.debridmediamanager.com/zurg/reference/config/
+#   Downloads  https://notes.debridmediamanager.com/zurg/guides/sonarr-radarr-torrents/
+#
+# Not tested with an account, and neither is the stack that croft setup builds
+# with it. The image is private, so the rig can't start it, and nobody has tried
+# this pack by hand yet. Its usenet side isn't in here.
+format: 1
+id: zurg
+name: Zurg
+what: Streams from a debrid service
+job: download-client
+source: debrid
+
+recognise:
+  images: ["debridmediamanager/zurg"]
+
+# Nobody can look up the image without a sponsorship, so there is no digest here.
+run:
+  image: ghcr.io/debridmediamanager/zurg
+  version: latest
+  sign_in:
+    name: GitHub sign-in for Zurg
+    say: "This Zurg is only for its sponsors. Sponsor it at gatekeeper.debridmediamanager.com, and it opens the download for your GitHub account."
+    user: GitHub name
+    token: GitHub token
+    note: "Zurg needs a classic token with read:packages and repo. That token can open and change all your private code, so give it an end date."
+    ended: your sponsorship has ended
+  choice: {short: "Streams from your debrid service", say: "Films play straight from your debrid service, and Zurg adds new ones itself. It is for sponsors, and needs a GitHub sign-in.", usual: true}
+  finish: "Films that were in your debrid account before are in {streams}/zurg/movies, and shows in {streams}/zurg/shows. Your media server finds everything twice if you add these next to the other two."
+  asks:
+    - ask: debrid
+      name: Your debrid service
+      what: your debrid service
+      say: Your account page on its website shows an API token or API key.
+      fields:
+        - id: service
+          name: Service
+          options:
+            - {id: realdebrid, name: Real-Debrid}
+            - {id: torbox, name: TorBox}
+            - {id: alldebrid, name: AllDebrid}
+            - {id: premiumize, name: Premiumize}
+            - {id: debridlink, name: Debrid-Link}
+            - {id: offcloud, name: Offcloud}
+        - {id: token, name: API token, secret: true}
+    - ask: dmm
+      name: Your DMM API key
+      what: your DMM API key
+      say: Zurg can use it to sort your films and to fetch the ones that you want on DMM.
+      optional: true
+      fields:
+        - {id: key, name: DMM API key, secret: true}
+  ports: {web: 9999}
+  folders: {config: /config}
+  files:
+    - path: /config/config.yml
+      text: |
+        zurg: v1
+        providers:
+          - type: {debrid.service}
+            token: "{debrid.token}"
+        dmm_api_key: "{dmm.key}"
+        mount_path: "{streams}/zurg"
+        rclone_enabled: true
+        # Zurg keeps what it reads from a film in its settings folder. Without a
+        # limit, that grows to 256 GB.
+        rclone_extra_args: ["--vfs-cache-max-size", "50G", "--vfs-cache-min-free-space", "20G"]
+        # Sonarr and Radarr take Zurg for qBittorrent. They move a film from one
+        # folder of the mount to another, so nothing is copied.
+        magic:
+          enabled: true
+        qbittorrent:
+          enabled: true
+          api_key: "{random 32}"
+          categories: [movies, tv]
+        directories:
+          shows:
+            group_order: 20
+            group: media
+            filters:
+              - has_episodes: true
+          movies:
+            group_order: 30
+            group: media
+            filters:
+              - regex: /.*/
+  library: {films: "{streams}/zurg/__magic__/movies", tv: "{streams}/zurg/__magic__/tv"}
+  # Docker shares the folder around the mount with the other apps, so they see
+  # the mount when it comes, also after a restart of Zurg or of the machine.
+  permissions:
+    capabilities: [SYS_ADMIN]
+    devices: [/dev/fuse]
+    security: ["apparmor:unconfined"]
+    why: Zurg needs these to mount its films as a folder. SYS_ADMIN lets it do much of what root can do on this machine, so only give it to an app you trust.
+
+# It has a mount if rclone_enabled is on. Some people mount it with rclone in
+# another container instead.
+provides: [streams]
+offers: [qbittorrent]
+
+# Zurg answers the calls below without a login. The key is only for the apps
+# that send it downloads.
+api:
+  port: web
+  key:
+    - {file: /config/config.yml, format: yaml, at: qbittorrent.api_key}
+  port_in:
+    - {env: PORT}
+    - {file: /config/config.yml, format: yaml, at: port}
+
+# Its public pages name one call that tests an account, and that is a POST. So
+# Croft can't say whether the account works.
+calls:
+  version: {get: /http/version.txt, effect: none, text: true}
+  ready: {get: /ready, effect: none, text: true}
+
+checks:
+  - id: answers
+    call: version
+    must: {at: ., exists: true}
+    ok: Zurg answers.
+    broken: Zurg isn't answering.
+  # It answers 503 until it has read the whole account, which can take more than
+  # an hour. A restart begins again.
+  - id: library
+    after: [answers]
+    call: ready
+    must: {at: ., exists: true}
+    loading: {status: 503, say: Zurg is still loading its library.}
+    topic: storage
+    ok: Zurg has loaded its library.
+    broken: Zurg hasn't loaded its library.
+
+backup:
+  include: [/config]
+  skip: [/config/data/rclone-cache, /config/logs]

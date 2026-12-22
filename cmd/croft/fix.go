@@ -67,11 +67,12 @@ func fix(ctx context.Context, args []string, in *os.File, out, errOut io.Writer)
 		plan, _, _ := choose(report, plan.Problem)
 		return plan, nil
 	}
-	return carryOut(ctx, plan, again, *keysFile, in, out, errOut)
+	return carryOut(ctx, plan, again, *keysFile, nil, in, out, errOut)
 }
 
-// carryOut shows a plan, asks for the password, and does it.
-func carryOut(ctx context.Context, plan change.Plan, again func(context.Context) (change.Plan, error), keysFile string, in *os.File, out, errOut io.Writer) int {
+// carryOut shows a plan, asks for the password, and does it. typed is what the
+// person typed for it.
+func carryOut(ctx context.Context, plan change.Plan, again func(context.Context) (change.Plan, error), keysFile string, typed map[string]string, in *os.File, out, errOut io.Writer) int {
 	// If whatever reads Croft's output goes away, Croft still has to finish. This
 	// makes a write fail instead of ending Croft.
 	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
@@ -81,7 +82,7 @@ func carryOut(ctx context.Context, plan change.Plan, again func(context.Context)
 		if err != nil {
 			return change.Outcome{}, err
 		}
-		return apply(ctx, keysFile, plan, again, yes, nil, func(step string) { _, _ = fmt.Fprintln(out, step) }, nil)
+		return apply(ctx, keysFile, plan, again, yes, typed, func(step string) { _, _ = fmt.Fprintln(out, step) }, nil)
 	}()
 	if err != nil {
 		_, _ = fmt.Fprintf(errOut, "Croft didn't change anything: %v.\n", err)
@@ -109,6 +110,10 @@ func apply(ctx context.Context, keysFile string, plan change.Plan, again func(co
 	if err != nil {
 		return change.Outcome{}, err
 	}
+	own, err := ownFolder()
+	if err != nil {
+		return change.Outcome{}, err
+	}
 	connect, err := staysIn(ctx, keysFile, plan)
 	if err != nil {
 		return change.Outcome{}, err
@@ -129,7 +134,7 @@ func apply(ctx context.Context, keysFile string, plan change.Plan, again func(co
 			return engine.Open(ctx, cfg, container)
 		},
 		Docker: change.CLI(socket), Log: log, Files: filepath.Join(dir, "files"), Settle: 3 * time.Minute, Pause: 2 * time.Second, Down: 30 * time.Second,
-		Tell: tell, Reach: reach, Typed: typed,
+		Tell: tell, Reach: reach, Typed: typed, Own: own,
 	}.Apply(ctx, plan.ID, again, yes)
 }
 

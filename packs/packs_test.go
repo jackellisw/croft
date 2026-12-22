@@ -49,6 +49,26 @@ func TestShortTexts(t *testing.T) {
 	}
 }
 
+// An answer has the name of its question, so two packs can't use the same one.
+func TestEachQuestionHasItsOwnName(t *testing.T) {
+	all, err := pack.Load(packs.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	of := map[pack.Ask]string{}
+	for _, p := range all {
+		if p.Run == nil {
+			continue
+		}
+		for _, q := range p.Run.Asks {
+			if of[q.Ask] != "" {
+				t.Errorf("%s and %s both ask %q", of[q.Ask], p.ID, q.Ask)
+			}
+			of[q.Ask] = p.ID
+		}
+	}
+}
+
 // Rule 6: the engine must not know which app it is talking to.
 func TestNoAppNamesOutsidePacks(t *testing.T) {
 	all, err := pack.Load(packs.FS)

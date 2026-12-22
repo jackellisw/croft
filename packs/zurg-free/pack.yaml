@@ -1,0 +1,116 @@
+# The free Zurg. The version for sponsors has its own pack. It is another build
+# with another image, other settings and another API.
+# Zurg is closed source. This comes from its public pages, read 22 December 2026,
+# and from what version 1.0.2 answers when it runs:
+#   Start     https://github.com/debridmediamanager/zurg-public/blob/main/docker-compose.yml
+#   Settings  https://github.com/debridmediamanager/zurg-public/blob/main/config.yml
+#             https://github.com/debridmediamanager/zurg-public/wiki/Config
+#
+# rig/zurg_test.go tests it against a pretend Real-Debrid. That test hasn't run
+# yet, and no real account has been tested.
+#
+# It shows what is in a Real-Debrid account, and has no address where Sonarr and
+# Radarr could send a download. So it is a mount and not a download client.
+format: 1
+id: zurg-free
+name: Zurg (free)
+what: Shows your debrid films as files
+job: stream-mount
+source: debrid
+
+recognise:
+  images: ["debridmediamanager/zurg-public"]
+
+run:
+  image: ghcr.io/debridmediamanager/zurg-public
+  version: v1.0.2
+  digest: sha256:371ce5509884dc7da3bfc7f5e18f58a3bb6efdbd4e9766cc72ce8d927e6343ca
+  # Its settings are normally next to its data folder. In there, one share holds both.
+  command: ["-c", /app/data/config.yml]
+  finish: "The free Zurg shows what is in your Real-Debrid account already, and can't add new films. Your films are in {streams}/zurg/movies, and your shows in {streams}/zurg/shows. Add these two to your media server."
+  asks:
+    - ask: real-debrid
+      name: Your Real-Debrid account
+      what: your Real-Debrid account
+      say: The free Zurg works only with Real-Debrid. Copy the token from real-debrid.com/apitoken.
+      fields:
+        - {id: token, name: API token, secret: true}
+  ports: {web: 9999}
+  folders: {data: /app/data}
+  files:
+    - path: /app/data/config.yml
+      text: |
+        zurg: v1
+        token: "{real-debrid.token}"
+        check_for_changes_every_secs: 10
+        mount_path: "{streams}/zurg"
+        rclone_enabled: true
+        # Zurg keeps what it reads from a film in its settings folder. Without a
+        # limit, that grows to 256 GB.
+        rclone_extra_args: ["--vfs-cache-max-size", "50G", "--vfs-cache-min-free-space", "20G"]
+        directories:
+          shows:
+            group_order: 20
+            group: media
+            filters:
+              - has_episodes: true
+          movies:
+            group_order: 30
+            group: media
+            filters:
+              - regex: /.*/
+  permissions:
+    capabilities: [SYS_ADMIN]
+    devices: [/dev/fuse]
+    security: ["apparmor:unconfined"]
+    why: Zurg needs these to mount its films as a folder. SYS_ADMIN lets it do much of what root can do on this machine, so only give it to an app you trust.
+
+# Croft lets it make the mount itself. Its own Compose file does that with rclone
+# in another container.
+provides: [streams]
+
+api:
+  port: web
+
+# Its settings can ask for a name and password. Croft then says that it can't look.
+# /stats also holds keys for Plex and other apps. Croft shows nothing from it.
+calls:
+  version: {get: /http/version.txt, effect: none, text: true}
+  stats: {get: /stats, effect: none}
+
+checks:
+  - id: answers
+    call: version
+    must: {at: ., exists: true}
+    ok: Zurg answers.
+    broken: Zurg isn't answering.
+  # Zurg asks for the account when it starts, and keeps the answer. A token that
+  # stops working later doesn't show here before a restart, and neither does one
+  # that works again.
+  - id: account
+    after: [answers]
+    call: stats
+    each: user_infos
+    must: {at: premium, not_in: [0]}
+    down: true
+    empty: {status: broken, say: "Zurg couldn't log in to Real-Debrid when it started. Either the service refused its token, or Zurg couldn't reach it. Zurg tries again when you restart it."}
+    topic: accounts
+    short: {ok: Zurg could log in to Real-Debrid, broken: Zurg's Real-Debrid account has run out, empty: Zurg couldn't log in to Real-Debrid}
+    ok: Zurg could log in to Real-Debrid when it started.
+    broken: Zurg's Real-Debrid account had no paid time left when Zurg started.
+  # An account without films gives the same answer as one that is still loading.
+  - id: library
+    after: [answers]
+    call: stats
+    must: {at: library_size, not_in: [0]}
+    loading:
+      when: {at: library_size, is: 0}
+      say: Zurg is still loading its library, or your account has no films.
+      short: Zurg is still loading, or has no films
+    topic: storage
+    ok: Zurg has loaded its library.
+    broken: Zurg hasn't loaded its library.
+
+backup:
+  include: [/app/data]
+  skip: [/app/data/rclone-cache]

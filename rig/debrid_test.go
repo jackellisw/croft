@@ -4,10 +4,18 @@ package rig
 
 import (
 	"cmp"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
+	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -32,8 +40,10 @@ import (
 const (
 	debridPort = ":18995"
 	debridHost = "api.real-debrid.com:443"
-	debridKey  = "rig-only-debrid" //nolint:gosec // It isn't a real secret.
-	debridFilm = "Debrid.Film.2019.720p.WEB-DL.x264-RIG"
+	// debridFiles is the end of the name of every server that films come from.
+	debridFiles = ".download.real-debrid.com"
+	debridKey   = "rig-only-debrid" //nolint:gosec // It isn't a real secret.
+	debridFilm  = "Debrid.Film.2019.720p.WEB-DL.x264-RIG"
 	// debridMount is where Decypharr mounts its films, in every container.
 	debridMount = "/data/debrid/decypharr"
 )
@@ -42,11 +52,17 @@ const (
 type debrid struct {
 	film string
 	size int64
+	// link names the film in the account, and download is where the film comes from.
+	link, download string
+	// certificate is for an app that checks whose certificate it gets. Decypharr doesn't.
+	certificate string
 
 	mu sync.Mutex
 	// refuses means that it doesn't accept the key any more.
 	refuses bool
-	// strays are the places that Decypharr tried to reach through the proxy, other than the service.
+	// holds makes it keep everybody waiting for the list of films, until it is closed.
+	holds chan struct{}
+	// strays are the places that an app tried to reach through the proxy, other than the service.
 	strays []string
 }
 
@@ -56,15 +72,59 @@ func (d *debrid) refuse(refuses bool) {
 	d.refuses = refuses
 }
 
-func serveDebrid(t *testing.T, film string) *debrid {
+// hold makes the service slow to list the films, and returns what ends that.
+func (d *debrid) hold() (release func()) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	holds := make(chan struct{})
+	d.holds = holds
+	return sync.OnceFunc(func() { close(holds) })
+}
+
+func (d *debrid) waits(r *http.Request) {
+	d.mu.Lock()
+	holds := d.holds
+	d.mu.Unlock()
+	if holds == nil {
+		return
+	}
+	select {
+	case <-holds:
+	case <-r.Context().Done():
+	}
+}
+
+// certificate makes one for the names of the real service. No other program trusts it.
+func certificate(t *testing.T) (tls.Certificate, string) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	about := &x509.Certificate{
+		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "Croft's rig"}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(24 * time.Hour),
+		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature,
+		DNSNames: []string{"api.real-debrid.com", "*" + debridFiles},
+	}
+	made, err := x509.CreateCertificate(rand.Reader, about, about, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tls.Certificate{Certificate: [][]byte{made}, PrivateKey: key}, string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: made}))
+}
+
+func serveDebrid(t *testing.T, film, link, download string) *debrid {
 	t.Helper()
 	about, err := os.Stat(film)
 	if err != nil {
 		t.Fatal(err)
 	}
-	d := &debrid{film: film, size: about.Size()}
-	// Decypharr doesn't check whose certificate it gets, so this one will do.
-	api := httptest.NewTLSServer(d.api())
+	d := &debrid{film: film, size: about.Size(), link: link, download: download}
+	own, text := certificate(t)
+	d.certificate = text
+	api := httptest.NewUnstartedServer(d.api())
+	api.TLS = &tls.Config{Certificates: []tls.Certificate{own}, MinVersion: tls.VersionTLS12}
+	api.StartTLS()
 	t.Cleanup(api.Close)
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", debridPort)
 	if err != nil {
@@ -72,7 +132,7 @@ func serveDebrid(t *testing.T, film string) *debrid {
 	}
 	server := &http.Server{ReadHeaderTimeout: 5 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
-		case r.Method == http.MethodConnect && r.Host == debridHost:
+		case r.Method == http.MethodConnect && (r.Host == debridHost || strings.HasSuffix(r.Host, debridFiles+":443")):
 			tunnel(w, api.Listener.Addr().String())
 		case r.Method != http.MethodConnect && r.URL.Path == "/d/film.mkv":
 			http.ServeFile(w, r, d.film)
@@ -86,6 +146,16 @@ func serveDebrid(t *testing.T, film string) *debrid {
 	t.Cleanup(func() { _ = server.Close() })
 	go func() { _ = server.Serve(listener) }()
 	return d
+}
+
+// onlyIt fails the test if an app tried to reach another place through the proxy.
+func (d *debrid) onlyIt(t *testing.T, app string) {
+	t.Helper()
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if len(d.strays) > 0 {
+		t.Errorf("%s also tried to reach %q", app, d.strays)
+	}
 }
 
 // tunnel joins a caller to address, the way a proxy does for HTTPS.
@@ -109,9 +179,10 @@ func tunnel(w http.ResponseWriter, address string) {
 	_, _ = io.Copy(caller, service)
 }
 
-// api has the calls that Decypharr makes for an account whose film is ready.
+// api has the calls that an app makes for an account whose film is ready.
 func (d *debrid) api() http.Handler {
-	const link, day = "https://real-debrid.com/d/RIGFILM", "2026-12-01T00:00:00.000Z"
+	const day = "2026-12-01T00:00:00.000Z"
+	link := "https://real-debrid.com/d/" + d.link
 	film := object{
 		"id": "RIG1", "filename": debridFilm, "original_filename": debridFilm, "hash": strings.Repeat("0a", 20),
 		"bytes": d.size, "original_bytes": d.size, "host": "real-debrid.com", "split": 2000, "progress": 100,
@@ -121,8 +192,11 @@ func (d *debrid) api() http.Handler {
 		return func(w http.ResponseWriter, _ *http.Request) { _ = json.NewEncoder(w).Encode(answer) }
 	}
 	// The next page of a list is empty.
-	pages := func(first any) http.HandlerFunc {
+	pages := func(first []any) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Query().Has("page") { // An app that asks by page wants to know how many there are.
+				w.Header().Set("X-Total-Count", strconv.Itoa(len(first)))
+			}
 			if offset := r.URL.Query().Get("offset"); offset != "" && offset != "0" {
 				say([]any{})(w, r)
 				return
@@ -135,7 +209,11 @@ func (d *debrid) api() http.Handler {
 		"id": 1, "username": "rig", "email": "rig@example.test", "points": 0, "locale": "en", "avatar": "",
 		"type": "premium", "premium": 100000000, "expiration": "2030-01-01T00:00:00.000Z",
 	}))
-	mux.Handle("GET /rest/1.0/torrents", pages([]any{film}))
+	films := pages([]any{film})
+	mux.HandleFunc("GET /rest/1.0/torrents", func(w http.ResponseWriter, r *http.Request) {
+		d.waits(r)
+		films(w, r)
+	})
 	info := object{"files": []object{{"id": 1, "path": "/" + debridFilm + ".mkv", "bytes": d.size, "selected": 1}}}
 	for name, value := range film {
 		info[name] = value
@@ -145,11 +223,17 @@ func (d *debrid) api() http.Handler {
 	mux.Handle("GET /rest/1.0/downloads", pages([]any{}))
 	mux.Handle("GET /rest/1.0/traffic/details", say(object{}))
 	mux.Handle("POST /rest/1.0/unrestrict/check", say(object{"link": link, "supported": 1}))
-	mux.Handle("POST /rest/1.0/unrestrict/link/", say(object{
+	unrestrict := say(object{
 		"id": "RIGLINK", "filename": debridFilm + ".mkv", "mimeType": "video/x-matroska", "filesize": d.size, "link": link,
-		"host": "real-debrid.com", "chunks": 8, "crc": 1, "download": "http://debrid.rig" + debridPort + "/d/film.mkv", "streamable": 1,
-	}))
+		"host": "real-debrid.com", "chunks": 8, "crc": 1, "download": d.download, "streamable": 1,
+	})
+	mux.Handle("POST /rest/1.0/unrestrict/link", unrestrict)
+	mux.Handle("POST /rest/1.0/unrestrict/link/", unrestrict)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.Host, debridFiles) { // The address of a film is all that anybody needs.
+			http.ServeFile(w, r, d.film)
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		d.mu.Lock()
 		refuses := d.refuses
@@ -167,7 +251,7 @@ func (d *debrid) api() http.Handler {
 // sources too. A fault in it must not make Croft blame anything else.
 func TestDecypharr(t *testing.T) {
 	s := healthy(t)
-	service := serveDebrid(t, filepath.Join(s.dir, "media/film.mkv"))
+	service := serveDebrid(t, filepath.Join(s.dir, "media/film.mkv"), "RIGFILM", "http://debrid.rig"+debridPort+"/d/film.mkv")
 	s.startDecypharr(t)
 
 	const (
@@ -203,14 +287,7 @@ func TestDecypharr(t *testing.T) {
 	// It is slow to give up on a film that it can't get.
 	s.patience = time.Minute
 	restart := func(t *testing.T) { s.compose(t, "--profile", "debrid", "restart", "decypharr") }
-	for _, f := range []struct {
-		name             string
-		sabotage, repair func(*testing.T)
-		// problem is the only one, by ID.
-		problem, say string
-		// plays means that films from the debrid service still do.
-		plays bool
-	}{
+	if !s.findsEach(t, playback, []streamFault{
 		{
 			// Decypharr asks about its account when it starts.
 			name: "the debrid service refuses the key",
@@ -228,14 +305,7 @@ func TestDecypharr(t *testing.T) {
 			sabotage: func(t *testing.T) {
 				s.compose(t, "--profile", "debrid", "kill", "--signal", "SIGKILL", "decypharr")
 			},
-			repair: func(t *testing.T) {
-				results, _, _ := s.check(t)
-				advice := results[app+"/running"].Fix.Command
-				if advice == "" {
-					t.Fatal("Croft gave no advice")
-				}
-				s.must(t, "sh", "-c", advice)
-			},
+			repair:  func(t *testing.T) { s.followsAdvice(t, app+"/running") },
 			problem: app + "/running", say: "The mount died because Decypharr stopped.",
 		},
 		{
@@ -259,7 +329,28 @@ func TestDecypharr(t *testing.T) {
 			problem: reaches, say: "Radarr can't reach Decypharr.",
 			plays: true,
 		},
-	} {
+	}) {
+		return
+	}
+	service.onlyIt(t, "Decypharr")
+}
+
+// A streamFault breaks an app that streams films.
+type streamFault struct {
+	name             string
+	sabotage, repair func(*testing.T)
+	// problem is the only one, by ID.
+	problem, say string
+	// plays means that films from the app still do.
+	plays bool
+}
+
+// findsEach checks that Croft names the cause of each fault, and blames nothing
+// else for it. It stops when a repair fails, because the next result would then
+// mean nothing.
+func (s *stack) findsEach(t *testing.T, playback string, faults []streamFault) bool {
+	t.Helper()
+	for _, f := range faults {
 		ok := t.Run(f.name, func(t *testing.T) {
 			f.sabotage(t)
 			var results map[string]result
@@ -290,14 +381,21 @@ func TestDecypharr(t *testing.T) {
 			s.works(t, "again")
 		})
 		if !ok {
-			return // The stack may still be broken, so the next result would mean nothing.
+			return false
 		}
 	}
-	service.mu.Lock()
-	defer service.mu.Unlock()
-	if len(service.strays) > 0 {
-		t.Errorf("Decypharr also tried to reach %q", service.strays)
+	return true
+}
+
+// followsAdvice runs the command that Croft gives for a problem.
+func (s *stack) followsAdvice(t *testing.T, problem string) {
+	t.Helper()
+	results, _, _ := s.check(t)
+	advice := results[problem].Fix.Command
+	if advice == "" {
+		t.Fatal("Croft gave no advice")
 	}
+	s.must(t, "sh", "-c", advice)
 }
 
 // startDecypharr starts Decypharr, links Radarr to it the way its own guide
@@ -359,6 +457,13 @@ func (s *stack) startDecypharr(t *testing.T) {
 	// https://github.com/Radarr/Radarr/blob/af772b051ac27a0615c7f8b7f78622b6dc183be0/src/NzbDrone.Core/HealthCheck/HealthCheckService.cs
 	radarr.run(t, "CheckHealth")
 
+	s.findsThirdFilm(t)
+}
+
+// findsThirdFilm lets Jellyfin look at its library again. The film from the debrid
+// service is the third one there.
+func (s *stack) findsThirdFilm(t *testing.T) {
+	t.Helper()
 	var keys map[string]string
 	data, err := os.ReadFile(s.keys)
 	if err == nil {

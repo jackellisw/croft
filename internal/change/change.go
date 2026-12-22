@@ -20,6 +20,7 @@ import (
 	"github.com/jackellisw/croft/internal/engine"
 	"github.com/jackellisw/croft/internal/history"
 	"github.com/jackellisw/croft/internal/pack"
+	"github.com/jackellisw/croft/internal/signin"
 )
 
 // ErrChanged means the stack isn't how it was when the plan was made.
@@ -43,6 +44,9 @@ type Changer struct {
 	// Typed holds the files that the person handed over, by container. They can
 	// hold keys, so they are only here and in the app's own settings.
 	Typed map[string]string
+	// Own is the folder for Croft's own keys. A sign-in for an image goes there
+	// while Docker needs it, or for longer if the person wants that.
+	Own signin.Folder
 	// Settle is how long the apps get to start working again. Pause is the
 	// time between looks. Down is how long an app may stay down before Croft
 	// stops waiting for it.
@@ -260,7 +264,14 @@ func (c Changer) do(ctx context.Context, step engine.Step) error {
 		if step.File.Typed != "" {
 			return writeTyped(*step.File, c.Typed[step.Container])
 		}
-		return writeFile(*step.File)
+		file := *step.File
+		if file.Asks() {
+			var missing bool
+			if file.Text, missing = file.Fill(c.Typed); missing {
+				return unchanged{fmt.Errorf("croft doesn't have what you typed for %s any more", step.Container)}
+			}
+		}
+		return writeFile(file)
 	case engine.Add, engine.Remove, engine.Move, engine.Hold, engine.Release:
 		ctx, cancel := context.WithTimeout(ctx, c.Settle)
 		defer cancel()
@@ -288,17 +299,10 @@ func (c Changer) do(ctx context.Context, step engine.Step) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	said, err := c.Docker(ctx, step.Docker()...)
-	for try := range 5 {
-		if step.Do != engine.Pull || !busy(err) {
-			break
-		}
-		if try == 0 {
-			c.Tell("The registry is busy. Croft tries again for about a minute.")
-		}
-		time.Sleep(c.Pause << try)
-		said, err = c.Docker(ctx, step.Docker()...)
+	if step.Do == engine.Pull {
+		return c.pull(ctx, step)
 	}
+	said, err := c.Docker(ctx, step.Docker()...)
 	switch {
 	case err != nil:
 		return err
@@ -312,6 +316,61 @@ func (c Changer) do(ctx context.Context, step engine.Step) error {
 		}
 	}
 	return nil
+}
+
+// pull downloads an image. If not everybody can have it, Docker gets the
+// sign-in through a file, for as long as the download takes.
+func (c Changer) pull(ctx context.Context, step engine.Step) (err error) {
+	args, in := step.Docker(), step.SignIn
+	var login signin.Login
+	if in != nil && in.Way == engine.ByHand {
+		login = in.Login(c.Typed)
+		if login.Token == "" {
+			return unchanged{fmt.Errorf("croft doesn't have your %s any more", in.Name)}
+		}
+		folder, remove, err := c.Own.Once(login)
+		if err != nil {
+			return unchanged{err}
+		}
+		defer func() {
+			if left := remove(); left != nil {
+				c.Tell("Croft couldn't delete the folder with your " + in.Name + ". Delete it yourself: " + folder)
+			}
+		}()
+		args = append([]string{"--config", folder}, args...)
+	}
+	_, err = c.Docker(ctx, args...)
+	for try := range 5 {
+		if !busy(err) {
+			break
+		}
+		if try == 0 {
+			c.Tell("The registry is busy. Croft tries again for about a minute.")
+		}
+		time.Sleep(c.Pause << try)
+		_, err = c.Docker(ctx, args...)
+	}
+	switch {
+	case in == nil:
+		return err
+	case err != nil:
+		return unlocked(*in, login, err)
+	case in.Keep:
+		if err := c.Own.Keep(login); err != nil {
+			c.Tell(fmt.Sprintf("Croft couldn't keep your %s: %v. The next update asks for it again.", in.Name, err))
+		}
+	}
+	return nil
+}
+
+// unlocked is the error for an image that not everybody can have. It never
+// repeats the sign-in.
+func unlocked(in engine.SignIn, login signin.Login, err error) error {
+	said := login.Hide(err.Error())
+	if engine.Refuses(err) {
+		return unchanged{fmt.Errorf("%s. %s", in.Refused(), said)}
+	}
+	return errors.New(said)
 }
 
 // busy reports whether a registry refused a download for now. A registry that
@@ -393,7 +452,8 @@ func notRepeated(before, after engine.Report) []engine.Result {
 	return list
 }
 
-// compare says what changed. It isn't sure while an app is still starting.
+// compare says what changed. It isn't sure while an app is still starting. One
+// that loads its library can need an hour, so Croft doesn't wait for that.
 func compare(plan Plan, before, after engine.Report) (out Outcome, sure bool) {
 	was := map[string]pack.Status{}
 	for _, r := range before.Results {
@@ -418,6 +478,10 @@ func compare(plan Plan, before, after engine.Report) (out Outcome, sure bool) {
 	for _, r := range after.Results {
 		if r.Status == pack.Unknown && !r.NeedsYes && was[r.ID] != pack.Unknown {
 			switch {
+			case r.Loading && was[r.ID] == pack.OK:
+				out.Unsure = append(out.Unsure, r)
+			case r.Loading:
+				out.Untold = append(out.Untold, r)
 			case was[r.ID] == pack.OK:
 				out.Unsure, sure = append(out.Unsure, r), false
 			case plan.New: // Croft can't look inside some new apps before a person has used them.
@@ -440,7 +504,10 @@ func compare(plan Plan, before, after engine.Report) (out Outcome, sure bool) {
 		again := slices.IndexFunc(after.Results, func(r engine.Result) bool {
 			return r.Status == pack.Broken && waited[r.ID] && r.Container == containerOf(before, plan.Problem)
 		})
+		busy := i >= 0 && slices.ContainsFunc(after.Results, func(r engine.Result) bool { return r.Loading && r.ID == after.Results[i].BlockedBy })
 		switch {
+		case busy:
+			out.Result, out.Say = history.NotFixed, "Croft did every step, but the app is still loading. Look again later to see whether that fixed it."
 		case i >= 0 && after.Results[i].Status == pack.Unknown:
 			out.Result, out.Say = history.NotFixed, "Croft did every step, but can't tell whether that fixed it."
 		case still, again >= 0:

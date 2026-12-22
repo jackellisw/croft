@@ -30,6 +30,9 @@ func (o *Overview) summarise(r engine.Report) {
 	case has(pack.Unknown):
 		o.Status = pack.Unknown
 		o.Headline = []string{"No problems found, but", o.untested()}
+		if busy, ok := loading(r); ok {
+			o.Headline[1] = busy.Say
+		}
 		o.Note = o.stillPlays("play")
 	default:
 		o.Status = pack.OK
@@ -44,6 +47,15 @@ func (o *Overview) summarise(r engine.Report) {
 			o.Note = "That includes reading part of a real film from each source."
 		}
 	}
+}
+
+// loading returns the result about an app that isn't ready yet, if there is one.
+func loading(r engine.Report) (engine.Result, bool) {
+	i := slices.IndexFunc(r.Results, func(res engine.Result) bool { return res.Loading })
+	if i < 0 {
+		return engine.Result{}, false
+	}
+	return r.Results[i], true
 }
 
 // worst says what the most serious problem means for the person, then its cause.

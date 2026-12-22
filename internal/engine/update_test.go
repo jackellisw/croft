@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -396,5 +397,21 @@ func TestPlanUpdateRefuses(t *testing.T) {
 				t.Error("Croft shows the password")
 			}
 		})
+	}
+}
+
+// An update makes an app begin again, which can take it more than an hour.
+func TestPlanUpdateWhileLoading(t *testing.T) {
+	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) }))
+	t.Cleanup(app.Close)
+	port := strconv.Itoa(app.Listener.Addr().(*net.TCPAddr).Port)
+	sender := service("sender", "test/sender:1", object{"HostConfig": object{"NetworkMode": "host"}, "Mounts": settings("/srv/sender")})
+	cfg := composed{newest: "sha256:second", containers: []object{sender}}.config(t)
+	cfg.Packs = []pack.Pack{parse(t, strings.NewReplacer("LOADING", "status: 503", "PORT", port).Replace(loadingPack))}
+	cfg.Addresses = []net.IP{net.IPv4(127, 0, 0, 1)}
+	same := func(context.Context, docker.Compose) (string, error) { return "same", nil }
+	_, err := engine.PlanUpdate(t.Context(), cfg, same, nil, "sender", "/state/copies/sender/1", nil)
+	if err == nil || !strings.Contains(err.Error(), "isn't ready yet") {
+		t.Errorf("got %v", err)
 	}
 }

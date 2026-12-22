@@ -129,6 +129,12 @@ func TestPaint(t *testing.T) {
 			[]string{"usenet-streamed, unknown, Playback not tested: Find ok, Fetch ok, Mount ok, Watch unknown", diskWorks},
 		},
 		{
+			"an app is still loading", load,
+			overview.Unknown, "Streamer is still loading its library",
+			[]string{"unknown: Streamer is still loading its library. [stream player]"},
+			[]string{"usenet-streamed, unknown, Not fully checked: Find ok, Fetch unknown, Mount ok, Watch unknown", diskWorks},
+		},
+		{
 			"nothing played", func(r *engine.Report) {
 				set(r, "player/plays@mounter", needsYes)
 				set(r, "player/plays", func(res *engine.Result) { res.Status, res.Played = pack.Skipped, false })

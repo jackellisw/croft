@@ -46,6 +46,9 @@ func serve(ctx context.Context, args []string, out, errOut io.Writer) int {
 		_, _ = fmt.Fprintf(errOut, "Croft can't use port %d: %v\nChoose another with --port.\n", *port, err)
 		return 2
 	}
+	if own, err := ownFolder(); err == nil {
+		_ = own.Sweep() // A Croft that was cut off can leave a sign-in here.
+	}
 	ctx, stop := signal.NotifyContext(ctx, stops...)
 	defer stop()
 	work, err := newDesk(ctx, *keysFile)

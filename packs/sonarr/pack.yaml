@@ -89,7 +89,7 @@ calls:
   command: {get: "/api/v3/command/{id}", effect: none}
   add-root-folder:
     post: /api/v3/rootfolder
-    body: {path: "{library}/tv"}
+    body: {path: "{tv}"}
     effect: change
     why: Tells Sonarr where to keep its episodes.
   add-sabnzbd:
@@ -362,7 +362,7 @@ connect:
   qbittorrent: {call: add-qbittorrent, undo: remove-download-client}
 
 first:
-  - {call: add-root-folder, what: its library folder, list: root-folders, each: ., same: [{at: path, is: "{library}/tv"}]}
+  - {call: add-root-folder, what: its library folder, list: root-folders, each: ., same: [{at: path, is: "{tv}"}]}
 
 backup:
   include: [/config]

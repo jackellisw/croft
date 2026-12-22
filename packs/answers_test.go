@@ -1,6 +1,7 @@
 package packs_test
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"net"
@@ -131,9 +132,10 @@ func check(t *testing.T, id string, answers map[string]string) []engine.Result {
 	p := all[slices.IndexFunc(all, func(p pack.Pack) bool { return p.ID == id })]
 	p.Run.Ports = map[string]int{p.API.Port: app.Listener.Addr().(*net.TCPAddr).Port}
 
+	image := cmp.Or(p.Run.Image, p.Recognise.Images[0]) // Croft can't start every app that it checks.
 	container, err := json.Marshal(map[string]any{
 		"Id": "app", "Name": "/app", "State": map[string]any{"Running": true},
-		"Config": map[string]any{"Image": p.Run.Image}, "HostConfig": map[string]any{"NetworkMode": "host"},
+		"Config": map[string]any{"Image": image}, "HostConfig": map[string]any{"NetworkMode": "host"},
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -53,6 +53,8 @@ type Config struct {
 	ComposeFile func(path string) ([]byte, error)
 	// ReadKey reads an API key from an app's own settings.
 	ReadKey func(ctx context.Context, root, file string, source pack.KeySource) (string, appkey.State)
+	// SignIns are for images that not everybody can have.
+	SignIns SignIns
 }
 
 // A Result is the answer to one question.
@@ -68,7 +70,8 @@ type Result struct {
 	// Topic is what the question was about.
 	Topic    pack.Topic `json:"topic"`
 	Evidence []string   `json:"evidence,omitempty"`
-	// BlockedBy is the ID of the broken result that caused this one to be blocked.
+	// BlockedBy is the ID of the result that caused this one to be blocked. That
+	// one is broken, or Loading.
 	BlockedBy string `json:"blocked_by,omitempty"`
 	// Stopped says when the app stopped. It is nil unless that is the problem.
 	Stopped *time.Time `json:"stopped,omitempty"`
@@ -80,6 +83,9 @@ type Result struct {
 	NeedsKey bool `json:"needs_key,omitempty"`
 	// Down means the app, or what it provides, doesn't work at all.
 	Down bool `json:"down,omitempty"`
+	// Loading means that the app is still busy with its start. That is no fault,
+	// but what comes from the app has to wait for it.
+	Loading bool `json:"loading,omitempty"`
 	// Played means Croft has just read part of a real file.
 	Played bool `json:"played,omitempty"`
 	// Notes are things to know about an app that works.
@@ -159,12 +165,12 @@ func Check(ctx context.Context, cfg Config) (Report, error) {
 	}
 	report.Results = slices.DeleteFunc(report.Results, func(r Result) bool { return r.moot })
 	p.hideKeys(report.Results)
-	fault := func(id string) string {
+	found := func(id string) Result {
 		i := slices.IndexFunc(report.Results, func(r Result) bool { return r.ID == id })
 		if i < 0 {
-			return ""
+			return Result{}
 		}
-		return causeOf(report.Results[i])
+		return report.Results[i]
 	}
 	for _, a := range p.apps {
 		shown := a.shown()
@@ -174,7 +180,7 @@ func Check(ctx context.Context, cfg Config) (Report, error) {
 		if database, ok := p.databaseOf(a); ok {
 			shown.DataIn = database.container.Name
 		}
-		shown.About = p.about(a, fault)
+		shown.About = p.about(a, found)
 		report.Apps = append(report.Apps, shown)
 	}
 	return report, nil
@@ -250,6 +256,7 @@ type answer struct {
 	needsYes bool
 	needsKey bool
 	down     bool
+	loading  bool
 	played   bool
 	notes    []string
 	minor    bool
@@ -263,6 +270,9 @@ type answer struct {
 
 // Waits is what a result says if another problem keeps Croft from asking.
 const Waits = "Croft can't check this until another problem is fixed."
+
+// waitsFor is what it says if an app isn't ready yet.
+func waitsFor(app string) string { return "Croft can check this when " + app + " is ready." }
 
 // blocked is the answer to a question that has to wait until cause is fixed.
 func blocked(cause string) answer {
@@ -299,6 +309,9 @@ func ask(ctx context.Context, questions []question) []Result {
 				}
 			}
 			results[i] = answerOne(ctx, q, cause)
+			if at, known := index[results[i].BlockedBy]; known && results[at].Loading {
+				results[i].Say = waitsFor(results[at].App)
+			}
 		})
 	}
 	all.Wait()
@@ -306,11 +319,12 @@ func ask(ctx context.Context, questions []question) []Result {
 }
 
 // causeOf returns the ID of the fault behind a result, or "" if there is none.
+// An app that is still loading is no fault, but it stops the same questions.
 func causeOf(r Result) string {
-	switch r.Status {
-	case pack.Broken:
+	switch {
+	case r.Status == pack.Broken, r.Loading:
 		return r.ID
-	case Blocked:
+	case r.Status == Blocked:
 		return r.BlockedBy
 	default:
 		return ""
@@ -326,7 +340,7 @@ func answerOne(ctx context.Context, q question, cause string) Result {
 	}
 	r.Status, r.Say, r.Short, r.Evidence = a.status, a.say, a.short, a.evidence
 	r.Stopped, r.Fix, r.NeedsYes, r.NeedsKey = a.stopped, a.fix, a.needsYes, a.needsKey
-	r.Down, r.Played, r.Notes, r.Minor, r.Remark = a.down, a.played, a.notes, a.minor, a.remark
+	r.Down, r.Loading, r.Played, r.Notes, r.Minor, r.Remark = a.down, a.loading, a.played, a.notes, a.minor, a.remark
 	r.moot, r.BlockedBy, r.FullDisk = a.moot, a.blockedBy, a.fullDisk
 	r.TookMS = time.Since(start).Milliseconds()
 	return r

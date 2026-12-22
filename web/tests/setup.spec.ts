@@ -43,6 +43,13 @@ async function walk(page: Page, from: string, step: string) {
 	await onTo(page, step);
 }
 
+/** share is a walk with the app that shares files with others, so it needs a VPN. */
+async function share(page: Page, step: string) {
+	await walk(page, "Torrents", "Torrents");
+	await choice(page, "qBittorrent");
+	await onTo(page, step);
+}
+
 const choiceOf = (page: Page, name: string) =>
 	page.getByRole("checkbox", { name: new RegExp(`^${name}`) });
 const steps = (page: Page) =>
@@ -80,7 +87,7 @@ test("a new server goes from Home to running apps", async ({ page }) => {
 
 	// The VPN can't wait. Everything else can.
 	await expect(button(page, "Continue")).toBeDisabled();
-	await button(page, "Add your vpn").click();
+	await button(page, "Add your VPN").click();
 	await page.getByLabel("WireGuard file").setInputFiles(wireGuard);
 	await expect(page.getByText("Croft has home.conf")).toBeVisible();
 	await expect(page.getByText("a-secret")).toHaveCount(0);
@@ -206,7 +213,7 @@ test("usenet needs no VPN, and no file", async ({ page }) => {
 	await walk(page, "Usenet", "Extras");
 	await expect(page.getByText("VPN for torrents")).toHaveCount(0);
 	await next(page);
-	await expect(button(page, "Add your vpn")).toHaveCount(0);
+	await expect(button(page, "Add your VPN")).toHaveCount(0);
 	await button(page, "Skip the rest").click();
 	await next(page);
 	await expect(page.getByText("What Croft will do")).toBeVisible();
@@ -240,7 +247,7 @@ test("Croft says what it can't enter", async ({ page }) => {
 
 test("a person who drops the VPN hears what that means", async ({ page }) => {
 	const asked = await pretend(page, all);
-	await walk(page, "Torrents", "Extras");
+	await share(page, "Extras");
 	await choice(page, "VPN for torrents");
 	await expect(page.getByText("see your home address")).toBeVisible();
 	await onTo(page, "Review");
@@ -285,10 +292,15 @@ test("only the steps that apply are there", async ({ page }) => {
 	]);
 	await onTo(page, "Source");
 	await choice(page, "Torrents");
+	expect((await steps(page)).slice(4)).toEqual(["Torrents", ...last]);
+	// Only an app that shares files gets a VPN.
+	await next(page);
+	await choice(page, "qBittorrent");
 	expect((await steps(page)).slice(4)).toEqual([
 		...["Torrents", "Extras"],
 		...last,
 	]);
+	await button(page, "Back").click();
 	// Croft knows no service by name here, so there is nothing to pick.
 	await choice(page, "Usenet");
 	expect((await steps(page)).slice(4)).toEqual(["Extras", ...last]);
@@ -436,7 +448,7 @@ test("a person picks their usenet services by name", async ({ page }) => {
 		"Your setup",
 	]);
 	// The first one is the main one, and Croft knows its address.
-	await button(page, "Add bravo").click();
+	await button(page, "Add Bravo").click();
 	const role = page.getByLabel("Use it as");
 	await expect(role).toHaveValue("main");
 	await expect(page.getByLabel("Server address")).toHaveCount(0);
@@ -445,15 +457,15 @@ test("a person picks their usenet services by name", async ({ page }) => {
 	// There is always one main one, so another takes over.
 	await role.selectOption("Backup");
 	await button(page, "Add account").click();
-	await button(page, "Add another provider").click();
+	await button(page, "Add Another provider").click();
 	await expect(page.getByLabel("Server address")).toBeVisible();
 	await button(page, "Cancel").click();
-	await button(page, "Add alpha").click();
+	await button(page, "Add Alpha").click();
 	await expect(role).toHaveValue("main");
 	await page.getByLabel("Username").fill("sam");
 	await page.getByLabel("Password", { exact: true }).fill("not for you");
 	await button(page, "Add account").click();
-	await button(page, "Add foxtrot").click();
+	await button(page, "Add Foxtrot").click();
 	await page.getByLabel("API key").fill("a key");
 	await button(page, "Add account").click();
 	await onTo(page, "Review");
@@ -486,7 +498,7 @@ test("the main provider is one that the person filled in", async ({ page }) => {
 	await walk(page, "Usenet", "Usenet");
 	for (const name of ["Alpha", "Bravo", "Charlie"]) await choice(page, name);
 	await onTo(page, "Accounts");
-	for (const name of ["bravo", "charlie"]) {
+	for (const name of ["Bravo", "Charlie"]) {
 		await button(page, `Add ${name}`).click();
 		await expect(page.getByLabel("Use it as")).toHaveValue("backup");
 		await page.getByLabel("Username").fill("sam");
@@ -514,6 +526,55 @@ test("someone who picks no usenet service adds it later", async ({ page }) => {
 	).toBeVisible();
 	await onTo(page, "Review");
 	await expect(page.getByText("None yet")).toHaveCount(2);
+});
+
+test("Zurg comes first, and can't start without its accounts", async ({
+	page,
+}) => {
+	const asked = await pretend(page, all);
+	await walk(page, "Torrents", "Torrents");
+	await expect(page.getByRole("radio").first()).toBeChecked();
+	await expect(page.getByRole("radio", { name: /^Zurg/ })).toBeChecked();
+	await onTo(page, "Accounts");
+	await expect(
+		page.getByText("Croft needs your debrid service and GitHub sign-in"),
+	).toBeVisible();
+	await expect(button(page, "Continue")).toBeDisabled();
+	await button(page, "Add your debrid service").click();
+	await page.getByLabel("Service").selectOption("TorBox");
+	await page.getByLabel("API token").fill("debrid-token");
+	await button(page, "Add account").click();
+	await expect(button(page, "Continue")).toBeDisabled();
+	await button(page, "Add GitHub sign-in for Zurg").click();
+	// It says what the token can do before anybody types it.
+	await expect(page.getByText("change all your private code")).toBeVisible();
+	await page.getByLabel("GitHub name").fill("sam");
+	await page.getByLabel("GitHub token").fill("github-token");
+	await button(page, "Add account").click();
+	await expect(page.getByText("github-token")).toHaveCount(0);
+	// The other accounts can wait.
+	await expect(button(page, "Skip the rest")).toBeEnabled();
+	await onTo(page, "Review");
+	await expect(page.getByText("What Croft will do")).toBeVisible();
+	expect(asks(asked).at(-1)).toMatchObject({
+		setup: {
+			typed: {
+				"debrid.service": "torbox",
+				"debrid.token": "debrid-token",
+				"sign-in-zurg.name": "sam",
+				"sign-in-zurg.token": "github-token",
+			},
+		},
+	});
+});
+
+test("an app that must download alone isn't offered beside usenet", async ({
+	page,
+}) => {
+	await pretend(page, all);
+	await walk(page, "Both", "Torrents");
+	await expect(page.getByRole("radio", { name: /^qBittorrent/ })).toBeChecked();
+	await expect(page.getByRole("radio", { name: /^Zurg/ })).toHaveCount(0);
 });
 
 test("new apps for torrents appear by themselves", async ({ page }) => {
@@ -570,8 +631,8 @@ test("a reload starts over, because the choices are gone", async ({ page }) => {
 
 test("a file that is far too big isn't read", async ({ page }) => {
 	await pretend(page, all);
-	await walk(page, "Torrents", "Accounts");
-	await button(page, "Add your vpn").click();
+	await share(page, "Accounts");
+	await button(page, "Add your VPN").click();
 	await page
 		.getByLabel("WireGuard file")
 		.setInputFiles({ ...wireGuard, buffer: Buffer.alloc(40_000) });

@@ -7,6 +7,7 @@ import {
 	chosen,
 	fits,
 	knowing,
+	next,
 	no,
 	onTo,
 	pretend,
@@ -50,7 +51,7 @@ async function fix(page: Page, approve = true) {
 
 /** handOver gives Croft the VPN file, which can't wait. */
 async function handOver(page: Page) {
-	await button(page, "Add your vpn").click();
+	await button(page, "Add your VPN").click();
 	await page.getByLabel("WireGuard file").setInputFiles(wireGuard);
 }
 
@@ -260,13 +261,28 @@ const views: Record<string, View> = {
 	"setup-extras": setup("Extras"),
 	"setup-accounts": setup("Accounts", async (page) => {
 		await handOver(page);
-		await button(page, "Add bravo").click();
+		await button(page, "Add Bravo").click();
 	}),
 	"setup-accounts-choose": setup(
 		"Accounts",
 		(page) => button(page, "Add your debrid service").click(),
 		streaming(),
 	),
+	"setup-torrents-real": setup("Torrents", async (page) => {
+		await button(page, "Back").click();
+		await pick(page, "Torrents");
+		await next(page);
+	}),
+	"setup-accounts-real": {
+		at: "/#/setup",
+		answers: { ...none, setup: [{ body: knowing() }] },
+		before: async (page) => {
+			await onTo(page, "Source");
+			await pick(page, "Torrents");
+			await onTo(page, "Accounts");
+			await button(page, "Add GitHub sign-in for Zurg").click();
+		},
+	},
 	"setup-server": setup("Server"),
 	"setup-review": setup("Review", async (page) => {
 		await expect(page.getByText("What Croft will do")).toBeVisible();

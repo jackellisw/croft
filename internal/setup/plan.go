@@ -74,6 +74,45 @@ func (s Stack) finish(apps []pack.Pack) ([]string, error) {
 		}
 		list = append(list, fmt.Sprint(text))
 	}
+	left, err := s.left(apps)
+	return append(list, left...), err
+}
+
+// ownLibrary returns the app that keeps the library in its mount, if there is one.
+func (s Stack) ownLibrary() *pack.Pack {
+	for i, p := range s.Apps {
+		if p.Run != nil && p.Run.Library != nil {
+			return &s.Apps[i]
+		}
+	}
+	return nil
+}
+
+// later returns the folder that an entry is about, if it is in a mount. It isn't
+// there before the app with the mount is ready, and that can take very long.
+func (s Stack) later(e engine.Entry) string {
+	for _, t := range e.Same {
+		if folder, ok := t.Is.(string); ok && strings.HasPrefix(folder, shared+"/"+pack.Streams+"/") {
+			return folder
+		}
+	}
+	return ""
+}
+
+// left says what a person does in the apps once the mount has the library.
+func (s Stack) left(apps []pack.Pack) ([]string, error) {
+	var list []string
+	for _, p := range apps {
+		for _, f := range p.First {
+			e, err := s.entry(p, f.Call, "", f.What, f.List, f.Each, f.Same, nil)
+			if err != nil {
+				return nil, err
+			}
+			if folder := s.later(e); folder != "" {
+				list = append(list, fmt.Sprintf("Wait until croft check says that %s has loaded its library. Then make this folder on this machine: %s%s. In %s, add %s as %s.", s.ownLibrary().Name, s.Folder, folder, p.Name, folder, f.What))
+			}
+		}
+	}
 	return list, nil
 }
 
@@ -129,6 +168,13 @@ func (s Stack) values(p pack.Pack, peer *pack.Pack) map[string]any {
 	for _, folder := range []string{pack.Library, pack.Downloads, pack.Streams} {
 		values[folder] = shared + "/" + folder
 	}
+	values["films"], values["tv"] = shared+"/"+pack.Library+"/films", shared+"/"+pack.Library+"/tv"
+	if own := s.ownLibrary(); own != nil {
+		in := func(folder string) string {
+			return strings.Replace(folder, "{"+pack.Streams+"}", shared+"/"+pack.Streams, 1)
+		}
+		values["films"], values["tv"] = in(own.Run.Library.Films), in(own.Run.Library.TV)
+	}
 	values["self.host"], values["self.port"] = s.address(p)
 	if peer != nil {
 		values["peer.name"] = peer.Name
@@ -159,6 +205,9 @@ func (s Stack) entries() ([]engine.Step, error) {
 			e, err := s.entry(p, f.Call, "", f.What, f.List, f.Each, f.Same, nil)
 			if err != nil {
 				return nil, err
+			}
+			if s.later(e) != "" {
+				continue // finish tells the person about it.
 			}
 			steps = append(steps, engine.Step{Do: engine.Add, Container: s.container(p), Entry: &e})
 		}

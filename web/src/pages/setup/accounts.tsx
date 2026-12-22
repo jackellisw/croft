@@ -30,6 +30,7 @@ const why: Record<string, string> = {
 	"usenet-indexer": "Where your apps look for files",
 	"usenet-provider@": "Usenet provider",
 	"usenet-indexer@": "Usenet indexer",
+	debrid: "Streams your torrents",
 };
 
 function whyOf(found: Choices, draft: Draft, e: Entry) {
@@ -37,26 +38,35 @@ function whyOf(found: Choices, draft: Draft, e: Entry) {
 		a.accounts.includes(e.of),
 	);
 	const say =
-		why[e.site ? `${e.of}@` : e.of] ?? `For ${list(users.map((a) => a.name))}`;
+		why[e.site ? `${e.of}@` : e.of] ??
+		`${e.of.startsWith("sign-in-") ? "Unlocks the download of" : "For"} ${list(users.map((a) => a.name))}`;
 	return roleOf(draft, e) === "backup" ? `${say}, as a backup` : say;
 }
+
+/** within is a name inside a sentence. */
+const within = (name: string) => name.replace(/^Your/, "your");
 
 const takersOf = (found: Choices, draft: Draft) =>
 	chosen(found.apps, draft).filter((a) => a.takes);
 
-/** What is still empty. An account can wait, and a file that an app takes can't. */
+/** What is still empty. Most accounts can wait. What an app needs to start can't. */
 export function missing(found: Choices, draft: Draft) {
 	const accounts = asked(found, draft);
 	const takers = takersOf(found, draft);
-	const names = takers.flatMap((a) => a.takes?.name ?? []);
+	const needed = accounts.filter((a) => a.needed);
+	const names = [
+		...takers.flatMap((a) => a.takes?.name ?? []),
+		...needed.map((a) => a.name),
+	];
 	return {
 		skipped: accounts.filter((a) => filled(draft, a) !== "all").length,
 		blocked:
 			accounts.some((a) => filled(draft, a) === "some") ||
+			needed.some((a) => filled(draft, a) !== "all") ||
 			takers.some((a) => !draft.typed[a.id]),
 		/** What to say if the person can't skip everything. */
 		must: names.length
-			? `Croft needs ${list(names).replace("Your", "your")} now. The rest can wait.`
+			? `Croft needs ${list(names.map(within))} now. The rest can wait.`
 			: "",
 	};
 }
@@ -140,7 +150,7 @@ function Item({
 						size="sm"
 						look={added ? "ghost" : "secondary"}
 						onClick={added ? onRemove : onOpen}
-						aria-label={`${added ? "Remove" : "Add"} ${name.toLowerCase()}`}
+						aria-label={`${added ? "Remove" : "Add"} ${within(name)}`}
 					>
 						{added ? "Remove" : "Add"}
 					</Button>

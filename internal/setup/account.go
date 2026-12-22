@@ -15,30 +15,12 @@ import (
 	"github.com/jackellisw/croft/internal/pack"
 )
 
-// A Question asks a person for one account. Several apps can use the answer.
-type Question struct {
-	Ask       pack.Ask
-	Name, Say string
-	// What names the account in a sentence.
-	What   string
-	Fields []Field
-}
-
-// A Field is one thing to type.
-type Field struct {
-	ID, Name, Note string
-	// Secret fields never get into a plan.
-	Secret bool
-	// Usual is there before the person types anything.
-	Usual string
-}
-
 // Questions are all of them, in the order of the page.
-var Questions = []Question{
+var Questions = []pack.Question{
 	{
 		Ask: pack.UsenetProvider, Name: "Your usenet provider", What: "your usenet provider",
 		Say: "These are in the welcome email from your provider, or on its website under your account.",
-		Fields: []Field{
+		Fields: []pack.Field{
 			{ID: "address", Name: "Server address", Note: "Croft uses an encrypted connection, on port 563. For another port, add it, as in news.example.com:443. Port 119 has no encryption."},
 			{ID: "name", Name: "Username"},
 			{ID: "password", Name: "Password", Secret: true},
@@ -48,7 +30,7 @@ var Questions = []Question{
 	{
 		Ask: pack.UsenetIndexer, Name: "Your usenet indexer", What: "your usenet indexer",
 		Say: "The site you search. Look on your account page there for something called an API key.",
-		Fields: []Field{
+		Fields: []pack.Field{
 			{ID: "address", Name: "Web address"},
 			{ID: "key", Name: "API key", Secret: true},
 		},
@@ -56,15 +38,15 @@ var Questions = []Question{
 	{
 		Ask: pack.Login, Name: "Your login", What: "your login",
 		Say: "Make one up. Croft makes this account in the apps that need one before they work.",
-		Fields: []Field{
+		Fields: []pack.Field{
 			{ID: "name", Name: "Name"},
 			{ID: "password", Name: "New password", Note: "At least 8 characters.", Secret: true},
 		},
 	},
 }
 
-func question(ask pack.Ask) Question {
-	return Questions[slices.IndexFunc(Questions, func(q Question) bool { return q.Ask == ask })]
+func question(ask pack.Ask) pack.Question {
+	return Questions[slices.IndexFunc(Questions, func(q pack.Question) bool { return q.Ask == ask })]
 }
 
 // accounts checks what a person typed. The names in it are such as
@@ -74,19 +56,19 @@ func (s *Stack) accounts(typed map[string]string) error {
 	var errs []error
 	for name := range typed {
 		ask, field, _ := strings.Cut(name, ".")
-		if !slices.ContainsFunc(Questions, func(q Question) bool {
-			return string(q.Ask) == ask && slices.ContainsFunc(q.Fields, func(f Field) bool { return f.ID == field })
+		if !slices.ContainsFunc(s.questions(), func(q pack.Question) bool {
+			return string(q.Ask) == ask && slices.ContainsFunc(q.Fields, func(f pack.Field) bool { return f.ID == field })
 		}) {
 			errs = append(errs, fmt.Errorf("croft doesn't ask for %q", name))
 		}
 	}
-	for _, q := range Questions {
+	for _, q := range s.questions() {
 		values, missing := map[string]string{}, []string{}
 		for _, f := range q.Fields {
 			if value := typed[string(q.Ask)+"."+f.ID]; value != "" {
 				values[f.ID] = value
-			} else {
-				missing = append(missing, strings.ToLower(f.Name))
+			} else if !f.Optional {
+				missing = append(missing, lower(f.Name))
 			}
 		}
 		if len(values) == 0 {
@@ -96,11 +78,11 @@ func (s *Stack) accounts(typed map[string]string) error {
 			errs = append(errs, fmt.Errorf("%s has no %s", q.What, strings.Join(missing, " and no ")))
 			continue
 		}
-		if !slices.ContainsFunc(s.Apps, func(p pack.Pack) bool { return takesAccount(p, q.Ask) }) {
+		if slices.Contains(pack.Asks, q.Ask) && !slices.ContainsFunc(s.Apps, func(p pack.Pack) bool { return takesAccount(p, q.Ask) }) {
 			errs = append(errs, fmt.Errorf("none of these apps needs %s", q.What))
 			continue
 		}
-		read, err := q.read(values)
+		read, err := read(q, values)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("croft can't use %s. %w", q.What, err))
 			continue
@@ -117,12 +99,18 @@ func takesAccount(p pack.Pack, ask pack.Ask) bool {
 }
 
 // read turns what somebody typed into what a pack can use. An error never repeats a secret.
-func (q Question) read(typed map[string]string) (map[string]any, error) {
+func read(q pack.Question, typed map[string]string) (map[string]any, error) {
 	values := map[string]any{}
 	for _, f := range q.Fields {
 		value := typed[f.ID]
 		if len(value) > 500 || strings.ContainsFunc(value, unicode.IsControl) || strings.TrimSpace(value) != value {
-			return nil, fmt.Errorf("the %s has a space at the start or the end, a line break, or more than 500 characters", strings.ToLower(f.Name))
+			return nil, fmt.Errorf("the %s has a space at the start or the end, a line break, or more than 500 characters", lower(f.Name))
+		}
+		if len(f.Options) > 0 && value != "" && !slices.ContainsFunc(f.Options, func(o pack.Option) bool { return o.ID == value }) {
+			return nil, fmt.Errorf("the %s must be one of those that Croft lists", lower(f.Name))
+		}
+		if value != "" && !slices.Contains(pack.Asks, q.Ask) && !plainText.MatchString(value) {
+			return nil, fmt.Errorf("the %s has a character that Croft can't use", lower(f.Name))
 		}
 		values[f.ID] = value
 		if f.Secret {
@@ -158,6 +146,18 @@ func (q Question) read(typed map[string]string) (map[string]any, error) {
 		values["host"], values["port"], values["encrypted"], values["connections"] = host, port, port != plainNews, n
 	}
 	return values, nil
+}
+
+// plainText has no character that means something in a settings file.
+var plainText = regexp.MustCompile(`^[A-Za-z0-9_.~+/=:@-]+$`)
+
+// lower writes a field's name as it is in a sentence. "API key" stays as it is.
+func lower(name string) string {
+	first, _, _ := strings.Cut(name, " ")
+	if first[1:] != strings.ToLower(first[1:]) {
+		return name
+	}
+	return strings.ToLower(name[:1]) + name[1:]
 }
 
 // plainNews is the port for usenet without encryption. Everything else is

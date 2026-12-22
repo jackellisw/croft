@@ -118,13 +118,26 @@ services:
     ports: ["127.0.0.1:15055:5055"]
     volumes: ["seerr:/app/config"]
 
-  # Only the update test starts this one.
+  # Only TestUpdate starts this one.
   registry:
     <<: *rig
     container_name: rig-registry
     profiles: [registry]
     image: registry:3.1.4@sha256:5899cc96578f6bebce9d7cf8a910ced5f15b42ca5914544d2552ba8e89cfb92a
     ports: ["127.0.0.1:15000:5000"]
+
+  # This one wants a name and a password. Only TestPrivateImage starts it.
+  private-registry:
+    <<: *rig
+    container_name: rig-private-registry
+    profiles: [registry]
+    image: registry:3.1.4@sha256:5899cc96578f6bebce9d7cf8a910ced5f15b42ca5914544d2552ba8e89cfb92a
+    environment:
+      REGISTRY_AUTH: htpasswd
+      REGISTRY_AUTH_HTPASSWD_REALM: rig
+      REGISTRY_AUTH_HTPASSWD_PATH: /auth/htpasswd
+    ports: ["127.0.0.1:15001:5000"]
+    volumes: ["${RIG_DIR:?}/config/registry:/auth:ro"]
 
   # Only the InfiniDysk tests start the next three. The rig is its own usenet
   # provider, so no account is needed.
@@ -203,6 +216,27 @@ services:
     volumes:
       - "${RIG_DIR:?}/config/decypharr:/app"
       - "${RIG_DIR:?}/downloads:/downloads"
+      - "${RIG_DIR:?}/mnt/debrid:/data/debrid:rshared"
+
+  # Only TestZurg starts this one. It gets to the rig's debrid service like
+  # Decypharr. It also tries which of the service's servers is fastest, and goes
+  # around the proxy for that. So it can't look up any name outside the rig.
+  zurg:
+    <<: *rig
+    container_name: rig-zurg
+    profiles: [debrid]
+    image: ghcr.io/debridmediamanager/zurg-public:v1.0.2@sha256:371ce5509884dc7da3bfc7f5e18f58a3bb6efdbd4e9766cc72ce8d927e6343ca
+    command: [-c, /app/data/config.yml]
+    devices: [/dev/fuse]
+    cap_add: [SYS_ADMIN]
+    security_opt: ["apparmor:unconfined"]
+    environment: {SSL_CERT_FILE: /app/data/rig.pem}
+    dns: [127.0.0.1]
+    extra_hosts: ["debrid.rig:host-gateway", "api.real-debrid.com:127.0.0.1"]
+    # A restart empties this, so a fault can't hide behind an old copy of the film.
+    tmpfs: [/app/data/rclone-cache]
+    volumes:
+      - "${RIG_DIR:?}/config/zurg:/app/data"
       - "${RIG_DIR:?}/mnt/debrid:/data/debrid:rshared"
 
   # The rig is its own VPN provider.

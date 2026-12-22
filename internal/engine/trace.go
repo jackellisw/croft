@@ -830,6 +830,9 @@ func (t tracer) unfinished(hops []hop, label string) (Journey, bool) {
 
 func (t tracer) blockedAt(h hop, hops []hop, label string) Journey {
 	cause := t.result(h.BlockedBy)
+	if cause.Loading {
+		return Journey{Status: pack.Unknown, Say: "Croft can't tell where " + label + " stopped. " + cause.Say + others(h, hops), Stuck: h.ID}
+	}
 	then := "Croft can't follow " + label + " any further."
 	if h.file {
 		then = h.App + " can't open " + label + "."
@@ -872,8 +875,9 @@ func (t tracer) explains(h hop) *Result {
 				continue // An app has a result of its own for each mount and each other app.
 			}
 			if id := causeOf(r); id != "" {
-				cause := t.result(id)
-				return &cause
+				if cause := t.result(id); !cause.Loading {
+					return &cause
+				}
 			}
 		}
 	}

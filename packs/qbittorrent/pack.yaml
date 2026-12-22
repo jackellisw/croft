@@ -19,7 +19,7 @@ run:
   image: ghcr.io/linuxserver/qbittorrent
   version: 5.3.1_v2.1.3-ls495
   digest: sha256:af8cc154ff9011302b023e3e9b62366e6c5abaadacb9cbb18b8c346a2802835e
-  choice: {short: "Saves to your disk, best with a VPN", say: "Films are saved on your disk, and shared from there.", usual: true}
+  choice: {short: "Saves to your disk, best with a VPN", say: "Films are saved on your disk, and shared from there."}
   finish: "Open qBittorrent at {page} to choose a login. Its first password is in its log."
   user_env: [PUID, PGID]
   ports: {web: 8080}

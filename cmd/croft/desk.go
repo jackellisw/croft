@@ -72,12 +72,13 @@ func makeWork(ctx context.Context, keysFile string, ask api.Ask) (desk.Work, err
 	case api.KindRestart:
 		work.Again = after(func(report engine.Report) (change.Plan, error) { return change.Restart(report, ask.Of) })
 	case api.KindUpdate:
-		work.CanRead = true
+		work.CanRead, work.Typed = true, ask.Typed
 		work.Again = func(ctx context.Context) (change.Plan, error) {
 			cfg, err := configure(keysFile, false)
 			if err != nil {
 				return change.Plan{}, err
 			}
+			cfg.SignIns.Typed = ask.Typed
 			u, err := planUpdate(ctx, cfg, ask.Of)
 			if err != nil {
 				return change.Plan{}, err

@@ -217,7 +217,7 @@
 			"source": "torrents",
 			"short": "Saves to your disk, best with a VPN",
 			"say": "Films are saved on your disk, and shared from there.",
-			"usual": true,
+			"usual": false,
 			"takes": null,
 			"accounts": []
 		},
@@ -275,6 +275,35 @@
 			"usual": true,
 			"takes": null,
 			"accounts": []
+		},
+		{
+			"id": "zurg",
+			"name": "Zurg",
+			"job": "download-client",
+			"source": "debrid",
+			"short": "Streams from your debrid service",
+			"say": "Films play straight from your debrid service, and Zurg adds new ones itself. It is for sponsors, and needs a GitHub sign-in.",
+			"usual": true,
+			"takes": null,
+			"alone": true,
+			"accounts": [
+				"debrid",
+				"dmm",
+				"sign-in-zurg"
+			]
+		},
+		{
+			"id": "zurg-free",
+			"name": "Zurg (free)",
+			"job": "stream-mount",
+			"source": "debrid",
+			"short": "",
+			"say": "",
+			"usual": false,
+			"takes": null,
+			"accounts": [
+				"real-debrid"
+			]
 		}
 	],
 	"accounts": [
@@ -354,6 +383,119 @@
 					"usual": ""
 				}
 			]
+		},
+		{
+			"id": "debrid",
+			"name": "Your debrid service",
+			"say": "Your account page on its website shows an API token or API key.",
+			"fields": [
+				{
+					"id": "service",
+					"name": "Service",
+					"note": "",
+					"secret": false,
+					"usual": "",
+					"options": [
+						{
+							"id": "realdebrid",
+							"name": "Real-Debrid"
+						},
+						{
+							"id": "torbox",
+							"name": "TorBox"
+						},
+						{
+							"id": "alldebrid",
+							"name": "AllDebrid"
+						},
+						{
+							"id": "premiumize",
+							"name": "Premiumize"
+						},
+						{
+							"id": "debridlink",
+							"name": "Debrid-Link"
+						},
+						{
+							"id": "offcloud",
+							"name": "Offcloud"
+						}
+					]
+				},
+				{
+					"id": "token",
+					"name": "API token",
+					"note": "",
+					"secret": true,
+					"usual": ""
+				}
+			],
+			"needed": true
+		},
+		{
+			"id": "dmm",
+			"name": "Your DMM API key",
+			"say": "Zurg can use it to sort your films and to fetch the ones that you want on DMM.",
+			"fields": [
+				{
+					"id": "key",
+					"name": "DMM API key",
+					"note": "",
+					"secret": true,
+					"usual": ""
+				}
+			]
+		},
+		{
+			"id": "sign-in-zurg",
+			"name": "GitHub sign-in for Zurg",
+			"say": "This Zurg is only for its sponsors. Sponsor it at gatekeeper.debridmediamanager.com, and it opens the download for your GitHub account.",
+			"fields": [
+				{
+					"id": "name",
+					"name": "GitHub name",
+					"note": "",
+					"secret": false,
+					"usual": ""
+				},
+				{
+					"id": "token",
+					"name": "GitHub token",
+					"note": "Zurg needs a classic token with read:packages and repo. That token can open and change all your private code, so give it an end date.",
+					"secret": true,
+					"usual": ""
+				},
+				{
+					"id": "keep",
+					"name": "Keep it for updates",
+					"note": "Otherwise Croft deletes it after the download, and asks again for each update.",
+					"secret": false,
+					"usual": "",
+					"options": [
+						{
+							"id": "yes",
+							"name": "Yes"
+						}
+					],
+					"optional": true
+				}
+			],
+			"needed": true
+		},
+		{
+			"id": "real-debrid",
+			"name": "Your Real-Debrid account",
+			"say": "The free Zurg works only with Real-Debrid. Copy the token from real-debrid.com/apitoken.",
+			"fields": [
+				{
+					"id": "token",
+					"name": "API token",
+					"note": "",
+					"secret": true,
+					"usual": ""
+				}
+			],
+			"needed": true
 		}
 	]
 }

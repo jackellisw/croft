@@ -176,7 +176,11 @@ func (s *stack) checkWith(t *testing.T, ctx context.Context) (engine.Report, err
 	packs := []pack.Pack{parse(t, providerPack), parse(t, player)}
 	if s.more != "" {
 		app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			_, _ = io.WriteString(w, s.answers[r.URL.Path])
+			body, ok := s.answers[r.URL.Path]
+			if !ok {
+				w.WriteHeader(http.StatusServiceUnavailable)
+			}
+			_, _ = io.WriteString(w, body)
 		}))
 		t.Cleanup(app.Close)
 		port := strconv.Itoa(app.Listener.Addr().(*net.TCPAddr).Port)

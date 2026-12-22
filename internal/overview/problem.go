@@ -287,9 +287,12 @@ func (p painter) headline(faults []fault, apps []App) (Health, string) {
 	case missing == "":
 		health = Fine
 	}
+	busy, isBusy := loading(p.r)
 	switch {
 	case len(apps) == 0:
 		return Unknown, "Nothing set up yet"
+	case isBusy && health == Unknown:
+		return health, title(busy)
 	case health == Broken:
 		first := faults[0].results[0]
 		if effect := p.o.effect(p.r, first); effect != "" {

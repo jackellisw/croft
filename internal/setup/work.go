@@ -95,6 +95,10 @@ type Now struct {
 	Used func(folder string) bool
 	// Read returns what is in a file, and nil if there is none.
 	Read func(file string) ([]byte, error)
+	// Has reports whether Docker has an image already, and SignIns how it can
+	// get one that isn't public.
+	Has     func(image string) bool
+	SignIns engine.SignIns
 }
 
 // runs reports whether any container of the stack is there. If the apps never
@@ -149,7 +153,6 @@ func (s Stack) Work(old *Stack, now Now) (Work, error) {
 		w.Title, w.Say = s.differs(*old, text)
 	}
 	notes := append(s.dangers(), s.older(old, now)...)
-	w.Say = strings.TrimSpace(strings.Join(append([]string{w.Say}, notes...), " "))
 	do := func(step engine.Step) { w.Steps = append(w.Steps, step) }
 
 	do(engine.Step{Do: engine.MakeFolders, Folders: &engine.Folders{In: s.Folder, Paths: s.folders(), UID: s.UID, GID: s.GID}})
@@ -157,17 +160,37 @@ func (s Stack) Work(old *Stack, now Now) (Work, error) {
 	if was == text {
 		added = s.Apps // The last try may have stopped halfway.
 	}
+	if err := s.unanswered(added, now); err != nil {
+		return Work{}, err
+	}
 	if w.Finish, err = s.finish(added); err != nil {
 		return Work{}, err
 	}
 	for _, p := range added {
-		do(engine.Step{Do: engine.Pull, Container: s.container(p), Image: s.image(p)})
+		step, needed, err := s.download(p, now)
+		if err != nil {
+			return Work{}, err
+		}
+		if needed {
+			do(step)
+		}
 	}
 	for _, p := range s.Apps {
+		fresh, err := s.fresh(p, now)
+		if err != nil {
+			return Work{}, err
+		}
+		if len(p.Run.Asks) > 0 && !fresh {
+			if slices.ContainsFunc(p.Run.Asks, s.told) {
+				notes = append(notes, p.Name+" has its settings from before, and Croft leaves them as they are. What you typed for it changes nothing.")
+			}
+			continue
+		}
 		if err := errors.Join(s.typedFiles(p, now, do), s.firstFiles(p, do)); err != nil {
 			return Work{}, err
 		}
 	}
+	w.Say = strings.TrimSpace(strings.Join(append([]string{w.Say}, notes...), " "))
 	// The apps that stay learn first what goes away or moves, while they still answer.
 	var restore []engine.Return
 	moved := map[string]bool{}
@@ -261,7 +284,15 @@ func (s Stack) compose() *docker.Compose {
 // firstFiles writes the settings that an app needs before its first start.
 func (s Stack) firstFiles(p pack.Pack, do func(engine.Step)) error {
 	for _, f := range p.Run.Files {
-		filled, err := engine.Fill(f.Text, s.values(p, nil))
+		values := s.values(p, nil)
+		for _, q := range p.Run.Asks {
+			for _, field := range q.Fields {
+				if name := string(q.Ask) + "." + field.ID; values[name] == nil {
+					values[name] = field.Usual // Only what can stay empty gets this far.
+				}
+			}
+		}
+		filled, err := engine.Fill(f.Text, values)
 		if err != nil {
 			return fmt.Errorf("%s: %w", p.Name, err)
 		}

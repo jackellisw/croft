@@ -86,7 +86,7 @@ calls:
   command: {get: "/api/v3/command/{id}", effect: none}
   add-root-folder:
     post: /api/v3/rootfolder
-    body: {path: "{library}/films"}
+    body: {path: "{films}"}
     effect: change
     why: Tells Radarr where to keep its films.
   add-sabnzbd:
@@ -346,7 +346,7 @@ connect:
   qbittorrent: {call: add-qbittorrent, undo: remove-download-client}
 
 first:
-  - {call: add-root-folder, what: its library folder, list: root-folders, each: ., same: [{at: path, is: "{library}/films"}]}
+  - {call: add-root-folder, what: its library folder, list: root-folders, each: ., same: [{at: path, is: "{films}"}]}
 
 backup:
   include: [/config]

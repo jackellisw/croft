@@ -2,18 +2,21 @@ package desk
 
 import (
 	"github.com/jackellisw/croft/internal/api"
+	"github.com/jackellisw/croft/internal/engine"
 	"github.com/jackellisw/croft/internal/pack"
 	"github.com/jackellisw/croft/internal/setup"
 )
 
 // Offers lists the apps that Croft can start, and the accounts it can put in them.
-func Offers(packs []pack.Pack) (apps []api.Choice, accounts []api.Account) {
+// signedIn reports whether Docker can get an app's image without a question.
+func Offers(packs []pack.Pack, signedIn func(pack.Pack) bool) (apps []api.Choice, accounts []api.Account) {
 	apps = []api.Choice{}
+	var own []api.Account
 	for _, p := range packs {
 		if !p.Starts() {
 			continue
 		}
-		c := api.Choice{ID: p.ID, Name: p.Name, Job: string(p.Job), Source: string(p.Source), Accounts: []string{}}
+		c := api.Choice{ID: p.ID, Name: p.Name, Job: string(p.Job), Source: string(p.Source), Alone: p.Run.Library != nil, Accounts: []string{}}
 		if o := p.Run.Choice; o != nil {
 			c.Short, c.Say, c.Usual = o.Short, o.Say, o.Usual
 		}
@@ -23,16 +26,34 @@ func Offers(packs []pack.Pack) (apps []api.Choice, accounts []api.Account) {
 		for _, a := range p.Run.Accounts {
 			c.Accounts = append(c.Accounts, string(a.Ask))
 		}
+		for _, q := range setup.Asks(p) {
+			if string(q.Ask) == engine.AskSignIn(p) && signedIn(p) {
+				continue
+			}
+			c.Accounts = append(c.Accounts, string(q.Ask))
+			a := Account(q)
+			a.Needed = !q.Optional
+			own = append(own, a)
+		}
 		apps = append(apps, c)
 	}
 	for _, q := range setup.Questions {
-		a := api.Account{ID: string(q.Ask), Name: q.Name, Say: q.Say}
-		for _, f := range q.Fields {
-			a.Fields = append(a.Fields, api.Field(f))
-		}
-		accounts = append(accounts, a)
+		accounts = append(accounts, Account(q))
 	}
-	return apps, accounts
+	return apps, append(accounts, own...)
+}
+
+// Account describes a question for the page.
+func Account(q pack.Question) api.Account {
+	a := api.Account{ID: string(q.Ask), Name: q.Name, Say: q.Say}
+	for _, f := range q.Fields {
+		field := api.Field{ID: f.ID, Name: f.Name, Note: f.Note, Secret: f.Secret, Usual: f.Usual, Optional: f.Optional}
+		for _, o := range f.Options {
+			field.Options = append(field.Options, api.Option(o))
+		}
+		a.Fields = append(a.Fields, field)
+	}
+	return a
 }
 
 // Review describes a new stack for the person who is about to approve it.

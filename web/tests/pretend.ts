@@ -194,7 +194,7 @@ export function streaming(): Choices {
 		...found,
 		apps: [
 			...found.apps
-				.filter((a) => a.job !== "scraper")
+				.filter((a) => a.job !== "scraper" && a.source !== "debrid")
 				.map((a) => (a.source === "torrents" ? { ...a, usual: false } : a)),
 			app({
 				id: "brook",
@@ -210,7 +210,7 @@ export function streaming(): Choices {
 			app({ id: "digger", name: "Digger", short: "Many scrapers in one" }),
 		],
 		accounts: [
-			...found.accounts,
+			...found.accounts.filter((a) => a.id !== "debrid"),
 			{
 				id: "debrid",
 				name: "Your debrid service",

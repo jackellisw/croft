@@ -86,6 +86,7 @@ func setUp(ctx context.Context, args []string, in *os.File, out, errOut io.Write
 	ctx, stop := signal.NotifyContext(ctx, stops...)
 	defer stop()
 	var finish []string
+	var typed map[string]string
 	again := func(ctx context.Context) (change.Plan, error) {
 		stack, err := readWanted(args[0])
 		if err != nil {
@@ -95,16 +96,26 @@ func setUp(ctx context.Context, args []string, in *os.File, out, errOut io.Write
 		if err != nil {
 			return change.Plan{}, err
 		}
+		cfg.SignIns.Typed = typed
+		if err := stack.Take(typed); err != nil {
+			return change.Plan{}, err
+		}
 		plan, left, err := planStack(ctx, cfg, &stack)
 		finish = left
 		return plan, err
 	}
 	plan, err := again(ctx)
+	if u, ok := errors.AsType[setup.Unanswered](err); ok {
+		_, _ = fmt.Fprintf(out, "%s.\n\n", strings.Replace(u.Error(), "croft", "Croft", 1))
+		if typed, err = askAll(in, out, slices.Concat(u.Needed, u.More)); err == nil {
+			plan, err = again(ctx)
+		}
+	}
 	if err != nil {
 		_, _ = fmt.Fprintf(errOut, "Croft can't build this stack.\n%v\n", err)
 		return 2
 	}
-	code := carryOut(ctx, plan, again, "", in, out, errOut)
+	code := carryOut(ctx, plan, again, "", typed, in, out, errOut)
 	if code != 0 {
 		return code
 	}

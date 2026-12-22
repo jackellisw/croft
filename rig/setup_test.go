@@ -26,6 +26,13 @@ var olderProwlarr = [2]string{"3.0.2.5780-ls169", "sha256:45117ba8439e2337a92ffe
 // build with it. It returns that file.
 func (s *stack) olderPack(t *testing.T, id string, version [2]string) string {
 	t.Helper()
+	return s.changedPack(t, id, [2]string{`(?m)^  version: .*\n  digest: .*$`, "  version: " + version[0] + "\n  digest: " + version[1]})
+}
+
+// changedPack does the same for any other change. Each one is a pattern that has to
+// be in the pack once, and the text that takes its place.
+func (s *stack) changedPack(t *testing.T, id string, changes ...[2]string) string {
+	t.Helper()
 	file, err := filepath.Abs("../packs/" + id + "/pack.yaml")
 	if err != nil {
 		t.Fatal(err)
@@ -34,12 +41,15 @@ func (s *stack) olderPack(t *testing.T, id string, version [2]string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	older := regexp.MustCompile(`(?m)^  version: .*\n  digest: .*$`).ReplaceAll(text, []byte("  version: "+version[0]+"\n  digest: "+version[1]))
-	if bytes.Equal(older, text) {
-		t.Fatal("the pack has no version to replace")
+	for _, change := range changes {
+		pattern := regexp.MustCompile(change[0])
+		if n := len(pattern.FindAll(text, -1)); n != 1 {
+			t.Fatalf("the pack has %q %d times", change[0], n)
+		}
+		text = pattern.ReplaceAllLiteral(text, []byte(change[1]))
 	}
-	s.write(t, "older.yaml", string(older))
-	overlay, err := json.Marshal(map[string]any{"Replace": map[string]string{file: s.dir + "/older.yaml"}})
+	s.write(t, "changed.yaml", string(text))
+	overlay, err := json.Marshal(map[string]any{"Replace": map[string]string{file: s.dir + "/changed.yaml"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +87,11 @@ func (s *stack) takesDown(t *testing.T, folder string) {
 	t.Helper()
 	t.Cleanup(func() {
 		// A mount can outlive the container that made it. This fails when there is none.
-		defer func() { _, _ = s.command("sudo", "-n", "umount", "--lazy", folder+streamed) }()
+		defer func() {
+			for _, mount := range []string{streamed, shown} {
+				_, _ = s.command("sudo", "-n", "umount", "--lazy", folder+mount)
+			}
+		}()
 		file := folder + "/compose.yaml"
 		if _, err := os.Stat(file); err != nil {
 			return

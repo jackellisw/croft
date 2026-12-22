@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -130,7 +131,7 @@ func TestWork(t *testing.T) {
 			if reached := c.given != [2]string{}; reached != (tt.body == yes && tt.site == "") {
 				t.Errorf("the password got through: %t", reached)
 			}
-			if tt.name == "a plan" && c.asked != (api.Ask{Kind: "fix", Of: "films/running", Reads: true}) {
+			if tt.name == "a plan" && !reflect.DeepEqual(c.asked, api.Ask{Kind: "fix", Of: "films/running", Reads: true}) {
 				t.Errorf("asked for %+v", c.asked)
 			}
 			if s := c.asked.Setup; tt.name == "a new stack" && (s == nil || s.Folder != "/srv/media" || s.Apps[0] != "films" || len(s.Typed["tunnel"]) != 9000) {

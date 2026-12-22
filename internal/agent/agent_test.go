@@ -173,6 +173,21 @@ func TestHealthSaysWhatWaits(t *testing.T) {
 }
 
 // An agent gets tools that look, and nothing else.
+func TestNothingToFixWhileAnAppLoads(t *testing.T) {
+	r := engine.Report{
+		Apps: []engine.App{{Container: "source", Name: "Source", Job: pack.StreamMount}},
+		Results: []engine.Result{
+			{ID: "source/library", Container: "source", App: "Source", Status: pack.Unknown, Loading: true, Say: "Source is still loading."},
+			{ID: "source/mount", Container: "source", App: "Source", Status: engine.Blocked, BlockedBy: "source/library", Say: "Croft can check this when Source is ready."},
+		},
+	}
+	client := connect(t, func(context.Context) (engine.Report, error) { return r, nil })
+	got, text := call(t, client, "explain_problem", map[string]any{"id": "source/mount"})
+	if got["fix"] != "Wait. Croft can check this when Source is ready." || got["command"] != nil {
+		t.Errorf("explain_problem: %s", text)
+	}
+}
+
 func TestEveryToolOnlyLooks(t *testing.T) {
 	client := connect(t, func(context.Context) (engine.Report, error) { return report, nil })
 	list, err := client.ListTools(t.Context(), nil)

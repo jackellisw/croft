@@ -41,7 +41,11 @@ func (p planner) questions() []question {
 			list = append(list, question{
 				id: a.id("mount"), topic: pack.Storage, app: a.name, container: a.container.Name, after: []string{a.id("running")}, first: slices.Concat(behind...),
 				askWith: func(ctx context.Context, earlier func(string) Result) answer {
-					return p.mountWorks(ctx, a, faultBehind(behind, earlier))
+					fault := faultBehind(behind, earlier)
+					if fault != "" && earlier(fault).Loading {
+						return blocked(fault) // The mount can look empty, dead or stuck now, and it is none of them.
+					}
+					return p.mountWorks(ctx, a, fault)
 				},
 			})
 		}
@@ -182,12 +186,8 @@ func (p planner) deadMounts(ctx context.Context, a app) []string {
 // questions that show whether that app works. An app that streams films and
 // mounts them itself is the only one behind its own mount.
 func (p planner) behind(a app) [][]string {
-	streams := func(b app) bool { return b.pack.Source == pack.UsenetStreamed || b.pack.Source == pack.Debrid }
 	var all [][]string
-	for _, b := range p.apps {
-		if !streams(b) || b.container.ID != a.container.ID && (streams(a) || b.provides()) {
-			continue
-		}
+	for _, b := range p.gets(a) {
 		ids := []string{b.id("running")}
 		var names []string
 		for _, k := range b.pack.Checks {
@@ -200,6 +200,14 @@ func (p planner) behind(a app) [][]string {
 		all = append(all, ids)
 	}
 	return all
+}
+
+// gets returns the apps that can get the films in a's mount.
+func (p planner) gets(a app) []app {
+	streams := func(b app) bool { return b.pack.Source.Streams() }
+	return slices.DeleteFunc(slices.Clone(p.apps), func(b app) bool {
+		return !streams(b) || b.container.ID != a.container.ID && (streams(a) || b.provides())
+	})
 }
 
 // faultBehind returns the fault that keeps films from a mount, or "". While one

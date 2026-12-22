@@ -226,6 +226,9 @@ func (t tools) explain(ctx context.Context, _ *mcp.CallToolRequest, ask which) (
 	e := explanation{Note: dataNote, ID: found.ID, App: found.App, Status: string(found.Status), Say: found.Say, Evidence: list(found.Evidence), Stops: []string{}}
 	if found.BlockedBy != "" {
 		e.Fix = "Fix " + found.BlockedBy + " first."
+		if slices.ContainsFunc(r.Results, func(cause engine.Result) bool { return cause.ID == found.BlockedBy && cause.Loading }) {
+			e.Fix = "Wait. " + found.Say
+		}
 	}
 	if found.Fix != nil {
 		e.Fix, e.Command = found.Fix.Say, found.Fix.Command

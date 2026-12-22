@@ -74,7 +74,8 @@ const (
 // Jobs lists every job, from request to playback.
 var Jobs = []Job{RequestManager, SeriesManager, FilmManager, IndexerManager, DownloadClient, VPN, StreamMount, MediaServer, MusicManager, MusicServer, BookManager, BookServer, Subtitles, Statistics, ReverseProxy, Database, ChallengeSolver, Scraper}
 
-// A Source is how films arrive. Only a download client has one.
+// A Source is how films arrive. A download client has one, and so has an app
+// that mounts films which it gets itself, but that takes no downloads.
 type Source string
 
 // The sources.
@@ -208,14 +209,20 @@ func (p Pack) MovedTo(folders map[string]string) Pack {
 // Run says how to start the app in a stack Croft creates. Without an image,
 // Croft can only check the app, and Run says what its container is like.
 type Run struct {
-	Image   string   `yaml:"image"`
-	Version string   `yaml:"version"`
-	Digest  string   `yaml:"digest"`
+	Image   string `yaml:"image"`
+	Version string `yaml:"version"`
+	Digest  string `yaml:"digest"`
+	// SignIn is for an image that not everybody can have.
+	SignIn  *SignIn  `yaml:"sign_in"`
 	UserEnv []string `yaml:"user_env"`
 	// Env are variables with a fixed value. It can have the placeholders of a File, except a new key.
 	Env     map[string]string `yaml:"env"`
 	Ports   map[string]int    `yaml:"ports"`
 	Folders map[string]string `yaml:"folders"`
+	// Command takes the place of the image's own arguments.
+	Command []string `yaml:"command"`
+	// Library is for a download client whose films must stay in its own mount.
+	Library *OwnLibrary `yaml:"library"`
 	// PortEnv is the variable that moves the API's port inside the container.
 	// It is for apps that refuse a call to any other port than their own.
 	PortEnv string `yaml:"port_env"`
@@ -237,10 +244,36 @@ type Run struct {
 	Finish string `yaml:"finish"`
 	// Accounts are what a person can type on the page, for Croft to put in the app.
 	Accounts []Account `yaml:"accounts"`
+	// Asks are what only this app needs to know, in the text of its Files.
+	Asks []Question `yaml:"asks"`
 	// Left takes the place of Finish if the person typed all of them.
 	Left string `yaml:"left"`
 	// Permissions are what the app needs beyond an ordinary container.
 	Permissions *Permissions `yaml:"permissions"`
+}
+
+// An OwnLibrary has the folders in an app's mount where the apps that use it keep
+// their films and shows. They are there only once the app is ready. A film that
+// goes elsewhere would come over the network as a whole, and fill the disk.
+type OwnLibrary struct {
+	Films string `yaml:"films"`
+	TV    string `yaml:"tv"`
+}
+
+// A SignIn says what a person needs to download the image. The registry is in
+// the image's name. The other fields are words for the person.
+type SignIn struct {
+	// Name is what to call the sign-in, and Say where to get access to the image.
+	Name string `yaml:"name"`
+	Say  string `yaml:"say"`
+	// User and Token are the names of the two things to type. Note says which
+	// kind of token it has to be, and what else that token can do.
+	User  string `yaml:"user"`
+	Token string `yaml:"token"`
+	Note  string `yaml:"note"`
+	// Ended is why a registry can refuse a sign-in that worked before, such as
+	// "your subscription has ended".
+	Ended string `yaml:"ended"`
 }
 
 // Starts reports whether Croft can start the app, and not only check it.
@@ -259,6 +292,40 @@ const (
 
 // Asks lists all of them.
 var Asks = []Ask{Login, UsenetProvider, UsenetIndexer}
+
+// A Question asks a person for one account. Several apps can use the answer, or
+// it is in the Asks of the one app that needs it.
+type Question struct {
+	Ask Ask `yaml:"ask"`
+	// Name is the title of the question, and What names the account in a sentence.
+	Name string `yaml:"name"`
+	What string `yaml:"what"`
+	Say  string `yaml:"say"`
+	// Optional means that the app also works without it.
+	Optional bool    `yaml:"optional"`
+	Fields   []Field `yaml:"fields"`
+}
+
+// A Field is one thing to type.
+type Field struct {
+	ID   string `yaml:"id"`
+	Name string `yaml:"name"`
+	Note string `yaml:"note"`
+	// Secret fields never get into a plan.
+	Secret bool `yaml:"secret"`
+	// Usual is there before the person types anything.
+	Usual string `yaml:"usual"`
+	// Options are the only answers, if there are any.
+	Options []Option `yaml:"options"`
+	// Optional fields can stay empty.
+	Optional bool `yaml:"optional"`
+}
+
+// An Option is one answer to choose.
+type Option struct {
+	ID   string `yaml:"id"`
+	Name string `yaml:"name"`
+}
 
 // An Account says how to put what a person typed in the app. Croft leaves the
 // app as it is if there is an entry that passes the tests in Same. Without
@@ -552,10 +619,23 @@ type Check struct {
 	Broken string `yaml:"broken"`
 	// Note says more about items that pass but are worth knowing about.
 	Note *Note `yaml:"note"`
+	// Loading is for an app that runs, and isn't ready yet.
+	Loading *Loading `yaml:"loading"`
 	// Topic is what the check is about, if that doesn't follow from the rest.
 	Topic Topic `yaml:"topic"`
 	// Short takes the place of sentences that are too long for a title.
 	Short Short `yaml:"short"`
+}
+
+// Loading says how to see that an app is still busy with its start. That is no
+// fault, and a restart would only make it begin again. Until it is over, Croft
+// looks at nothing that comes from the app, and touches none of it. Status is an
+// HTTP status, and When a test on the answer. One of them is set.
+type Loading struct {
+	Status int    `yaml:"status"`
+	When   *Test  `yaml:"when"`
+	Say    string `yaml:"say"`
+	Short  string `yaml:"short"`
 }
 
 // A Note is a sentence for each item that Only picks out.

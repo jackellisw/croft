@@ -141,6 +141,17 @@ func TestParseFillsInTheKind(t *testing.T) {
 	}
 }
 
+const signIn = "  sign_in: {name: Your sign-in, say: Ask for access., user: Name, token: Token, note: It opens everything., ended: your access has ended}\n"
+
+// Nobody can look up the digest of a private image without a sign-in.
+func TestParseAcceptsAPrivateImage(t *testing.T) {
+	digest := "  digest: sha256:" + strings.Repeat("0", 64) + "\n"
+	p, err := pack.Parse([]byte(strings.Replace(good, digest, signIn, 1)))
+	if err != nil || !p.Starts() || p.Run.SignIn.Ended == "" {
+		t.Errorf("got %+v, %v", p.Run, err)
+	}
+}
+
 func TestParseRejects(t *testing.T) {
 	tests := []struct {
 		name, old, new, want string
@@ -240,6 +251,14 @@ func TestParseRejects(t *testing.T) {
 		{"too much about what the app is for", "what: Watch films and TV", "what: Watch films and TV on every screen you have", "at most 6 words"},
 		{"a short sentence that isn't", "ok: Items are fine, ", "ok: All of the items that it has are fine today, ", "at most 8 words"},
 		{"a short sentence about notes, without notes", "    note: {only: [{at: old, is: true}], say: \"{name} is old.\", minor: true}\n", "", "short.note needs a note"},
+		{"a private image that doesn't say what the token can do", "  ports: {web: 80}\n", "  ports: {web: 80}\n" + strings.Replace(signIn, "note: It opens everything., ", "", 1), "run.sign_in needs"},
+		{"a loading app that doesn't say how it shows", "    healthy: true\n", "    healthy: true\n    loading: {say: It is still loading.}\n", "loading needs status or when"},
+		{"a loading app that shows it in two ways", "    healthy: true\n", "    healthy: true\n    loading: {status: 503, when: {at: tunnel, is: soon}, say: It is still loading.}\n", "loading needs status or when"},
+		{"a loading app that refuses a login", "    healthy: true\n", "    healthy: true\n    loading: {status: 401, say: It is still loading.}\n", "isn't about a login"},
+		{"a loading app with nothing short to say", "    healthy: true\n", "    healthy: true\n    loading: {status: 503, say: It is still loading everything that you ever added to it.}\n", "loading needs a short sentence"},
+		{"a loading app in a list", "    short: {ok: Items", "    loading: {status: 503, say: It is still loading.}\n    short: {ok: Items", "no paths or each"},
+		{"a media server with a source", "job: media-server", "job: media-server\nsource: debrid", "no other app does"},
+		{"a mount that downloads", "job: media-server", "job: stream-mount\nsource: torrents", "one that streams"},
 		{"a topic that the page doesn't have", "    down: true\n", "    down: true\n    topic: weather\n", "topic must be one of"},
 	}
 	for _, tt := range tests {

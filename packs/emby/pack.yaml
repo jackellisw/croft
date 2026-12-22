@@ -29,7 +29,7 @@ run:
   user_env: [PUID, PGID]
   ports: {web: 8096}
   folders: {config: /config}
-  finish: "Open Emby at {page} to make your account. Add {library}/films as a library of films, and {library}/tv as one of shows."
+  finish: "Open Emby at {page} to make your account. Add {films} as a library of films, and {tv} as one of shows."
 
 needs:
   - folder: library

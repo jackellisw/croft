@@ -51,6 +51,9 @@ type Ask struct {
 	Reads bool `json:"reads"`
 	// Setup is the stack to build.
 	Setup *Wanted `json:"setup"`
+	// Typed holds the sign-in for an update, by a name such as "login.password".
+	// It must not get into a log, a plan or an answer.
+	Typed map[string]string `json:"typed"`
 }
 
 // A Plan is what a person reads before the password.
@@ -127,6 +130,9 @@ type Update struct {
 	To   string `json:"to"`
 	// Why says why Croft can't update it. It is empty if there is just nothing newer.
 	Why string `json:"why"`
+	// SignIn is what to type before Croft can look for a newer image, if that is
+	// the reason. The answers go in Typed.
+	SignIn *Account `json:"sign_in,omitempty"`
 }
 
 // A Refusal is a reason that the person has to read. Any other error is a fault.

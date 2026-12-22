@@ -161,12 +161,27 @@ var errNotUnderstood = errors.New("croft doesn't understand the answer")
 // the app's answer to List.
 var (
 	typedText  = regexp.MustCompile(`^\{typed ([a-z.-]+)\}$`)
+	inTyped    = regexp.MustCompile(`\{typed ([a-z.-]+)\}`)
 	allTyped   = regexp.MustCompile(`"\{typed ([a-z.-]+)\}"`)
 	answerText = regexp.MustCompile(`^\{answer ([A-Za-z_.]+)\}$`)
 )
 
 // Typed is the placeholder for something that the person typed and that a plan must not hold.
 func Typed(name string) string { return "{typed " + name + "}" }
+
+// Asks reports whether the file holds something that the person typed.
+func (f File) Asks() bool { return inTyped.MatchString(f.Text) }
+
+// Fill puts what the person typed in the text of a new settings file. missing
+// is true if some of that isn't there any more.
+func (f File) Fill(typed map[string]string) (text string, missing bool) {
+	text = inTyped.ReplaceAllStringFunc(f.Text, func(match string) string {
+		value := typed[inTyped.FindStringSubmatch(match)[1]]
+		missing = missing || value == ""
+		return value
+	})
+	return text, missing
+}
 
 // Secrets names the passwords and keys in the entry that the person typed.
 func (e Entry) Secrets() []string {

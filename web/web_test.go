@@ -198,7 +198,7 @@ func TestNewStack(t *testing.T) {
 		t.Fatal(err)
 	}
 	choices := api.Choices{Folder: "/srv/media", Room: "3.6 TB free"}
-	choices.Apps, choices.Accounts = desk.Offers(all)
+	choices.Apps, choices.Accounts = desk.Offers(all, func(pack.Pack) bool { return false })
 	compare(t, "choices", choices)
 
 	stack, err := setup.New(setup.Wanted{Folder: "/srv/media", User: "1000:1000", Timezone: "Europe/London", Apps: []string{

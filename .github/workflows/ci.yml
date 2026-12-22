@@ -59,10 +59,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {which: faults and updates, run: "^(TestFaults|TestNothingBroken|TestUpdate)$", profiles: registry}
+          - {which: faults and updates, run: "^(TestFaults|TestNothingBroken|TestUpdate|TestPrivateImage)$", profiles: registry}
           - {which: music and books, run: "^Test(Music|Books)", profiles: "music,books"}
           - {which: scrapers, run: "^TestScrapers", profiles: scrapers}
-          - {which: everything else, skip: "^(TestFaults$|TestNothingBroken$|TestUpdate$|TestMusic|TestBooks|TestScrapers)", profiles: "usenet,debrid,beside"}
+          - {which: films from a debrid service, run: "^Test(Decypharr|Zurg|SetupZurg)$", profiles: debrid}
+          - {which: everything else, skip: "^(TestFaults$|TestNothingBroken$|TestUpdate$|TestPrivateImage$|TestMusic|TestBooks|TestScrapers|TestDecypharr$|TestZurg$|TestSetupZurg$)", profiles: "usenet,beside"}
     runs-on: ubuntu-24.04
     timeout-minutes: 32
     steps:
