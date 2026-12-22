@@ -3,6 +3,9 @@ package engine
 import (
 	"context"
 	"fmt"
+	"regexp"
+	"slices"
+	"strings"
 
 	"github.com/jackellisw/croft/internal/mounts"
 	"github.com/jackellisw/croft/internal/pack"
@@ -19,12 +22,13 @@ type planner struct {
 func (p planner) questions() []question {
 	var list []question
 	for _, a := range p.apps {
-		list = append(list, question{id: a.id("running"), app: a.name, ask: a.running})
+		list = append(list, question{id: a.id("running"), app: a.name, container: a.container.Name,
+			ask: func(ctx context.Context) answer { return p.running(ctx, a) }})
 	}
 	for _, a := range p.apps {
 		if a.provides() {
 			list = append(list, question{
-				id: a.id("mount"), app: a.name, after: []string{a.id("running")},
+				id: a.id("mount"), app: a.name, container: a.container.Name, after: []string{a.id("running")},
 				ask: func(ctx context.Context) answer { return p.mountWorks(ctx, a) },
 			})
 		}
@@ -41,7 +45,7 @@ func (p planner) questions() []question {
 				continue
 			}
 			list = append(list, question{
-				id: a.id(k.ID), app: a.name, after: after,
+				id: a.id(k.ID), app: a.name, container: a.container.Name, after: after,
 				ask: func(ctx context.Context) answer { return p.check(ctx, a, c, k) },
 			})
 		}
@@ -51,31 +55,79 @@ func (p planner) questions() []question {
 
 func (a app) id(check string) string { return a.container.Name + "/" + check }
 
-func (a app) running(context.Context) answer {
-	s := a.container.State
+func (p planner) running(ctx context.Context, a app) answer {
+	s, name := a.container.State, a.container.Name
+	found := answer{status: pack.Broken}
 	problem := ""
 	switch {
 	case s.Restarting:
 		problem = "keeps restarting"
+		found.fix = a.readLogs()
 	case s.Paused:
 		problem = "is paused"
+		found.fix = &Fix{Say: "Let it run again.", Command: "docker unpause " + name}
 	case !s.Running:
 		problem = "stopped"
+		found.fix = &Fix{Say: "Start it again.", Command: "docker start " + name}
+		if !s.FinishedAt.IsZero() {
+			found.stopped = &s.FinishedAt
+		}
 	default:
 		return answer{status: pack.OK, say: a.name + " is running."}
 	}
-	say := fmt.Sprintf("%s %s.", a.name, problem)
+	found.say = fmt.Sprintf("%s %s.", a.name, problem)
+	found.evidence = []string{fmt.Sprintf("Container %s %s. Its last exit code was %d.", name, problem, s.ExitCode)}
 	if a.provides() {
-		say = fmt.Sprintf("The mount died because %s %s.", a.name, problem)
+		found.say = fmt.Sprintf("The mount died because %s %s.", a.name, problem)
+		if dead := p.deadMounts(ctx, a); len(dead) > 0 && !s.Paused {
+			found.evidence = append(found.evidence, "It left a dead mount at "+strings.Join(dead, " and ")+".")
+			found.fix = a.clearAndRestart(dead)
+		}
 	}
-	evidence := fmt.Sprintf("Container %s %s. Its last exit code was %d.", a.container.Name, problem, s.ExitCode)
-	return answer{status: pack.Broken, say: say, evidence: []string{evidence}}
+	return found
+}
+
+// deadMounts returns the paths of the app's mounts that have no program behind
+// them any more. A mount inside another one comes first.
+func (p planner) deadMounts(ctx context.Context, a app) []string {
+	var dead []string
+	for _, e := range slices.Backward(a.sharedMounts(p.table)) {
+		if p.cfg.Probe(ctx, e.Path) == mounts.Dead {
+			dead = append(dead, e.Path)
+		}
+	}
+	return dead
+}
+
+// Docker allows only letters, digits, "_", "." and "-" in a container's name,
+// so the commands below can't hold anything else. A path can, so
+// clearAndRestart puts one in a command only if it is plain.
+var plainPath = regexp.MustCompile(`^/[A-Za-z0-9/_.-]*$`)
+
+// clearAndRestart is for an app that can't mount again over what it left behind.
+func (a app) clearAndRestart(dead []string) *Fix {
+	command := ""
+	for _, path := range dead {
+		if !plainPath.MatchString(path) {
+			return &Fix{Say: fmt.Sprintf("Unmount %q, which is dead, then start %s again.", path, a.name)}
+		}
+		command += "sudo umount -l " + path + " && "
+	}
+	return &Fix{Say: "Clear the dead mount, then start " + a.name + " again.", Command: command + "docker restart " + a.container.Name}
+}
+
+func (a app) readLogs() *Fix {
+	return &Fix{Say: "See what it says about the problem.", Command: "docker logs --tail 50 " + a.container.Name}
+}
+
+func (a app) restart() *Fix {
+	return &Fix{Say: "Restart it.", Command: "docker restart " + a.container.Name}
 }
 
 func (p planner) mountWorks(ctx context.Context, a app) answer {
 	found := a.sharedMounts(p.table)
 	if len(found) == 0 {
-		return answer{status: pack.Broken, say: a.name + " is running, but it hasn't mounted anything."}
+		return answer{status: pack.Broken, say: a.name + " is running, but it hasn't mounted anything.", fix: a.readLogs()}
 	}
 	for _, e := range found {
 		state := p.cfg.Probe(ctx, e.Path)
@@ -83,11 +135,11 @@ func (p planner) mountWorks(ctx context.Context, a app) answer {
 		switch state {
 		case mounts.Live:
 		case mounts.Dead:
-			return answer{pack.Broken, "The mount died, although " + a.name + " is still running.", evidence}
+			return answer{status: pack.Broken, say: "The mount died, although " + a.name + " is still running.", evidence: evidence, fix: a.clearAndRestart(p.deadMounts(ctx, a))}
 		case mounts.Stuck:
-			return answer{pack.Broken, "The mount isn't responding.", evidence}
+			return answer{status: pack.Broken, say: "The mount isn't responding.", evidence: evidence, fix: a.restart()}
 		default:
-			return answer{pack.Unknown, "Croft can't look inside the mount.", evidence}
+			return answer{status: pack.Unknown, say: "Croft can't look inside the mount.", evidence: evidence}
 		}
 	}
 	return answer{status: pack.OK, say: "The mount works."}

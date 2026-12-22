@@ -133,11 +133,23 @@ type result struct {
 	Say       string   `json:"say"`
 	Evidence  []string `json:"evidence"`
 	BlockedBy string   `json:"blocked_by"`
+	Fix       struct {
+		Command string `json:"command"`
+	} `json:"fix"`
 }
 
 type report struct {
 	Results    []result `json:"results"`
 	NotChecked []string `json:"not_checked"`
+	Overview   struct {
+		Headline []string `json:"headline"`
+		Note     string   `json:"note"`
+	} `json:"overview"`
+}
+
+// says returns the first thing a person reads.
+func (r report) says() string {
+	return strings.Join(append(r.Overview.Headline, r.Overview.Note), " ")
 }
 
 // check runs Croft the way a person would, and returns its report and exit code.

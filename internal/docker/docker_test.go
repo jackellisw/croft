@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/jackellisw/croft/internal/docker"
 )
@@ -21,7 +22,7 @@ func TestContainers(t *testing.T) {
 	})
 	mux.HandleFunc("GET /containers/abc/json", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"Id":"abc","Name":"/films","Args":["mount","films:"],
-			"State":{"Running":false,"ExitCode":137},
+			"State":{"Running":false,"ExitCode":137,"FinishedAt":"2026-12-21T21:14:03.5Z"},
 			"Config":{"Image":"example.org/films:1","Env":["PASSWORD=hunter2"]},
 			"HostConfig":{"NetworkMode":"media_default"},
 			"Mounts":[{"Type":"bind","Source":"/srv","Destination":"/data","Propagation":"rshared"}],
@@ -34,7 +35,7 @@ func TestContainers(t *testing.T) {
 	want := []docker.Container{{
 		ID: "abc", Name: "films", Image: "example.org/films:1",
 		Args:      []string{"mount", "films:"},
-		State:     docker.State{ExitCode: 137},
+		State:     docker.State{ExitCode: 137, FinishedAt: time.Date(2026, 12, 21, 21, 14, 3, 5e8, time.UTC)},
 		Mounts:    []docker.Mount{{Source: "/srv", Destination: "/data", Propagation: "rshared"}},
 		Addresses: []string{"172.18.0.2"},
 	}}

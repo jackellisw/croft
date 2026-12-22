@@ -56,14 +56,18 @@ func (f *failure) unclear(c *client) (answer, bool) {
 	name, evidence := c.app.name, []string{f.reason}
 	switch {
 	case f.refused && c.key == "":
-		return answer{pack.Unknown, strings.TrimSpace("Croft needs a key for " + name + ". " + c.app.pack.API.Ask), evidence}, true
+		return answer{status: pack.Unknown, say: "Croft needs a key for " + name + ".", evidence: evidence, fix: c.addKey()}, true
 	case f.refused:
-		return answer{pack.Unknown, name + " didn't accept Croft's key.", evidence}, true
+		return answer{status: pack.Unknown, say: name + " didn't accept Croft's key.", evidence: evidence, fix: c.addKey()}, true
 	case f.unsent:
-		return answer{pack.Unknown, "Croft can't reach " + name + " to ask.", evidence}, true
+		return answer{status: pack.Unknown, say: "Croft can't reach " + name + " to ask.", evidence: evidence}, true
 	default:
 		return answer{}, false
 	}
+}
+
+func (c *client) addKey() *Fix {
+	return &Fix{Say: strings.TrimSpace(c.app.pack.API.Ask + " Add it to Croft's keys file under the name " + c.app.container.Name + ".")}
 }
 
 // ask sends a call and decodes the answer.

@@ -29,9 +29,9 @@ func (p planner) items(ctx context.Context, a app, c *client, k pack.Check) ([]a
 			return nil, &unclear
 		}
 		if len(k.After) == 0 {
-			return nil, &answer{pack.Broken, fill(k.Broken, nil), []string{failed.reason}}
+			return nil, &answer{status: pack.Broken, say: fill(k.Broken, nil), evidence: []string{failed.reason}, fix: a.readLogs()}
 		}
-		return nil, &answer{pack.Unknown, "Croft didn't get an answer from " + a.name + ".", []string{failed.reason}}
+		return nil, &answer{status: pack.Unknown, say: "Croft didn't get an answer from " + a.name + ".", evidence: []string{failed.reason}}
 	}
 	items := []any{doc}
 	if k.Each != "" {
@@ -100,16 +100,16 @@ func (p planner) pathsVisible(ctx context.Context, a app, k pack.Check, items []
 			inside := fmt.Sprint(value)
 			host, ok := a.hostPath(inside)
 			if !ok {
-				return answer{pack.Unknown, "Croft can't see every folder that " + a.name + " uses.", []string{clean(inside) + " isn't shared with this machine."}}
+				return answer{status: pack.Unknown, say: "Croft can't see every folder that " + a.name + " uses.", evidence: []string{clean(inside) + " isn't shared with this machine."}}
 			}
 			state := p.cfg.Probe(ctx, host)
 			evidence := []string{fmt.Sprintf("%s in the container is %s on this machine, and it is %s. Croft worked this out from the host.", clean(inside), clean(host), state)}
 			switch state {
 			case mounts.Live:
 			case mounts.Denied, mounts.Failed:
-				return answer{pack.Unknown, "Croft can't look inside every folder that " + a.name + " uses.", evidence}
+				return answer{status: pack.Unknown, say: "Croft can't look inside every folder that " + a.name + " uses.", evidence: evidence}
 			default:
-				return answer{pack.Broken, fill(k.Broken, item), evidence}
+				return answer{status: pack.Broken, say: fill(k.Broken, item), evidence: evidence}
 			}
 		}
 	}
@@ -117,7 +117,7 @@ func (p planner) pathsVisible(ctx context.Context, a app, k pack.Check, items []
 }
 
 func confused(a app, k pack.Check) *answer {
-	return &answer{pack.Unknown, "Croft doesn't understand an answer from " + a.name + ".", []string{"The " + k.ID + " check needs a value that wasn't there."}}
+	return &answer{status: pack.Unknown, say: "Croft doesn't understand an answer from " + a.name + ".", evidence: []string{"The " + k.ID + " check needs a value that wasn't there."}}
 }
 
 type verdict int

@@ -35,7 +35,7 @@ api:
   value: "Bearer {key}"
   key:
     - {file: /config/qBittorrent/qBittorrent.conf, format: ini, at: 'Preferences/WebUI\APIKey'}
-  ask: Open qBittorrent's Web UI settings, create an API key, and paste it here.
+  ask: Open qBittorrent's Web UI settings and create an API key.
 
 calls:
   version: {get: /api/v2/app/webapiVersion, effect: none, text: true}

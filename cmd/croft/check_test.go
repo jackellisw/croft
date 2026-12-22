@@ -6,43 +6,53 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackellisw/croft/internal/engine"
+	"github.com/jackellisw/croft/internal/overview"
 	"github.com/jackellisw/croft/internal/pack"
 )
 
 func TestDescribe(t *testing.T) {
-	ok := engine.Result{ID: "films/running", Status: pack.OK, Say: "Player is running."}
-	unknown := engine.Result{ID: "films/plays", Status: pack.Unknown, Say: "Croft needs a key."}
-	tests := []struct {
-		name   string
-		report engine.Report
-		want   string
-	}{
-		{"all good", engine.Report{Results: []engine.Result{ok}}, "Everything is working.\n\nChecks that passed: 1.\n"},
-		{
-			"a container Croft doesn't know", engine.Report{Results: []engine.Result{ok}, NotChecked: []string{"a"}},
-			"Everything Croft checked is working.\n\nCroft doesn't know these containers: a.\n\nChecks that passed: 1.\n",
-		},
-		{"nothing known", engine.Report{NotChecked: []string{"a", "b"}}, "Croft found no apps that it knows.\n\nCroft doesn't know these containers: a, b.\n"},
-		{
-			"one unknown", engine.Report{Results: []engine.Result{ok, unknown}},
-			"Croft found no problems, but it couldn't check everything.\n\nNot checked:\n  Croft needs a key.\n\nChecks that passed: 1.\n",
-		},
-		{
-			"one cause", engine.Report{Results: []engine.Result{
-				{ID: "source/running", Status: pack.Broken, Say: "The mount died because Provider stopped.", Evidence: []string{"Exit code 137."}},
-				{ID: "films/plays", Status: engine.Blocked, BlockedBy: "source/running"},
-			}},
-			"Croft found 1 problem.\n\nThe mount died because Provider stopped.\n  Exit code 137.\n  Croft can't check these until it's fixed: films/plays.\n",
-		},
+	local := time.Local
+	time.Local = time.UTC
+	t.Cleanup(func() { time.Local = local })
+	stopped := time.Date(2026, 12, 21, 21, 14, 0, 0, time.UTC)
+	broken := overview.Step{
+		Name: "Mount", Apps: []string{"Mounter"}, Status: pack.Broken, Word: "Stopped",
+		Details: []overview.Detail{{
+			Title: "Mounter stopped", Stopped: &stopped, Text: "There is nothing to play.",
+			Evidence: []string{"Exit code 137."}, Fix: &engine.Fix{Say: "Start it again.", Command: "docker start mounter"},
+		}},
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := describe(tt.report); got != tt.want {
-				t.Errorf("got:\n%s\nwant:\n%s", got, tt.want)
-			}
-		})
+	works := overview.Step{Name: "Play", Apps: []string{"Player"}, Status: pack.OK, Details: []overview.Detail{{Title: "Player works"}}}
+	got := describe(overview.Overview{
+		Status: pack.Broken, Headline: []string{"Streamed films won't play.", "The mount is down."}, Note: "Downloaded films still play.",
+		Sources: []overview.Source{
+			{Name: "Usenet, streamed", Summary: "Broken at the mount", Steps: []overview.Step{broken}},
+			{Name: "Debrid", Summary: "Broken at the mount", Steps: []overview.Step{broken, works}},
+		},
+		NotChecked: []string{"a", "b"},
+	})
+	want := `Streamed films won't play. The mount is down.
+Downloaded films still play.
+
+Usenet, streamed: broken at the mount
+  Mount    Mounter (Stopped)
+
+Debrid: broken at the mount
+  Mount    Mounter (Stopped)
+  Play     Player
+
+Mounter stopped at 21:14 on 21 December
+  There is nothing to play.
+  Exit code 137.
+  Start it again. docker start mounter
+
+Croft doesn't know these containers, so it didn't check them: a, b.
+`
+	if got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}
 }
 

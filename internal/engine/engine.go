@@ -37,21 +37,44 @@ type Config struct {
 // A Result is the answer to one question.
 type Result struct {
 	// ID is the container's name and the check's name, such as "films/answers".
-	ID       string      `json:"id"`
-	App      string      `json:"app"`
-	Status   pack.Status `json:"status"`
-	Say      string      `json:"say"`
-	Evidence []string    `json:"evidence,omitempty"`
+	ID        string      `json:"id"`
+	Container string      `json:"container"`
+	App       string      `json:"app"`
+	Status    pack.Status `json:"status"`
+	Say       string      `json:"say"`
+	Evidence  []string    `json:"evidence,omitempty"`
 	// BlockedBy is the ID of the broken result that caused this one to be blocked.
 	BlockedBy string `json:"blocked_by,omitempty"`
+	// Stopped says when the app stopped. It is nil unless that is the problem.
+	Stopped *time.Time `json:"stopped,omitempty"`
+	// Fix is what the user can do about a problem.
+	Fix *Fix `json:"fix,omitempty"`
+	// NeedsYes marks a test that Croft skipped because it can cost money.
+	NeedsYes bool `json:"needs_yes,omitempty"`
 	// Place says where the file in a playback test lives: Disk, or the name of
 	// the container that provides the mount. Other results have none.
 	Place  string `json:"place,omitempty"`
 	TookMS int64  `json:"took_ms"`
 }
 
+// A Fix is something the user can do. Croft doesn't do it.
+type Fix struct {
+	Say string `json:"say"`
+	// Command is safe to paste into a terminal.
+	Command string `json:"command,omitempty"`
+}
+
+// An App is one container that Croft recognised.
+type App struct {
+	Container string      `json:"container"`
+	Name      string      `json:"name"`
+	Job       pack.Job    `json:"job"`
+	Source    pack.Source `json:"source,omitempty"`
+}
+
 // A Report is everything one check found.
 type Report struct {
+	Apps    []App    `json:"apps"`
 	Results []Result `json:"results"`
 	// NotChecked names the containers that no pack recognises.
 	NotChecked []string `json:"not_checked"`
@@ -80,21 +103,29 @@ func Check(ctx context.Context, cfg Config) (Report, error) {
 	}
 	apps, unknown := recognise(containers, cfg.Packs)
 	p := planner{cfg: cfg, apps: apps, table: table}
-	return Report{Results: ask(ctx, p.questions()), NotChecked: unknown}, nil
+	report := Report{Apps: []App{}, Results: ask(ctx, p.questions()), NotChecked: unknown}
+	for _, a := range apps {
+		report.Apps = append(report.Apps, App{a.container.Name, a.name, a.pack.Job, a.pack.Source})
+	}
+	return report, nil
 }
 
 // A question is one thing to find out. Its after list may only name earlier questions.
 type question struct {
-	id, app string
-	place   string
-	after   []string
-	ask     func(context.Context) answer
+	id, app   string
+	container string
+	place     string
+	after     []string
+	ask       func(context.Context) answer
 }
 
 type answer struct {
 	status   pack.Status
 	say      string
 	evidence []string
+	stopped  *time.Time
+	fix      *Fix
+	needsYes bool
 }
 
 // ask answers every question, each as soon as the ones it depends on are done.
@@ -138,7 +169,7 @@ func causeOf(r Result) string {
 }
 
 func answerOne(ctx context.Context, q question, cause string) Result {
-	r := Result{ID: q.id, App: q.app, Place: q.place}
+	r := Result{ID: q.id, Container: q.container, App: q.app, Place: q.place}
 	if cause != "" {
 		r.Status, r.BlockedBy = Blocked, cause
 		r.Say = "Croft can't check this until another problem is fixed."
@@ -147,6 +178,7 @@ func answerOne(ctx context.Context, q question, cause string) Result {
 	start := time.Now()
 	a := q.ask(ctx)
 	r.Status, r.Say, r.Evidence = a.status, a.say, a.evidence
+	r.Stopped, r.Fix, r.NeedsYes = a.stopped, a.fix, a.needsYes
 	r.TookMS = time.Since(start).Milliseconds()
 	return r
 }

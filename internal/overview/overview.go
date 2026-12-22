@@ -1,0 +1,305 @@
+// Package overview turns a report into what a person sees: one sentence, then
+// the chain from request to playback for each source.
+//
+// The terminal and the web page both use it, so they can't disagree.
+package overview
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/jackellisw/croft/internal/engine"
+	"github.com/jackellisw/croft/internal/pack"
+)
+
+// An Overview is the whole picture.
+type Overview struct {
+	Status pack.Status `json:"status"`
+	// Headline is one or two short lines that say how things are.
+	Headline []string `json:"headline"`
+	// Note adds what still works, or what was proved. It can be empty.
+	Note      string    `json:"note"`
+	CheckedAt time.Time `json:"checked_at"`
+	Sources   []Source  `json:"sources"`
+	// NotChecked names the containers that Croft doesn't know.
+	NotChecked []string `json:"not_checked"`
+}
+
+// A Source is one way films arrive, and its chain.
+type Source struct {
+	Name    string      `json:"name"`
+	Status  pack.Status `json:"status"`
+	Summary string      `json:"summary"`
+	Steps   []Step      `json:"steps"`
+	kind    kind
+}
+
+// A Step is one link in a chain.
+type Step struct {
+	Name   string      `json:"name"`
+	Apps   []string    `json:"apps"`
+	Status pack.Status `json:"status"`
+	// Word says what is wrong, such as "Stopped". It is empty when the step works.
+	Word    string   `json:"word"`
+	Details []Detail `json:"details"`
+	stage   stage
+	causes  []engine.Result
+}
+
+// A Detail explains a step.
+type Detail struct {
+	Title    string      `json:"title"`
+	Stopped  *time.Time  `json:"stopped,omitempty"`
+	Text     string      `json:"text"`
+	Evidence []string    `json:"evidence,omitempty"`
+	Fix      *engine.Fix `json:"fix,omitempty"`
+	// Test is true when the user can ask Croft to test playback here.
+	Test bool `json:"test,omitempty"`
+}
+
+// A kind describes a source in words.
+type kind struct {
+	source pack.Source
+	name   string
+	// films is how a sentence names what comes from it.
+	films string
+	// adjective goes before "playback" or "film".
+	adjective string
+	// mounted is true when films are read through a mount instead of from disk.
+	mounted bool
+}
+
+var kinds = map[pack.Source]kind{
+	pack.UsenetStreamed:   {name: "Usenet, streamed", films: "streamed films", adjective: "streamed", mounted: true},
+	pack.UsenetDownloaded: {name: "Usenet, downloaded", films: "downloaded films", adjective: "downloaded"},
+	pack.Debrid:           {name: "Debrid", films: "debrid films", adjective: "debrid", mounted: true},
+	pack.Torrents:         {name: "Torrents", films: "torrented films", adjective: "torrented"},
+}
+
+// These describe films when Croft doesn't know the app that fetched them.
+var (
+	unknownMount = kind{name: "From a mount", films: "streamed films", adjective: "streamed", mounted: true}
+	unknownDisk  = kind{name: "On disk", films: "films on disk", adjective: "disk"}
+)
+
+type stage int
+
+const (
+	request stage = iota
+	find
+	fetch
+	mount
+	play
+)
+
+var stages = []struct {
+	stage stage
+	name  string
+	jobs  []pack.Job
+}{
+	{request, "Request", []pack.Job{pack.RequestManager}},
+	{find, "Find", []pack.Job{pack.SeriesManager, pack.FilmManager, pack.IndexerManager}},
+	{fetch, "Fetch", []pack.Job{pack.DownloadClient}},
+	{mount, "Mount", []pack.Job{pack.StreamMount}},
+	{play, "Play", []pack.Job{pack.MediaServer}},
+}
+
+// Build makes the overview of a report.
+func Build(r engine.Report, now time.Time) Overview {
+	o := Overview{CheckedAt: now, Sources: []Source{}, NotChecked: r.NotChecked}
+	for _, k := range sourcesIn(r) {
+		o.Sources = append(o.Sources, build(r, k))
+	}
+	o.summarise(r)
+	return o
+}
+
+// sourcesIn returns the sources this stack has.
+func sourcesIn(r engine.Report) []kind {
+	var found []kind
+	has := func(mounted bool) bool {
+		return slices.ContainsFunc(found, func(k kind) bool { return k.mounted == mounted })
+	}
+	for _, source := range pack.Sources {
+		if slices.ContainsFunc(r.Apps, func(a engine.App) bool { return a.Source == source }) {
+			k := kinds[source]
+			k.source = source
+			found = append(found, k)
+		}
+	}
+	if !has(true) && slices.ContainsFunc(r.Apps, func(a engine.App) bool { return a.Job == pack.StreamMount }) {
+		found = append(found, unknownMount)
+	}
+	// Show films on disk if there are any or Croft can't tell, or if there is
+	// nothing else to show the apps under.
+	diskFilms := slices.ContainsFunc(r.Results, func(res engine.Result) bool {
+		return res.Place == engine.Disk && slices.Contains([]pack.Status{pack.OK, pack.Broken, pack.Unknown}, res.Status)
+	})
+	if !has(false) && (diskFilms || len(found) == 0 && len(r.Apps) > 0) {
+		found = append(found, unknownDisk)
+	}
+	return found
+}
+
+func build(r engine.Report, k kind) Source {
+	s := Source{Name: k.name, Status: pack.OK, Summary: "Working", kind: k}
+	for _, st := range stages {
+		if st.stage == mount && !k.mounted {
+			continue
+		}
+		step := Step{Name: st.name, stage: st.stage}
+		var results []engine.Result
+		for _, a := range r.Apps {
+			if !slices.Contains(st.jobs, a.Job) || a.Source != "" && a.Source != k.source {
+				continue
+			}
+			step.Apps = append(step.Apps, a.Name)
+			for _, res := range r.Results {
+				if res.Container == a.Container && (res.Place == "" || (res.Place != engine.Disk) == k.mounted) {
+					results = append(results, res)
+				}
+			}
+		}
+		if len(step.Apps) == 0 {
+			continue
+		}
+		step.explain(r, k, results)
+		s.Steps = append(s.Steps, step)
+		if rank(step.Status) > rank(s.Status) {
+			s.Status = step.Status
+			s.Summary = summary(step)
+		}
+	}
+	return s
+}
+
+func summary(s Step) string {
+	switch {
+	case s.Status == pack.Broken && s.stage == mount:
+		return "Broken at the mount"
+	case s.Status == pack.Broken:
+		return "Broken at " + s.Name
+	case s.stage == play:
+		return "Playback not checked"
+	default:
+		return "Not fully checked"
+	}
+}
+
+// rank puts the worst status last. A blocked step matters less than the unknown
+// one, because the broken step that blocks it is always shown.
+func rank(s pack.Status) int {
+	return slices.Index([]pack.Status{pack.OK, engine.Blocked, pack.Unknown, pack.Broken}, s)
+}
+
+// explain works out a step's status from its results, and says why.
+func (s *Step) explain(r engine.Report, k kind, results []engine.Result) {
+	apps := strings.Join(s.Apps, ", ")
+	by := map[pack.Status][]engine.Result{}
+	played := false
+	for _, res := range results {
+		by[res.Status] = append(by[res.Status], res)
+		played = played || res.Place != "" && res.Status == pack.OK
+	}
+	switch {
+	case len(by[pack.Broken]) > 0:
+		s.Status, s.Word, s.causes = pack.Broken, "Broken", by[pack.Broken]
+		for _, res := range by[pack.Broken] {
+			s.Details = append(s.Details, s.problem(r, res))
+			if res.Stopped != nil {
+				s.Word = "Stopped"
+			}
+		}
+	case len(by[engine.Blocked]) > 0:
+		s.Status, s.Word = engine.Blocked, "Waiting"
+		s.Details = []Detail{s.waiting(r, k, by[engine.Blocked][0])}
+	case len(by[pack.Unknown]) > 0:
+		s.Status, s.Word = pack.Unknown, "Not checked"
+		for _, res := range by[pack.Unknown] {
+			s.Details = append(s.Details, unsure(r, k, res))
+		}
+	case s.stage == play && !played:
+		// Something may answer, but nothing has shown that a film plays.
+		s.Status, s.Word = pack.Unknown, "Not checked"
+		text := "Croft can't tell which films come from this source."
+		if skipped := by[pack.Skipped]; len(skipped) > 0 {
+			text = skipped[0].Say
+		}
+		s.Details = []Detail{{Title: "Playback wasn't checked", Text: text}}
+	default:
+		s.Status = pack.OK
+		works := " works"
+		if len(s.Apps) > 1 {
+			works = " work"
+		}
+		var says []string
+		for _, res := range results {
+			if !slices.Contains(says, res.Say) {
+				says = append(says, res.Say)
+			}
+		}
+		s.Details = []Detail{{Title: apps + works, Text: strings.Join(says, " ")}}
+	}
+}
+
+func (s *Step) problem(r engine.Report, res engine.Result) Detail {
+	d := Detail{Title: strings.TrimSuffix(res.Say, "."), Stopped: res.Stopped, Evidence: res.Evidence, Fix: res.Fix}
+	if res.Stopped != nil {
+		d.Title = res.App + " stopped"
+	}
+	if s.stage == mount {
+		if players := appsWith(r, pack.MediaServer); len(players) > 0 {
+			reads := "reads"
+			if len(players) > 1 {
+				reads = "read"
+			}
+			d.Text = fmt.Sprintf("%s %s streamed films through %s, so there is nothing to play.", strings.Join(players, " and "), reads, res.App)
+		}
+	}
+	return d
+}
+
+func (s *Step) waiting(r engine.Report, k kind, res engine.Result) Detail {
+	cause := r.Results[slices.IndexFunc(r.Results, func(c engine.Result) bool { return c.ID == res.BlockedBy })]
+	if s.stage == play && cause.Container != res.Container {
+		return Detail{
+			Title: "Playback wasn't checked",
+			Text:  fmt.Sprintf("Croft can't test %s until the problem with %s is fixed.", k.films, cause.App),
+		}
+	}
+	return Detail{Title: res.App + " wasn't fully checked", Text: "Another problem has to be fixed first. " + cause.Say}
+}
+
+func unsure(r engine.Report, k kind, res engine.Result) Detail {
+	if res.NeedsYes {
+		// One yes covers every place that needs it, so say how many films that is.
+		reads := 0
+		for _, other := range r.Results {
+			if other.NeedsYes {
+				reads++
+			}
+		}
+		films := "one film"
+		if reads > 1 {
+			films = fmt.Sprintf("each of %d films", reads)
+		}
+		return Detail{
+			Title: fmt.Sprintf("Can %s play a %s film?", res.App, k.adjective),
+			Text:  "Croft reads about 1 MB of " + films + " from your provider, which can use data you pay for. Your mount may fetch more. Croft only does this when you ask.",
+			Test:  true,
+		}
+	}
+	return Detail{Title: res.App + " wasn't fully checked", Text: res.Say, Evidence: res.Evidence, Fix: res.Fix}
+}
+
+func appsWith(r engine.Report, job pack.Job) []string {
+	var names []string
+	for _, a := range r.Apps {
+		if a.Job == job {
+			names = append(names, a.Name)
+		}
+	}
+	return names
+}

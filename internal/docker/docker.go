@@ -68,6 +68,8 @@ type State struct {
 	Restarting bool
 	Paused     bool
 	ExitCode   int
+	// FinishedAt is when the container last stopped.
+	FinishedAt time.Time
 }
 
 // A Mount is a folder or volume from the machine inside the container.

@@ -21,17 +21,17 @@ const newest = 20
 // can still play while a mount is down, so each place has its own answer.
 func (p planner) playback(a app, c *client, k pack.Check, after []string) []question {
 	list := []question{{
-		id: a.id(k.ID), app: a.name, place: Disk, after: after,
+		id: a.id(k.ID), app: a.name, container: a.container.Name, place: Disk, after: after,
 		ask: func(ctx context.Context) answer { return p.plays(ctx, a, c, k, Disk) },
 	}}
 	for _, provider := range p.providersFor(a) {
 		place := provider.container.Name
 		list = append(list, question{
-			id: a.id(k.ID) + "@" + place, app: a.name, place: place,
+			id: a.id(k.ID) + "@" + place, app: a.name, container: a.container.Name, place: place,
 			after: append(slices.Clone(after), provider.id("mount")),
 			ask: func(ctx context.Context) answer {
 				if !p.cfg.ReadMedia {
-					return answer{status: pack.Unknown, say: "Croft hasn't tested whether " + a.name + " can play from the mount. The test reads part of a real file, which can use data from your provider."}
+					return answer{status: pack.Unknown, needsYes: true, say: "Croft hasn't tested whether " + a.name + " can play from the mount. The test reads part of a real file, which can use data from your provider."}
 				}
 				return p.plays(ctx, a, c, k, place)
 			},
@@ -76,9 +76,9 @@ func (p planner) plays(ctx context.Context, a app, c *client, k pack.Check, plac
 	}
 	evidence := []string{fmt.Sprintf("Croft looked at the newest %d. It couldn't tell where %d of them are.", len(items), unsure)}
 	if unsure > 0 {
-		return answer{pack.Unknown, "Croft couldn't find a film " + where + " to test.", evidence}
+		return answer{status: pack.Unknown, say: "Croft couldn't find a film " + where + " to test.", evidence: evidence}
 	}
-	return answer{pack.Skipped, a.name + " has no recent film " + where + " to test.", evidence}
+	return answer{status: pack.Skipped, say: a.name + " has no recent film " + where + " to test.", evidence: evidence}
 }
 
 // readable reads the start and the middle of one file through the app.
@@ -87,7 +87,7 @@ func (p planner) readable(ctx context.Context, a app, c *client, k pack.Check, i
 		if unclear, ok := failed.unclear(c); ok {
 			return unclear
 		}
-		return answer{pack.Broken, fill(k.Broken, item), []string{failed.reason}}
+		return answer{status: pack.Broken, say: fill(k.Broken, item), evidence: []string{failed.reason}}
 	}
 	return answer{status: pack.OK, say: fill(k.OK, item)}
 }

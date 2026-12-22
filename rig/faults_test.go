@@ -3,6 +3,7 @@
 package rig
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -30,6 +31,9 @@ func TestNothingBroken(t *testing.T) {
 	// The film server isn't an app that Croft knows, and Croft must say so.
 	if !slices.Equal(r.NotChecked, []string{"rig-webdav"}) {
 		t.Errorf("not checked: %q, want only rig-webdav", r.NotChecked)
+	}
+	if got := r.says(); got != "Everything Croft checked is working. That includes reading part of a real film from each source." {
+		t.Errorf("Croft says %q", got)
 	}
 	if code != 0 {
 		t.Errorf("exit code %d, want 0", code)
@@ -60,7 +64,23 @@ func TestMountKilled(t *testing.T) {
 	if got := results["rig-jellyfin/answers"]; got.Status != "ok" {
 		t.Errorf("Jellyfin is %s, want ok, because it still answers", got.Status)
 	}
+	if got := r.says(); got != "Streamed films won't play. The mount is down. Films on disk still play." {
+		t.Errorf("Croft says %q", got)
+	}
 	if code != 1 {
 		t.Errorf("exit code %d, want 1", code)
 	}
+
+	// Croft's advice has to work. The rig pastes it into a shell, word for word.
+	advice := results[cause].Fix.Command
+	if advice == "" {
+		t.Fatal("Croft gave no advice")
+	}
+	s.must(t, "sh", "-c", advice)
+	eventually(t, "everything to work after following the advice", func() error {
+		if _, r, code := s.check(t); code != 0 || !strings.HasPrefix(r.says(), "Everything") {
+			return errors.New(r.says())
+		}
+		return nil
+	})
 }

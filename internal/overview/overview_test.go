@@ -1,0 +1,256 @@
+package overview_test
+
+import (
+	"fmt"
+	"math/rand/v2"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackellisw/croft/internal/engine"
+	"github.com/jackellisw/croft/internal/overview"
+	"github.com/jackellisw/croft/internal/pack"
+)
+
+var stopped = time.Date(2026, 12, 21, 21, 14, 0, 0, time.UTC)
+
+// stack is two sources that share a player: one read through a mount, one on disk.
+func stack() engine.Report {
+	ok := func(container, app, check, place string) engine.Result {
+		id := container + "/" + check
+		if place != "" && place != engine.Disk {
+			id += "@" + place
+		}
+		return engine.Result{ID: id, Container: container, App: app, Status: pack.OK, Say: app + " is fine.", Place: place}
+	}
+	return engine.Report{
+		Apps: []engine.App{
+			{Container: "finder", Name: "Finder", Job: pack.SeriesManager},
+			{Container: "stream", Name: "Streamer", Job: pack.DownloadClient, Source: pack.UsenetStreamed},
+			{Container: "loader", Name: "Loader", Job: pack.DownloadClient, Source: pack.UsenetDownloaded},
+			{Container: "mounter", Name: "Mounter", Job: pack.StreamMount},
+			{Container: "player", Name: "Player", Job: pack.MediaServer},
+		},
+		Results: []engine.Result{
+			ok("finder", "Finder", "running", ""),
+			ok("stream", "Streamer", "running", ""),
+			ok("loader", "Loader", "running", ""),
+			ok("mounter", "Mounter", "running", ""),
+			ok("player", "Player", "running", ""),
+			ok("player", "Player", "plays", engine.Disk),
+			ok("player", "Player", "plays", "mounter"),
+		},
+		NotChecked: []string{"stranger"},
+	}
+}
+
+func set(r *engine.Report, id string, change func(*engine.Result)) {
+	change(&r.Results[slices.IndexFunc(r.Results, func(res engine.Result) bool { return res.ID == id })])
+}
+
+func fail(r *engine.Report, id, say string) {
+	set(r, id, func(res *engine.Result) { res.Status, res.Say = pack.Broken, say })
+}
+
+func block(r *engine.Report, id, by string) {
+	set(r, id, func(res *engine.Result) { res.Status, res.BlockedBy = engine.Blocked, by })
+}
+
+func TestBuild(t *testing.T) {
+	const (
+		disk     = "Usenet, downloaded, Working: Find, Fetch, Play"
+		streamed = "Usenet, streamed, Working: Find, Fetch, Mount, Play"
+	)
+	tests := []struct {
+		name     string
+		change   func(*engine.Report)
+		headline string
+		note     string
+		chains   []string
+	}{
+		{
+			"working", func(*engine.Report) {},
+			"Everything Croft checked is working.", "That includes reading part of a real film from each source.",
+			[]string{streamed, disk},
+		},
+		{
+			"the mount's app stopped", func(r *engine.Report) {
+				fail(r, "mounter/running", "The mount died because Mounter stopped.")
+				set(r, "mounter/running", func(res *engine.Result) { res.Stopped = &stopped })
+				block(r, "player/plays@mounter", "mounter/running")
+			},
+			"Streamed films won't play. The mount is down.", "Downloaded films still play.",
+			[]string{"Usenet, streamed, Broken at the mount: Find, Fetch, Mount (Stopped), Play (Waiting)", disk},
+		},
+		{
+			"nobody asked to read from the mount", func(r *engine.Report) {
+				set(r, "player/plays@mounter", func(res *engine.Result) { res.Status, res.NeedsYes = pack.Unknown, true })
+			},
+			"No problems found, but streamed playback isn't tested.", "Downloaded films play.",
+			[]string{"Usenet, streamed, Playback not checked: Find, Fetch, Mount, Play (Not checked)", disk},
+		},
+		{
+			"the player stopped", func(r *engine.Report) {
+				fail(r, "player/running", "Player stopped.")
+				block(r, "player/plays", "player/running")
+				block(r, "player/plays@mounter", "player/running")
+			},
+			"Films won't play. Player stopped.", "",
+			[]string{"Usenet, streamed, Broken at Play: Find, Fetch, Mount, Play (Broken)", "Usenet, downloaded, Broken at Play: Find, Fetch, Play (Broken)"},
+		},
+		{
+			"only finding is broken", func(r *engine.Report) { fail(r, "finder/running", "Finder stopped.") },
+			"New films won't be found. Finder stopped.", "Streamed films and downloaded films still play.",
+			[]string{"Usenet, streamed, Broken at Find: Find (Broken), Fetch, Mount, Play", "Usenet, downloaded, Broken at Find: Find (Broken), Fetch, Play"},
+		},
+		{
+			"two problems", func(r *engine.Report) {
+				fail(r, "finder/running", "Finder stopped.")
+				fail(r, "player/plays", "Player can't read a film.")
+			},
+			"Downloaded films won't play. Player can't read a film.", "Streamed films still play. There is 1 more problem below.",
+			[]string{"Usenet, streamed, Broken at Find: Find (Broken), Fetch, Mount, Play", "Usenet, downloaded, Broken at Find: Find (Broken), Fetch, Play (Broken)"},
+		},
+		{
+			"no download client that Croft knows", func(r *engine.Report) {
+				r.Apps = slices.DeleteFunc(r.Apps, func(a engine.App) bool { return a.Source != "" })
+			},
+			"Everything Croft checked is working.", "That includes reading part of a real film from each source.",
+			[]string{"From a mount, Working: Find, Mount, Play", "On disk, Working: Find, Play"},
+		},
+		{
+			"no player", func(r *engine.Report) {
+				r.Apps, r.Results = r.Apps[:4], r.Results[:4]
+			},
+			"Everything Croft checked is working.", "Croft found no media server, so it didn't test playback.",
+			[]string{"Usenet, streamed, Working: Find, Fetch, Mount", "Usenet, downloaded, Working: Find, Fetch"},
+		},
+		{
+			"nothing known", func(r *engine.Report) { r.Apps, r.Results = nil, nil },
+			"Croft found no apps that it knows.", "", nil,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := stack()
+			tt.change(&r)
+			o := overview.Build(r, stopped)
+			if got := strings.Join(o.Headline, " "); got != tt.headline {
+				t.Errorf("headline %q, want %q", got, tt.headline)
+			}
+			if o.Note != tt.note {
+				t.Errorf("note %q, want %q", o.Note, tt.note)
+			}
+			if got := chains(o); !slices.Equal(got, tt.chains) {
+				t.Errorf("chains:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(tt.chains, "\n"))
+			}
+		})
+	}
+}
+
+// chains writes each source on one line, with a word after each step that isn't working.
+func chains(o overview.Overview) []string {
+	var lines []string
+	for _, s := range o.Sources {
+		var steps []string
+		for _, step := range s.Steps {
+			name := step.Name
+			if step.Word != "" {
+				name += " (" + step.Word + ")"
+			}
+			steps = append(steps, name)
+		}
+		lines = append(lines, fmt.Sprintf("%s, %s: %s", s.Name, s.Summary, strings.Join(steps, ", ")))
+	}
+	return lines
+}
+
+func TestStoppedMountExplainsItself(t *testing.T) {
+	r := stack()
+	fail(&r, "mounter/running", "The mount died because Mounter stopped.")
+	set(&r, "mounter/running", func(res *engine.Result) { res.Stopped = &stopped })
+	block(&r, "player/plays@mounter", "mounter/running")
+	steps := overview.Build(r, stopped).Sources[0].Steps
+
+	mount := steps[2].Details[0]
+	if mount.Title != "Mounter stopped" || !mount.Stopped.Equal(stopped) || mount.Text != "Player reads streamed films through Mounter, so there is nothing to play." {
+		t.Errorf("mount: %+v", mount)
+	}
+	play := steps[3].Details[0]
+	if play.Title != "Playback wasn't checked" || play.Text != "Croft can't test streamed films until the problem with Mounter is fixed." {
+		t.Errorf("play: %+v", play)
+	}
+}
+
+// One yes reads a film from every mount, so Croft must say how many before it asks.
+func TestAskingToReadSaysHowMuch(t *testing.T) {
+	r := stack()
+	ask := func(res *engine.Result) { res.Status, res.NeedsYes = pack.Unknown, true }
+	set(&r, "player/plays@mounter", ask)
+	says := func() string { return overview.Build(r, stopped).Sources[0].Steps[3].Details[0].Text }
+	if got := says(); !strings.Contains(got, "1 MB of one film") {
+		t.Errorf("with one mount: %q", got)
+	}
+	r.Results = append(r.Results, engine.Result{ID: "player/plays@other", Container: "player", App: "Player", Status: pack.Unknown, NeedsYes: true, Place: "other"})
+	if got := says(); !strings.Contains(got, "1 MB of each of 2 films") {
+		t.Errorf("with two mounts: %q", got)
+	}
+}
+
+// Whatever the stack looks like, a problem is never hidden and nothing is overclaimed.
+func TestBuildIsHonest(t *testing.T) {
+	random := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // The test must repeat exactly.
+	for range 20000 {
+		r := stack()
+		for i := len(r.Apps) - 1; i >= 0; i-- {
+			if random.IntN(4) == 0 {
+				gone := r.Apps[i].Container
+				r.Apps = slices.Delete(r.Apps, i, i+1)
+				r.Results = slices.DeleteFunc(r.Results, func(res engine.Result) bool { return res.Container == gone || res.Place == gone })
+			}
+		}
+		for i := range r.Results {
+			res := &r.Results[i]
+			res.Status = []pack.Status{pack.OK, pack.OK, pack.OK, pack.Broken, pack.Unknown, pack.Skipped}[random.IntN(6)]
+			res.Say = "Says " + res.ID
+		}
+		o := overview.Build(r, stopped)
+		headline := strings.Join(o.Headline, " ")
+		shown := fmt.Sprintf("%+v", o.Sources)
+
+		read := map[bool]bool{} // by whether the film was on disk
+		for _, res := range r.Results {
+			if (res.Status == pack.Broken || res.Status == pack.Unknown) && strings.Contains(headline, "Everything") {
+				t.Fatalf("%q, but %s is %s", headline, res.ID, res.Status)
+			}
+			if res.Status == pack.Broken && !strings.Contains(shown, "Says "+res.ID) {
+				t.Fatalf("%s is broken, and nothing says so:\n%+v", res.ID, o)
+			}
+			if res.Place != "" && res.Status == pack.OK {
+				read[res.Place == engine.Disk] = true
+			}
+		}
+		if strings.Contains(o.Note, "ownloaded films") && !read[true] || strings.Contains(o.Note, "treamed films") && !read[false] {
+			t.Fatalf("%q, but no such film was read: %+v", o.Note, r.Results)
+		}
+	}
+}
+
+func TestEveryJobHasAStep(t *testing.T) {
+	for _, job := range pack.Jobs {
+		r := engine.Report{Apps: []engine.App{{Container: "it", Name: "It", Job: job}}}
+		if job == pack.DownloadClient {
+			r.Apps[0].Source = pack.Torrents
+		}
+		if o := overview.Build(r, stopped); len(o.Sources) != 1 || len(o.Sources[0].Steps) != 1 {
+			t.Errorf("an app that does %q isn't shown: %+v", job, o.Sources)
+		}
+	}
+	for _, source := range pack.Sources {
+		r := engine.Report{Apps: []engine.App{{Container: "it", Name: "It", Job: pack.DownloadClient, Source: source}}}
+		if o := overview.Build(r, stopped); o.Sources[0].Name == "" {
+			t.Errorf("source %q has no name", source)
+		}
+	}
+}

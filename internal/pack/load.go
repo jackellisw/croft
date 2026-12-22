@@ -62,7 +62,6 @@ var (
 	idPattern     = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 	digestPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 	keyFormats    = []string{"xml", "ini", "json", "sqlite"}
-	sources       = []string{"usenet-streamed", "usenet-downloaded", "torrents", "debrid"}
 )
 
 type checker struct {
@@ -82,8 +81,9 @@ func (c *checker) run() {
 	c.require(p.Format == Format, "format must be %d", Format)
 	c.require(idPattern.MatchString(p.ID), "id %q must be lowercase words joined by hyphens", p.ID)
 	c.require(p.Name != "", "name is missing")
-	c.require(idPattern.MatchString(p.Job), "job %q must be lowercase words joined by hyphens", p.Job)
-	c.require(p.Source == "" || slices.Contains(sources, p.Source), "source %q must be one of %v", p.Source, sources)
+	c.require(slices.Contains(Jobs, p.Job), "job %q must be one of %v", p.Job, Jobs)
+	c.require((p.Source != "") == (p.Job == DownloadClient), "a download client has a source, and no other app does")
+	c.require(p.Source == "" || slices.Contains(Sources, p.Source), "source %q must be one of %v", p.Source, Sources)
 	c.require(len(p.Recognise.Images) > 0, "recognise.images is empty")
 	for _, pattern := range p.Recognise.Images {
 		_, err := path.Match(pattern, "")

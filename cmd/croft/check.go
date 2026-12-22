@@ -10,12 +10,14 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/jackellisw/croft/internal/docker"
 	"github.com/jackellisw/croft/internal/engine"
 	"github.com/jackellisw/croft/internal/mounts"
+	"github.com/jackellisw/croft/internal/overview"
 	"github.com/jackellisw/croft/internal/pack"
 	"github.com/jackellisw/croft/packs"
 )
@@ -37,28 +39,32 @@ func check(args []string, out, errOut io.Writer) int {
 		flags.Usage()
 		return 2
 	}
-	report, err := look(*keysFile, *readMedia)
+	report, err := look(context.Background(), *keysFile, *readMedia)
 	if err != nil {
 		_, _ = fmt.Fprintln(errOut, "Croft couldn't check your stack:", err)
 		return 2
 	}
+	picture := overview.Build(report, time.Now())
 	if *asJSON {
 		encoder := json.NewEncoder(out)
 		encoder.SetIndent("", "  ")
-		err = encoder.Encode(report)
+		err = encoder.Encode(struct {
+			Overview overview.Overview `json:"overview"`
+			engine.Report
+		}{picture, report})
 	} else {
-		_, err = io.WriteString(out, describe(report))
+		_, err = io.WriteString(out, describe(picture))
 	}
 	if err != nil {
 		return 2
 	}
-	if len(report.Problems()) > 0 {
+	if picture.Status == pack.Broken {
 		return 1
 	}
 	return 0
 }
 
-func look(keysFile string, readMedia bool) (engine.Report, error) {
+func look(ctx context.Context, keysFile string, readMedia bool) (engine.Report, error) {
 	known, err := pack.Load(packs.FS)
 	if err != nil {
 		return engine.Report{}, err
@@ -71,7 +77,7 @@ func look(keysFile string, readMedia bool) (engine.Report, error) {
 	if err != nil {
 		return engine.Report{}, err
 	}
-	return engine.Check(context.Background(), engine.Config{
+	return engine.Check(ctx, engine.Config{
 		Packs:      known,
 		Docker:     docker.New(socket),
 		Keys:       keys,
@@ -119,64 +125,54 @@ func loadKeys(file string) (map[string]string, error) {
 	return keys, nil
 }
 
-// describe writes a report in plain English, with the causes first.
-func describe(r engine.Report) string {
+// describe writes an overview in plain English.
+func describe(o overview.Overview) string {
 	var text strings.Builder
 	line := func(format string, args ...any) { _, _ = fmt.Fprintf(&text, format+"\n", args...) }
 
-	blocked := map[string][]string{}
-	var unsure []engine.Result
-	working := 0
-	for _, result := range r.Results {
-		switch result.Status {
-		case pack.OK:
-			working++
-		case engine.Blocked:
-			blocked[result.BlockedBy] = append(blocked[result.BlockedBy], result.ID)
-		case pack.Unknown, pack.Skipped:
-			unsure = append(unsure, result)
-		case pack.Broken:
+	line("%s", strings.Join(o.Headline, " "))
+	if o.Note != "" {
+		line("%s", o.Note)
+	}
+	var details []overview.Detail
+	for _, source := range o.Sources {
+		line("\n%s: %s", source.Name, strings.ToLower(source.Summary))
+		for _, step := range source.Steps {
+			word := ""
+			if step.Word != "" {
+				word = " (" + step.Word + ")"
+			}
+			line("  %-8s %s%s", step.Name, strings.Join(step.Apps, ", "), word)
+			for _, d := range step.Details {
+				// Sources share apps, so the same detail can come up twice.
+				seen := slices.ContainsFunc(details, func(e overview.Detail) bool { return e.Title == d.Title && e.Text == d.Text })
+				if step.Status != pack.OK && !seen {
+					details = append(details, d)
+				}
+			}
 		}
 	}
-	problems := r.Problems()
-	line("%s", headline(len(r.Results), len(problems), len(unsure), len(r.NotChecked)))
-	for _, p := range problems {
-		line("\n%s", p.Say)
-		for _, e := range p.Evidence {
+	for _, d := range details {
+		title := d.Title
+		if d.Stopped != nil {
+			title += " at " + d.Stopped.Local().Format("15:04 on 2 January")
+		}
+		line("\n%s", title)
+		if d.Text != "" {
+			line("  %s", d.Text)
+		}
+		for _, e := range d.Evidence {
 			line("  %s", e)
 		}
-		if waiting := blocked[p.ID]; len(waiting) > 0 {
-			line("  Croft can't check these until it's fixed: %s.", strings.Join(waiting, ", "))
+		if d.Fix != nil {
+			line("  %s", strings.TrimSpace(d.Fix.Say+" "+d.Fix.Command))
+		}
+		if d.Test {
+			line("  To test it, run: croft check --read-media")
 		}
 	}
-	if len(unsure) > 0 {
-		line("\nNot checked:")
-		for _, u := range unsure {
-			line("  %s", u.Say)
-		}
-	}
-	if len(r.NotChecked) > 0 {
-		line("\nCroft doesn't know these containers: %s.", strings.Join(r.NotChecked, ", "))
-	}
-	if working > 0 {
-		line("\nChecks that passed: %d.", working)
+	if len(o.NotChecked) > 0 {
+		line("\nCroft doesn't know these containers, so it didn't check them: %s.", strings.Join(o.NotChecked, ", "))
 	}
 	return text.String()
-}
-
-func headline(results, problems, unsure, strangers int) string {
-	switch {
-	case problems == 1:
-		return "Croft found 1 problem."
-	case problems > 1:
-		return fmt.Sprintf("Croft found %d problems.", problems)
-	case results == 0:
-		return "Croft found no apps that it knows."
-	case unsure > 0:
-		return "Croft found no problems, but it couldn't check everything."
-	case strangers > 0:
-		return "Everything Croft checked is working."
-	default:
-		return "Everything is working."
-	}
 }

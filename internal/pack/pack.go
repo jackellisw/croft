@@ -12,8 +12,8 @@ type Pack struct {
 	Format    int       `yaml:"format"`
 	ID        string    `yaml:"id"`
 	Name      string    `yaml:"name"`
-	Job       string    `yaml:"job"`
-	Source    string    `yaml:"source"`
+	Job       Job       `yaml:"job"`
+	Source    Source    `yaml:"source"`
 	Recognise Recognise `yaml:"recognise"`
 	// Run is nil when Croft can check the app but not start it yet.
 	Run   *Run   `yaml:"run"`
@@ -30,6 +30,37 @@ type Pack struct {
 	Backup   *Backup            `yaml:"backup"`
 	Breaking []Breaking         `yaml:"breaking"`
 }
+
+// A Job is the part an app plays between a request and playback.
+type Job string
+
+// The jobs an app can do.
+const (
+	RequestManager Job = "request-manager"
+	SeriesManager  Job = "series-manager"
+	FilmManager    Job = "film-manager"
+	IndexerManager Job = "indexer-manager"
+	DownloadClient Job = "download-client"
+	StreamMount    Job = "stream-mount"
+	MediaServer    Job = "media-server"
+)
+
+// Jobs lists every job, from request to playback.
+var Jobs = []Job{RequestManager, SeriesManager, FilmManager, IndexerManager, DownloadClient, StreamMount, MediaServer}
+
+// A Source is how films arrive. Only a download client has one.
+type Source string
+
+// The sources.
+const (
+	UsenetStreamed   Source = "usenet-streamed"
+	UsenetDownloaded Source = "usenet-downloaded"
+	Debrid           Source = "debrid"
+	Torrents         Source = "torrents"
+)
+
+// Sources lists every source, in the order people see them.
+var Sources = []Source{UsenetStreamed, UsenetDownloaded, Debrid, Torrents}
 
 // Recognise says how to spot the app in a stack that already exists.
 type Recognise struct {

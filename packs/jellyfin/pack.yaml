@@ -34,7 +34,7 @@ api:
   value: 'MediaBrowser Token="{key}"'
   # No key is read from Jellyfin's own database yet. Its place in the
   # linuxserver image needs checking in the rig first.
-  ask: Open Jellyfin's dashboard, create an API key for Croft, and paste it here.
+  ask: Open Jellyfin's dashboard and create an API key for Croft.
 
 calls:
   info: {get: /System/Info/Public, effect: none}

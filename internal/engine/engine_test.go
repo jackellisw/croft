@@ -294,7 +294,7 @@ func TestCheck(t *testing.T) {
 			name:  "no key",
 			fault: func(s *stack) { s.key = "" },
 			want:  map[string]string{"films/folders": "unknown", "films/plays": "unknown", "films/plays@source": "unknown"},
-			say:   []string{"Croft needs a key for Player. Paste a key."},
+			say:   []string{"Croft needs a key for Player."},
 		},
 		{
 			name:  "wrong key",
@@ -398,6 +398,51 @@ func TestCheck(t *testing.T) {
 				if !s.media && strings.Contains(call, "/file/10000000") {
 					t.Error("read from the mount without being asked")
 				}
+			}
+		})
+	}
+}
+
+// A mount outlives the program behind it. The app can't mount over what is left,
+// so starting it again fails until someone clears the dead mount.
+func TestAdviceForADeadMount(t *testing.T) {
+	stopped := map[string]any{"ExitCode": 137}
+	tests := []struct {
+		name  string
+		state map[string]any
+		table []mounts.Entry
+		// folder is what Croft finds at each mount.
+		folder mounts.State
+		say    string
+		want   string
+	}{
+		{"it left a dead mount", stopped, nil, mounts.Dead, "Clear the dead mount, then start Provider again.", "sudo umount -l /srv/mnt/remote && docker restart source"},
+		{"it can't start over a dead mount", map[string]any{"Running": true, "Restarting": true, "ExitCode": 1}, nil, mounts.Dead, "Clear the dead mount, then start Provider again.", "sudo umount -l /srv/mnt/remote && docker restart source"},
+		{"only the mount died", map[string]any{"Running": true}, nil, mounts.Dead, "Clear the dead mount, then start Provider again.", "sudo umount -l /srv/mnt/remote && docker restart source"},
+		{"it left nothing", stopped, []mounts.Entry{}, mounts.Missing, "Start it again.", "docker start source"},
+		{"something else is mounted there and works", stopped, nil, mounts.Live, "Start it again.", "docker start source"},
+		{"it left two, one inside the other", stopped, []mounts.Entry{{Path: "/srv/mnt/a", Type: "fuse"}, {Path: "/srv/mnt/a/b", Type: "fuse"}}, mounts.Dead,
+			"Clear the dead mount, then start Provider again.", "sudo umount -l /srv/mnt/a/b && sudo umount -l /srv/mnt/a && docker restart source"},
+		{"a shell would run part of the path", stopped, []mounts.Entry{{Path: "/srv/mnt/$(reboot)", Type: "fuse"}}, mounts.Dead,
+			`Unmount "/srv/mnt/$(reboot)", which is dead, then start Provider again.`, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := healthy()
+			s.containers[1]["State"] = tt.state
+			if tt.table != nil {
+				s.table = tt.table
+				s.links = nil // They lead to the usual mount, which this table doesn't have.
+			}
+			for _, e := range s.table {
+				s.folders[e.Path] = tt.folder
+			}
+			problems := s.check(t).Problems()
+			if len(problems) != 1 || problems[0].Fix == nil {
+				t.Fatalf("got %+v, want one problem with advice", problems)
+			}
+			if got := *problems[0].Fix; got.Say != tt.say || got.Command != tt.want {
+				t.Errorf("got  %q %q\nwant %q %q", got.Say, got.Command, tt.say, tt.want)
 			}
 		})
 	}
