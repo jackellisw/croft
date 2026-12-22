@@ -177,6 +177,30 @@ services:
       - "${RIG_DIR:?}/config/infinidysk:/config"
       - "${RIG_DIR:?}/mnt:/data:rshared"
 
+  # Only TestDecypharr starts this one. The rig is its own debrid service, and
+  # Decypharr reaches it through a proxy. If it ever went around the proxy, the
+  # service's real name would lead it nowhere.
+  decypharr:
+    <<: *rig
+    container_name: rig-decypharr
+    profiles: [debrid]
+    image: ghcr.io/sirrobot01/decypharr:v2.7.2@sha256:1fb75ea43e4f47b3f8c387178e880d79b1d73c7aab4ba6f7e1f4fa484711e450
+    devices: [/dev/fuse]
+    cap_add: [SYS_ADMIN]
+    security_opt: ["apparmor:unconfined"]
+    environment:
+      PUID: "${RIG_UID:?}"
+      PGID: "${RIG_UID:?}"
+      DECYPHARR_HEARSAY__DISABLED: "true"
+    extra_hosts: ["debrid.rig:host-gateway", "api.real-debrid.com:192.0.2.1"]
+    # A restart empties this, so a fault can't hide behind an old copy of the film.
+    # Docker gives it other permissions after a restart, unless they are set here.
+    tmpfs: ["/cache:mode=1777"]
+    volumes:
+      - "${RIG_DIR:?}/config/decypharr:/app"
+      - "${RIG_DIR:?}/downloads:/downloads"
+      - "${RIG_DIR:?}/mnt/debrid:/data/debrid:rshared"
+
   # The rig is its own VPN provider.
   wireguard:
     <<: *rig

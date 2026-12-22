@@ -207,7 +207,7 @@ func (s *stack) stop(t *testing.T) {
 		t.Errorf("can't clean up: %v\n%s", err, out)
 	}
 	// A mount outlives the container that made it. This fails when there is none left.
-	for _, mount := range []string{"mnt/remote", "mnt/streams"} {
+	for _, mount := range []string{"mnt/remote", "mnt/streams", "mnt/debrid/decypharr"} {
 		_, _ = s.command("sudo", "-n", "umount", "--lazy", filepath.Join(s.dir, mount))
 	}
 }

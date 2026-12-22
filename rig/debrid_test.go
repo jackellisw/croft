@@ -1,0 +1,387 @@
+//go:build rig
+
+package rig
+
+import (
+	"cmp"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// The rig is its own debrid service. It answers like Real-Debrid, for an account
+// with one film. Decypharr can send its calls to a debrid service through a proxy,
+// so the rig is that proxy too. It lets nothing through to anywhere else.
+//
+// Sources, read 22 December 2026:
+//
+//	https://api.real-debrid.com/
+//	https://github.com/sirrobot01/decypharr/blob/d6f8df094dfe58eff16932f64c5e13bc24ae1d3a/pkg/debrid/providers/realdebrid/realdebrid.go
+//	https://github.com/sirrobot01/decypharr/blob/d6f8df094dfe58eff16932f64c5e13bc24ae1d3a/internal/request/request.go
+const (
+	debridPort = ":18995"
+	debridHost = "api.real-debrid.com:443"
+	debridKey  = "rig-only-debrid" //nolint:gosec // It isn't a real secret.
+	debridFilm = "Debrid.Film.2019.720p.WEB-DL.x264-RIG"
+	// debridMount is where Decypharr mounts its films, in every container.
+	debridMount = "/data/debrid/decypharr"
+)
+
+// A debrid is a debrid service with one account.
+type debrid struct {
+	film string
+	size int64
+
+	mu sync.Mutex
+	// refuses means that it doesn't accept the key any more.
+	refuses bool
+	// strays are the places that Decypharr tried to reach through the proxy, other than the service.
+	strays []string
+}
+
+func (d *debrid) refuse(refuses bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.refuses = refuses
+}
+
+func serveDebrid(t *testing.T, film string) *debrid {
+	t.Helper()
+	about, err := os.Stat(film)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &debrid{film: film, size: about.Size()}
+	// Decypharr doesn't check whose certificate it gets, so this one will do.
+	api := httptest.NewTLSServer(d.api())
+	t.Cleanup(api.Close)
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", debridPort)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := &http.Server{ReadHeaderTimeout: 5 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodConnect && r.Host == debridHost:
+			tunnel(w, api.Listener.Addr().String())
+		case r.Method != http.MethodConnect && r.URL.Path == "/d/film.mkv":
+			http.ServeFile(w, r, d.film)
+		default:
+			d.mu.Lock()
+			d.strays = append(d.strays, r.Method+" "+r.Host+r.URL.Path)
+			d.mu.Unlock()
+			w.WriteHeader(http.StatusForbidden)
+		}
+	})}
+	t.Cleanup(func() { _ = server.Close() })
+	go func() { _ = server.Serve(listener) }()
+	return d
+}
+
+// tunnel joins a caller to address, the way a proxy does for HTTPS.
+func tunnel(w http.ResponseWriter, address string) {
+	service, err := net.Dial("tcp", address) //nolint:noctx // It is the rig itself.
+	if err != nil {
+		w.WriteHeader(http.StatusBadGateway)
+		return
+	}
+	defer func() { _ = service.Close() }()
+	caller, rest, err := http.NewResponseController(w).Hijack()
+	if err != nil {
+		return
+	}
+	defer func() { _ = caller.Close() }()
+	_, _ = io.WriteString(caller, "HTTP/1.1 200 Connection established\r\n\r\n")
+	go func() {
+		_, _ = io.Copy(service, rest)
+		_ = service.Close()
+	}()
+	_, _ = io.Copy(caller, service)
+}
+
+// api has the calls that Decypharr makes for an account whose film is ready.
+func (d *debrid) api() http.Handler {
+	const link, day = "https://real-debrid.com/d/RIGFILM", "2026-12-01T00:00:00.000Z"
+	film := object{
+		"id": "RIG1", "filename": debridFilm, "original_filename": debridFilm, "hash": strings.Repeat("0a", 20),
+		"bytes": d.size, "original_bytes": d.size, "host": "real-debrid.com", "split": 2000, "progress": 100,
+		"status": "downloaded", "added": day, "ended": day, "links": []string{link},
+	}
+	say := func(answer any) http.HandlerFunc {
+		return func(w http.ResponseWriter, _ *http.Request) { _ = json.NewEncoder(w).Encode(answer) }
+	}
+	// The next page of a list is empty.
+	pages := func(first any) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			if offset := r.URL.Query().Get("offset"); offset != "" && offset != "0" {
+				say([]any{})(w, r)
+				return
+			}
+			say(first)(w, r)
+		}
+	}
+	mux := http.NewServeMux()
+	mux.Handle("GET /rest/1.0/user", say(object{
+		"id": 1, "username": "rig", "email": "rig@example.test", "points": 0, "locale": "en", "avatar": "",
+		"type": "premium", "premium": 100000000, "expiration": "2030-01-01T00:00:00.000Z",
+	}))
+	mux.Handle("GET /rest/1.0/torrents", pages([]any{film}))
+	info := object{"files": []object{{"id": 1, "path": "/" + debridFilm + ".mkv", "bytes": d.size, "selected": 1}}}
+	for name, value := range film {
+		info[name] = value
+	}
+	mux.Handle("GET /rest/1.0/torrents/info/RIG1", say(info))
+	mux.Handle("GET /rest/1.0/torrents/activeCount", say(object{"nb": 0, "limit": 100}))
+	mux.Handle("GET /rest/1.0/downloads", pages([]any{}))
+	mux.Handle("GET /rest/1.0/traffic/details", say(object{}))
+	mux.Handle("POST /rest/1.0/unrestrict/check", say(object{"link": link, "supported": 1}))
+	mux.Handle("POST /rest/1.0/unrestrict/link/", say(object{
+		"id": "RIGLINK", "filename": debridFilm + ".mkv", "mimeType": "video/x-matroska", "filesize": d.size, "link": link,
+		"host": "real-debrid.com", "chunks": 8, "crc": 1, "download": "http://debrid.rig" + debridPort + "/d/film.mkv", "streamable": 1,
+	}))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		d.mu.Lock()
+		refuses := d.refuses
+		d.mu.Unlock()
+		if refuses || r.Header.Get("Authorization") != "Bearer "+debridKey {
+			w.WriteHeader(http.StatusUnauthorized)
+			say(object{"error": "bad_token", "error_code": 8})(w, r)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
+}
+
+// Decypharr streams films from a debrid service, beside a stack that has other
+// sources too. A fault in it must not make Croft blame anything else.
+func TestDecypharr(t *testing.T) {
+	s := healthy(t)
+	service := serveDebrid(t, filepath.Join(s.dir, "media/film.mkv"))
+	s.startDecypharr(t)
+
+	const (
+		app      = "rig-decypharr"
+		playback = "rig-jellyfin/plays-a-file@" + app
+		reaches  = "rig-radarr/reaches-download-client@" + app
+	)
+	results, r, code := s.check(t)
+	for _, one := range r.Results {
+		if one.Status != "ok" {
+			t.Errorf("%s is %s (%s), want ok", one.ID, one.Status, one.Say)
+		}
+	}
+	for id, say := range map[string]string{
+		app + "/answers":                 "Decypharr answers.",
+		app + "/debrid-services":         "Decypharr could log in to its debrid services when it last asked them.",
+		app + "/mount":                   "",
+		"rig-jellyfin/sees-mount@" + app: "",
+		playback:                         "Jellyfin can read Debrid Film (2019).",
+		reaches:                          "Radarr can reach Decypharr.",
+	} {
+		if got, asked := results[id]; !asked || say != "" && got.Say != say {
+			t.Errorf("%s says %q, want %q", id, got.Say, say)
+		}
+	}
+	if got := r.says(); code != 0 || got != "Everything Croft checked is working. That includes reading part of a real film from each source." {
+		t.Errorf("Croft says %q, with exit code %d", got, code)
+	}
+	if t.Failed() {
+		return
+	}
+
+	// It is slow to give up on a film that it can't get.
+	s.patience = time.Minute
+	restart := func(t *testing.T) { s.compose(t, "--profile", "debrid", "restart", "decypharr") }
+	for _, f := range []struct {
+		name             string
+		sabotage, repair func(*testing.T)
+		// problem is the only one, by ID.
+		problem, say string
+		// plays means that films from the debrid service still do.
+		plays bool
+	}{
+		{
+			// Decypharr asks about its account when it starts.
+			name: "the debrid service refuses the key",
+			sabotage: func(t *testing.T) {
+				service.refuse(true)
+				restart(t)
+				s.debridFilm(t) // It still lists the film, and its mount works.
+			},
+			repair:  func(*testing.T) { service.refuse(false) },
+			problem: app + "/debrid-services",
+			say:     "Decypharr can't log in to realdebrid. The service refuses its key, or Decypharr can't reach it.",
+		},
+		{
+			name: "Decypharr is killed",
+			sabotage: func(t *testing.T) {
+				s.compose(t, "--profile", "debrid", "kill", "--signal", "SIGKILL", "decypharr")
+			},
+			repair: func(t *testing.T) {
+				results, _, _ := s.check(t)
+				advice := results[app+"/running"].Fix.Command
+				if advice == "" {
+					t.Fatal("Croft gave no advice")
+				}
+				s.must(t, "sh", "-c", advice)
+			},
+			problem: app + "/running", say: "The mount died because Decypharr stopped.",
+		},
+		{
+			name: "its mount is gone, but it still runs",
+			sabotage: func(t *testing.T) {
+				s.must(t, "sudo", "-n", "umount", "--lazy", s.dir+"/mnt/debrid/decypharr")
+			},
+			repair:  restart,
+			problem: app + "/mount", say: "Decypharr is running, but it hasn't mounted anything.",
+		},
+		{
+			name: "Decypharr is on another network",
+			sabotage: func(t *testing.T) {
+				s.must(t, "docker", "network", "disconnect", "croft-rig_default", app)
+				s.must(t, "docker", "network", "connect", "--alias", "decypharr", "croft-rig_island", app)
+			},
+			repair: func(t *testing.T) {
+				s.must(t, "docker", "network", "disconnect", "croft-rig_island", app)
+				s.must(t, "docker", "network", "connect", "--alias", "decypharr", "croft-rig_default", app)
+			},
+			problem: reaches, say: "Radarr can't reach Decypharr.",
+			plays: true,
+		},
+	} {
+		ok := t.Run(f.name, func(t *testing.T) {
+			f.sabotage(t)
+			var results map[string]result
+			var r report
+			eventually(t, "Croft to name the cause", func() error {
+				if results, r, _ = s.check(t); results[f.problem].Status != "broken" {
+					return errors.New(r.says())
+				}
+				return nil
+			})
+			if got := results[f.problem].Say; got != f.say {
+				t.Errorf("%s says %q, want %q", f.problem, got, f.say)
+			}
+			for _, one := range r.Results {
+				if one.Status == "broken" && one.ID != f.problem {
+					t.Errorf("%s is a second problem: %s", one.ID, one.Say)
+				}
+			}
+			if got := results[playback]; f.plays && got.Status != "ok" || !f.plays && (got.Status != "blocked" || got.BlockedBy != f.problem) {
+				t.Errorf("%s is %s by %q", playback, got.Status, got.BlockedBy)
+			}
+			for _, id := range []string{"rig-jellyfin/plays-a-file", "rig-jellyfin/plays-a-file@rig-mount"} {
+				if got := results[id]; got.Status != "ok" {
+					t.Errorf("%s is %s (%s), want ok", id, got.Status, got.Say)
+				}
+			}
+			f.repair(t)
+			s.works(t, "again")
+		})
+		if !ok {
+			return // The stack may still be broken, so the next result would mean nothing.
+		}
+	}
+	service.mu.Lock()
+	defer service.mu.Unlock()
+	if len(service.strays) > 0 {
+		t.Errorf("Decypharr also tried to reach %q", service.strays)
+	}
+}
+
+// startDecypharr starts Decypharr, links Radarr to it the way its own guide
+// says, and puts its film in the library.
+//
+// https://github.com/sirrobot01/decypharr/tree/d6f8df094dfe58eff16932f64c5e13bc24ae1d3a/docs/src/content/docs/guides
+func (s *stack) startDecypharr(t *testing.T) {
+	t.Helper()
+	const title = "library/films/Debrid Film (2019)"
+	for _, folder := range []string{"config/decypharr", "mnt/debrid", "downloads/debrid/radarr", title} {
+		if err := os.MkdirAll(filepath.Join(s.dir, folder), 0o755); err != nil { //nolint:gosec // The apps run as other users.
+			t.Fatal(err)
+		}
+	}
+	settings, err := json.Marshal(object{
+		"use_auth": true, "download_folder": "/downloads/debrid",
+		"debrids": []object{{"name": "realdebrid", "provider": "realdebrid", "api_key": debridKey, "proxy": "http://debrid.rig" + debridPort}},
+		"mount":   object{"type": "dfs", "mount_path": debridMount, "dfs": object{"cache_dir": "/cache/films"}},
+		// This would share what it knows about torrents with strangers, from peer to peer.
+		"hearsay": object{"disabled": true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.write(t, "config/decypharr/config.json", string(settings))
+	// Decypharr adds a token to this file, and Croft has to find it.
+	s.write(t, "config/decypharr/auth.json", `{"token_only": true}`)
+	s.compose(t, "--profile", "debrid", "up", "--detach", "--no-deps", "decypharr")
+
+	inside := debridMount + strings.TrimPrefix(s.debridFilm(t), s.dir+"/mnt/debrid/decypharr")
+	if err := os.Symlink(inside, filepath.Join(s.dir, title, "Debrid Film (2019).mkv")); err != nil {
+		t.Fatal(err)
+	}
+
+	var auth struct {
+		Token string `json:"api_token"`
+	}
+	eventually(t, "Decypharr to make a token", func() error {
+		data, err := os.ReadFile(filepath.Join(s.dir, "config/decypharr/auth.json"))
+		if err == nil {
+			err = json.Unmarshal(data, &auth)
+		}
+		if err == nil && auth.Token == "" {
+			err = errors.New("there is no token yet")
+		}
+		return err
+	})
+	eventually(t, "Radarr to accept Decypharr", func() error {
+		return radarr.call(t, "POST", "/downloadclient", object{
+			"name": "Decypharr", "enable": true, "protocol": "torrent", "priority": 2,
+			"implementation": "QBittorrent", "configContract": "QBittorrentSettings",
+			"fields": fields(object{"host": "decypharr", "port": 8282, "username": "http://radarr:7878", "password": auth.Token, "movieCategory": "radarr"}),
+		}, nil)
+	})
+
+	var keys map[string]string
+	data, err := os.ReadFile(s.keys)
+	if err == nil {
+		err = json.Unmarshal(data, &keys)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	player := service{url: jellyfin, header: "Authorization", login: `MediaBrowser Token="` + keys["rig-jellyfin"] + `"`}
+	player.must(t, "POST", "/Library/Refresh", nil, nil)
+	eventually(t, "Jellyfin to add the film", func() error {
+		var found struct{ TotalRecordCount int }
+		err := player.call(t, "GET", "/Items?Recursive=true&IncludeItemTypes=Movie", nil, &found)
+		if err == nil && found.TotalRecordCount != 3 {
+			err = errors.New("it has " + strconv.Itoa(found.TotalRecordCount) + " films")
+		}
+		return err
+	})
+}
+
+// debridFilm waits until the film is in Decypharr's mount, and returns its path.
+func (s *stack) debridFilm(t *testing.T) string {
+	t.Helper()
+	var films []string
+	eventually(t, "the film to appear in Decypharr's mount", func() (err error) {
+		if films, err = filepath.Glob(s.dir + "/mnt/debrid/decypharr/__all__/*/*.mkv"); err != nil || len(films) != 1 {
+			return fmt.Errorf("found %q, %w", films, cmp.Or(err, errors.New("want one")))
+		}
+		return nil
+	})
+	return films[0]
+}

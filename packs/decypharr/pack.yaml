@@ -1,0 +1,75 @@
+# Sources, read 22 December 2026, at release 2.7.2:
+#   Paths     https://github.com/sirrobot01/decypharr/blob/d6f8df094dfe58eff16932f64c5e13bc24ae1d3a/pkg/server/server.go
+#   Login     https://github.com/sirrobot01/decypharr/blob/d6f8df094dfe58eff16932f64c5e13bc24ae1d3a/pkg/server/middlewares.go
+#   Settings  https://github.com/sirrobot01/decypharr/blob/d6f8df094dfe58eff16932f64c5e13bc24ae1d3a/internal/config/config.go
+#             https://github.com/sirrobot01/decypharr/blob/d6f8df094dfe58eff16932f64c5e13bc24ae1d3a/internal/config/env.go
+#   Services  https://github.com/sirrobot01/decypharr/blob/d6f8df094dfe58eff16932f64c5e13bc24ae1d3a/pkg/stats/stats.go
+#             https://github.com/sirrobot01/decypharr/blob/d6f8df094dfe58eff16932f64c5e13bc24ae1d3a/pkg/debrid/types/torrent.go
+#   Mount     https://github.com/sirrobot01/decypharr/blob/d6f8df094dfe58eff16932f64c5e13bc24ae1d3a/pkg/mount/dfs/backend/hanwen/backend.go
+#
+# The rig plays the part of Real-Debrid, so nobody has tested this with a real
+# account. The rig also tests only Decypharr's own mount (DFS). These are not
+# tested with Croft:
+#   - The other services: AllDebrid, Debrid-Link, Premiumize and TorBox.
+#   - Its two ways to mount through rclone, and streaming from usenet.
+format: 1
+id: decypharr
+name: Decypharr
+job: download-client
+source: debrid
+
+recognise:
+  images: ["sirrobot01/decypharr", "cy01/blackhole"]
+
+# Croft can't start or update it yet, so there is no image here.
+run:
+  user_env: [PUID, PGID]
+  ports: {web: 8282}
+  folders: {config: /app}
+
+# It has a mount if somebody chose one in its settings.
+provides: [streams]
+
+# It makes this key itself when its login is switched on. Without a login it
+# needs no key. The variable DECYPHARR_API_TOKEN isn't here, because this
+# release reads it and then doesn't use it.
+api:
+  port: web
+  header: Authorization
+  value: "Bearer {key}"
+  key:
+    - {file: /app/auth.json, format: json, at: api_token}
+  port_in:
+    - {env: DECYPHARR_PORT}
+    - {file: /app/config.json, format: json, at: port}
+  ask: Open Decypharr's settings and copy its API token. It isn't the key for your debrid service.
+
+# /api/config and /api/arrs answer with the keys of other services, so Croft
+# never calls them. A speed test downloads from the debrid service.
+calls:
+  version: {get: /version, effect: none, open: true}
+  # Decypharr makes this every five seconds, whether anybody asks or not.
+  stats: {get: /debug/stats, effect: none}
+
+checks:
+  - id: answers
+    call: version
+    must: {at: version, exists: true}
+    ok: Decypharr answers.
+    broken: Decypharr isn't answering.
+  # The account has no number until Decypharr has logged in. After that it keeps
+  # the old answer, for an hour or until it restarts, so a key that stops working
+  # later doesn't show here. Decypharr writes the reason only in its log.
+  - id: debrid-services
+    after: [answers]
+    call: stats
+    each: debrids
+    must: {at: profile.id, not_in: [0]}
+    down: true
+    empty: {status: skipped, say: Decypharr has no debrid service.}
+    ok: Decypharr could log in to its debrid services when it last asked them.
+    broken: "Decypharr can't log in to {profile.name}. The service refuses its key, or Decypharr can't reach it."
+
+backup:
+  include: [/app]
+  skip: [/app/cache, /app/logs]

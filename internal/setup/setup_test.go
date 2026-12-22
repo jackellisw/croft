@@ -50,12 +50,14 @@ var (
 	// Croft knows what the viewer's container is like, but has no image for it.
 	viewer  = made("viewer", "statistics", "run:\n  ports: {web: 9000}\n"+api)
 	watcher = made("watcher", "stream-mount", "provides: [streams]\n")
+	// The gauge downloads, but Croft has no image for it, so it can't offer it to the keeper.
+	gauge = made("gauge", "download-client", "source: debrid\nrun:\n  ports: {web: 7100}\n"+api)
 )
 
 func packs(t *testing.T) []pack.Pack {
 	t.Helper()
 	var all []pack.Pack
-	for _, text := range []string{fountain, keeper, loader, mounter, player, sharer, streamer, tunnel, viewer, watcher} {
+	for _, text := range []string{fountain, gauge, keeper, loader, mounter, player, sharer, streamer, tunnel, viewer, watcher} {
 		p, err := pack.Parse([]byte(text))
 		if err != nil {
 			t.Fatal(err)

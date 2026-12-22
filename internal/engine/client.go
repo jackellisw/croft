@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"path"
 	"strconv"
 	"strings"
 	"sync"
@@ -226,9 +227,12 @@ func (c *client) open(ctx context.Context, call pack.Call, item any) (*http.Resp
 }
 
 func badStatus(res *http.Response) *failure {
+	// Some apps send a caller without a good key to the page where a person logs in.
+	to, err := res.Location()
+	login := err == nil && res.StatusCode < 400 && path.Base(to.Path) == "login"
 	return &failure{
 		reason:  "It answered with HTTP status " + strconv.Itoa(res.StatusCode) + ".",
-		refused: res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden,
+		refused: res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden || login,
 		odd:     res.StatusCode >= 300 && res.StatusCode < 500,
 	}
 }
