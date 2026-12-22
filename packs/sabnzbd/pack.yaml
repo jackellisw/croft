@@ -131,6 +131,16 @@ calls:
     body: {keyword: "croft-{usenet-provider.host}"}
     effect: change
     why: Removes a provider that Croft added.
+  # SABnzbd starts to count the used quota again if a change leaves the quota out.
+  share-connections:
+    post: /api
+    query: {mode: set_config, section: servers, output: json}
+    form: true
+    body: {keyword: "{entry name}", connections: "{value}", quota: "{entry quota}"}
+    effect: change
+    why: Changes how many connections SABnzbd opens to a provider.
+
+connections: {call: servers, each: config.servers, only: [{at: enable, is: 1}], which: name, title: displayname, host: host, at: connections, save: share-connections}
 
 checks:
   - id: answers

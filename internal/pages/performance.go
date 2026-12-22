@@ -136,6 +136,13 @@ func (p Pages) performance(ctx context.Context, stack engine.Stack, tests []Spee
 	}
 	m := p.Machine(stack.Disks)
 	found.Machine, found.Tips = facts(m), append(found.Tips, tips(m.Network, last)...)
+	if p.Speeds != nil {
+		now, err := p.Speeds(ctx)
+		if err != nil {
+			return api.Performance{}, err
+		}
+		found.Speed, found.Tips = speed(now, m), append(p.moreConnections(ctx, now), found.Tips...)
+	}
 	return found, nil
 }
 

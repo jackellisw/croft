@@ -140,7 +140,7 @@ func effect(p change.Plan, s engine.Step) string {
 		return ""
 	case engine.ComposeStop, engine.ComposeUp, engine.Restart:
 		return "Stops for a while"
-	case engine.Set, engine.EditFile:
+	case engine.Set, engine.EditFile, engine.Tune:
 		if len(p.Back) == 0 && p.Undoes == 0 {
 			return "Can't be undone"
 		}

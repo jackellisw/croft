@@ -1,0 +1,159 @@
+{
+	"tested_at": null,
+	"film": "",
+	"running": false,
+	"problem": "",
+	"cant_test": "",
+	"costs": "About 600 MB from your provider. Apps that read ahead can use more.",
+	"measures": [
+		{
+			"id": "start",
+			"name": "Start",
+			"line": "Until the first bytes arrive",
+			"value": "",
+			"compare": null,
+			"parts": [],
+			"so": ""
+		},
+		{
+			"id": "skip",
+			"name": "Skip",
+			"line": "To any place in the film",
+			"value": "",
+			"compare": null,
+			"parts": [],
+			"so": ""
+		},
+		{
+			"id": "fetch",
+			"name": "Fetch",
+			"line": "One long read from your provider",
+			"value": "",
+			"compare": null,
+			"parts": [],
+			"so": ""
+		}
+	],
+	"saw": [],
+	"plays": [],
+	"tips": [
+		{
+			"id": "connections-news.example.com",
+			"title": "InfiniDysk 2.x uses 10 connections",
+			"line": "Your plan may allow more",
+			"helps": "Skip and fetch",
+			"provider": "news.example.com",
+			"name": "Main",
+			"pack": "infinidysk-v2"
+		},
+		{
+			"id": "network",
+			"title": "Network runs at 1 of 2.5 Gbit/s",
+			"line": "Your cable, switch or router sets the limit",
+			"helps": ""
+		}
+	],
+	"machine": [
+		{
+			"name": "Processor",
+			"value": "AMD Ryzen 5 5500U, 6 cores"
+		},
+		{
+			"name": "Memory",
+			"value": "12 GB"
+		},
+		{
+			"name": "Disk",
+			"value": "NVMe"
+		},
+		{
+			"name": "Network",
+			"value": "1 Gbit/s"
+		}
+	],
+	"speed": {
+		"now": "",
+		"fits": "fastest",
+		"changes": true,
+		"rows": [
+			{
+				"pack": "infinidysk-v2",
+				"app": "InfiniDysk 2.x",
+				"container": "infinidysk",
+				"name": "Preset",
+				"now": "Balanced",
+				"wants": {
+					"balanced": "Balanced",
+					"fastest": "Max playback",
+					"light": "Low resources"
+				},
+				"fits": [
+					"balanced"
+				],
+				"why": ""
+			},
+			{
+				"pack": "jellyfin",
+				"app": "Jellyfin",
+				"container": "jellyfin",
+				"name": "Jobs that read whole films",
+				"now": "",
+				"wants": {
+					"balanced": "Off",
+					"fastest": "Off",
+					"light": "Off"
+				},
+				"fits": [],
+				"why": "Croft can't see this now"
+			},
+			{
+				"pack": "rclone",
+				"app": "rclone",
+				"container": "rclone",
+				"name": "Read ahead",
+				"now": "128 MB",
+				"wants": {
+					"balanced": "64 MB",
+					"fastest": "128 MB",
+					"light": "32 MB"
+				},
+				"fits": [
+					"fastest"
+				],
+				"why": "Set it in your Compose file"
+			},
+			{
+				"pack": "rclone",
+				"app": "rclone",
+				"container": "rclone",
+				"name": "Kept on disk",
+				"now": "20 GB",
+				"wants": {
+					"balanced": "20 GB",
+					"fastest": "50 GB",
+					"light": "5 GB"
+				},
+				"fits": [
+					"balanced"
+				],
+				"why": "Set it in your Compose file"
+			},
+			{
+				"pack": "rclone",
+				"app": "rclone",
+				"container": "rclone",
+				"name": "Room left on disk",
+				"now": "20 GB",
+				"wants": {
+					"balanced": "10 GB",
+					"fastest": "20 GB",
+					"light": "5 GB"
+				},
+				"fits": [
+					"fastest"
+				],
+				"why": "Set it in your Compose file"
+			}
+		]
+	}
+}

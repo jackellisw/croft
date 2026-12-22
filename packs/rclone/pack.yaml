@@ -1,7 +1,6 @@
-# Source, read 21 December 2026:
-#   Mounts  https://github.com/rclone/rclone/blob/v1.75.2/docs/content/commands/rclone_mount.md
-#   Cache   https://github.com/rclone/rclone/blob/v1.76.1/docs/content/commands/rclone_mount.md
-#           https://github.com/rclone/rclone/blob/v1.76.1/vfs/vfscommon/options.go
+# Source, read 22 December 2026:
+#   Mounts  https://github.com/rclone/rclone/blob/v1.76.1/docs/content/commands/rclone_mount.md
+#   Cache   https://github.com/rclone/rclone/blob/v1.76.1/vfs/vfscommon/options.go
 #           https://github.com/rclone/rclone/blob/v1.76.1/vfs/vfscache/cache.go
 format: 1
 id: rclone
@@ -26,3 +25,18 @@ keeps:
   - set: [{in: [{flag: vfs-cache-mode}, {env: RCLONE_VFS_CACHE_MODE}], usual: "off", is: full}]
     for: {in: [{flag: vfs-cache-max-age}, {env: RCLONE_VFS_CACHE_MAX_AGE}], usual: 1h}
     fleeting: true
+
+# rclone reads ahead to disk only with --vfs-cache-mode full. Its cache has no
+# limit of its own, and it keeps no room free unless somebody asks for it. The
+# settings are in the command of the container, so only its owner changes them.
+speed:
+  - &size
+    id: read-ahead
+    name: read ahead
+    row: Read ahead
+    option: --vfs-read-ahead
+    values: {fastest: 128M, balanced: 64M, light: 32M}
+    words: &sizes {none: Not set, 128M: 128 MB, 64M: 64 MB, 32M: 32 MB, 50G: 50 GB, 20G: 20 GB, 10G: 10 GB, 5G: 5 GB}
+    by_hand: Set it in your Compose file
+  - {<<: *size, id: kept, name: films kept on disk, row: Kept on disk, option: --vfs-cache-max-size, values: {fastest: 50G, balanced: 20G, light: 5G}}
+  - {<<: *size, id: free, name: room left on disk, row: Room left on disk, option: --vfs-cache-min-free-space, values: {fastest: 20G, balanced: 10G, light: 5G}}

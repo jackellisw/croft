@@ -1,0 +1,29 @@
+{
+	"id": "8e2c5e5771a7",
+	"kind": "connections",
+	"of": "",
+	"title": "Use the 50 connections of your plan.",
+	"why": "",
+	"steps": [
+		{
+			"say": "In InfiniDysk 2.x, change the connections for Main from 10 to 50",
+			"command": "PATCH /api/v1/settings to container infinidysk, with max_connections changed to 50. Everything else goes back as it was.",
+			"effect": "Can be undone",
+			"state": "todo"
+		},
+		{
+			"say": "Check that everything works",
+			"command": "",
+			"effect": "Changes nothing",
+			"state": "todo"
+		}
+	],
+	"stops": [],
+	"undo": "To put the old values back, run: croft undo",
+	"back": [
+		"PATCH /api/v1/settings to container infinidysk, with max_connections changed to 10. Everything else goes back as it was."
+	],
+	"can_read": false,
+	"reads": false,
+	"expires": "2026-12-21T21:41:00Z"
+}

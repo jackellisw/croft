@@ -14,6 +14,7 @@ import (
 	"github.com/jackellisw/croft/internal/engine"
 	"github.com/jackellisw/croft/internal/history"
 	"github.com/jackellisw/croft/internal/pack"
+	"github.com/jackellisw/croft/internal/pages"
 	"github.com/jackellisw/croft/internal/setup"
 	"github.com/jackellisw/croft/internal/warm"
 )
@@ -43,6 +44,9 @@ func newDesk(ctx context.Context, keysFile string, warmer *warm.Watcher) (*desk.
 				if err := warmer.StartOn(setup.Project); err != nil { // The review said so.
 					log.Print("croft couldn't switch warm up on: ", err)
 				}
+			}
+			if err == nil && out.Result == history.Worked {
+				rememberAllowance(ctx, work.Plan)
 			}
 			return out, err
 		},
@@ -89,6 +93,30 @@ func makeWork(ctx context.Context, keysFile string, ask api.Ask) (desk.Work, err
 		})
 	case api.KindRestart:
 		work.Again = after(func(report engine.Report) (change.Plan, error) { return change.Restart(report, ask.Of) })
+	case api.KindPace:
+		work.Again = func(ctx context.Context) (change.Plan, error) {
+			report, err := look(ctx, keysFile, false)
+			if err != nil {
+				return change.Plan{}, err
+			}
+			now, err := speeds(ctx, keysFile)
+			if err != nil {
+				return change.Plan{}, err
+			}
+			return change.Speed(report, now, pack.Pace(ask.Of))
+		}
+	case api.KindConnections:
+		work.Again = func(ctx context.Context) (change.Plan, error) {
+			now, err := speeds(ctx, keysFile)
+			if err != nil {
+				return change.Plan{}, err
+			}
+			plan, err := change.Connections(now, ask.Of, ask.Connections)
+			if err != nil && plan.Provider != "" {
+				rememberAllowance(ctx, plan) // The apps use all of them already, so the page needn't ask again.
+			}
+			return plan, err
+		}
 	case api.KindUpdate:
 		work.CanRead, work.Typed = true, ask.Typed
 		work.Again = func(ctx context.Context) (change.Plan, error) {
@@ -127,4 +155,28 @@ func makeWork(ctx context.Context, keysFile string, ask api.Ask) (desk.Work, err
 		work.Title, work.Why = strings.TrimSpace(plan.Say), plan.Title
 	}
 	return work, nil
+}
+
+// speeds looks at the settings that decide how fast films are.
+func speeds(ctx context.Context, keysFile string) (engine.Speeds, error) {
+	cfg, err := configure(keysFile, false)
+	if err != nil {
+		return engine.Speeds{}, err
+	}
+	return engine.SpeedsOf(ctx, cfg)
+}
+
+// rememberAllowance keeps how many connections a usenet plan allows, if the
+// person said so for this plan.
+func rememberAllowance(ctx context.Context, plan change.Plan) {
+	if plan.Provider == "" {
+		return
+	}
+	dir, err := stateDir()
+	if err == nil {
+		err = history.See(ctx, dir, seenPlans, plan.Provider, pages.Allowance{Host: plan.Provider, Connections: plan.Allowed}, mostPlans)
+	}
+	if err != nil {
+		log.Print("croft couldn't remember what a usenet plan allows: ", err)
+	}
 }

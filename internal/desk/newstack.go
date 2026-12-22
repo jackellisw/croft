@@ -1,6 +1,9 @@
 package desk
 
 import (
+	"slices"
+	"strings"
+
 	"github.com/jackellisw/croft/internal/api"
 	"github.com/jackellisw/croft/internal/engine"
 	"github.com/jackellisw/croft/internal/pack"
@@ -16,7 +19,7 @@ func Offers(packs []pack.Pack, known pack.Known, signedIn func(pack.Pack) bool) 
 		if !p.Starts() {
 			continue
 		}
-		c := api.Choice{ID: p.ID, Name: p.Name, Job: string(p.Job), Source: string(p.Source), Alone: p.Run.Library != nil, Accounts: []string{}}
+		c := api.Choice{ID: p.ID, Name: p.Name, Job: string(p.Job), Source: string(p.Source), Alone: p.Run.Library != nil, Speed: hasSpeed(p), Accounts: []string{}}
 		if o := p.Run.Choice; o != nil {
 			c.Short, c.Say, c.Usual = o.Short, o.Say, o.Usual
 		}
@@ -49,6 +52,14 @@ func Offers(packs []pack.Pack, known pack.Known, signedIn func(pack.Pack) bool) 
 		accounts = append(accounts, a)
 	}
 	return apps, append(accounts, own...)
+}
+
+// hasSpeed reports whether a new app starts with the speed of its stack. That is
+// one whose files have it, or that Croft tells once it runs.
+func hasSpeed(p pack.Pack) bool {
+	return slices.ContainsFunc(p.Speed, func(s pack.SpeedSetting) bool {
+		return s.Usual != nil || slices.ContainsFunc(p.Run.Files, func(f pack.File) bool { return strings.Contains(f.Text, "{speed."+s.ID+"}") })
+	})
 }
 
 // Account describes a question for the page.

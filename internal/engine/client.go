@@ -117,9 +117,26 @@ func (c *client) ask(ctx context.Context, call pack.Call) (any, *failure) {
 
 // askAbout is ask for a call with placeholders, which it fills from item.
 func (c *client) askAbout(ctx context.Context, call pack.Call, item any) (any, *failure) {
+	return c.askWith(ctx, call, item, func(*http.Request) {})
+}
+
+// askSettings is ask for a list of settings. An app that takes its key only
+// from the address gets it here, because it shows them to nobody else.
+func (c *client) askSettings(ctx context.Context, call pack.Call) (any, *failure) {
+	return c.askWith(ctx, call, nil, func(r *http.Request) {
+		if api := c.app.pack.API; api.Param != "" && !call.Open {
+			query := r.URL.Query()
+			query.Set(api.Param, c.key(ctx).key)
+			r.URL.RawQuery = query.Encode()
+		}
+	})
+}
+
+// askWith is askAbout for a request that still changes.
+func (c *client) askWith(ctx context.Context, call pack.Call, item any, change func(*http.Request)) (any, *failure) {
 	ctx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
-	res, failed := c.open(ctx, call, item)
+	res, failed := c.openWith(ctx, call, item, change)
 	if failed != nil {
 		return nil, failed
 	}
@@ -222,7 +239,11 @@ func entries(d *json.Decoder, each string, use func(any)) error {
 
 // open sends a call and returns an answer that is good so far.
 func (c *client) open(ctx context.Context, call pack.Call, item any) (*http.Response, *failure) {
-	res, failed := c.send(ctx, call, item, func(*http.Request) {})
+	return c.openWith(ctx, call, item, func(*http.Request) {})
+}
+
+func (c *client) openWith(ctx context.Context, call pack.Call, item any, change func(*http.Request)) (*http.Response, *failure) {
+	res, failed := c.send(ctx, call, item, change)
 	if failed != nil {
 		return nil, failed
 	}

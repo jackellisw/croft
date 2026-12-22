@@ -6,6 +6,9 @@
 #   Playing  https://github.com/jellyfin/jellyfin/blob/v12.4/MediaBrowser.Model/Dto/SessionInfoDto.cs
 #            https://github.com/jellyfin/jellyfin/blob/v12.4/MediaBrowser.Model/Session/TranscodeReason.cs
 #            https://github.com/jellyfin/jellyfin-web/blob/v12.4/src/components/playback/playbackmanager.js#L2855-L2935
+#   Speed    https://github.com/jellyfin/jellyfin/blob/v12.4/Emby.Server.Implementations/Chapters/ChapterManager.cs
+#            https://github.com/jellyfin/jellyfin/blob/v12.4/Jellyfin.Server.Implementations/Trickplay/TrickplayManager.cs
+#            https://github.com/jellyfin/jellyfin/blob/v12.4/Jellyfin.Api/Models/LibraryStructureDto/UpdateLibraryOptionsDto.cs
 #   Search   https://github.com/jellyfin/jellyfin/blob/v12.4/Jellyfin.Api/Controllers/ItemsController.cs
 #   Next     https://github.com/jellyfin/jellyfin/blob/v12.4/Jellyfin.Api/Controllers/TvShowsController.cs
 #            https://github.com/jellyfin/jellyfin/blob/v12.4/MediaBrowser.Model/Session/PlayerStateInfo.cs
@@ -78,6 +81,29 @@ calls:
   episodes: {get: "/Shows/{series}/Episodes", query: {startItemId: "{id}", limit: "2", isMissing: "false", fields: Path}, effect: none}
   one-series: {get: /Items, query: {Ids: "{series}", Fields: "ProviderIds,OriginalTitle"}, effect: none}
   file: {get: "/Videos/{Id}/stream", query: {static: "true"}, effect: none, reads_media: true}
+  # It replaces all the options of a library, so they all go back in.
+  set-library-options:
+    post: /Library/VirtualFolders/LibraryOptions
+    body: {Id: "{entry ItemId}", LibraryOptions: "{entry LibraryOptions}"}
+    effect: change
+    why: Changes which pictures Jellyfin makes for a library.
+
+# To make these pictures, Jellyfin reads every film from start to end. With
+# streamed films, that uses your connection and your provider.
+speed:
+  - &pictures
+    id: chapter-pictures
+    name: chapter pictures
+    row: Jobs that read whole films
+    call: libraries
+    each: .
+    which: ItemId
+    title: Name
+    at: LibraryOptions.EnableChapterImageExtraction
+    save: set-library-options
+    values: {fastest: false, balanced: false, light: false}
+    words: {"false": "Off", "true": "On"}
+  - {<<: *pictures, id: preview-pictures, name: preview pictures, at: LibraryOptions.EnableTrickplayImageExtraction}
 
 checks:
   - id: answers

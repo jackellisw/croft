@@ -43,11 +43,15 @@ type Pack struct {
 	Next *Next `yaml:"next"`
 	// Keeps says how long the app keeps what was read from a film. Without it, a
 	// second read is no faster than the first.
-	Keeps    []Keep             `yaml:"keeps"`
-	Connect  map[string]Connect `yaml:"connect"`
-	First    []First            `yaml:"first"`
-	Backup   *Backup            `yaml:"backup"`
-	Breaking []Breaking         `yaml:"breaking"`
+	Keeps []Keep `yaml:"keeps"`
+	// Speed lists what decides how fast films start, skip and arrive.
+	Speed []SpeedSetting `yaml:"speed"`
+	// Connections is for an app that asks usenet providers itself.
+	Connections *ProviderUse       `yaml:"connections"`
+	Connect     map[string]Connect `yaml:"connect"`
+	First       []First            `yaml:"first"`
+	Backup      *Backup            `yaml:"backup"`
+	Breaking    []Breaking         `yaml:"breaking"`
 }
 
 // A Job is the part an app plays between a request and playback.

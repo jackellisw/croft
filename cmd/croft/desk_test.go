@@ -45,3 +45,19 @@ func TestRestartFromThePage(t *testing.T) {
 		t.Errorf("the person can't read why: %v", err)
 	}
 }
+
+// A stack without anything to tune gets a reason, and not an empty plan.
+func TestSpeedFromThePage(t *testing.T) {
+	t.Setenv(stackEnv, everything)
+	t.Setenv("DOCKER_HOST", "unix://"+serveSocket(t))
+	for want, ask := range map[string]api.Ask{
+		"no speed setting that Croft can change": {Kind: api.KindPace, Of: "light"},
+		"doesn't know that speed setting":        {Kind: api.KindPace, Of: "warp"},
+		"doesn't see that provider in your apps": {Kind: api.KindConnections, Of: "news.example.test", Connections: 20},
+	} {
+		_, err := makeWork(t.Context(), "", ask)
+		if _, ok := errors.AsType[engine.Refusal](err); !ok || !strings.Contains(err.Error(), want) {
+			t.Errorf("got %v, want %q", err, want)
+		}
+	}
+}

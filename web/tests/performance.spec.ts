@@ -1,5 +1,6 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import type { Performance } from "@/model";
+import type { Job, Plan } from "@/work";
 import { button, no, pretend, read, strict } from "./pretend";
 
 test.beforeEach(strict);
@@ -146,4 +147,158 @@ test("a phone gets here from Settings", async ({ page }) => {
 	await expect(page.getByRole("heading", { level: 1 })).toHaveText(
 		"Performance",
 	);
+});
+
+const pace = (page: Page, name: string) =>
+	page.getByRole("button", { name: new RegExp(`^${name}`) });
+const row = (page: Page, text: string) =>
+	page
+		.locator("main div.flex")
+		.filter({ hasText: text })
+		.filter({ has: page.locator("p") })
+		.first();
+const approve = async (page: Page) => {
+	await page.getByLabel("Croft password").fill("a good one");
+	await page.keyboard.press("Enter");
+};
+
+test("a speed is chosen from a full plan, with a password", async ({
+	page,
+}) => {
+	const plan = read<Plan>("plan-speed");
+	const worked = {
+		...read<Job>("job-worked"),
+		kind: "pace",
+		title: plan.title,
+		steps: plan.steps.map((s) => ({ ...s, state: "done" })),
+		say: "What Croft can change is on Fastest.",
+		can_undo: true,
+	};
+	const faster = tested();
+	if (faster.speed) faster.speed.now = "fastest";
+	const asked = await pretend(page, {
+		performance: [{ body: tested() }, { body: faster }],
+		plan: [{ body: plan }],
+		approve: [{ body: { ...worked, running: true, worked: false } }],
+		job: [{ body: null }, { body: worked }],
+	});
+	await page.goto(at);
+	await expect(pace(page, "Balanced")).toHaveAttribute("aria-pressed", "true");
+	await expect(pace(page, "Fastest")).toContainText("Fits this server");
+	await expect(page.getByText("Fits this server")).toHaveCount(1);
+
+	// The one that it is on already has nothing to plan.
+	await pace(page, "Balanced").click();
+	await expect(page.getByRole("dialog")).toHaveCount(0);
+
+	await pace(page, "Fastest").click();
+	const dialog = page.getByRole("dialog");
+	await expect(dialog).toContainText(
+		"change the preset from Balanced to Max playback",
+	);
+	await expect(dialog).toContainText("Stops brieflyInfiniDysk");
+	await expect(dialog.getByRole("button", { name: "Switch" })).toBeDisabled();
+	expect(asked.filter((a) => a.path === "plan").map((a) => a.body)).toEqual([
+		{ kind: "pace", of: "fastest", reads: false },
+	]);
+	expect(asked.some((a) => a.path === "approve")).toBe(false);
+
+	await approve(page);
+	await expect(dialog).toContainText("What Croft can change is on Fastest");
+	await expect(dialog.getByRole("button", { name: "Undo" })).toBeVisible();
+	await button(page, "Done").click();
+	await expect(pace(page, "Fastest")).toHaveAttribute("aria-pressed", "true");
+});
+
+test("each setting shows what it is and what it would be", async ({ page }) => {
+	await pretend(page, {});
+	await page.goto(at);
+	await expect(page.getByText("kept on disk")).toHaveCount(0);
+	await button(page, "See what it sets").click();
+	await expect(row(page, "InfiniDysk 2.x preset")).toContainText("Balanced");
+	const ahead = row(page, "rclone read ahead");
+	await expect(ahead).toContainText("128 MB");
+	await expect(ahead).toContainText("Balanced: 64 MB");
+	await expect(ahead).toContainText("Set it in your Compose file");
+	await button(page, "Hide what it sets").click();
+	await expect(page.getByText("kept on disk")).toHaveCount(0);
+});
+
+test("a person's own values are called Custom", async ({ page }) => {
+	await pretend(page, {
+		performance: [{ body: read("performance-custom") }],
+	});
+	await page.goto(at);
+	await expect(page.getByText("Custom", { exact: true })).toBeVisible();
+	await expect(page.locator("main [aria-pressed=true]")).toHaveCount(0);
+	await button(page, "See what it sets").click();
+	await expect(row(page, "read ahead in MB")).toContainText("256");
+});
+
+test("a setting that Croft can't see has no speed", async ({ page }) => {
+	await pretend(page, {
+		performance: [{ body: read("performance-unseen") }],
+	});
+	await page.goto(at);
+	await expect(page.getByText("Can't tell").first()).toBeVisible();
+	await expect(page.locator("main [aria-pressed=true]")).toHaveCount(0);
+	await button(page, "See what it sets").click();
+	const jobs = row(page, "jobs that read whole films");
+	await expect(jobs).toContainText("Not seen");
+	await expect(jobs).toContainText("Croft can't see this now");
+});
+
+test("what Croft can't change has no button", async ({ page }) => {
+	await pretend(page, {
+		performance: [{ body: read("performance-locked") }],
+	});
+	await page.goto(at);
+	await expect(page.getByText("The container sets this itself")).toBeVisible();
+	await expect(pace(page, "Fastest")).toHaveCount(0);
+	await expect(button(page, "Use more")).toHaveCount(0);
+	await expect(page.getByText("Fits this server")).toHaveCount(0);
+});
+
+test("an app without speed settings leaves the section out", async ({
+	page,
+}) => {
+	await pretend(page, { performance: [{ body: untested() }] });
+	await page.goto(at);
+	await expect(page.getByText("This server")).toBeVisible();
+	await expect(page.getByText("Speed setting")).toHaveCount(0);
+});
+
+test("only the person knows how many connections a plan allows", async ({
+	page,
+}) => {
+	const asked = await pretend(page, {
+		plan: [{ body: read("plan-connections") }],
+	});
+	await page.goto(at);
+	const main = page.locator("main");
+	await expect(main).toContainText("InfiniDysk 2.x uses 10 connections");
+	await expect(main).toContainText("Your plan may allow more");
+	await button(page, "Use more").click();
+	const dialog = page.getByRole("dialog");
+	const number = page.getByLabel("Connections");
+	const go = button(page, "See the plan");
+	for (const wrong of ["", "0", "501", "ten", "1.5", "-3"]) {
+		await number.fill(wrong);
+		await expect(go).toBeDisabled();
+	}
+	expect(asked.some((a) => a.path === "plan")).toBe(false);
+	await number.fill("50");
+	await go.click();
+	await expect(dialog).toContainText(
+		"change the connections for Main from 10 to 50",
+	);
+	expect(asked.filter((a) => a.path === "plan").map((a) => a.body)).toEqual([
+		{
+			kind: "connections",
+			of: "news.example.com",
+			connections: 50,
+			reads: false,
+		},
+	]);
+	await expect(button(page, "Use them")).toBeDisabled();
 });

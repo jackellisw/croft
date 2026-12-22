@@ -6,6 +6,7 @@ import { LogoRow } from "@/components/logo";
 import { Steps } from "@/components/steps";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { paceName } from "@/lib/pace";
 import {
 	asked,
 	type Choices,
@@ -13,9 +14,11 @@ import {
 	extras,
 	finds,
 	has,
+	hasPace,
 	listed,
 	nameOf,
 	options,
+	paceOf,
 	partsOf,
 	picked,
 	pickedAll,
@@ -105,6 +108,8 @@ export function Review({
 			"accounts",
 		),
 		row("Stored in", draft.folder ?? found.folder, "server"),
+		hasPace(found, draft) &&
+			row("Speed", paceName(paceOf(found, draft)), "server"),
 	].filter((r) => r !== false);
 	return (
 		<>

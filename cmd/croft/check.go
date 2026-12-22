@@ -128,6 +128,7 @@ func look(ctx context.Context, keysFile string, readMedia bool) (engine.Report, 
 const (
 	seenPlays, mostPlays = "plays", 24
 	seenSpeed, mostSpeed = "speed", 20
+	seenPlans, mostPlans = "connections", 20
 )
 
 // rememberPlays keeps the last film of each device. Croft sees only what plays

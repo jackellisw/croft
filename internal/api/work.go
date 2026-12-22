@@ -40,13 +40,20 @@ const (
 	KindUndo    = "undo"
 	KindSetup   = "setup"
 	KindRestart = "restart"
+	// KindPace changes how much of the server the apps use, and KindConnections
+	// how many connections they open to a usenet provider.
+	KindPace        = "pace"
+	KindConnections = "connections"
 )
 
 // An Ask names the plan that a person wants to see.
 type Ask struct {
 	Kind string `json:"kind"`
-	// Of is the problem to fix, or the container to update or restart.
+	// Of is the problem to fix, the container to update or restart, the pace, or
+	// the address of the usenet provider.
 	Of string `json:"of"`
+	// Connections is how many the person's plan with that provider allows.
+	Connections int `json:"connections"`
 	// Reads means that Croft may read part of a film to test playback.
 	Reads bool `json:"reads"`
 	// Setup is the stack to build.

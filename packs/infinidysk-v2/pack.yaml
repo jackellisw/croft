@@ -7,6 +7,7 @@
 #   Retries    https://github.com/infinidysk/infinidysk/blob/6d2fbf00f583d8ffc7e5ee7066d57d13d6b5a623/crates/infinidysk/src/app.rs
 #   Account    https://github.com/infinidysk/infinidysk/blob/6d2fbf00f583d8ffc7e5ee7066d57d13d6b5a623/crates/infinidysk/src/admin/settings.rs
 #   Priority   https://github.com/infinidysk/infinidysk/blob/6d2fbf00f583d8ffc7e5ee7066d57d13d6b5a623/crates/infinidysk/src/config/providers.rs
+#   Speed      https://github.com/infinidysk/infinidysk/blob/6d2fbf00f583d8ffc7e5ee7066d57d13d6b5a623/crates/infinidysk/src/config/performance.rs
 #   Mount      https://github.com/infinidysk/infinidysk/blob/6d2fbf00f583d8ffc7e5ee7066d57d13d6b5a623/crates/infinidysk/src/config/mount.rs
 #   Cache      https://github.com/infinidysk/infinidysk/blob/6d2fbf00f583d8ffc7e5ee7066d57d13d6b5a623/crates/stream/src/cache.rs
 #              https://github.com/infinidysk/infinidysk/blob/6d2fbf00f583d8ffc7e5ee7066d57d13d6b5a623/crates/infinidysk/src/config/performance.rs
@@ -124,6 +125,57 @@ calls:
       changes: {providers: ["{others}"]}
     effect: change
     why: Removes a provider that Croft added.
+
+  # It checks the revision, so a change that somebody else just made stays.
+  tune:
+    patch: /api/v1/settings
+    body:
+      revision: "{answer revision}"
+      changes: {performance: "{answer settings.performance}"}
+    effect: change
+    why: Changes how far ahead InfiniDysk reads, and how much memory it uses.
+  share-connections:
+    patch: /api/v1/settings
+    body:
+      revision: "{answer revision}"
+      changes: {providers: "{answer settings.providers}"}
+    effect: change
+    why: Changes how many connections InfiniDysk opens to a provider.
+
+# A preset sets how far ahead InfiniDysk reads, and how much memory it uses. All
+# three keep nothing on disk. Somebody can turn the disk cache on, and InfiniDysk
+# has no setting for free space, so Croft leaves that one alone.
+speed:
+  - id: preset
+    name: preset
+    row: Preset
+    call: settings
+    at: settings.performance.preset
+    save: tune
+    locked: locked
+    restart: true
+    usual: balanced
+    values: {fastest: max_playback, balanced: balanced, light: low_resources}
+    words: {max_playback: Max playback, balanced: Balanced, low_resources: Low resources}
+  # These take the place of what the preset says, if somebody set them.
+  - &own
+    id: own-read-ahead
+    name: read ahead in MB
+    row: Read ahead in MB
+    call: settings
+    at: settings.performance.read_ahead_mb
+    save: tune
+    locked: locked
+    quiet: true
+    values: {fastest: null, balanced: null, light: null}
+    words: {none: the preset's own}
+  - {<<: *own, id: own-memory-cache, name: memory cache, row: Memory cache, at: settings.performance.memory_cache_enabled, words: {none: the preset's own, "true": "on", "false": "off"}}
+  - {<<: *own, id: own-memory-cache-size, name: memory cache size in MB, row: Memory cache size in MB, at: settings.performance.memory_cache_mb}
+  - {<<: *own, id: own-read-ahead-memory, name: memory for reading ahead in MB, row: Memory for reading ahead in MB, at: settings.performance.read_ahead_memory_mb, restart: true}
+  - {<<: *own, id: own-mount-read-ahead, name: read ahead of the mount in KB, row: Mount read ahead in KB, at: settings.performance.fuse_max_readahead_kb, restart: true}
+  - {<<: *own, id: own-mount-requests, name: number of requests of the mount, row: Requests of the mount, at: settings.performance.fuse_max_background, restart: true}
+
+connections: {call: settings, each: settings.providers, only: [{at: enabled, is: true}], which: id, title: name, host: hostname, at: max_connections, save: share-connections, locked: locked}
 
 checks:
   - id: answers

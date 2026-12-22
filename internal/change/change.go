@@ -90,7 +90,8 @@ type Outcome struct {
 	Unsure []engine.Result
 	// Untold lists what Croft couldn't check in a stack that it just built or changed.
 	Untold []engine.Result
-	// Left lists the accounts that an app didn't take, and why.
+	// Left lists the accounts that an app didn't take, and the settings that
+	// Croft left alone, and why.
 	Left []string
 }
 
@@ -179,7 +180,7 @@ type progress struct {
 	started, next int
 	// wrong says what went wrong. It is empty if every step worked.
 	wrong string
-	// left lists the accounts that an app didn't take.
+	// left lists the accounts that an app didn't take, and settings that a person chose.
 	left []string
 }
 
@@ -202,6 +203,11 @@ func (c Changer) run(ctx, whole context.Context, entry int64, plan Plan) progres
 			said := no.Error()
 			left = append(left, strings.ToUpper(said[:1])+said[1:]+". You can still add it in "+step.Entry.App+" yourself.")
 			c.Tell(left[len(left)-1])
+		} else if say, ok := stays(plan, step, err); ok {
+			if say != "" {
+				left = append(left, say)
+				c.Tell(say)
+			}
 		} else if err != nil {
 			wrong := fmt.Sprintf("Step %d of %d didn't work. %v.", i+1, all, err)
 			if _, nothing := errors.AsType[unchanged](err); nothing {
@@ -254,6 +260,9 @@ func (c Changer) do(ctx context.Context, step engine.Step) error {
 		ctx, cancel := context.WithTimeout(ctx, settingTime)
 		defer cancel()
 		return c.set(ctx, step)
+	}
+	if step.Do == engine.Tune {
+		return c.tune(ctx, step)
 	}
 	switch step.Do {
 	case engine.EditFile:
@@ -465,6 +474,8 @@ func compare(plan Plan, before, after engine.Report) (out Outcome, sure bool) {
 		out.Say = "Croft did every step, but not every app is running."
 	case plan.New:
 		out.Say = plan.Done
+	case plan.Undoes != 0 && plan.Done != "":
+		out.Say = plan.Done
 	case plan.Undoes != 0 && plan.App == "":
 		out.Say = "Undone. The setting is as it was."
 	case plan.Undoes != 0:
@@ -473,6 +484,8 @@ func compare(plan Plan, before, after engine.Report) (out Outcome, sure bool) {
 		out.Say = "Updated."
 	case plan.Restarts != "":
 		out.Say = "Restarted."
+	case plan.Done != "":
+		out.Say = plan.Done
 	}
 	sure = true
 	for _, r := range after.Results {

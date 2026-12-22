@@ -187,6 +187,7 @@ func (p planner) changing(a app, l pack.Link, c connection, change Setting) *Fix
 
 // Undo returns the steps that take steps back. ok is false if one of them can't be.
 func Undo(steps []Step) (back []Return, ok bool) {
+	tunes := slices.ContainsFunc(steps, func(s Step) bool { return s.Do == Tune })
 	for i, step := range steps {
 		switch {
 		case step.Do == Set && step.Setting.KeyOf == "":
@@ -196,6 +197,10 @@ func Undo(steps []Step) (back []Return, ok bool) {
 			other, compose := step.Edit.back(), *step.Compose
 			compose.Hash = "" // The container was made with the file as it is before the edit, not after.
 			step.Edit, step.Compose = &other, &compose
+		case step.Do == Tune:
+			other := step.Tuning.back()
+			step.Tuning = &other
+		case step.Do == Restart && tunes: // The app takes the old values when it starts.
 		case step.Do == ComposeUp: // With the old file, this makes the old container.
 		default:
 			return nil, false

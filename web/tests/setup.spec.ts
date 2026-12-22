@@ -152,6 +152,7 @@ test("a new server goes from Home to running apps", async ({ page }) => {
 					"gluetun",
 					"bazarr",
 				],
+				speed: "fastest",
 				typed: {
 					gluetun: wireGuard.buffer.toString(),
 					"usenet-provider@other.address": "news.example.com",
@@ -292,7 +293,8 @@ test("the choices are still there after going back", async ({ page }) => {
 	await page.goBack();
 	await expect(title(page)).toHaveText("Ready to set up");
 	await button(page, "Back").click();
-	await expect(title(page)).toHaveText("Where should it live?");
+	await expect(title(page)).toHaveText("How should it use this server?");
+	await expect(page.getByText("Where should it live?")).toBeVisible();
 	expect(asked.some((a) => a.path === "approve")).toBe(false);
 });
 
@@ -783,4 +785,61 @@ test("a setup that is running is there again after a reload", async ({
 	await expect(page.getByText("Start them")).toBeVisible();
 	await page.goto("/#/setup");
 	await expect(title(page)).toHaveText("Setting up your server");
+});
+
+const speedOf = (page: Page, name: string) =>
+	page.getByRole("radio", { name: new RegExp(`^${name}`) });
+
+test("a new server starts with the speed that fits it", async ({ page }) => {
+	const small: Choices = {
+		...read<Choices>("choices"),
+		machine: "This server has 4 GB of memory and an SD card.",
+		fits: "light",
+	};
+	const asked = await pretend(page, { ...all, setup: [{ body: small }] });
+	await walk(page, "Usenet", "Server");
+	await expect(title(page)).toHaveText("How should it use this server?");
+	await expect(page.getByText(small.machine)).toBeVisible();
+	await expect(speedOf(page, "Light")).toBeChecked();
+	await expect(page.getByText("Fits this server")).toHaveCount(1);
+	await onTo(page, "Review");
+	const speeds = () =>
+		(asks(asked) as { setup: { speed?: string } }[]).map((a) => a.setup.speed);
+	await expect.poll(speeds).toEqual(["light"]);
+
+	await button(page, "Change speed").click();
+	await choice(page, "Balanced");
+	await next(page);
+	await expect.poll(speeds).toEqual(["light", "balanced"]);
+	await expect(page.getByText("Set their speed")).toBeVisible();
+});
+
+test("the fastest is the usual one if Croft can't tell", async ({ page }) => {
+	const unknown: Choices = {
+		...read<Choices>("choices"),
+		machine: "",
+		fits: "",
+	};
+	await pretend(page, { ...all, setup: [{ body: unknown }] });
+	await walk(page, "Usenet", "Server");
+	await expect(speedOf(page, "Fastest")).toBeChecked();
+	await expect(page.getByText("Fits this server")).toHaveCount(0);
+	await expect(page.getByText("Croft looked at it")).toHaveCount(0);
+});
+
+test("apps without speed settings get no question about it", async ({
+	page,
+}) => {
+	const asked = await pretend(page, all);
+	await page.goto("/#/setup");
+	await choice(page, "Films and TV");
+	await choice(page, "Books");
+	await onTo(page, "Books");
+	await choice(page, "None");
+	await onTo(page, "Server");
+	await expect(title(page)).toHaveText("Where should it live?");
+	await expect(speedOf(page, "Fastest")).toHaveCount(0);
+	await onTo(page, "Review");
+	await expect(page.getByText("What Croft will do")).toBeVisible();
+	expect(asks(asked)[0]).not.toHaveProperty("setup.speed");
 });

@@ -36,16 +36,25 @@ export const stackTitle = (name: string) =>
 		[ours]: "Your new server",
 	})[name] ?? name;
 
-export type Kind = "fix" | "update" | "undo" | "setup" | "restart";
+export type Kind =
+	"fix" | "update" | "undo" | "setup" | "restart" | "pace" | "connections";
 export type State = "todo" | "now" | "done" | "failed" | "put back";
 
 export type Ask = {
 	kind: Kind;
-	/** The problem to fix, or the container to update or restart. */
+	/** The problem to fix, the container to update or restart, the pace, or the address of the provider. */
 	of: string;
+	/** How many connections the person's plan with that provider allows. */
+	connections?: number;
 	/** Whether Croft may read part of a film to test playback. */
 	reads: boolean;
-	setup?: { folder: string; apps: string[]; typed: Record<string, string> };
+	setup?: {
+		folder: string;
+		apps: string[];
+		/** Without one, the stack keeps its speed. */
+		speed?: string;
+		typed: Record<string, string>;
+	};
 };
 
 export type Step = {

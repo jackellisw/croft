@@ -3,6 +3,7 @@ import { Choice } from "@/components/choice";
 import { Logo } from "@/components/logo";
 import { Card } from "@/components/ui/card";
 import { Field } from "@/components/ui/field";
+import { fitsNote, paces } from "@/lib/pace";
 import {
 	type Choice as App,
 	type Choices,
@@ -11,9 +12,11 @@ import {
 	extras,
 	type From,
 	finds,
+	hasPace,
 	type Kind,
 	listed,
 	options,
+	paceOf,
 	picked,
 	pickedAll,
 	saver,
@@ -387,8 +390,15 @@ const foldersOf = (found: Choices, draft: Draft) => {
 export function Server({ found, draft, change }: StepProps) {
 	const usual = draft.folder === undefined;
 	const folder = draft.folder ?? found.folder;
+	const speeds = hasPace(found, draft);
 	return (
 		<>
+			{speeds && (
+				<Question
+					title="Where should it live?"
+					line="Most films need a big disk."
+				/>
+			)}
 			<Choice
 				kind="radio"
 				group="folder"
@@ -429,6 +439,23 @@ export function Server({ found, draft, change }: StepProps) {
 					</div>
 				))}
 			</Card>
+			{speeds && (
+				<Question title="How fast should it be?" line={found.machine} />
+			)}
+			{speeds &&
+				paces.map(({ id, name, line, Icon }) => (
+					<Choice
+						key={id}
+						kind="radio"
+						group="pace"
+						on={paceOf(found, draft) === id}
+						onPick={() => change({ pace: id })}
+						icon={<Tile Icon={Icon} />}
+						title={name}
+						line={line}
+						note={id === found.fits ? fitsNote : undefined}
+					/>
+				))}
 		</>
 	);
 }

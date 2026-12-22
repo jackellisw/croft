@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -115,6 +116,7 @@ func (s *Stack) Settle(old *Stack, now Now) {
 	if old == nil {
 		return
 	}
+	s.wanted.Speed = cmp.Or(s.wanted.Speed, old.wanted.Speed)
 	// An app that is there keeps its version, its name and its ports. Another
 	// version needs a copy of its settings first, and that is what an update does.
 	s.images, s.names, s.outside = old.images, maps.Clone(old.names), maps.Clone(old.outside)
@@ -157,6 +159,9 @@ func (s Stack) Work(old *Stack, now Now) (Work, error) {
 		w.Title, w.Say = s.differs(*old, text)
 	}
 	notes := slices.Concat(s.dangers(), s.older(old, now), s.aboutAccounts(runs))
+	if old != nil && old.wanted.pace() != s.wanted.pace() {
+		notes = append(notes, "The new speed is only for apps that you add. For the others, choose it on the Performance page.")
+	}
 	do := func(step engine.Step) { w.Steps = append(w.Steps, step) }
 
 	do(engine.Step{Do: engine.MakeFolders, Folders: &engine.Folders{In: s.Folder, Paths: s.folders(), UID: s.UID, GID: s.GID}})
@@ -256,6 +261,13 @@ func (s Stack) Work(old *Stack, now Now) (Work, error) {
 	up := engine.Step{Do: engine.ComposeAll, Compose: s.compose()}
 	do(up)
 	running := len(w.Steps)
+	if old == nil || was != text { // Otherwise the apps ran before, and people may have chosen something else.
+		for _, p := range added {
+			if s.wanted.Speed != "" {
+				w.Steps = append(w.Steps, engine.TuneNew(p, s.container(p), s.wanted.Speed)...)
+			}
+		}
+	}
 	for _, step := range links {
 		if same(before, step) || moved[pair(step)] {
 			step.Entry.Again = true

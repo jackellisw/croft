@@ -27,7 +27,11 @@ func newPages(keysFile string, warmer pages.Warmer) (pages.Pages, error) {
 			const readMedia = true
 			return configure(keysFile, readMedia)
 		},
-		Plays: func(ctx context.Context) ([]pages.Played, error) { return seen[pages.Played](ctx, seenPlays) },
+		Plays:  func(ctx context.Context) ([]pages.Played, error) { return seen[pages.Played](ctx, seenPlays) },
+		Speeds: func(ctx context.Context) (engine.Speeds, error) { return speeds(ctx, keysFile) },
+		Allowances: func(ctx context.Context) ([]pages.Allowance, error) {
+			return seen[pages.Allowance](ctx, seenPlans)
+		},
 		Tests: func(ctx context.Context) ([]pages.SpeedTest, error) { return seen[pages.SpeedTest](ctx, seenSpeed) },
 		Keep: func(ctx context.Context, test pages.SpeedTest) error {
 			dir, err := stateDir()

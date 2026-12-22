@@ -240,6 +240,38 @@ type Performance struct {
 	Plays   []Play   `json:"plays"`
 	Tips    []Tip    `json:"tips"`
 	Machine []Fact   `json:"machine"`
+	// Speed is nil if no app has a setting for it.
+	Speed *Speed `json:"speed"`
+}
+
+// CustomPace means that somebody chose values of their own.
+const CustomPace = "custom"
+
+// Speed is how much of the server the apps may use.
+type Speed struct {
+	// Now is one of the paces in internal/pack, or CustomPace. It is empty if
+	// Croft can't tell.
+	Now string `json:"now"`
+	// Fits is the pace that suits this server. It is empty if Croft can't tell.
+	Fits string `json:"fits"`
+	// Changes means that Croft can change something.
+	Changes bool       `json:"changes"`
+	Rows    []SpeedRow `json:"rows"`
+}
+
+// A SpeedRow is one setting of one app.
+type SpeedRow struct {
+	Pack      string `json:"pack"`
+	App       string `json:"app"`
+	Container string `json:"container"`
+	Name      string `json:"name"`
+	// Now is the value in words. It is empty if Croft can't see it.
+	Now string `json:"now"`
+	// Wants is the value at each pace, and Fits names the ones that it has now.
+	Wants map[string]string `json:"wants"`
+	Fits  []string          `json:"fits"`
+	// Why says why Croft can't change it. It is empty if Croft can.
+	Why string `json:"why"`
 }
 
 // A Measure is one thing that a person waits for.
@@ -290,6 +322,12 @@ type Tip struct {
 	Line  string `json:"line"`
 	// Helps names the measure that it helps. It can be empty.
 	Helps string `json:"helps"`
+	// Provider is the address of a usenet provider, if the tip asks how many
+	// connections the plan with it allows. Name is what the person calls it, and
+	// Pack an app that uses it.
+	Provider string `json:"provider,omitempty"`
+	Name     string `json:"name,omitempty"`
+	Pack     string `json:"pack,omitempty"`
 }
 
 // A Fact is something about this server.

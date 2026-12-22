@@ -243,6 +243,9 @@ func TestNewStackWarmsUp(t *testing.T) {
 		"plex, infinidysk-v2, radarr, prowlarr":     true,
 		"jellyfin, sabnzbd, radarr, prowlarr":       false,
 		"infinidysk-v2, radarr, prowlarr":           false,
+		// A small server has better things to do.
+		"jellyfin, infinidysk-v2, radarr, prowlarr]\nspeed: balanced\nopen: [": true,
+		"jellyfin, infinidysk-v2, radarr, prowlarr]\nspeed: light\nopen: [":    false,
 	} {
 		s, err := setup.Read([]byte("format: 1\nfolder: /srv/media\nuser: \"1000:1000\"\ntimezone: Europe/London\napps: ["+apps+"]\n"), all)
 		if err != nil {

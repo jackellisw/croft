@@ -2,6 +2,8 @@
 // The Go side makes these, and web_test.go checks that the two agree. Plans,
 // jobs and the setup wizard are in work.ts and setup.ts.
 
+import type { Pace } from "@/lib/pace";
+
 /** unknown means that Croft didn't check. It must never look like ok. */
 export type Health = "ok" | "warning" | "broken" | "unknown";
 
@@ -263,8 +265,38 @@ export type Performance = {
 		why: string;
 		at: string;
 	}[];
-	tips: { id: string; title: string; line: string; helps: string }[];
+	tips: {
+		id: string;
+		title: string;
+		line: string;
+		helps: string;
+		/** The usenet provider that the tip asks about, what the person calls it, and an app that uses it. */
+		provider?: string;
+		name?: string;
+		pack?: string;
+	}[];
 	machine: { name: string; value: string }[];
+	/** Null if no app has a setting for it. */
+	speed: {
+		/** Empty if Croft can't tell. Custom means that somebody chose values of their own. */
+		now: Pace | "custom" | "";
+		/** The one that suits this server, or "". */
+		fits: Pace | "";
+		/** Whether Croft can change anything. */
+		changes: boolean;
+		rows: {
+			pack: string;
+			app: string;
+			container: string;
+			name: string;
+			/** Empty if Croft can't see it. */
+			now: string;
+			wants: Record<Pace, string>;
+			fits: Pace[];
+			/** Why Croft can't change it, or "". */
+			why: string;
+		}[];
+	} | null;
 };
 
 // GET /api/warm, and POST /api/warm {on, limit} answers the same

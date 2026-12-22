@@ -197,6 +197,9 @@ func (s Stack) values(p pack.Pack, peer *pack.Pack) map[string]any {
 		}
 		values["films"], values["tv"] = in(own.Run.Library.Films), in(own.Run.Library.TV)
 	}
+	for _, setting := range p.Speed {
+		values["speed."+setting.ID] = setting.Values[s.wanted.pace()]
+	}
 	values["self.host"], values["self.port"] = s.address(p)
 	if peer != nil {
 		values["peer.name"] = peer.Name

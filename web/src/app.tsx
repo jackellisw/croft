@@ -4,6 +4,7 @@ import { PlanDialog } from "./components/plan-dialog";
 import { ProblemPanel } from "./components/problems";
 import { Shell } from "./components/shell";
 import { SpeedDialog } from "./components/speed-dialog";
+import { ConnectionsDialog } from "./components/speed-setting";
 import { TestDialog } from "./components/test-dialog";
 import { Toast } from "./components/toast";
 import { Loading, Trouble } from "./components/trouble";
@@ -87,6 +88,7 @@ export function App() {
 			<PlanDialog />
 			<TestDialog />
 			<SpeedDialog />
+			<ConnectionsDialog />
 			<KeyDialog />
 			<Toast />
 		</StoreProvider>

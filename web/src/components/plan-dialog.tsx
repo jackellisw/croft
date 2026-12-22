@@ -28,6 +28,8 @@ const buttons: Record<Kind, string> = {
 	restart: "Restart",
 	undo: "Undo",
 	setup: "Set up",
+	pace: "Switch",
+	connections: "Use them",
 };
 
 export const linesFor = (kind: Kind, steps: Step[]) =>

@@ -86,6 +86,12 @@ func containers(stack []part) []object {
 // each app that answers, by pack. The others don't.
 func configure(t *testing.T, answers map[string]http.HandlerFunc, more ...part) engine.Config {
 	t.Helper()
+	return configureFor(t, containers(slices.Concat(home, more)), answers)
+}
+
+// configureFor does the same for other containers.
+func configureFor(t *testing.T, list []object, answers map[string]http.HandlerFunc) engine.Config {
+	t.Helper()
 	all, err := pack.Load(packs.FS)
 	if err != nil {
 		t.Fatal(err)
@@ -103,7 +109,7 @@ func configure(t *testing.T, answers map[string]http.HandlerFunc, more ...part) 
 		all[i].Run.Ports = map[string]int{all[i].API.Port: port}
 	}
 	return engine.Config{
-		Packs: all, Docker: docker.New(serveDocker(t, containers(slices.Concat(home, more)))),
+		Packs: all, Docker: docker.New(serveDocker(t, list)),
 		HostMounts: func() ([]mounts.Entry, error) {
 			return []mounts.Entry{
 				{Path: "/srv/media", Type: "ext4", Device: "8:1"},
@@ -502,21 +508,32 @@ func TestPerformanceAnswers(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := configure(t, nil)
+	tuned := tunedHome{preset: "balanced"}
 	for name, tt := range map[string]struct {
 		tests     []pages.SpeedTest
 		plays     []pages.Played
 		reference *pages.Reference
+		home      *tunedHome
 	}{
 		"performance-untested": {},
-		"performance":          {tests: []pages.SpeedTest{speed}, plays: plays},
+		"performance":          {tests: []pages.SpeedTest{speed}, plays: plays, home: &tuned},
 		"performance-failed":   {tests: []pages.SpeedTest{failed}, plays: plays},
 		"performance-compared": {tests: []pages.SpeedTest{speed}, plays: plays[:2], reference: reference},
+		"performance-custom":   {home: &tunedHome{preset: "max_playback", readAhead: 256, pictures: true}},
+		"performance-unseen":   {home: &tunedHome{preset: "balanced", silent: true}},
+		"performance-locked":   {home: &tunedHome{preset: "max_playback", locked: true}},
 	} {
 		answer, err := pages.Pages{
 			Configure: func() (engine.Config, error) { return cfg, nil },
 			Tests:     func(context.Context) ([]pages.SpeedTest, error) { return tt.tests, nil },
 			Plays:     func(context.Context) ([]pages.Played, error) { return tt.plays, nil },
 			Reference: tt.reference,
+			Speeds: func(context.Context) (engine.Speeds, error) {
+				if tt.home == nil {
+					return engine.Speeds{}, nil
+				}
+				return tt.home.speeds(t), nil
+			},
 			Machine: func(disks []string) machine.Machine {
 				if len(disks) != 1 || disks[0] != "8:1" {
 					t.Errorf("asked about the disks %q", disks)

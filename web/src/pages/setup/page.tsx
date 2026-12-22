@@ -36,6 +36,7 @@ import {
 	extras,
 	finds,
 	has,
+	hasPace,
 	listed,
 	picked,
 	pickedAll,
@@ -65,8 +66,8 @@ import {
 type Step = {
 	id: string;
 	name: string;
-	title: string;
-	line: string | ((found: Choices) => string);
+	title: string | ((found: Choices, draft: Draft) => string);
+	line: string | ((found: Choices, draft: Draft) => string);
 	/** Without it, everybody sees the step. Until Croft has answered, there is nothing found. */
 	when?: (draft: Draft, found?: Choices) => boolean;
 	/** ready says whether the person can go on. Without it, they always can. */
@@ -157,8 +158,14 @@ const all: Step[] = [
 	{
 		id: "server",
 		name: "Server",
-		title: "Where should it live?",
-		line: "Pick the disk with the most space.",
+		title: (found, draft) =>
+			hasPace(found, draft)
+				? "How should it use this server?"
+				: "Where should it live?",
+		line: (found, draft) =>
+			hasPace(found, draft) && found.fits
+				? "Croft looked at it and picked what fits."
+				: "Pick the disk with the most space.",
 		ready: (draft, found) => /^\/./.test(draft.folder ?? found.folder),
 		Body: Server,
 	},
@@ -283,10 +290,10 @@ function Choosing({
 			<Body
 				key={id}
 				focus={step > 0}
-				title={title}
+				title={typeof title === "string" ? title : title(found, draft)}
 				line={
 					(id === "accounts" && must) ||
-					(typeof line === "string" ? line : line(found))
+					(typeof line === "string" ? line : line(found, draft))
 				}
 			>
 				<Content

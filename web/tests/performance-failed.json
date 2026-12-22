@@ -94,5 +94,6 @@
 			"name": "Network",
 			"value": "1 Gbit/s"
 		}
-	]
+	],
+	"speed": null
 }

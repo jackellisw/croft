@@ -3,6 +3,7 @@
 package setup
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -42,7 +43,13 @@ type Wanted struct {
 	// Croft put in the apps. The first provider is the main one. Without a list,
 	// Croft leaves the apps as they are. It never holds a login.
 	Accounts map[pack.Ask][]string `yaml:"accounts,omitempty"`
+	// Speed is how much of the server the apps may use. Croft gives it to an app
+	// that is new. Without it, a stack keeps the one it has, or gets the fastest.
+	Speed pack.Pace `yaml:"speed,omitempty"`
 }
+
+// pace is the one that new apps start with.
+func (w Wanted) pace() pack.Pace { return cmp.Or(w.Speed, pack.Fastest) }
 
 // A Stack is what somebody wants, with the packs that go with it. It has been
 // checked, so Croft can write its Compose file.
@@ -119,6 +126,9 @@ func check(w Wanted, packs []pack.Pack) (Stack, error) {
 	}
 	if _, err := time.LoadLocation(w.Timezone); err != nil || w.Timezone == "" || w.Timezone == "Local" {
 		wrong("timezone must be a name such as Europe/London")
+	}
+	if !pack.KnowsPace(w.pace()) {
+		wrong("speed must be one of %v", pack.Paces)
 	}
 	if len(w.Apps) == 0 {
 		wrong("apps is empty")

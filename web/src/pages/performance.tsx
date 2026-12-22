@@ -9,6 +9,7 @@ import {
 import { useEffect } from "react";
 import { shades } from "@/components/disk";
 import { Saw } from "@/components/saw";
+import { ConnectionsTip, SpeedSetting } from "@/components/speed-setting";
 import { Status } from "@/components/status";
 import { Loading, Trouble } from "@/components/trouble";
 import { Button } from "@/components/ui/button";
@@ -168,26 +169,30 @@ function Tips({ tips }: { tips: Found["tips"] }) {
 	return (
 		<Section title="Make it faster" count={tips.length}>
 			<Card className="divide-y divide-line">
-				{tips.map((t) => (
-					<div
-						key={t.id}
-						className="flex min-h-16 items-center gap-x-3.5 px-4 py-3"
-					>
-						<span className="grid size-10 shrink-0 place-items-center rounded-[23%] bg-raised text-soft">
-							<Network aria-hidden className="size-4.5" />
-						</span>
-						<div className="min-w-0 flex-1">
-							<p className="font-medium">{t.title}</p>
-							<p className="text-soft text-sm">{t.line}</p>
-						</div>
-						{t.helps && (
-							<span className="flex items-center gap-1 text-soft text-sm max-sm:hidden">
-								<ArrowUpRight aria-hidden className="size-4 text-accent" />
-								{t.helps}
+				{tips.map((t) =>
+					t.provider ? (
+						<ConnectionsTip key={t.id} tip={t} />
+					) : (
+						<div
+							key={t.id}
+							className="flex min-h-16 items-center gap-x-3.5 px-4 py-3"
+						>
+							<span className="grid size-10 shrink-0 place-items-center rounded-[23%] bg-raised text-soft">
+								<Network aria-hidden className="size-4.5" />
 							</span>
-						)}
-					</div>
-				))}
+							<div className="min-w-0 flex-1">
+								<p className="font-medium">{t.title}</p>
+								<p className="text-soft text-sm">{t.line}</p>
+							</div>
+							{t.helps && (
+								<span className="flex items-center gap-1 text-soft text-sm max-sm:hidden">
+									<ArrowUpRight aria-hidden className="size-4 text-accent" />
+									{t.helps}
+								</span>
+							)}
+						</div>
+					),
+				)}
 			</Card>
 		</Section>
 	);
@@ -291,6 +296,8 @@ export function Performance() {
 			)}
 
 			<WarmUp />
+
+			{found.speed && <SpeedSetting speed={found.speed} />}
 
 			{found.machine.length > 0 && (
 				<Section title="This server">

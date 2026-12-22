@@ -50,10 +50,15 @@ type Plan struct {
 	// Returns is the ID of the problem that comes back with it.
 	Returns string `json:"returns,omitempty"`
 	// New means that this plan builds a stack from croft.yaml, changes one, or
-	// takes that back. Done and Undone say what is true after each.
-	New    bool   `json:"new,omitempty"`
+	// takes that back.
+	New bool `json:"new,omitempty"`
+	// Done says what is true after the plan, and Undone what is after an undo. An
+	// update and a fix have neither.
 	Done   string `json:"done,omitempty"`
 	Undone string `json:"undone,omitempty"`
+	// Provider and Allowed say how many connections the person's plan allows.
+	Provider string `json:"provider,omitempty"`
+	Allowed  int    `json:"allowed,omitempty"`
 	// Ports says where each app of a new stack answers on this machine.
 	Ports []string `json:"ports,omitempty"`
 	// Costs is what the user loses by taking this plan back, if anything.
@@ -227,6 +232,12 @@ func TakeBack(entries []history.Entry, now time.Time) (Plan, error) {
 		}
 		if p.New {
 			return sign(Plan{Title: "Take this back: " + p.Title, Say: p.Costs, Steps: back, Undo: "After this, you can run croft setup again.", Undoes: e.ID, New: true, Done: "Undone. " + p.Undone}), nil
+		}
+		if p.Undone != "" {
+			return sign(Plan{
+				Title: "Take this back: " + p.Title, Say: stops(p.Affects), Steps: back, Undo: "After this, you can choose again.",
+				Undoes: e.ID, Affects: p.Affects, Done: "Undone. " + p.Undone,
+			}), nil
 		}
 		if p.App == "" {
 			return sign(Plan{

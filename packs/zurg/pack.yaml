@@ -69,7 +69,7 @@ run:
         rclone_enabled: true
         # Zurg keeps what it reads from a film in its settings folder. Without a
         # limit, that grows to 256 GB.
-        rclone_extra_args: ["--vfs-cache-max-size", "50G", "--vfs-cache-min-free-space", "20G"]
+        rclone_extra_args: ["--vfs-read-ahead", "{speed.read-ahead}", "--vfs-cache-max-size", "{speed.kept}", "--vfs-cache-min-free-space", "{speed.free}"]
         # Sonarr and Radarr take Zurg for qBittorrent. They move a film from one
         # folder of the mount to another, so nothing is copied.
         magic:
@@ -148,6 +148,19 @@ api:
 calls:
   version: {get: /http/version.txt, effect: none, text: true}
   ready: {get: /ready, effect: none, text: true}
+
+# Zurg gives these to the rclone inside it. They are in a file of settings that
+# belongs to the person, so Croft writes them once, for a new stack.
+speed:
+  - &size
+    id: read-ahead
+    name: read ahead
+    row: Read ahead
+    values: {fastest: 128M, balanced: 64M, light: 32M}
+    words: &sizes {128M: 128 MB, 64M: 64 MB, 32M: 32 MB, 50G: 50 GB, 20G: 20 GB, 10G: 10 GB, 5G: 5 GB}
+    by_hand: Set it in Zurg's config.yml
+  - {<<: *size, id: kept, name: films kept on disk, row: Kept on disk, values: {fastest: 50G, balanced: 20G, light: 5G}}
+  - {<<: *size, id: free, name: room left on disk, row: Room left on disk, values: {fastest: 20G, balanced: 10G, light: 5G}}
 
 checks:
   - id: answers

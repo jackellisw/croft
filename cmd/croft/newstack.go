@@ -11,12 +11,16 @@ import (
 	"syscall"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/jackellisw/croft/internal/api"
 	"github.com/jackellisw/croft/internal/change"
 	"github.com/jackellisw/croft/internal/desk"
 	"github.com/jackellisw/croft/internal/docker"
 	"github.com/jackellisw/croft/internal/engine"
+	hardware "github.com/jackellisw/croft/internal/machine"
 	"github.com/jackellisw/croft/internal/pack"
+	"github.com/jackellisw/croft/internal/pages"
 	"github.com/jackellisw/croft/internal/setup"
 	"github.com/jackellisw/croft/packs"
 )
@@ -33,6 +37,8 @@ func findChoices(ctx context.Context, keysFile string) (api.Choices, error) {
 	}
 	found := api.Choices{Folder: usualFolder(containers)}
 	found.Room = room(found.Folder)
+	here, free := hardware.Read(devices(found.Folder)), freeAt(found.Folder)
+	found.Machine, found.Fits = pages.Describe(here), string(pages.Fits(here, free))
 	switch i := slices.IndexFunc(containers, func(c docker.Container) bool { return c.Compose != nil && c.Compose.Project == setup.Project }); {
 	case i >= 0:
 		list := setup.Stack{Folder: containers[i].Compose.Dir}.List()
@@ -60,7 +66,7 @@ func planNew(ctx context.Context, keysFile string, wanted api.Wanted) (desk.Work
 			return change.Plan{}, err
 		}
 		stack, err := setup.New(setup.Wanted{
-			Folder: wanted.Folder, User: fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()), Timezone: timezone(), Apps: wanted.Apps,
+			Folder: wanted.Folder, User: fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()), Timezone: timezone(), Apps: wanted.Apps, Speed: pack.Pace(wanted.Speed),
 		}, cfg.Packs)
 		if err != nil {
 			return change.Plan{}, no(err)
@@ -136,15 +142,33 @@ func usualFolder(containers []docker.Container) string {
 
 // room says how much space is free where the folder is, or would be.
 func room(folder string) string {
-	var disk syscall.Statfs_t
-	if err := syscall.Statfs(nearest(folder), &disk); err != nil || disk.Bsize <= 0 {
+	bytes := freeAt(folder)
+	if bytes == 0 {
 		return ""
 	}
-	free := float64(disk.Bavail) * float64(disk.Bsize) / 1e9
+	free := float64(bytes) / 1e9
 	if free >= 1000 {
 		return fmt.Sprintf("%.1f TB free", free/1000)
 	}
 	return fmt.Sprintf("%.0f GB free", free)
+}
+
+// freeAt is the same in bytes. It is 0 if Croft can't tell.
+func freeAt(folder string) uint64 {
+	var disk syscall.Statfs_t
+	if err := syscall.Statfs(nearest(folder), &disk); err != nil || disk.Bsize <= 0 {
+		return 0
+	}
+	return disk.Bavail * uint64(disk.Bsize)
+}
+
+// devices returns the number of the disk that holds a folder, such as "8:1".
+func devices(folder string) []string {
+	var file syscall.Stat_t
+	if err := syscall.Stat(nearest(folder), &file); err != nil {
+		return nil
+	}
+	return []string{fmt.Sprintf("%d:%d", unix.Major(file.Dev), unix.Minor(file.Dev))}
 }
 
 // timezone is the name of this machine's time zone.

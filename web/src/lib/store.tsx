@@ -30,6 +30,7 @@ export type Open =
 	| { kind: "job" }
 	| { kind: "test"; route?: string; costs?: string }
 	| { kind: "speed"; costs: string }
+	| { kind: "connections"; provider: string; name: string }
 	| { kind: "key"; app: string }
 	| null;
 
@@ -68,6 +69,7 @@ const nothing: Partial<Answers> = {
 		plays: [],
 		tips: [],
 		machine: [],
+		speed: null,
 	},
 	warm: {
 		shown: false,

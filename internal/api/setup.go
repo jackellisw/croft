@@ -6,6 +6,8 @@ import "net/http"
 type Wanted struct {
 	Folder string   `json:"folder"`
 	Apps   []string `json:"apps"`
+	// Speed is one of the paces in internal/pack.
+	Speed string `json:"speed"`
 	// Typed holds the files that the person hands over, by app, and the accounts,
 	// by a name such as "login.password". They hold keys and passwords. So they
 	// must not get into a log, a plan or an answer.
@@ -17,9 +19,13 @@ type Choices struct {
 	// Why says why Croft can't build a stack here. It is empty if it can.
 	Why string `json:"why"`
 	// Folder is where the stack goes if the person doesn't mind, and Room how much fits there.
-	Folder string   `json:"folder"`
-	Room   string   `json:"room"`
-	Apps   []Choice `json:"apps"`
+	Folder string `json:"folder"`
+	Room   string `json:"room"`
+	// Machine describes this server in a sentence, and Fits is the pace that
+	// suits it. Both are empty if Croft can't tell.
+	Machine string   `json:"machine"`
+	Fits    string   `json:"fits"`
+	Apps    []Choice `json:"apps"`
 	// Accounts are what Croft can put in the apps for the person.
 	Accounts []Account `json:"accounts"`
 }
@@ -80,6 +86,8 @@ type Choice struct {
 	// Usual is true for the app that Croft suggests for the job.
 	Usual bool   `json:"usual"`
 	Takes *Takes `json:"takes"`
+	// Speed means that the speed of the stack makes a difference to it.
+	Speed bool `json:"speed,omitempty"`
 	// Alone means that films and shows can come from no other download client in
 	// the same stack.
 	Alone bool `json:"alone,omitempty"`

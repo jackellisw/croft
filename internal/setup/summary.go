@@ -137,9 +137,10 @@ func (s Stack) Summary() (Summary, error) {
 }
 
 // warmsUp reports whether Croft can tell what comes next, and an app keeps what
-// was read as it comes.
+// was read as it comes. A light stack leaves it to the person.
 func (s Stack) warmsUp() bool {
-	return slices.ContainsFunc(s.Apps, func(p pack.Pack) bool { return p.Next != nil }) &&
+	return s.wanted.pace() != pack.Light &&
+		slices.ContainsFunc(s.Apps, func(p pack.Pack) bool { return p.Next != nil }) &&
 		slices.ContainsFunc(s.Apps, func(p pack.Pack) bool { return slices.ContainsFunc(p.Keeps, pack.Keep.Usual) })
 }
 

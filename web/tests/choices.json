@@ -2,6 +2,8 @@
 	"why": "",
 	"folder": "/srv/media",
 	"room": "3.6 TB free",
+	"machine": "This server has 6 cores, 12 GB of memory and a fast disk.",
+	"fits": "fastest",
 	"apps": [
 		{
 			"id": "audiobookshelf",
@@ -128,6 +130,7 @@
 			"say": "Films play straight from your provider. They take up no room, but need your provider every time.",
 			"usual": true,
 			"takes": null,
+			"speed": true,
 			"accounts": [
 				"login",
 				"usenet-provider"
@@ -300,6 +303,7 @@
 			"say": "Films play straight from your debrid service, and Zurg adds new ones itself. It is for sponsors, and needs a GitHub sign-in.",
 			"usual": true,
 			"takes": null,
+			"speed": true,
 			"alone": true,
 			"also": "usenet-streamed",
 			"accounts": [
@@ -318,6 +322,7 @@
 			"say": "",
 			"usual": false,
 			"takes": null,
+			"speed": true,
 			"accounts": [
 				"real-debrid"
 			]

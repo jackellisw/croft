@@ -30,6 +30,10 @@ type Pages struct {
 	Machine func(disks []string) machine.Machine
 	// Warmer warms up what somebody is likely to play next.
 	Warmer Warmer
+	// Speeds looks at the settings that decide how fast films are, and Allowances
+	// lists how many connections each usenet plan allows, as the person said.
+	Speeds     func(context.Context) (engine.Speeds, error)
+	Allowances func(context.Context) ([]Allowance, error)
 	// Reference is the machine to compare with. It is nil until somebody has measured one.
 	Reference *Reference
 }

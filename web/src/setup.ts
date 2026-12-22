@@ -1,4 +1,5 @@
 import type { Stop } from "@/components/track";
+import type { Pace } from "@/lib/pace";
 import type { AppRef } from "@/lib/store";
 import type { Health } from "@/model";
 import type { Ask, Step } from "@/work";
@@ -18,6 +19,8 @@ export type Choice = {
 	alone?: boolean;
 	/** also is a second source that it takes, with an account for that. */
 	also?: string;
+	/** speed means that the speed of the stack makes a difference to it. */
+	speed?: boolean;
 	/** accounts names what Croft can put in the app. */
 	accounts: string[];
 };
@@ -57,6 +60,9 @@ export type Choices = {
 	why: string;
 	folder: string;
 	room: string;
+	/** What this server has, in a sentence, and the speed that suits it. Both can be empty. */
+	machine: string;
+	fits: Pace | "";
 	apps: Choice[];
 	accounts: Account[];
 };
@@ -113,6 +119,8 @@ export type Draft = {
 	/** main is the provider that the apps ask first. */
 	main?: string;
 	folder?: string;
+	/** pace is empty until the person picks another one than Croft suggests. */
+	pace?: Pace;
 	/** typed holds the files that the person handed over, by app. */
 	typed: Record<string, { name: string; text: string }>;
 	/** answers holds what they typed for the accounts, by a name such as "login.password". */
@@ -408,6 +416,14 @@ export function filled(draft: Draft, a: Account): "all" | "some" | "none" {
 		: "some";
 }
 
+/** paceOf is the speed that the new apps start with. */
+export const paceOf = (found: Choices, draft: Draft): Pace =>
+	draft.pace ?? (found.fits || "fastest");
+
+/** hasPace says whether the speed makes a difference to these apps. */
+export const hasPace = (found: Choices, draft: Draft) =>
+	chosen(found.apps, draft).some((a) => a.speed);
+
 /** askFor asks for the plan that builds this stack. */
 export function askFor(found: Choices, draft: Draft): Ask {
 	const apps = chosen(found.apps, draft).map((a) => a.id);
@@ -432,7 +448,12 @@ export function askFor(found: Choices, draft: Draft): Ask {
 		kind: "setup",
 		of: "",
 		reads: false,
-		setup: { folder: draft.folder ?? found.folder, apps, typed },
+		setup: {
+			folder: draft.folder ?? found.folder,
+			apps,
+			speed: hasPace(found, draft) ? paceOf(found, draft) : undefined,
+			typed,
+		},
 	};
 }
 
@@ -505,7 +526,10 @@ export function partsOf(steps: Step[]): Part[] {
 		if (isPull(step)) return `Download ${pulls} ${pulls > 1 ? "apps" : "app"}`;
 		if (i === 0) return "Make the folders";
 		if (starts < 0 || i < starts) return "Write their first settings";
-		return i === starts ? "Start them" : "Link them to each other";
+		if (i === starts) return "Start them";
+		return /^docker restart |goes back as it was\.$/.test(step.command)
+			? "Set their speed"
+			: "Link them to each other";
 	};
 	const parts: Part[] = [];
 	steps.forEach((step, i) => {

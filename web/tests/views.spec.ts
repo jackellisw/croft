@@ -34,6 +34,26 @@ const picture = (name: string) => ({ picture: [{ body: read(name) }] });
 const speed = (name: string) => ({
 	performance: [{ body: read(`performance-${name}`) }],
 });
+/** the page with its speed settings, in another state than the usual one */
+const setting = (name: string): View => ({
+	at: "/#/performance",
+	answers: { performance: [{ body: read(name) }] },
+	before: async (page) => {
+		const more = button(page, "See what it sets");
+		if (await more.count()) await more.click();
+		await expect(page.getByText("room left on disk")).toBeVisible();
+	},
+});
+/** a speed plan, which starts with something on the page */
+const planned = (name: string, start: View["before"]): View => ({
+	at: "/#/performance",
+	answers: { plan: [{ body: read(name) }] },
+	before: async (page) => {
+		await start?.(page);
+		await expect(page.getByLabel("Croft password")).toBeVisible();
+	},
+});
+const askConnections = (page: Page) => button(page, "Use more").click();
 const busy = picture("picture-warning");
 const none = {
 	scope: [{ body: unchosen }, { body: null }, { body: chosen }],
@@ -213,6 +233,19 @@ const views: Record<string, View> = {
 		at: "/#/performance",
 		answers: picture("picture-nothing"),
 	},
+	"performance-sets": setting("performance"),
+	"performance-custom": setting("performance-custom"),
+	"performance-unseen": setting("performance-unseen"),
+	"performance-locked": setting("performance-locked"),
+	"speed-plan": planned("plan-speed", (page) =>
+		page.getByRole("button", { name: /^Fastest/ }).click(),
+	),
+	connections: { at: "/#/performance", before: askConnections },
+	"connections-plan": planned("plan-connections", async (page) => {
+		await askConnections(page);
+		await page.getByLabel("Connections").fill("50");
+		await button(page, "See the plan").click();
+	}),
 	speed: {
 		at: "/#/performance",
 		answers: speed("untested"),

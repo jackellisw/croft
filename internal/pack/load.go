@@ -154,6 +154,7 @@ func (c *checker) run() {
 		c.next()
 	}
 	c.keeps()
+	c.speed()
 	for _, api := range slices.Sorted(maps.Keys(p.Connect)) {
 		c.uses("connect."+api+".call", p.Connect[api].Call, Change)
 		c.uses("connect."+api+".undo", p.Connect[api].Undo, Change)

@@ -117,6 +117,23 @@ next:
   new: items
   of: items
   read: file
+speed:
+  - id: ahead
+    name: read ahead
+    call: items
+    each: .
+    which: id
+    title: name
+    at: ahead
+    save: add
+    values: {fastest: 3, balanced: 2, light: null}
+  - id: cache
+    name: cache
+    option: --cache
+    values: {fastest: big, balanced: big, light: small}
+    by_hand: Set it in your Compose file
+  - {id: mode, name: mode, call: status, at: mode, save: add, usual: a, values: {fastest: b, balanced: a, light: a}}
+connections: {call: items, each: ., which: id, title: name, host: host, at: most, save: add}
 `
 
 // keepsFilms belongs to an app that streams.
@@ -349,6 +366,14 @@ func TestParseRejects(t *testing.T) {
 		{"a place that somebody left, and no call for it", "episode: number}", "episode: number, stopped: at}", "stopped and item.stopped go together"},
 		{"a cache in an app that streams nothing", "next:\n", keepsFilms[1:] + "next:\n", "keeps is only for an app that streams"},
 		{"a flag for a key", "{file: /config/app.json, format: json, at: key}", "{file: /config/app.json, format: json, at: key, flag: key}", "flag is only for a setting in keeps"},
+		{"a speed without a pace", "values: {fastest: 3, balanced: 2, light: null}", "values: {fastest: 3, balanced: 2}", "values has nothing for light"},
+		{"a speed with another pace", "values: {fastest: 3, balanced: 2, light: null}", "values: {fastest: 3, balanced: 2, light: null, warp: 9}", "values can only have"},
+		{"a speed that nobody changes", "    by_hand: Set it in your Compose file\n", "", "set save, or by_hand"},
+		{"a speed that a call to look saves", "at: ahead\n    save: add", "at: ahead\n    save: items", `"items" must have effect change`},
+		{"a speed in two places", "option: --cache", "option: --cache\n    call: items\n    at: cache", "takes the place of call"},
+		{"an entry without a name", "    which: id\n    title: name\n    at: ahead", "    which: id\n    at: ahead", "each, which and title go together"},
+		{"a usual value of an entry", "    values: {fastest: 3,", "    usual: 1\n    values: {fastest: 3,", "usual needs save"},
+		{"connections without a provider", "host: host, at: most", "at: most", "connections needs each, host and save"},
 		{"a key in two places", "  header: X-Key\n", "  header: X-Key\n  param: apikey\n", "param needs key"},
 	}
 	for _, tt := range tests {

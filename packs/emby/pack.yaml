@@ -80,6 +80,21 @@ calls:
   one-series: {get: /Items, query: {Ids: "{series}", Fields: "ProviderIds,OriginalTitle,ProductionYear"}, effect: none}
   file: {get: "/Videos/{Id}/stream", query: {static: "true"}, effect: none, reads_media: true}
 
+# To make these pictures, Emby reads its films. The documents don't say which
+# of a library's numbers the call that changes this wants, so Croft only looks.
+speed:
+  - id: chapter-pictures
+    name: chapter pictures
+    row: Jobs that read whole films
+    call: libraries
+    each: Items
+    which: ItemId
+    title: Name
+    at: LibraryOptions.EnableChapterImageExtraction
+    values: {fastest: false, balanced: false, light: false}
+    words: {"false": "Off", "true": "On"}
+    by_hand: Set it in Emby's library settings
+
 checks:
   - id: answers
     call: info

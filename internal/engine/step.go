@@ -67,6 +67,8 @@ type Step struct {
 	Setting *Setting `json:"setting,omitempty"`
 	// Edit is what to change, for EditFile.
 	Edit *Edit `json:"edit,omitempty"`
+	// Tuning is what to change, for Tune.
+	Tuning *Tuning `json:"tuning,omitempty"`
 	// Folders, File and Entry are what to make, for a new stack.
 	Folders *Folders `json:"folders,omitempty"`
 	File    *File    `json:"file,omitempty"`
@@ -131,6 +133,8 @@ func (s Step) Say() string {
 		return "Empty " + s.To.String() + ", so that the copy in " + s.From.String() + " can go back."
 	case Set:
 		return s.Setting.say()
+	case Tune:
+		return s.Tuning.say()
 	case EditFile:
 		return s.Edit.say()
 	case MakeFolders:
@@ -245,6 +249,8 @@ var plainWord = regexp.MustCompile(`^[A-Za-z0-9@%+=:,./_-]+$`)
 // Command is the step as you would type it, or exactly what Croft sends or writes.
 func (s Step) Command() string {
 	switch s.Do {
+	case Tune:
+		return s.Tuning.command(s.Container)
 	case EditFile:
 		return s.Edit.command()
 	case MakeFolders:

@@ -25,6 +25,13 @@ type Machine struct {
 	Network   Network
 }
 
+// Gigabytes is the memory as a number. It is 0 if Croft can't tell.
+func (m Machine) Gigabytes() int {
+	var n int
+	_, _ = fmt.Sscanf(m.Memory, "%d GB", &n)
+	return n
+}
+
 // A Network is the link that leads to the internet. Speeds are in Mbit/s.
 type Network struct {
 	Wireless bool

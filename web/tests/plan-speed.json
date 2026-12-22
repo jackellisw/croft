@@ -1,0 +1,59 @@
+{
+	"id": "52b220ccb575",
+	"kind": "pace",
+	"of": "",
+	"title": "Switch to Fastest.",
+	"why": "What plays now stops for a moment.",
+	"steps": [
+		{
+			"say": "In InfiniDysk 2.x, change the preset from Balanced to Max playback",
+			"command": "PATCH /api/v1/settings to container infinidysk, with settings.performance.preset changed to \"max_playback\". Everything else goes back as it was.",
+			"effect": "Can be undone",
+			"state": "todo"
+		},
+		{
+			"say": "In InfiniDysk 2.x, change the read ahead in MB from 256 to the preset's own",
+			"command": "PATCH /api/v1/settings to container infinidysk, with settings.performance.read_ahead_mb changed to null. Everything else goes back as it was.",
+			"effect": "Can be undone",
+			"state": "todo"
+		},
+		{
+			"say": "In Jellyfin, change the chapter pictures for Films from On to Off",
+			"command": "POST /Library/VirtualFolders/LibraryOptions to container jellyfin, with LibraryOptions.EnableChapterImageExtraction changed to false. Everything else goes back as it was.",
+			"effect": "Can be undone",
+			"state": "todo"
+		},
+		{
+			"say": "In Jellyfin, change the preview pictures for Films from On to Off",
+			"command": "POST /Library/VirtualFolders/LibraryOptions to container jellyfin, with LibraryOptions.EnableTrickplayImageExtraction changed to false. Everything else goes back as it was.",
+			"effect": "Can be undone",
+			"state": "todo"
+		},
+		{
+			"say": "Restart container infinidysk",
+			"command": "docker restart infinidysk",
+			"effect": "Stops for a while",
+			"state": "todo"
+		},
+		{
+			"say": "Check that everything works",
+			"command": "",
+			"effect": "Changes nothing",
+			"state": "todo"
+		}
+	],
+	"stops": [
+		"infinidysk"
+	],
+	"undo": "To put the old values back, run: croft undo",
+	"back": [
+		"PATCH /api/v1/settings to container infinidysk, with settings.performance.preset changed to \"balanced\". Everything else goes back as it was.",
+		"PATCH /api/v1/settings to container infinidysk, with settings.performance.read_ahead_mb changed to 256. Everything else goes back as it was.",
+		"POST /Library/VirtualFolders/LibraryOptions to container jellyfin, with LibraryOptions.EnableChapterImageExtraction changed to true. Everything else goes back as it was.",
+		"POST /Library/VirtualFolders/LibraryOptions to container jellyfin, with LibraryOptions.EnableTrickplayImageExtraction changed to true. Everything else goes back as it was.",
+		"docker restart infinidysk"
+	],
+	"can_read": false,
+	"reads": false,
+	"expires": "2026-12-21T21:41:00Z"
+}
