@@ -13,8 +13,8 @@ func TestRun(t *testing.T) {
 		out, err string
 	}{
 		{"version", []string{"version"}, 0, "dev\n", ""},
-		{"no command", nil, 2, "", "Usage: croft version\n"},
-		{"unknown command", []string{"fix"}, 2, "", "Usage: croft version\n"},
+		{"no command", nil, 2, "", usage},
+		{"unknown command", []string{"fix"}, 2, "", usage},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

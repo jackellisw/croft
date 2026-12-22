@@ -83,6 +83,8 @@ func TestParseRejects(t *testing.T) {
 		{"a link that can't be undone", "{call: add, undo: remove}", "{call: add}", "connect.other.undo"},
 		{"a key outside the app's folders", "/config/app.json", "/etc/shadow", "not inside run.folders"},
 		{"a key path that climbs out", "/config/app.json", "/config/../etc/shadow", "not inside run.folders"},
+		{"calls with no way to reach the app", good[strings.Index(good, "api:"):strings.Index(good, "calls:")], "", "calls need an api"},
+		{"a pack with nothing to check", good[strings.Index(good, "checks:"):strings.Index(good, "connect:")], "", "a pack needs checks"},
 		{"a folder with no access", "{folder: library, access: read}", "{folder: library}", "access must be"},
 	}
 	for _, tt := range tests {

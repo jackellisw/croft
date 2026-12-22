@@ -1,0 +1,82 @@
+package engine
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+	"unicode"
+)
+
+// lookup finds a value in decoded JSON. See "at" in docs/packs.md for the path format.
+func lookup(value any, at string) (any, bool) {
+	if at == "." {
+		return value, true
+	}
+	for _, step := range strings.Split(at, ".") {
+		name, filter, filtered := strings.Cut(strings.TrimSuffix(step, "]"), "[")
+		object, ok := value.(map[string]any)
+		if !ok {
+			return nil, false
+		}
+		if value, ok = object[name]; !ok {
+			return nil, false
+		}
+		if filtered {
+			if value, ok = pick(value, filter); !ok {
+				return nil, false
+			}
+		}
+	}
+	return value, true
+}
+
+// pick finds the first item in a list that matches a filter such as "name=host".
+func pick(value any, filter string) (any, bool) {
+	field, want, _ := strings.Cut(filter, "=")
+	items, _ := value.([]any)
+	for _, item := range items {
+		if object, ok := item.(map[string]any); ok && fmt.Sprint(object[field]) == want {
+			return item, true
+		}
+	}
+	return nil, false
+}
+
+func list(value any, at string) ([]any, bool) {
+	found, ok := lookup(value, at)
+	if !ok {
+		return nil, false
+	}
+	items, ok := found.([]any)
+	return items, ok
+}
+
+var placeholder = regexp.MustCompile(`\{([^{}]+)\}`)
+
+// fill puts values from item into a sentence.
+func fill(sentence string, item any) string {
+	return placeholder.ReplaceAllStringFunc(sentence, func(match string) string {
+		value, ok := lookup(item, match[1:len(match)-1])
+		if !ok {
+			return "unknown"
+		}
+		return clean(value)
+	})
+}
+
+const maxText = 200
+
+// clean makes text from an app safe to print. Titles and messages can hold
+// anything, including codes that rewrite the terminal.
+func clean(value any) string {
+	text := strings.Map(func(r rune) rune {
+		if unicode.IsPrint(r) {
+			return r
+		}
+		return -1
+	}, fmt.Sprint(value))
+	if runes := []rune(text); len(runes) > maxText {
+		return string(runes[:maxText]) + "…"
+	}
+	return text
+}

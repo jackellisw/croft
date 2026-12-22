@@ -1,0 +1,146 @@
+// Package engine works out what is wrong with a stack.
+//
+// It turns the stack into a list of questions. Each question names the earlier
+// ones it depends on. When one is broken, everything that depends on it is
+// blocked and points back to it, so one fault is reported once.
+package engine
+
+import (
+	"context"
+	"sync"
+	"time"
+
+	"github.com/jackellisw/croft/internal/docker"
+	"github.com/jackellisw/croft/internal/mounts"
+	"github.com/jackellisw/croft/internal/pack"
+)
+
+// Blocked is the status of a question that can't be asked until another is fixed.
+const Blocked pack.Status = "blocked"
+
+// Config is everything the engine needs from outside.
+type Config struct {
+	Packs  []pack.Pack
+	Docker *docker.Client
+	// Keys holds the API keys the user gave Croft, by container name.
+	Keys map[string]string
+	// ReadMedia allows reading part of one real file, which can cost the user money.
+	ReadMedia bool
+	// HostMounts returns this machine's mount table.
+	HostMounts func() ([]mounts.Entry, error)
+	// Probe looks at a folder without getting stuck.
+	Probe func(ctx context.Context, path string) mounts.State
+}
+
+// A Result is the answer to one question.
+type Result struct {
+	// ID is the container's name and the check's name, such as "films/answers".
+	ID       string      `json:"id"`
+	App      string      `json:"app"`
+	Status   pack.Status `json:"status"`
+	Say      string      `json:"say"`
+	Evidence []string    `json:"evidence,omitempty"`
+	// BlockedBy is the ID of the broken result that caused this one to be blocked.
+	BlockedBy string `json:"blocked_by,omitempty"`
+	TookMS    int64  `json:"took_ms"`
+}
+
+// A Report is everything one check found.
+type Report struct {
+	Results []Result `json:"results"`
+	// NotChecked names the containers that no pack recognises.
+	NotChecked []string `json:"not_checked"`
+}
+
+// Problems returns the causes. It leaves out whatever they block.
+func (r Report) Problems() []Result {
+	var broken []Result
+	for _, result := range r.Results {
+		if result.Status == pack.Broken {
+			broken = append(broken, result)
+		}
+	}
+	return broken
+}
+
+// Check looks at the whole stack once.
+func Check(ctx context.Context, cfg Config) (Report, error) {
+	containers, err := cfg.Docker.Containers(ctx)
+	if err != nil {
+		return Report{}, err
+	}
+	table, err := cfg.HostMounts()
+	if err != nil {
+		return Report{}, err
+	}
+	apps, unknown := recognise(containers, cfg.Packs)
+	p := planner{cfg: cfg, apps: apps, table: table}
+	return Report{Results: ask(ctx, p.questions()), NotChecked: unknown}, nil
+}
+
+// A question is one thing to find out. Its after list may only name earlier questions.
+type question struct {
+	id, app string
+	after   []string
+	ask     func(context.Context) answer
+}
+
+type answer struct {
+	status   pack.Status
+	say      string
+	evidence []string
+}
+
+// ask answers every question, each as soon as the ones it depends on are done.
+func ask(ctx context.Context, questions []question) []Result {
+	results := make([]Result, len(questions))
+	done := make([]chan struct{}, len(questions))
+	index := make(map[string]int, len(questions))
+	for i, q := range questions {
+		done[i] = make(chan struct{})
+		index[q.id] = i
+	}
+	var all sync.WaitGroup
+	for i, q := range questions {
+		all.Go(func() {
+			defer close(done[i])
+			cause := ""
+			for _, id := range q.after {
+				earlier := index[id]
+				<-done[earlier]
+				if cause == "" {
+					cause = causeOf(results[earlier])
+				}
+			}
+			results[i] = answerOne(ctx, q, cause)
+		})
+	}
+	all.Wait()
+	return results
+}
+
+// causeOf returns the ID of the fault behind a result, or "" if there is none.
+func causeOf(r Result) string {
+	switch r.Status {
+	case pack.Broken:
+		return r.ID
+	case Blocked:
+		return r.BlockedBy
+	default:
+		return ""
+	}
+}
+
+func answerOne(ctx context.Context, q question, cause string) Result {
+	r := Result{ID: q.id, App: q.app}
+	if cause != "" {
+		r.Status, r.BlockedBy = Blocked, cause
+		r.Say = "Croft can't check this until another problem is fixed."
+		return r
+	}
+	start := time.Now()
+	a := q.ask(ctx)
+	r.Status, r.Say, r.Evidence = a.status, a.say, a.evidence
+	r.TookMS = time.Since(start).Milliseconds()
+	return r
+}

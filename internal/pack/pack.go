@@ -9,22 +9,26 @@ const Format = 1
 
 // A Pack describes one app.
 type Pack struct {
-	Format    int                `yaml:"format"`
-	ID        string             `yaml:"id"`
-	Name      string             `yaml:"name"`
-	Job       string             `yaml:"job"`
-	Source    string             `yaml:"source"`
-	Recognise Recognise          `yaml:"recognise"`
-	Run       Run                `yaml:"run"`
-	Needs     []Need             `yaml:"needs"`
-	Offers    []string           `yaml:"offers"`
-	API       API                `yaml:"api"`
-	Calls     map[string]Call    `yaml:"calls"`
-	Checks    []Check            `yaml:"checks"`
-	Links     []Link             `yaml:"links"`
-	Connect   map[string]Connect `yaml:"connect"`
-	Backup    Backup             `yaml:"backup"`
-	Breaking  []Breaking         `yaml:"breaking"`
+	Format    int       `yaml:"format"`
+	ID        string    `yaml:"id"`
+	Name      string    `yaml:"name"`
+	Job       string    `yaml:"job"`
+	Source    string    `yaml:"source"`
+	Recognise Recognise `yaml:"recognise"`
+	// Run is nil when Croft can check the app but not start it yet.
+	Run   *Run   `yaml:"run"`
+	Needs []Need `yaml:"needs"`
+	// Provides lists the shared folders that exist only while the app runs.
+	Provides []string `yaml:"provides"`
+	Offers   []string `yaml:"offers"`
+	// API is nil when the app has nothing to ask.
+	API      *API               `yaml:"api"`
+	Calls    map[string]Call    `yaml:"calls"`
+	Checks   []Check            `yaml:"checks"`
+	Links    []Link             `yaml:"links"`
+	Connect  map[string]Connect `yaml:"connect"`
+	Backup   *Backup            `yaml:"backup"`
+	Breaking []Breaking         `yaml:"breaking"`
 }
 
 // Recognise says how to spot the app in a stack that already exists.
@@ -33,6 +37,8 @@ type Recognise struct {
 	Images []string `yaml:"images"`
 	// VersionEnv is the variable that holds the version, for images without a version label.
 	VersionEnv string `yaml:"version_env"`
+	// Command is a word the container's command must contain, for images that do several jobs.
+	Command string `yaml:"command"`
 }
 
 // Run says how to start the app in a stack Croft creates.

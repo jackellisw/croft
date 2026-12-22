@@ -89,9 +89,17 @@ func (c *checker) run() {
 		_, err := path.Match(pattern, "")
 		c.require(err == nil, "recognise.images: bad pattern %q", pattern)
 	}
-	c.runSection()
+	if p.Run != nil {
+		c.runSection()
+	}
 	c.needs()
-	c.api()
+	c.require(len(p.Calls) == 0 || p.API != nil, "calls need an api section")
+	if p.API != nil {
+		c.require(p.Run != nil, "api needs run, which holds the ports")
+	}
+	if p.API != nil && p.Run != nil {
+		c.api()
+	}
 	for _, name := range slices.Sorted(maps.Keys(p.Calls)) {
 		c.call(name, p.Calls[name])
 	}
@@ -106,7 +114,9 @@ func (c *checker) run() {
 		c.uses("connect."+api+".call", p.Connect[api].Call, Change)
 		c.uses("connect."+api+".undo", p.Connect[api].Undo, Change)
 	}
-	c.backup()
+	if p.Backup != nil {
+		c.backup()
+	}
 	for i, b := range p.Breaking {
 		c.require(b.Version != "" && b.Say != "", "breaking[%d]: version and say are required", i)
 	}
@@ -177,7 +187,7 @@ func (c *checker) call(name string, call Call) {
 }
 
 func (c *checker) checks() {
-	c.require(len(c.pack.Checks) > 0, "checks is empty")
+	c.require(len(c.pack.Checks) > 0 || len(c.pack.Provides) > 0, "a pack needs checks, or a folder it provides")
 	var seen []string
 	for _, k := range c.pack.Checks {
 		where := "checks." + k.ID
@@ -248,6 +258,9 @@ func (c *checker) uses(where, name string, effect Effect) {
 
 func (c *checker) inFolders(p string) bool {
 	if !cleanAbsolute(p) {
+		return false
+	}
+	if c.pack.Run == nil {
 		return false
 	}
 	for _, folder := range c.pack.Run.Folders {

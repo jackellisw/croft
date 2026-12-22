@@ -1,0 +1,13 @@
+# Source, read 21 December 2026:
+#   Mounts  https://github.com/rclone/rclone/blob/v1.75.2/docs/content/commands/rclone_mount.md
+format: 1
+id: rclone
+name: rclone
+job: stream-mount
+
+recognise:
+  images: ["rclone/rclone"]
+  # rclone does many jobs. Only "rclone mount" provides a mount.
+  command: mount
+
+provides: [streams]
