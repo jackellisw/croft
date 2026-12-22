@@ -6,9 +6,11 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -390,5 +392,157 @@ func TestTakeBack(t *testing.T) {
 				t.Errorf("it doesn't say how old the copy is: %s", p.Undo)
 			}
 		})
+	}
+}
+
+// "Fixed." needs an answer that says so. No answer isn't one.
+func TestFixedNeedsProof(t *testing.T) {
+	before := report(ok("source/running"), broken("source/mount", restart))
+	for name, after := range map[string]engine.Report{
+		"the restart killed the app": report(broken("source/running"), engine.Result{ID: "source/mount", Status: engine.Blocked, BlockedBy: "source/running"}),
+		"Croft can't tell any more":  report(ok("source/running"), engine.Result{ID: "source/mount", Status: pack.Unknown}),
+		"the container has gone":     report(),
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := &stack{looks: []engine.Report{before, after}}
+			out, entry, err := s.apply(t, t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if out.Result == history.Worked || out.Say == "Fixed." || entry.Result == history.Worked {
+				t.Errorf("Croft says %q (%s) and wrote down %q, worse: %d", out.Say, out.Result, entry.Say, len(out.Worse))
+			}
+		})
+	}
+}
+
+// The mount is still down. The same fault only has another ID now.
+func TestStartedButStillNoMount(t *testing.T) {
+	before := report(broken("source/running", start), engine.Result{ID: "source/mount", Status: engine.Blocked, BlockedBy: "source/running"})
+	after := report(ok("source/running"), broken("source/mount"))
+	s := &stack{looks: []engine.Report{before, after}}
+	out, _, err := s.apply(t, t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Result == history.Worked && len(out.Worse) == 0 {
+		t.Error("a mount that is still down counts as fixed")
+	}
+}
+
+// An error from Apply means "Croft did nothing", and croft fix prints
+// "Croft didn't change anything". Here the disk fills up during a step.
+func TestHistoryFailsAfterAStep(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "password.json")
+	if err := approval.Set(file, "", password); err != nil {
+		t.Fatal(err)
+	}
+	log, err := history.Open(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &stack{looks: []engine.Report{report(broken("films/answers", restart))}}
+	s.during = func() { _ = log.Close() } // Stands for any failed write.
+	plan := change.Plans(s.looks[0])[0]
+	yes, err := approval.Give(file, password, plan.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := change.Changer{Look: s.look, Docker: s.docker, Log: log, Tell: func(string) {}}.Apply(t.Context(), plan.ID, s.planFor("films/answers"), yes)
+	if err != nil && len(s.ran) > 0 {
+		t.Errorf("Croft ran %q, then said it did nothing: %v (lost outcome: %q)", s.ran, err, out.Say)
+	}
+}
+
+// One look can fail for a moment, for example when another container disappears
+// between Docker's list and its details (docker.go returns that 404 as an error).
+func TestOneFailedLook(t *testing.T) {
+	problem := report(broken("films/answers", restart))
+	s := &stack{looks: []engine.Report{problem, problem, report(ok("films/answers"))}}
+	dir := t.TempDir()
+	file := filepath.Join(dir, "password.json")
+	if err := approval.Set(file, "", password); err != nil {
+		t.Fatal(err)
+	}
+	log, err := history.Open(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = log.Close() }()
+	plan := change.Plans(problem)[0]
+	yes, err := approval.Give(file, password, plan.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	look := func(context.Context, bool) (engine.Report, error) {
+		if n++; n == 2 { // The first look is from before the change.
+			return engine.Report{}, errors.New("docker answered 404 Not Found to /containers/1f/json")
+		}
+		if n > 2 {
+			return report(ok("films/answers")), nil
+		}
+		return problem, nil
+	}
+	out, err := change.Changer{Look: look, Docker: s.docker, Log: log, Tell: func(string) {}, Settle: time.Second, Pause: time.Millisecond, Down: time.Hour}.Apply(t.Context(), plan.ID, s.planFor("films/answers"), yes)
+	if err != nil || out.Result != history.Worked {
+		t.Errorf("one failed look ended it after %d looks: %+v %v", n, out, err)
+	}
+}
+
+// In a terminal, Ctrl+C goes to every process in the foreground group, so it
+// reaches docker too. The step must still finish.
+func TestCtrlCReachesDocker(t *testing.T) {
+	if dir := os.Getenv("CROFT_TEST_DIR"); dir != "" { // This is the copy that plays Croft.
+		_, stop := signal.NotifyContext(context.Background(), syscall.SIGINT)
+		defer stop()
+		_, err := change.CLI("/nonexistent/docker.sock")(context.WithoutCancel(t.Context()), "restart", "films")
+		text := "ok"
+		if err != nil {
+			text = err.Error()
+		}
+		_ = os.WriteFile(filepath.Join(dir, "result"), []byte(text), 0o600) //nolint:gosec // The test chose the folder.
+		return
+	}
+	dir := t.TempDir()
+	script := "#!/bin/sh\necho x > " + dir + "/started\nsleep 1\necho x > " + dir + "/finished\n"
+	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte(script), 0o700); err != nil { //nolint:gosec // It has to run.
+		t.Fatal(err)
+	}
+	cmd := exec.Command(os.Args[0], "-test.run", "^TestCtrlCReachesDocker$") //nolint:gosec,noctx // It runs this same test.
+	cmd.Env = append(os.Environ(), "CROFT_TEST_DIR="+dir, "PATH="+dir+":"+os.Getenv("PATH"))
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} // Like a job in a shell.
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	for range 200 {
+		if _, err := os.Stat(dir + "/started"); err == nil {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGINT)
+	_ = cmd.Wait()
+	result, _ := os.ReadFile(dir + "/result") //nolint:gosec // The test chose the folder.
+	_, err := os.Stat(dir + "/finished")
+	if err != nil || strings.TrimSpace(string(result)) != "ok" {
+		t.Errorf("docker finished: %v. The step returned %q", err == nil, result)
+	}
+}
+
+// The time limit stops docker, but not something docker started.
+func TestStepTimeLimit(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte("#!/bin/sh\nsleep 4\necho late\n"), 0o700); err != nil { //nolint:gosec // It has to run.
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	_, err := change.CLI("/nonexistent/docker.sock")(ctx, "restart", "films")
+	if took := time.Since(start); took > 2*time.Second {
+		t.Errorf("a limit of 0.2s took %s, and says %v", took.Round(time.Second/10), err)
 	}
 }

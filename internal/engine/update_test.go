@@ -1,0 +1,177 @@
+package engine_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/jackellisw/croft/internal/docker"
+	"github.com/jackellisw/croft/internal/engine"
+	"github.com/jackellisw/croft/internal/mounts"
+	"github.com/jackellisw/croft/internal/pack"
+)
+
+type object = map[string]any
+
+// A composed stack is one that Docker Compose started.
+type composed struct {
+	containers []object
+	// hashes are what the Compose file would give now, by service.
+	hashes map[string]string
+	newest string
+	table  []mounts.Entry
+	old    []string
+}
+
+func service(name, image string, more object) object {
+	c := object{
+		"Id": "id-" + name, "Name": "/" + name, "Image": "sha256:old", "State": object{"Running": true},
+		"Config": object{"Image": image, "Labels": object{
+			"com.docker.compose.project": "media", "com.docker.compose.service": name, "com.docker.compose.config-hash": "same",
+			"com.docker.compose.project.working_dir": "/srv", "com.docker.compose.project.config_files": "/srv/compose.yaml",
+		}},
+		"HostConfig": object{"NetworkMode": "media"},
+	}
+	for name, value := range more {
+		c[name] = value
+	}
+	return c
+}
+
+func settings(source string) []object {
+	return []object{{"Type": "bind", "Source": source, "Destination": "/config", "Propagation": "rprivate"}}
+}
+
+func (s composed) plan(t *testing.T, container string) (engine.Update, error) {
+	t.Helper()
+	mux := http.NewServeMux()
+	answer := func(path string, body any) {
+		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, _ *http.Request) { _ = json.NewEncoder(w).Encode(body) })
+	}
+	answer("/containers/json", s.containers)
+	for _, c := range s.containers {
+		answer("/containers/"+c["Id"].(string)+"/json", c)
+	}
+	answer("/images/sha256:old/json", object{"RepoDigests": []string{"example.org/test/player@sha256:first"}})
+	answer("/distribution/example.org/test/player:latest/json", object{"Descriptor": object{"digest": s.newest}})
+	socket := filepath.Join(t.TempDir(), "docker.sock")
+	l, err := (&net.ListenConfig{}).Listen(t.Context(), "unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewUnstartedServer(mux)
+	server.Listener = l
+	server.Start()
+	t.Cleanup(server.Close)
+	hash := func(_ context.Context, c docker.Compose) (string, error) {
+		if h := s.hashes[c.Service]; h != "" {
+			return h, nil
+		}
+		return "same", nil
+	}
+	return engine.PlanUpdate(t.Context(), engine.Config{
+		Packs:      []pack.Pack{parse(t, providerPack), parse(t, strings.ReplaceAll(playerPack, "PORT", "80"))},
+		Docker:     docker.New(socket),
+		HostMounts: func() ([]mounts.Entry, error) { return s.table, nil },
+	}, hash, container, "/state/copies/films/2", s.old)
+}
+
+const player = "example.org/test/player:latest"
+
+func TestPlanUpdate(t *testing.T) {
+	s := composed{newest: "sha256:second", old: []string{"/state/copies/films/1/1"}, containers: []object{
+		service("films", player, object{"Mounts": settings("/srv/films settings")}),
+		service("helper", "example.org/unknown", object{"HostConfig": object{"NetworkMode": "container:id-films"}}),
+	}}
+	u, err := s.plan(t, "films")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const run = "docker run --rm --pull never --network none --user 0 --cap-drop ALL "
+	const files = "docker compose --project-name media --project-directory /srv --file /srv/compose.yaml "
+	const write = "--cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER --cap-add FSETID "
+	want := []string{
+		"docker pull --quiet example.org/test/player@sha256:second",
+		"docker tag sha256:old croft-undo/films:2",
+		run + "--cap-add DAC_READ_SEARCH --mount 'type=bind,source=/srv/films settings,target=/croft,readonly' --entrypoint du sha256:old -x -s -k /croft",
+		files + "stop films helper",
+		run + write + "--mount 'type=bind,source=/srv/films settings,target=/croft/from,readonly' --mount type=bind,source=/state/copies/films/2/1,target=/croft/to --entrypoint cp sha256:old -a /croft/from/. /croft/to/",
+		run + "--cap-add DAC_OVERRIDE --cap-add FOWNER --mount type=bind,source=/state/copies/films/1/1,target=/croft --entrypoint find sha256:old /croft -xdev -mindepth 1 -delete",
+		"docker tag example.org/test/player@sha256:second example.org/test/player:latest",
+		files + "up --detach --no-deps --no-build --pull never films helper",
+	}
+	var got []string
+	for _, step := range u.Steps {
+		got = append(got, step.Command())
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	// What Croft takes back depends on how far it got.
+	for started, want := range map[int]string{3: "", 4: "compose start", 6: "compose start", 7: "tag, compose start", 8: "compose stop, empty, copy, tag, compose up"} {
+		var back []string
+		for _, b := range u.Back {
+			if started >= b.From && (b.Until == 0 || started < b.Until) {
+				back = append(back, string(b.Do))
+			}
+		}
+		if got := strings.Join(back, ", "); got != want {
+			t.Errorf("after starting step %d, the way back is %q, want %q", started, got, want)
+		}
+	}
+}
+
+func TestPlanUpdateRefuses(t *testing.T) {
+	films := func(more object) object {
+		all := object{"Mounts": settings("/srv/films")}
+		for name, value := range more {
+			all[name] = value
+		}
+		return service("films", player, all)
+	}
+	other := service("elsewhere", "example.org/unknown", object{"HostConfig": object{"NetworkMode": "container:id-films"}})
+	other["Config"].(object)["Labels"].(object)["com.docker.compose.project"] = "another"
+	byHand := films(nil)
+	byHand["Config"].(object)["Labels"] = object{}
+	exact := films(nil)
+	exact["Config"].(object)["Image"] = player + "@sha256:first"
+	mount := []object{{"Source": "/srv/mnt", "Destination": "/data", "Propagation": "rshared"}}
+	seesOnce := append(settings("/srv/films"), object{"Source": "/srv/mnt", "Destination": "/data", "Propagation": "rprivate"})
+	tests := []struct {
+		name   string
+		change func(*composed)
+		ask    string
+		say    string
+	}{
+		{"nothing is newer", func(s *composed) { s.newest = "sha256:first" }, "films", "already has the newest"},
+		{"an app that Croft doesn't know", func(*composed) {}, "shows", "doesn't know"},
+		{"it isn't running", func(s *composed) { s.containers[0]["State"] = object{} }, "films", "isn't running"},
+		{"Compose didn't start it", func(s *composed) { s.containers[0] = byHand }, "films", "Docker Compose didn't start"},
+		{"it is fixed to one image", func(s *composed) { s.containers[0] = exact }, "films", "one exact image"},
+		{"the file has other changes", func(s *composed) { s.hashes = map[string]string{"films": "other"} }, "films", "aren't running yet"},
+		{"its data is inside the container", func(s *composed) { s.containers[0]["Mounts"] = nil }, "films", "inside its container"},
+		{"something is mounted in its data", func(s *composed) { s.table = []mounts.Entry{{Path: "/srv/films/library", Type: "nfs"}} }, "films", "mounted at /srv/films/library"},
+		{"another stack uses its network", func(s *composed) { s.containers = append(s.containers, other) }, "films", "isn't in the same Compose file"},
+		{"another app would lose its mount", func(s *composed) {
+			s.containers = []object{service("source", "test/provider:1", object{"Args": []string{"mount"}, "Mounts": mount}), films(object{"Mounts": seesOnce})}
+		}, "source", "Player would lose the mount"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := composed{newest: "sha256:second", containers: []object{films(nil)}}
+			tt.change(&s)
+			u, err := s.plan(t, tt.ask)
+			var no engine.Refusal
+			if !errors.As(err, &no) || !strings.Contains(err.Error(), tt.say) || u.Steps != nil {
+				t.Errorf("got %v and %d steps, want a refusal that says %q", err, len(u.Steps), tt.say)
+			}
+		})
+	}
+}

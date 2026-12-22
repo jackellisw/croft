@@ -657,13 +657,14 @@ func TestAdviceForADeadMount(t *testing.T) {
 		{"it left nothing", stopped, []mounts.Entry{}, mounts.Missing, "Start it again.", "docker start source", []string{"start "}},
 		{"something else is mounted there and works", stopped, nil, mounts.Live, "Start it again.", "docker start source", []string{"start "}},
 		{"it left two, one inside the other", stopped, []mounts.Entry{{Path: "/srv/mnt/a", Type: "fuse"}, {Path: "/srv/mnt/a/b", Type: "fuse"}}, mounts.Dead,
-			"Clear the dead mount, then start Provider again.", "sudo umount -l /srv/mnt/a/b && sudo umount -l /srv/mnt/a && docker restart source", []string{"unmount /srv/mnt/a/b", "unmount /srv/mnt/a", "restart "}},
+			"Clear the dead mount, then start Provider again.", "sudo umount -l /srv/mnt/a/b && sudo umount -l /srv/mnt/a && docker restart source", []string{"unmount /srv/mnt/a", "restart "}},
 		{"a shell would run part of the path", stopped, []mounts.Entry{{Path: "/srv/mnt/$(reboot)", Type: "fuse"}}, mounts.Dead,
 			`Unmount "/srv/mnt/$(reboot)", which is dead, then start Provider again.`, "", nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			s := healthy()
+			s.containers[1]["Args"] = []string{"mount", "films:", "/data/remote", "/data/a", "/data/a/b", "/data/$(reboot)"}
 			s.containers[1]["State"] = tt.state
 			if tt.table != nil {
 				s.table = tt.table
@@ -690,6 +691,16 @@ func TestAdviceForADeadMount(t *testing.T) {
 				t.Errorf("Croft would do %q, want %q", does, tt.does)
 			}
 		})
+	}
+}
+
+// Without a path in the command, the dead mount could be another program's.
+func TestDeadMountWithoutAName(t *testing.T) {
+	s := healthy()
+	s.folders["/srv/mnt/remote"] = mounts.Dead
+	problems := s.check(t).Problems()
+	if len(problems) != 1 || problems[0].Fix == nil || problems[0].Fix.Command == "" || problems[0].Fix.Steps != nil {
+		t.Errorf("want advice, and nothing that Croft would do itself: %+v", problems)
 	}
 }
 

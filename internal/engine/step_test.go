@@ -15,7 +15,7 @@ func TestStepCommand(t *testing.T) {
 		{engine.Step{Do: engine.Unpause, Container: "films"}, "docker unpause films"},
 		{engine.Step{Do: engine.Restart, Container: "films"}, "docker restart films"},
 		{engine.Step{Do: engine.Unmount, Container: "films", Image: "sha256:1f", Path: "/srv/mnt/remote"},
-			"docker run --rm --pull never --network none --user 0 --cap-drop ALL --cap-add SYS_ADMIN" +
+			"docker run --rm --pull never --network none --user 0 --cap-drop ALL --cap-add SYS_ADMIN --cap-add DAC_READ_SEARCH" +
 				" --mount type=bind,source=/srv/mnt,target=/croft,bind-propagation=rshared --entrypoint umount sha256:1f -l /croft/remote"},
 	}
 	for _, tt := range tests {

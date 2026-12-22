@@ -53,7 +53,7 @@ jobs:
 
   rig:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 32
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -77,11 +77,11 @@ jobs:
           RIG_PROPAGATION: rslave
         run: |
           for attempt in 1 2 3 4 5; do
-            docker compose --file rig/compose.yaml pull --quiet && exit 0
+            docker compose --file rig/compose.yaml --profile registry pull --quiet && exit 0
             sleep $((attempt * 10))
           done
           exit 1
       - name: Break a real stack and check that Croft names the cause
         env:
           CROFT_RIG: "1"
-        run: go test -tags rig -count=1 -v -timeout 18m ./rig
+        run: go test -tags rig -count=1 -v -timeout 28m ./rig

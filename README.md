@@ -24,13 +24,15 @@ go build -o croft ./cmd/croft
 | `./croft check` | Checks the stack and prints what it found |
 | `./croft check --read-media` | Also reads about 1 MB of a real film from each source. Your provider can charge for that |
 | `./croft fix` | Shows how Croft would fix a problem, and does it once you type your Croft password |
+| `./croft update` | Lists the apps that have a newer image. With a container's name, it copies the app's data, updates it, checks it, and puts everything back if something broke |
+| `./croft undo` | Takes the last update back later. Everything the app accepted since then is lost, and Croft says so first |
 | `./croft password` | Sets that password |
 | `./croft history` | Lists what Croft changed |
 | `./croft serve` | Shows the same on a page at `http://localhost:4747` |
 | `./croft key CONTAINER` | Saves an API key that Croft couldn't find by itself |
 | `./croft mcp` | Lets an AI agent look at the stack |
 
-Nothing changes without your password, and every plan shows the exact commands first. Don't give the password to an AI agent. The password can't stop a program that already runs as you and can use Docker, because that program doesn't need Croft.
+Croft asks for your password before every change, and shows the exact commands first. Don't give the password to an AI agent. It can't stop a program that already runs as you. Such a program could change Croft's files, or use Docker without Croft.
 
 Croft reads API keys from the apps' own settings where it can. It never writes a key to its output.
 

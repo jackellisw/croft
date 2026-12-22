@@ -127,7 +127,8 @@ func (s Step) Docker() []string {
 	case Start, Unpause, Restart:
 		return []string{string(s.Do), s.Container}
 	case Unmount:
-		return s.throwaway([]string{"SYS_ADMIN"}, []string{Folder{Path: path.Dir(s.Path)}.at(inside, ",bind-propagation=rshared")},
+		// The folder above can belong to a user who lets nobody else in.
+		return s.throwaway([]string{"SYS_ADMIN", "DAC_READ_SEARCH"}, []string{Folder{Path: path.Dir(s.Path)}.at(inside, ",bind-propagation=rshared")},
 			"umount", "-l", path.Join(inside, path.Base(s.Path)))
 	case Pull:
 		return []string{"pull", "--quiet", s.Image}

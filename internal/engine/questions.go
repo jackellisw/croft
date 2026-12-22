@@ -135,21 +135,32 @@ func (p planner) deadMounts(ctx context.Context, a app) []string {
 var plainPath = regexp.MustCompile(`^/[A-Za-z0-9/_.-]*$`)
 
 // clearAndRestart is for an app that can't mount again over what it left
-// behind. state says what is wrong with the mounts at these paths.
+// behind. state says what is wrong with the mounts at these paths. Croft clears
+// them itself only if the app's own command names them, because another program
+// can mount something in the same folder.
 func (a app) clearAndRestart(state string, paths []string) *Fix {
 	command := ""
 	var steps []Step
+	mine := true
 	for _, path := range paths {
 		if !plainPath.MatchString(path) {
 			return &Fix{Say: fmt.Sprintf("Unmount %q, which is %s, then start %s again.", path, state, a.name)}
 		}
 		command += "sudo umount -l " + path + " && "
+		mine = mine && a.names(mounts.Entry{Path: path})
+		if slices.ContainsFunc(paths, func(outer string) bool { return outer != path && within(path, outer) }) {
+			continue // It goes when the one around it goes, and Docker can't share a folder that is dead.
+		}
 		clear := a.step(Unmount)
 		clear.Image, clear.Path = a.container.ImageID, path
 		steps = append(steps, clear)
 	}
 	restart := a.step(Restart)
-	return &Fix{Say: "Clear the " + state + " mount, then start " + a.name + " again.", Command: command + restart.Command(), Steps: append(steps, restart)}
+	fix := &Fix{Say: "Clear the " + state + " mount, then start " + a.name + " again.", Command: command + restart.Command()}
+	if mine {
+		fix.Steps = append(steps, restart)
+	}
+	return fix
 }
 
 func (a app) readLogs() *Fix {

@@ -59,6 +59,8 @@ type stack struct {
 	dir   string
 	croft string
 	keys  string
+	// radarr is the image for Radarr, if it isn't the usual one.
+	radarr string
 	// propagation is how Jellyfin's container shares the folder with the mount.
 	propagation string
 }
@@ -122,7 +124,7 @@ func (s *stack) terminal(typed string, args ...string) (string, error) {
 		line += " '" + arg + "'"
 	}
 	cmd := exec.Command("script", "--quiet", "--return", "--command", line, "/dev/null") //nolint:gosec,noctx // Only the tests choose the arguments.
-	cmd.Env = append(os.Environ(), "XDG_CONFIG_HOME="+s.dir+"/home", "XDG_STATE_HOME="+s.dir+"/home")
+	cmd.Env = s.env()
 	cmd.Stdin = strings.NewReader(typed)
 	out, err := cmd.CombinedOutput()
 	return string(out), err
@@ -140,11 +142,11 @@ func (s *stack) stop(t *testing.T) {
 		out, _ := s.command("docker", "compose", "logs", "--tail", "60")
 		t.Log(out)
 	}
-	if out, err := s.command("docker", "compose", "down", "--volumes", "--timeout", "5"); err != nil {
+	if out, err := s.command("docker", "compose", "--profile", "registry", "down", "--volumes", "--timeout", "5"); err != nil {
 		t.Errorf("can't remove the rig: %v\n%s", err, out)
 	}
 	// Some apps leave files that belong to another user.
-	if out, err := s.command("sudo", "-n", "rm", "-rf", filepath.Join(s.dir, "config"), filepath.Join(s.dir, "downloads")); err != nil {
+	if out, err := s.command("sudo", "-n", "rm", "-rf", s.dir+"/config", s.dir+"/downloads", s.dir+"/home"); err != nil {
 		t.Errorf("can't clean up: %v\n%s", err, out)
 	}
 	// A mount outlives the container that made it. This fails when there is none left.
@@ -165,9 +167,16 @@ func (s *stack) must(t *testing.T, name string, args ...string) {
 
 func (s *stack) command(name string, args ...string) (string, error) {
 	cmd := exec.Command(name, args...) //nolint:gosec,noctx // Only this file chooses the arguments, and cleanup runs after the test's context ends.
-	cmd.Env = append(os.Environ(), "RIG_DIR="+s.dir, "RIG_UID="+strconv.Itoa(os.Getuid()), "RIG_KEY="+rigKey, "RIG_PROPAGATION="+s.propagation)
+	cmd.Env = s.env()
 	out, err := cmd.CombinedOutput()
 	return string(out), err
+}
+
+// env holds what the rig's Compose file needs. Croft needs it too when it starts
+// an app again.
+func (s *stack) env() []string {
+	return append(os.Environ(), "RIG_DIR="+s.dir, "RIG_UID="+strconv.Itoa(os.Getuid()), "RIG_KEY="+rigKey, "RIG_PROPAGATION="+s.propagation, "RIG_RADARR="+s.radarr,
+		"XDG_CONFIG_HOME="+s.dir+"/home", "XDG_STATE_HOME="+s.dir+"/home")
 }
 
 // A result is one entry of "croft check --json".

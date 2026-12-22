@@ -9,9 +9,11 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 
 	"golang.org/x/term"
 )
@@ -68,14 +70,42 @@ var containerName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]*$`)
 // readSecret reads one line. In a terminal, it doesn't show what is typed.
 func readSecret(in *os.File) (string, error) {
 	if fd := int(in.Fd()); term.IsTerminal(fd) {
-		secret, err := term.ReadPassword(fd)
-		return strings.TrimSpace(string(secret)), err
+		return typeSecret(fd)
 	}
 	line, err := bufio.NewReader(in).ReadString('\n')
 	if errors.Is(err, io.EOF) {
 		err = nil
 	}
 	return strings.TrimSpace(line), err
+}
+
+var errStopped = errors.New("you stopped it")
+
+// typeSecret reads a line without showing it. Ctrl+C ends the question and
+// leaves the terminal as it was.
+func typeSecret(fd int) (string, error) {
+	before, err := term.GetState(fd)
+	if err != nil {
+		return "", err
+	}
+	stopped := make(chan os.Signal, 1)
+	signal.Notify(stopped, syscall.SIGINT, syscall.SIGTERM)
+	defer signal.Stop(stopped)
+	type line struct {
+		text string
+		err  error
+	}
+	typed := make(chan line, 1)
+	go func() {
+		secret, err := term.ReadPassword(fd)
+		typed <- line{strings.TrimSpace(string(secret)), err}
+	}()
+	select {
+	case l := <-typed:
+		return l.text, l.err
+	case <-stopped:
+		return "", errors.Join(errStopped, term.Restore(fd, before))
+	}
 }
 
 func usualKeysFile() (string, error) {

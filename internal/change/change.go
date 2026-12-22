@@ -90,7 +90,11 @@ func (c Changer) Apply(ctx context.Context, id string, again func(context.Contex
 			out.Say += " These commands are left to do:\n" + commands(plan.Steps[started-1:])
 		}
 	}
-	return out, c.Log.End(whole, entry, out.Result, out.Say)
+	if err := c.Log.End(whole, entry, out.Result, out.Say); err != nil {
+		// The stack has changed, so this must not look like "nothing happened".
+		out.Say += fmt.Sprintf(" Croft couldn't write that in its history: %v.", err)
+	}
+	return out, nil
 }
 
 // run does the steps. It returns how many it started, and what went wrong.
@@ -224,10 +228,29 @@ func compare(plan Plan, before, after engine.Report) (out Outcome, sure bool) {
 			}
 		}
 	}
+	if plan.Problem != "" {
+		// Only an answer that says so means it's fixed.
+		i := slices.IndexFunc(after.Results, func(r engine.Result) bool { return r.ID == plan.Problem })
+		still := i < 0 || after.Results[i].Status != pack.OK
+		// The same fault can come back under another name. A container that runs
+		// again but doesn't mount anything is one.
+		waited := map[string]bool{}
+		for _, r := range before.Results {
+			waited[r.ID] = r.BlockedBy == plan.Problem
+		}
+		again := slices.IndexFunc(after.Results, func(r engine.Result) bool {
+			return r.Status == pack.Broken && waited[r.ID] && r.Container == containerOf(before, plan.Problem)
+		})
+		switch {
+		case i >= 0 && after.Results[i].Status == pack.Unknown:
+			out.Result, out.Say = history.NotFixed, "Croft did every step, but can't tell whether that fixed it."
+		case still, again >= 0:
+			out.Result, out.Say = history.NotFixed, "Croft did every step, but it didn't fix the problem."
+		}
+	}
 	for _, r := range after.Problems() {
 		switch {
 		case r.ID == plan.Problem:
-			out.Result, out.Say = history.NotFixed, "Croft did every step, but the problem is still there."
 		// A new problem in an app that was updated comes from the update.
 		case was[r.ID] == pack.OK, was[r.ID] != pack.Broken && slices.Contains(plan.Affects, r.Container):
 			out.Worse = append(out.Worse, r)
@@ -236,6 +259,15 @@ func compare(plan Plan, before, after engine.Report) (out Outcome, sure bool) {
 		}
 	}
 	return out, sure
+}
+
+func containerOf(r engine.Report, id string) string {
+	for _, result := range r.Results {
+		if result.ID == id {
+			return result.Container
+		}
+	}
+	return ""
 }
 
 // hasCopy makes sure there is something to put back before a folder is emptied.
@@ -296,13 +328,19 @@ func CLI(socket string) func(ctx context.Context, args ...string) (string, error
 		// The daemon that Croft checked is the one to change, whatever the user's Docker settings say.
 		cmd.Env = append(os.Environ(), "DOCKER_HOST=unix://"+socket, "DOCKER_CONTEXT=")
 		cmd.Stdout, cmd.Stderr = &out, &said
+		// Ctrl+C goes to every program in the terminal's group. Docker isn't in it,
+		// so a step that has started also finishes.
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		cmd.WaitDelay = time.Second // Something that docker started can outlive it.
 		err := cmd.Run()
 		if errors.Is(err, exec.ErrNotFound) {
 			return "", errors.New("croft can't find the docker program")
 		}
 		if err != nil {
-			text := strings.Join(strings.Fields(said.String()), " ")
-			return "", fmt.Errorf("docker said %.300q", text)
+			if text := strings.Join(strings.Fields(said.String()), " "); text != "" {
+				return "", fmt.Errorf("docker said %.300q", text)
+			}
+			return "", fmt.Errorf("docker stopped without a reason: %w", err)
 		}
 		return out.String(), nil
 	}

@@ -45,7 +45,8 @@ services:
   radarr:
     <<: *rig
     container_name: rig-radarr
-    image: ghcr.io/linuxserver/radarr:7.0.3.10918-ls331@sha256:07d984c203ea7f124d7382cf8155b3a84737f2d7877447259c9d20b69702d994
+    # The update test swaps this for a tag in its own registry.
+    image: "${RIG_RADARR:-ghcr.io/linuxserver/radarr:7.0.3.10918-ls331@sha256:07d984c203ea7f124d7382cf8155b3a84737f2d7877447259c9d20b69702d994}"
     environment:
       PUID: "${RIG_UID:?}"
       PGID: "${RIG_UID:?}"
@@ -105,6 +106,14 @@ services:
     environment: {API_KEY: "${RIG_KEY:?}"}
     ports: ["127.0.0.1:15055:5055"]
     volumes: ["seerr:/app/config"]
+
+  # Only the update test starts this one.
+  registry:
+    <<: *rig
+    container_name: rig-registry
+    profiles: [registry]
+    image: registry:3.1.4@sha256:5899cc96578f6bebce9d7cf8a910ced5f15b42ca5914544d2552ba8e89cfb92a
+    ports: ["127.0.0.1:15000:5000"]
 
 networks:
   default:
