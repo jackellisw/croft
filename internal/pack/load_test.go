@@ -96,6 +96,14 @@ follow:
       list: {call: status, each: ., id: id, name: "{title}", got: {at: here, is: true}}
     has: "It has {item}."
     lacks: {say: "It doesn't have {item}."}
+playing:
+  call: items
+  each: .
+  device: [device]
+  title: ["{name}"]
+  converted: [{at: way, is: changed}]
+  direct: [{at: way, is: same}]
+  why: [{at: reason, words: {sound: It can't play the sound}}]
 `
 
 func TestParseAcceptsAGoodPack(t *testing.T) {
@@ -221,6 +229,10 @@ func TestParseRejects(t *testing.T) {
 		{"a list of parts that reads media", "list: {call: status", "list: {call: file", "reads media"},
 		{"a list of parts without names", "name: \"{title}\", ", "", "id, name and got are required"},
 		{"a film list found with a filter", "    each: .\n    ids: {tmdb", "    each: a[b=c]\n    ids: {tmdb", "follow[0].each must be"},
+		{"what plays, from a call that changes the app", "playing:\n  call: items", "playing:\n  call: add", `"add" must have effect none`},
+		{"what plays, from a call that reads media", "playing:\n  call: items", "playing:\n  call: file", "reads media"},
+		{"what plays, without a way to tell it is direct", "  direct: [{at: way, is: same}]\n", "", "how to tell direct from converted"},
+		{"a long reason", "It can't play the sound", "It can't play the sound that this film has in it", "at most 8 words"},
 		{"an empty answer with no test", "items: {get: /items, effect: none}", "items: {get: /items, effect: none, none: {at: size}}", "calls.items.none: set one of is"},
 		{"a list of films that doesn't say whether the file is there", "    file: path\n", "    added: since\n", "also has its titles and its file"},
 		{"a film with no year", "    year: year\n", "", "ids, titles and year are required"},

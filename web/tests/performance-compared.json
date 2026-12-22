@@ -1,0 +1,133 @@
+{
+	"tested_at": "2026-12-20T20:05:00Z",
+	"film": "Sintel (2010)",
+	"running": false,
+	"problem": "",
+	"cant_test": "",
+	"costs": "About 600 MB from your provider. Apps that read ahead can use more.",
+	"measures": [
+		{
+			"id": "start",
+			"name": "Start",
+			"line": "Until the first bytes arrive",
+			"value": "1.1 s",
+			"compare": {
+				"machine": "Test machine",
+				"value": "900 ms",
+				"score": 0.8108108108108109,
+				"fast": true
+			},
+			"parts": [
+				{
+					"name": "rclone and InfiniDysk",
+					"share": 0.5765765765765766,
+					"value": "0.6 s"
+				},
+				{
+					"name": "Jellyfin",
+					"share": 0.17117117117117117,
+					"value": "0.2 s"
+				},
+				{
+					"name": "Only the first time",
+					"share": 0.25225225225225223,
+					"value": "0.3 s"
+				}
+			],
+			"so": "A later read took 0.8 s."
+		},
+		{
+			"id": "skip",
+			"name": "Skip",
+			"line": "To any place in the film",
+			"value": "2.4 s",
+			"compare": {
+				"machine": "Test machine",
+				"value": "800 ms",
+				"score": 0.3305785123966942,
+				"fast": false
+			},
+			"parts": [
+				{
+					"name": "rclone and InfiniDysk",
+					"share": 0.2644628099173554,
+					"value": "0.6 s"
+				},
+				{
+					"name": "Jellyfin",
+					"share": 0.7355371900826446,
+					"value": "1.8 s"
+				}
+			],
+			"so": "The slowest of three took 3.1 s."
+		},
+		{
+			"id": "fetch",
+			"name": "Fetch",
+			"line": "One long read from your provider",
+			"value": "870 Mbit/s",
+			"compare": {
+				"machine": "Test machine",
+				"value": "940 Mbit/s",
+				"score": 0.925531914893617,
+				"fast": true
+			},
+			"parts": [],
+			"so": ""
+		}
+	],
+	"saw": [
+		"Croft read parts of Sintel (2010) through Jellyfin, as the file is and not converted.",
+		"Start and skip are the time until the first 64 KB arrived. The picture comes a little later, and Croft can't see that.",
+		"Start is the first read, from the start of the film. The later read was at a new place, while the connections were still open.",
+		"Skip is the middle one of three more places.",
+		"Three other places, read from the mount without Jellyfin, took 640 ms in the middle one.",
+		"Croft can't measure your provider alone, so its time is in the part of the apps that stream.",
+		"Croft can't tell whether it was quiet before the test. After a quiet time, a start can take longer.",
+		"Croft asked for 268 MB in all, and no place twice."
+	],
+	"plays": [
+		{
+			"device": "Living room TV",
+			"app": "Jellyfin",
+			"title": "Sintel (2010)",
+			"way": "direct",
+			"why": "",
+			"at": "2026-12-20T20:05:00Z"
+		},
+		{
+			"device": "Phone",
+			"app": "Jellyfin",
+			"title": "Big Buck Bunny (2008)",
+			"way": "direct",
+			"why": "",
+			"at": "2026-12-20T20:05:00Z"
+		}
+	],
+	"tips": [
+		{
+			"id": "network",
+			"title": "Network runs at 1 of 2.5 Gbit/s",
+			"line": "Your cable, switch or router sets the limit",
+			"helps": "Fetch"
+		}
+	],
+	"machine": [
+		{
+			"name": "Processor",
+			"value": "AMD Ryzen 5 5500U, 6 cores"
+		},
+		{
+			"name": "Memory",
+			"value": "12 GB"
+		},
+		{
+			"name": "Disk",
+			"value": "NVMe"
+		},
+		{
+			"name": "Network",
+			"value": "1 Gbit/s"
+		}
+	]
+}

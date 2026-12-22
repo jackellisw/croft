@@ -225,3 +225,34 @@ func TestOf(t *testing.T) {
 		t.Error("got no error for a process that can't exist")
 	}
 }
+
+func TestReadPart(t *testing.T) {
+	dir := t.TempDir()
+	film, pipe := filepath.Join(dir, "a film: part 2.mkv"), filepath.Join(dir, "pipe")
+	if err := os.WriteFile(film, make([]byte, 5000), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(pipe, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, state := mounts.ReadPart(t.Context(), film, 1000, 4000, 3*time.Second)
+	if state != mounts.Live || got.Size != 5000 || got.First <= 0 {
+		t.Errorf("got %+v, %s", got, state)
+	}
+	tests := []struct {
+		name, path     string
+		offset, length int64
+		want           mounts.State
+	}{
+		{"past the end", film, 1001, 4000, mounts.Failed},
+		{"nothing to read", film, 0, 0, mounts.Failed},
+		{"a folder", dir, 0, 1, mounts.Failed},
+		{"a pipe that nobody writes to", pipe, 0, 1, mounts.Failed},
+		{"no file", filepath.Join(dir, "gone"), 0, 1, mounts.Missing},
+	}
+	for _, tt := range tests {
+		if got, state := mounts.ReadPart(t.Context(), tt.path, tt.offset, tt.length, 3*time.Second); state != tt.want || got != (mounts.Part{}) {
+			t.Errorf("%s: got %+v, %s, want %s", tt.name, got, state, tt.want)
+		}
+	}
+}

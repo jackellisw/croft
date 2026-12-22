@@ -701,7 +701,8 @@ func (t tracer) lookAgain(ctx context.Context, a app, f item) (any, bool) {
 // saved finds out whether a's container can still get to a file. It
 // doesn't look inside a mount, because that could cost money.
 func (t tracer) saved(ctx context.Context, a app, file, label string) answer {
-	place, lost := t.follow(ctx, a, file)
+	found := t.follow(ctx, a, file)
+	place, lost := found.place, found.lost
 	unsure := answer{status: pack.Unknown, say: "Croft can't tell whether " + a.name + " can open its file."}
 	switch {
 	case lost != "":

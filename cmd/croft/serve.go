@@ -56,11 +56,16 @@ func serve(ctx context.Context, args []string, out, errOut io.Writer) int {
 		_, _ = fmt.Fprintln(errOut, "Croft can't start:", err)
 		return 2
 	}
+	shown, err := newPages(*keysFile)
+	if err != nil {
+		_, _ = fmt.Fprintln(errOut, "Croft can't start:", err)
+		return 2
+	}
 	server := &http.Server{
 		Handler: api.Handler(
 			showing(*keysFile, func(r engine.Report) overview.Overview { return overview.Build(r, time.Now()) }),
 			showing(*keysFile, func(r engine.Report) overview.Picture { return overview.Paint(r, serverName(), time.Now()) }),
-			work, newPages(*keysFile), page,
+			work, shown, page,
 		),
 		ReadHeaderTimeout: 5 * time.Second,
 		// Stopping Croft also stops a check that is under way.

@@ -3,6 +3,7 @@ import type {
 	Event,
 	Journey,
 	Kind as MediaKind,
+	Performance,
 	Picture,
 	Requests,
 	Settings,
@@ -130,6 +131,8 @@ export const croft = {
 	request: (kind: MediaKind | "", title: string) =>
 		call<Journey>("request", { kind, title }),
 	storage: () => call<Storage>("storage"),
+	performance: () => call<Performance>("performance"),
+	speed: () => call<Performance>("speed", { read_media: true }),
 	settings: () => call<Settings>("settings"),
 	password: (current: string, next: string) =>
 		call<null>("password", { current, next }),

@@ -41,6 +41,7 @@ const (
 	linkCommand   = "probe-link"
 	ownerCommand  = "probe-owner"
 	spaceCommand  = "probe-space"
+	partCommand   = "probe-part"
 )
 
 // Probe opens the folder at path and lists at most one name.
@@ -108,6 +109,29 @@ func SpaceOf(ctx context.Context, path string, timeout time.Duration) (Space, St
 	return s, Live
 }
 
+// A Part is how it went to read a part of a file.
+type Part struct {
+	// First is how long opening the file and reading the part took.
+	First time.Duration
+	// Size is how big the whole file is.
+	Size int64
+}
+
+// ReadPart opens an ordinary file and reads length bytes at offset. This can
+// fetch data from a paid provider, so somebody has to ask for it. It returns
+// none of the bytes. The Part means something only if the State is Live.
+func ReadPart(ctx context.Context, path string, offset, length int64, timeout time.Duration) (Part, State) {
+	state, answer := ask(ctx, partCommand, fmt.Sprintf("%d:%d:%s", offset, length, path), timeout)
+	var p Part
+	if state != Live {
+		return p, state
+	}
+	if _, err := fmt.Sscanf(answer, "%d %d", &p.First, &p.Size); err != nil {
+		return Part{}, Failed
+	}
+	return p, Live
+}
+
 // separator can't be part of a path.
 const separator = "\x00"
 
@@ -133,6 +157,10 @@ var Commands = map[string]helper.Command{
 	spaceCommand: func(path string) string {
 		s, state := space(path)
 		return fmt.Sprintf("%s%s%d %d %t", state, separator, s.Free, s.Total, s.NoMoreFiles)
+	},
+	partCommand: func(arg string) string {
+		p, state := readPart(arg)
+		return fmt.Sprintf("%s%s%d %d", state, separator, p.First, p.Size)
 	},
 	linkCommand: func(path string) string {
 		link, state := firstLink(path)
@@ -178,6 +206,33 @@ func space(path string) (Space, State) {
 	size := uint64(stat.Bsize) //nolint:gosec // The kernel never gives a negative size.
 	// Some filesystems, such as Btrfs, have no limit and say 0 for both.
 	return Space{Free: stat.Bavail * size, Total: stat.Blocks * size, NoMoreFiles: stat.Files > 0 && stat.Ffree == 0}, Live
+}
+
+func readPart(arg string) (Part, State) {
+	fields := strings.SplitN(arg, ":", 3)
+	if len(fields) != 3 {
+		return Part{}, Failed
+	}
+	offset, badOffset := strconv.ParseInt(fields[0], 10, 64)
+	length, badLength := strconv.ParseInt(fields[1], 10, 32)
+	if badOffset != nil || badLength != nil || offset < 0 || length <= 0 {
+		return Part{}, Failed
+	}
+	start := time.Now()
+	// Without O_NONBLOCK, opening a pipe would wait for somebody to write.
+	f, err := os.OpenFile(fields[2], os.O_RDONLY|syscall.O_NONBLOCK, 0) //nolint:gosec // The media server gave this path. Only a time and a size are returned.
+	if err != nil {
+		return Part{}, stateOf(err)
+	}
+	defer func() { _ = f.Close() }()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return Part{}, Failed
+	}
+	if _, err := io.ReadFull(io.NewSectionReader(f, offset, length), make([]byte, length)); err != nil {
+		return Part{}, Failed
+	}
+	return Part{First: time.Since(start), Size: info.Size()}, Live
 }
 
 func look(path string) State {

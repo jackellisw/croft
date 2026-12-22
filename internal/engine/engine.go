@@ -42,6 +42,8 @@ type Config struct {
 	SameUsers func(pid int) bool
 	// Owner says who may use a folder.
 	Owner func(ctx context.Context, path string) (mounts.Owner, mounts.State)
+	// ReadPart times a read of a file on this machine without getting stuck.
+	ReadPart func(ctx context.Context, path string, offset, length int64) (mounts.Part, mounts.State)
 	// Space says how much room is left on the filesystem that holds a folder.
 	Space func(ctx context.Context, path string) (mounts.Space, mounts.State)
 	// Addresses are this machine's own addresses.
@@ -135,6 +137,8 @@ type App struct {
 type Report struct {
 	Apps    []App    `json:"apps"`
 	Results []Result `json:"results"`
+	// Plays is what the media servers play right now.
+	Plays []Play `json:"plays,omitempty"`
 	// NotChecked names the containers that no pack recognises.
 	NotChecked []string `json:"not_checked"`
 }
@@ -159,7 +163,10 @@ func Check(ctx context.Context, cfg Config) (Report, error) {
 	if p.outside, err = cfg.Docker.Outside(ctx); err != nil {
 		return Report{}, err
 	}
-	report := Report{Apps: []App{}, Results: ask(ctx, p.questions()), NotChecked: unknown}
+	questions := p.questions() // This also makes the clients.
+	plays := make(chan []Play, 1)
+	go func() { plays <- p.playing(ctx) }()
+	report := Report{Apps: []App{}, Results: ask(ctx, questions), Plays: <-plays, NotChecked: unknown}
 	if err := ctx.Err(); err != nil {
 		return Report{}, err // The calls it cut short would look like faults.
 	}
@@ -184,6 +191,29 @@ func Check(ctx context.Context, cfg Config) (Report, error) {
 		report.Apps = append(report.Apps, shown)
 	}
 	return report, nil
+}
+
+// A Stack is what is in the stack, without a check.
+type Stack struct {
+	Apps []App
+	// Disks holds the numbers of the disks that the apps keep files on, such as "8:1".
+	Disks []string
+}
+
+// StackOf finds out what is in the stack. It calls no app and opens no folder.
+func StackOf(ctx context.Context, cfg Config) (Stack, error) {
+	p, _, err := inStack(ctx, cfg)
+	if err != nil {
+		return Stack{}, err
+	}
+	var s Stack
+	for _, a := range p.apps {
+		s.Apps = append(s.Apps, a.shown())
+	}
+	for _, d := range p.disks() {
+		s.Disks = append(s.Disks, d.Device)
+	}
+	return s, nil
 }
 
 // Apps lists the apps in the stack without checking them.

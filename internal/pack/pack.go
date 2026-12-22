@@ -36,7 +36,9 @@ type Pack struct {
 	Checks []Check         `yaml:"checks"`
 	Links  []Link          `yaml:"links"`
 	// Follow has an entry for each kind that Croft can follow through the app.
-	Follow   []Follow           `yaml:"follow"`
+	Follow []Follow `yaml:"follow"`
+	// Playing is nil when Croft can't see what the app plays.
+	Playing  *Playing           `yaml:"playing"`
 	Connect  map[string]Connect `yaml:"connect"`
 	First    []First            `yaml:"first"`
 	Backup   *Backup            `yaml:"backup"`
@@ -793,6 +795,31 @@ type Hold struct {
 	// At is where an entry lists its tags, and ID what a tag is called there.
 	At string `yaml:"at"`
 	ID string `yaml:"id"`
+}
+
+// Playing says how to see what the app plays right now, and whether each device
+// gets the file as it is. It never names the person who watches, or an address.
+type Playing struct {
+	Call string `yaml:"call"`
+	Each string `yaml:"each"`
+	Only []Test `yaml:"only"`
+	// Device lists places for the name of the device. The first one with a text wins.
+	Device []string `yaml:"device"`
+	// Title lists sentences. The first one that has all its values wins.
+	Title []string `yaml:"title"`
+	// Converted is true if one of its tests passes, and Direct if all of them do.
+	// Converted comes first. If neither is true, Croft can't tell.
+	Converted []Test `yaml:"converted"`
+	Direct    []Test `yaml:"direct"`
+	Why       []Why  `yaml:"why"`
+}
+
+// A Why finds the app's reasons for converting a file. Words puts each one in
+// plain words, or in none if it isn't a reason. A reason that isn't in Words is
+// shown as the app gives it.
+type Why struct {
+	At    string            `yaml:"at"`
+	Words map[string]string `yaml:"words"`
 }
 
 // ReachID is the name of the result that a link gives.

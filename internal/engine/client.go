@@ -358,38 +358,59 @@ func fillIn(part string, item any, escape func(string) string) (string, error) {
 
 // readFile reads the start and the middle of a file.
 func (c *client) readFile(ctx context.Context, call pack.Call, item any) *failure {
-	size, failed := c.readAt(ctx, call, item, 0)
+	size, failed := c.readAt(ctx, call, item, 0, sample)
 	if failed == nil && size > sample {
-		_, failed = c.readAt(ctx, call, item, size/2)
+		_, failed = c.readAt(ctx, call, item, size/2, sample)
 	}
 	return failed
 }
 
-// readAt reads one sample and returns the size of the whole file.
-func (c *client) readAt(ctx context.Context, call pack.Call, item any, offset int64) (int64, *failure) {
+// readAt reads length bytes and returns the size of the whole file.
+func (c *client) readAt(ctx context.Context, call pack.Call, item any, offset, length int64) (int64, *failure) {
 	ctx, cancel := context.WithTimeout(ctx, readTimeout)
 	defer cancel()
-	res, failed := c.send(ctx, call, item, func(r *http.Request) {
-		r.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", offset, offset+sample-1))
-	})
+	size, body, failed := c.openAt(ctx, call, item, offset, length)
 	if failed != nil {
 		return 0, failed
 	}
-	defer func() { _ = res.Body.Close() }()
+	defer func() { _ = body.Close() }()
+	want := min(length, size-offset)
+	if got, err := io.Copy(io.Discard, body); err != nil || got < want {
+		return 0, cutShort(got, want, offset)
+	}
+	return size, nil
+}
+
+func cutShort(got, want, offset int64) *failure {
+	return &failure{reason: fmt.Sprintf("Only %d of %d bytes came back, starting at byte %d.", got, want, offset)}
+}
+
+// openAt asks for a part of a file, and returns the size of the whole file. The
+// part ends after length bytes, also if the app sends more.
+func (c *client) openAt(ctx context.Context, call pack.Call, item any, offset, length int64) (int64, io.ReadCloser, *failure) {
+	res, failed := c.send(ctx, call, item, func(r *http.Request) {
+		r.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", offset, offset+length-1))
+	})
+	if failed != nil {
+		return 0, nil, failed
+	}
 	if res.StatusCode != http.StatusPartialContent {
-		return 0, badStatus(res)
+		_ = res.Body.Close() // This also stops an app that sends the whole film.
+		return 0, nil, badStatus(res)
 	}
 	_, total, _ := strings.Cut(res.Header.Get("Content-Range"), "/")
 	size, err := strconv.ParseInt(total, 10, 64)
 	if err != nil {
-		return 0, &failure{reason: "It didn't say how big the file is."}
+		_ = res.Body.Close()
+		return 0, nil, &failure{reason: "It didn't say how big the file is."}
 	}
-	want := min(sample, size-offset)
-	got, err := io.Copy(io.Discard, io.LimitReader(res.Body, want))
-	if err != nil || got < want {
-		return 0, &failure{reason: fmt.Sprintf("Only %d of %d bytes came back, starting at byte %d.", got, want, offset)}
-	}
-	return size, nil
+	return size, beginning{io.LimitReader(res.Body, min(length, size-offset)), res.Body}, nil
+}
+
+// A beginning is the first bytes of an answer.
+type beginning struct {
+	io.Reader
+	io.Closer
 }
 
 // reason describes a failed request without its address, which can hold private names.

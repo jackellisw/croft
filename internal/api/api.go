@@ -26,26 +26,32 @@ type Look[T any] func(ctx context.Context, readMedia bool) (T, error)
 func Handler(check Look[overview.Overview], picture Look[overview.Picture], desk Desk, pages Pages, page fs.FS) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET /", http.FileServerFS(page))
-	var one sync.Mutex // Two checks at once would only slow each other down.
-	mux.HandleFunc("POST /api/check", looking(&one, check))
-	mux.HandleFunc("POST /api/picture", looking(&one, picture))
+	var one, media sync.Mutex // Two checks at once would only slow each other down.
+	mux.HandleFunc("POST /api/check", looking(&one, &media, check))
+	mux.HandleFunc("POST /api/picture", looking(&one, &media, picture))
 	if desk != nil {
 		work(mux, desk)
 	}
 	if pages != nil {
 		shelf(mux, pages)
+		speed(mux, pages, &media)
 	}
 	return onlyThisMachine(http.NewCrossOriginProtection().Handler(mux))
 }
 
-// looking answers a call with what look finds, one call at a time.
-func looking[T any](one *sync.Mutex, look Look[T]) http.HandlerFunc {
+// looking answers a call with what look finds, one call at a time. A call that
+// reads a film also waits for whatever else does.
+func looking[T any](one, media *sync.Mutex, look Look[T]) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var ask struct {
 			ReadMedia bool `json:"read_media"`
 		}
 		if !read(w, r, &ask) {
 			return
+		}
+		if ask.ReadMedia {
+			media.Lock()
+			defer media.Unlock()
 		}
 		one.Lock()
 		defer one.Unlock()

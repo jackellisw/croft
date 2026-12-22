@@ -220,6 +220,53 @@ export type Storage = {
 	}[];
 };
 
+// GET /api/performance
+// POST /api/speed {read_media: true}, answers the same once the test is done
+
+export type Measure = {
+	id: "start" | "skip" | "fetch";
+	name: string;
+	line: string;
+	/** It is empty if there is no number. */
+	value: string;
+	/** null until somebody has measured the machine to compare with. */
+	compare: {
+		machine: string;
+		value: string;
+		/** From 0 to 1, where 1 is at least as fast as that machine. */
+		score: number;
+		fast: boolean;
+	} | null;
+	/** The parts add up to the value. */
+	parts: { name: string; share: number; value: string }[];
+	so: string;
+};
+
+export type Performance = {
+	tested_at: string | null;
+	film: string;
+	running: boolean;
+	/** Why the last test gave no numbers, or "". */
+	problem: string;
+	/** Why there is nothing to test with, or "". */
+	cant_test: string;
+	costs: string;
+	measures: Measure[];
+	/** How Croft got the numbers. */
+	saw: string[];
+	/** What each device played last, as far as Croft saw it. */
+	plays: {
+		device: string;
+		app: string;
+		title: string;
+		way: "direct" | "converted" | "unknown";
+		why: string;
+		at: string;
+	}[];
+	tips: { id: string; title: string; line: string; helps: string }[];
+	machine: { name: string; value: string }[];
+};
+
 // GET /api/settings
 
 export type Settings = {

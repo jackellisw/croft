@@ -31,6 +31,9 @@ type View = {
 };
 
 const picture = (name: string) => ({ picture: [{ body: read(name) }] });
+const speed = (name: string) => ({
+	performance: [{ body: read(`performance-${name}`) }],
+});
 const busy = picture("picture-warning");
 const none = {
 	scope: [{ body: unchosen }, { body: null }, { body: chosen }],
@@ -168,6 +171,36 @@ const views: Record<string, View> = {
 		},
 	},
 	storage: { at: "/#/storage" },
+	performance: { at: "/#/performance" },
+	"performance-untested": { at: "/#/performance", answers: speed("untested") },
+	"performance-failed": { at: "/#/performance", answers: speed("failed") },
+	"performance-compared": { at: "/#/performance", answers: speed("compared") },
+	"performance-running": {
+		at: "/#/performance",
+		answers: {
+			performance: [
+				{ body: { ...read<object>("performance-untested"), running: true } },
+			],
+		},
+	},
+	"performance-no-apps": {
+		at: "/#/performance",
+		answers: picture("picture-nothing"),
+	},
+	speed: {
+		at: "/#/performance",
+		answers: speed("untested"),
+		before: (page) => button(page, "Test speed").click(),
+	},
+	"speed-done": {
+		at: "/#/performance",
+		answers: speed("untested"),
+		before: async (page) => {
+			await button(page, "Test speed").click();
+			await dialog(page).getByRole("button", { name: "Test speed" }).click();
+			await expect(dialog(page)).toContainText("Speed measured");
+		},
+	},
 	activity: { at: "/#/activity" },
 	settings: { at: "/#/settings", answers: busy },
 	password: {
@@ -315,7 +348,7 @@ const light = { width: 1440, height: 900, colorScheme: "light" } as const;
 
 // A dialog, or a page in another state, has the same layout as its page. Two views show enough.
 const inFull =
-	/^(home|welcome|apps|app|add|requests|storage|activity|settings|setup-[a-z]+)$/;
+	/^(home|welcome|apps|app|add|requests|storage|performance|activity|settings|setup-[a-z]+)$/;
 const sizesOf = (name: string) =>
 	Object.entries(
 		inFull.test(name) ? { phone, laptop, wide, light } : { phone, light },

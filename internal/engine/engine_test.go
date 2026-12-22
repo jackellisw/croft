@@ -1,6 +1,7 @@
 package engine_test
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"io"
@@ -98,6 +99,8 @@ type stack struct {
 	// moved holds the page that the player sends a caller to, for each path.
 	moved map[string]string
 	key   string
+	// want is the key that the player accepts. Without one, that is "right".
+	want string
 	// saved is what reading the player's settings gives.
 	saved      string
 	savedState appkey.State
@@ -120,8 +123,15 @@ type stack struct {
 	// stop ends the check when the player gets its first call.
 	stop func()
 
+	// film replaces how the player sends a file. part is how a read on this
+	// machine goes.
+	film http.HandlerFunc
+	part func(path string, offset, length int64) (mounts.Part, mounts.State)
+
 	mu    sync.Mutex
 	calls []string
+	// ranges holds the parts of a file that the player was asked for.
+	ranges []string
 	// playing counts the films being read now, and together is the most at one time.
 	playing, together int
 }
@@ -172,6 +182,11 @@ func (s *stack) check(t *testing.T) engine.Report {
 
 func (s *stack) checkWith(t *testing.T, ctx context.Context) (engine.Report, error) { //nolint:revive // The test comes first.
 	t.Helper()
+	return engine.Check(ctx, s.config(t, s.packs(t)...))
+}
+
+func (s *stack) packs(t *testing.T) []pack.Pack {
+	t.Helper()
 	player := strings.NewReplacer("PORT", s.serveApp(t), "checks:\n", s.extraCalls+"checks:\n", "backup:", s.checks+"backup:").Replace(playerPack)
 	packs := []pack.Pack{parse(t, providerPack), parse(t, player)}
 	if s.more != "" {
@@ -186,7 +201,7 @@ func (s *stack) checkWith(t *testing.T, ctx context.Context) (engine.Report, err
 		port := strconv.Itoa(app.Listener.Addr().(*net.TCPAddr).Port)
 		packs = append(packs, parse(t, strings.ReplaceAll(s.more, "PORT", port)))
 	}
-	return engine.Check(ctx, s.config(t, packs...))
+	return packs
 }
 
 // config connects the engine to this stack.
@@ -208,7 +223,14 @@ func (s *stack) config(t *testing.T, packs ...pack.Pack) engine.Config {
 		ContainerMounts: func(int) ([]mounts.Entry, error) { return s.inside, nil },
 		ComposeFile:     func(string) ([]byte, error) { return []byte(s.compose), nil },
 		SameUsers:       func(int) bool { return true },
-		Owner:           func(context.Context, string) (mounts.Owner, mounts.State) { return s.owner, mounts.Live },
+		ReadPart: func(_ context.Context, path string, offset, length int64) (mounts.Part, mounts.State) {
+			if s.part == nil {
+				t.Errorf("read %s on this machine", path)
+				return mounts.Part{}, mounts.Failed
+			}
+			return s.part(path, offset, length)
+		},
+		Owner: func(context.Context, string) (mounts.Owner, mounts.State) { return s.owner, mounts.Live },
 		ReadKey: func(_ context.Context, root, file string, _ pack.KeySource) (string, appkey.State) {
 			if at := root + " " + file; at != "/srv/settings settings.json" {
 				t.Errorf("read a key from %q", at)
@@ -247,7 +269,7 @@ func (s *stack) serveApp(t *testing.T) string {
 			http.Redirect(w, r, to, http.StatusFound)
 			return
 		}
-		if r.URL.Path != "/info" && r.Header.Get("X-Key") != "right" {
+		if r.URL.Path != "/info" && r.Header.Get("X-Key") != cmp.Or(s.want, "right") {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
@@ -268,7 +290,12 @@ func (s *stack) serveApp(t *testing.T) string {
 			s.mu.Lock()
 			s.playing++
 			s.together = max(s.together, s.playing)
+			s.ranges = append(s.ranges, r.Header.Get("Range"))
 			s.mu.Unlock()
+			if s.film != nil {
+				s.film(w, r)
+				return
+			}
 			time.Sleep(20 * time.Millisecond)
 			defer func() {
 				s.mu.Lock()

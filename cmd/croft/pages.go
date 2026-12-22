@@ -9,12 +9,32 @@ import (
 	"github.com/jackellisw/croft/internal/desk"
 	"github.com/jackellisw/croft/internal/engine"
 	"github.com/jackellisw/croft/internal/history"
+	hardware "github.com/jackellisw/croft/internal/machine"
 	"github.com/jackellisw/croft/internal/pages"
 )
 
 // newPages connects the pages to this machine.
-func newPages(keysFile string) pages.Pages {
+func newPages(keysFile string) (pages.Pages, error) {
+	reference, err := pages.OwnReference()
+	if err != nil {
+		return pages.Pages{}, err
+	}
 	return pages.Pages{
+		Reference: reference,
+		Machine:   hardware.Read,
+		Reading: func() (engine.Config, error) {
+			const readMedia = true
+			return configure(keysFile, readMedia)
+		},
+		Plays: func(ctx context.Context) ([]pages.Played, error) { return seen[pages.Played](ctx, seenPlays) },
+		Tests: func(ctx context.Context) ([]pages.SpeedTest, error) { return seen[pages.SpeedTest](ctx, seenSpeed) },
+		Keep: func(ctx context.Context, test pages.SpeedTest) error {
+			dir, err := stateDir()
+			if err != nil {
+				return err
+			}
+			return history.See(ctx, dir, seenSpeed, test.At.Format(time.RFC3339Nano), test, mostSpeed)
+		},
 		Configure: func() (engine.Config, error) {
 			const readMedia = false
 			return configure(keysFile, readMedia)
@@ -37,5 +57,14 @@ func newPages(keysFile string) pages.Pages {
 			}
 			return desk.Events(entries, changing, time.Now()), nil
 		},
+	}, nil
+}
+
+// seen returns what Croft remembers of a kind, with the newest first.
+func seen[T any](ctx context.Context, kind string) ([]T, error) {
+	dir, err := stateDir()
+	if err != nil {
+		return nil, err
 	}
+	return history.Seen[T](ctx, dir, kind)
 }

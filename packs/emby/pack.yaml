@@ -72,6 +72,7 @@ calls:
     get: /Items
     query: {IncludeItemTypes: Series, Recursive: "true", GroupItemsIntoCollections: "false", EnableImages: "false", EnableUserData: "false", Fields: "ProviderIds,OriginalTitle,ProductionYear"}
     effect: none
+  sessions: {get: /Sessions, effect: none}
   file: {get: "/Videos/{Id}/stream", query: {static: "true"}, effect: none, reads_media: true}
 
 checks:
@@ -118,6 +119,47 @@ follow:
     year: ProductionYear
     has: "Emby has {item}."
     lacks: {say: "Emby doesn't list {item}.", after: [library-folders]}
+
+# Croft reads this only when it checks. The app doesn't touch a film for it.
+playing:
+  call: sessions
+  each: .
+  only: [{at: NowPlayingItem.MediaType, is: Video}]
+  device: [DeviceName, Client]
+  title: ["{NowPlayingItem.SeriesName}: {NowPlayingItem.Name}", "{NowPlayingItem.Name} ({NowPlayingItem.ProductionYear})", "{NowPlayingItem.Name}"]
+  # When the server converts anything, even only the container, there is a TranscodingInfo.
+  converted: [{at: PlayState.PlayMethod, is: Transcode}, {at: TranscodingInfo.Container, exists: true}]
+  direct: [{at: PlayState.PlayMethod, in: [DirectPlay, DirectStream]}]
+  why:
+    - at: TranscodingInfo.TranscodeReasons
+      words:
+        ContainerNotSupported: It can't open this kind of file
+        VideoCodecNotSupported: It can't play this video format
+        AudioCodecNotSupported: It can't play this sound format
+        SubtitleCodecNotSupported: It can't show these subtitles
+        ExternalAudioNotSupported: Its sound is in another file
+        VideoRangeNotSupported: It can't show this kind of HDR
+        SubtitleContentOptionsEnabled: Subtitle settings change how they look
+        AudioDelayNotSupported: It can't shift the sound
+        SecondaryAudioNotSupported: It can't play a second sound track
+        VideoProfileNotSupported: It can't play this kind of video
+        VideoLevelNotSupported: The video is too demanding for it
+        VideoResolutionNotSupported: The picture is too large for it
+        VideoBitDepthNotSupported: It can't show this many colours
+        VideoFramerateNotSupported: It can't show this many frames
+        RefFramesNotSupported: The video is too demanding for it
+        AnamorphicVideoNotSupported: It can't show this picture shape
+        InterlacedVideoNotSupported: It can't show interlaced video
+        AudioChannelsNotSupported: It can't play this many sound channels
+        AudioProfileNotSupported: It can't play this kind of sound
+        AudioSampleRateNotSupported: It can't play this sound quality
+        AudioBitDepthNotSupported: It can't play this sound quality
+        ContainerBitrateExceedsLimit: The file needs more speed than allowed
+        VideoBitrateNotSupported: The video needs more speed than allowed
+        AudioBitrateNotSupported: The sound needs more speed than allowed
+        UnknownVideoStreamInfo: Emby doesn't know this video format
+        UnknownAudioStreamInfo: Emby doesn't know this sound format
+        DirectPlayError: Playing it directly failed
 
 backup:
   include: [/config]

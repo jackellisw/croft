@@ -23,6 +23,7 @@ import (
 	"github.com/jackellisw/croft/internal/docker"
 	"github.com/jackellisw/croft/internal/engine"
 	"github.com/jackellisw/croft/internal/history"
+	"github.com/jackellisw/croft/internal/machine"
 	"github.com/jackellisw/croft/internal/mounts"
 	"github.com/jackellisw/croft/internal/pack"
 	"github.com/jackellisw/croft/internal/pages"
@@ -433,4 +434,58 @@ func updateOf(container, app string) changes.Plan {
 		},
 		Back: []engine.Return{{Step: step(engine.ComposeUp, on), From: 6}},
 	}, false)
+}
+
+// These numbers are made up for the page's tests. Nobody measured them, and
+// none of them may ever get into internal/pages/reference.yaml.
+func TestPerformanceAnswers(t *testing.T) {
+	const ms = time.Millisecond
+	at := time.Date(2026, 12, 20, 20, 5, 0, 0, time.UTC)
+	speed := pages.SpeedTest{Speed: engine.Speed{
+		At: at, Container: "jellyfin", App: "Jellyfin", Film: "Sintel (2010)", Place: "rclone", Behind: []string{"rclone", "InfiniDysk"},
+		First: 1110 * ms, Later: 830 * ms, Skip: 2420 * ms, Slowest: 3100 * ms, Mount: 640 * ms, Mbit: 870, Read: 268959744,
+		Notes: []string{"Croft can't tell whether it was quiet before the test. After a quiet time, a start can take longer."},
+	}}
+	failed := pages.SpeedTest{Speed: engine.Speed{At: at.Add(time.Hour), Container: "jellyfin"}, Problem: "Jellyfin couldn't read Sintel (2010). It took too long to answer."}
+	play := func(device, title string, way engine.Manner, why ...string) pages.Played {
+		return pages.Played{Play: engine.Play{Container: "jellyfin", App: "Jellyfin", Device: device, Title: title, Way: way, Why: why}, At: at}
+	}
+	plays := []pages.Played{
+		play("Living room TV", "Sintel (2010)", engine.Direct),
+		play("Phone", "Big Buck Bunny (2008)", engine.Direct),
+		play("Bedroom TV", "Tears of Steel (2012)", engine.Converted, "It can't show these subtitles"),
+		play("Old tablet", "Spring (2019)", engine.CantTell),
+	}
+	reference, err := pages.ReadReference([]byte("machine: Test machine\nstart_ms: 900\nskip_ms: 800\nfetch: 940\nmeasured: 2026-12-20\nhow: made up for this test\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := configure(t, nil)
+	for name, tt := range map[string]struct {
+		tests     []pages.SpeedTest
+		plays     []pages.Played
+		reference *pages.Reference
+	}{
+		"performance-untested": {},
+		"performance":          {tests: []pages.SpeedTest{speed}, plays: plays},
+		"performance-failed":   {tests: []pages.SpeedTest{failed}, plays: plays},
+		"performance-compared": {tests: []pages.SpeedTest{speed}, plays: plays[:2], reference: reference},
+	} {
+		answer, err := pages.Pages{
+			Configure: func() (engine.Config, error) { return cfg, nil },
+			Tests:     func(context.Context) ([]pages.SpeedTest, error) { return tt.tests, nil },
+			Plays:     func(context.Context) ([]pages.Played, error) { return tt.plays, nil },
+			Reference: tt.reference,
+			Machine: func(disks []string) machine.Machine {
+				if len(disks) != 1 || disks[0] != "8:1" {
+					t.Errorf("asked about the disks %q", disks)
+				}
+				return machine.Machine{Processor: "AMD Ryzen 5 5500U, 6 cores", Memory: "12 GB", Disk: "NVMe", Network: machine.Network{Speed: 1000, Port: 2500}}
+			},
+		}.Performance(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		compare(t, name, answer)
+	}
 }

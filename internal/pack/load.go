@@ -147,6 +147,9 @@ func (c *checker) run() {
 		c.require(l.Job != DownloadClient || len(p.Connect) == 0 || l.Hold != nil && l.Save != nil, "%s: an app that Croft connects to download clients needs hold and save, or no_new_downloads can't work", where)
 	}
 	c.follow()
+	if p.Playing != nil {
+		c.playing()
+	}
 	for _, api := range slices.Sorted(maps.Keys(p.Connect)) {
 		c.uses("connect."+api+".call", p.Connect[api].Call, Change)
 		c.uses("connect."+api+".undo", p.Connect[api].Undo, Change)
@@ -591,6 +594,22 @@ func (c *checker) stops(in string, f Follow) {
 		c.require(s.Say != "" && s.Short != "", "%s: say and short are required", where)
 		c.require(words(s.Short) <= longestShort, "%s: %q is too long for a short sentence, which has at most %d words", where, s.Short, longestShort)
 		c.explains(where, s.After)
+	}
+}
+
+func (c *checker) playing() {
+	p := c.pack.Playing
+	c.looks("playing.call", p.Call)
+	c.require(p.Each != "" && len(p.Device) > 0 && len(p.Title) > 0, "playing: each, device and title are required")
+	c.require(len(p.Direct) > 0 && len(p.Converted) > 0, "playing: say how to tell direct from converted")
+	c.tests("playing.only", p.Only)
+	c.tests("playing.direct", p.Direct)
+	c.tests("playing.converted", p.Converted)
+	for i, w := range p.Why {
+		c.require(w.At != "" && len(w.Words) > 0, "playing.why[%d]: at and words are required", i)
+		for _, reason := range slices.Sorted(maps.Keys(w.Words)) {
+			c.require(words(w.Words[reason]) <= longestShort, "playing.why[%d].words.%s can have at most %d words", i, reason, longestShort)
+		}
 	}
 }
 

@@ -174,7 +174,7 @@ func (p planner) linksLead(ctx context.Context, a app, c *client, k pack.Check) 
 		if file == "" {
 			return none
 		}
-		if _, target := p.follow(ctx, a, file); target != "" {
+		if target := p.follow(ctx, a, file).lost; target != "" {
 			lost++
 			if evidence == nil {
 				evidence = []string{a.leadsNowhere(file, target)}
@@ -206,51 +206,60 @@ func (p planner) shareTargets(a app) *Fix {
 
 // placeOf returns where a file lives, or "" if Croft can't tell.
 func (p planner) placeOf(ctx context.Context, a app, inside string) string {
-	place, _ := p.follow(ctx, a, inside)
-	return place
+	return p.follow(ctx, a, inside).place
+}
+
+// A trail is where a path inside an app's container leads.
+type trail struct {
+	// place is where the file lives, or "" if Croft can't tell.
+	place string
+	// lost is the path that a link leads to, if the container doesn't have it.
+	lost string
+	// host is the file's path on this machine, if Croft knows its place.
+	host string
 }
 
 // follow goes through links from a path inside the app's container to where the
-// file lives. If a link leads to something the container doesn't have, it
-// returns that path as lost. It never opens the file, and it stops at the edge
-// of a mount, because looking further could cost money.
-func (p planner) follow(ctx context.Context, a app, inside string) (place, lost string) {
+// file lives. It never opens the file, and it stops at the edge of a mount,
+// because looking further could cost money.
+func (p planner) follow(ctx context.Context, a app, inside string) trail {
 	const maxLinks = 8
 	for hop := range maxLinks {
 		if strings.EqualFold(path.Ext(inside), ".strm") {
-			return "", "" // It is on disk, but it only holds the address of a film elsewhere.
+			return trail{} // It is on disk, but it only holds the address of a film elsewhere.
 		}
 		host, ok := a.hostPath(inside)
 		if !ok && hop > 0 {
-			return "", inside
+			return trail{lost: inside}
 		} else if !ok {
-			return "", ""
+			return trail{}
 		}
 		for _, provider := range p.providersFor(a) {
 			if slices.ContainsFunc(p.mountsOf(provider), func(e mounts.Entry) bool { return within(host, e.Path) }) {
-				return provider.container.Name, ""
+				return trail{place: provider.container.Name, host: host}
 			}
 		}
 		if filesystem(p.table, host).FUSE() {
-			return "", "" // Some other program provides it, so reading might cost money.
+			return trail{} // Some other program provides it, so reading might cost money.
 		}
 		link, state := p.cfg.FirstLink(ctx, host)
 		switch {
 		case state == mounts.Missing:
-			if place = p.unmounted(a, host); place == "" && hop > 0 {
-				lost = inside
+			found := trail{place: p.unmounted(a, host)}
+			if found.place == "" && hop > 0 {
+				found.lost = inside
 			}
-			return place, lost
+			return found
 		case state != mounts.Live:
-			return "", ""
+			return trail{}
 		case link.Path == "":
-			return Disk, ""
+			return trail{place: Disk, host: host}
 		}
 		if inside, ok = a.throughLink(inside, host, link); !ok {
-			return "", ""
+			return trail{}
 		}
 	}
-	return "", ""
+	return trail{}
 }
 
 // throughLink returns the path that the app reaches after following link,

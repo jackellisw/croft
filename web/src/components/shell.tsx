@@ -1,4 +1,5 @@
 import {
+	Gauge,
 	HardDrive,
 	History,
 	House,
@@ -29,9 +30,13 @@ const pages: { path: string; name: string; Icon: LucideIcon }[] = [
 	{ path: "/apps", name: "Apps", Icon: LayoutGrid },
 	{ path: "/requests", name: "Requests", Icon: Inbox },
 	{ path: "/storage", name: "Storage", Icon: HardDrive },
+	{ path: "/performance", name: "Performance", Icon: Gauge },
 	{ path: "/activity", name: "Activity", Icon: History },
 	{ path: "/settings", name: "Settings", Icon: Settings },
 ];
+
+/** A phone has no room for all of them. Settings leads to the rest. */
+const onPhone = pages.filter((p) => p.path !== "/performance");
 
 function useIsHere() {
 	const { path } = useRoute();
@@ -204,7 +209,7 @@ function BottomBar() {
 			aria-label="Main"
 			className="sticky bottom-0 z-30 grid grid-cols-6 border-line border-t bg-side/95 px-1 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden"
 		>
-			{pages.map(({ path, name, Icon }) => (
+			{onPhone.map(({ path, name, Icon }) => (
 				<a
 					key={path}
 					href={linkTo(path)}

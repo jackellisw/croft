@@ -1,6 +1,8 @@
 # Plex's code isn't public. Sources, read 22 December 2026. The API document has
 # version 1.2.5, which is the one that Plex 1.43.6 gives as its own.
 #   API      https://developer.plex.tv/pms/
+#   Playing  https://developer.plex.tv/pms/#tag/Status/operation/statusGetSlash
+#            https://github.com/pkkid/python-plexapi/blob/faa3bdccfc61a9b19824c98553e0b9f5dbb58dd0/plexapi/media.py#L571
 #   Numbers  https://github.com/pkkid/python-plexapi/blob/faa3bdccfc61a9b19824c98553e0b9f5dbb58dd0/plexapi/library.py
 #   Token    https://github.com/linuxserver/docker-plex/blob/cac3823c935a9c12af019a4bcdf1a4b0f12f217d/root/etc/s6-overlay/s6-rc.d/init-plex-claim/run
 #   Folders  https://github.com/plexinc/pms-docker/blob/647a8174ff61fa5a50b01471c0f578c27a80c655/README.md
@@ -83,6 +85,7 @@ calls:
     query: {type: "2", includeGuids: "1", excludeElements: "Genre,Role,Director,Writer,Producer,Country,Image,Rating", excludeFields: "summary,tagline"}
     effect: none
     none: {at: MediaContainer.size, is: 0}
+  sessions: {get: /status/sessions, effect: none, none: {at: MediaContainer.size, is: 0}}
   # The last two parts of the path are for a player's cache. Plex finds the file by its number.
   file: {get: "/library/parts/{Media.Part.id}/0/file", effect: none, reads_media: true}
 
@@ -128,6 +131,24 @@ follow:
     year: year
     has: "Plex has {item}."
     lacks: {say: "Plex doesn't list {item}.", after: [library-folders]}
+
+# Croft reads this only when it checks. Plex doesn't touch a film for it. Plex
+# says what it converts, and not why the device needs that.
+playing:
+  call: sessions
+  each: MediaContainer.Metadata
+  only: [{at: type, in: [movie, episode]}]
+  device: [Player.title, Player.product]
+  title: ["{grandparentTitle}: {title}", "{title} ({year})", "{title}"]
+  converted: [{at: Media.Part.decision, is: transcode}, {at: TranscodeSession.key, exists: true}]
+  direct: [{at: Media.Part.decision, is: directplay}]
+  why:
+    - at: TranscodeSession.subtitleDecision
+      words: {burn: Its subtitles are drawn into the picture, transcode: Its subtitles are converted, copy: "", ignore: "", none: ""}
+    - at: TranscodeSession.videoDecision
+      words: {transcode: Its picture is converted, copy: "", ignore: "", none: ""}
+    - at: TranscodeSession.audioDecision
+      words: {transcode: Its sound is converted, copy: "", ignore: "", none: ""}
 
 backup:
   include: [/config]

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log"
 	"net"
 	"os"
 	"path/filepath"
@@ -19,13 +20,19 @@ import (
 	"github.com/jackellisw/croft/internal/appkey"
 	"github.com/jackellisw/croft/internal/change"
 	"github.com/jackellisw/croft/internal/engine"
+	"github.com/jackellisw/croft/internal/history"
 	"github.com/jackellisw/croft/internal/mounts"
 	"github.com/jackellisw/croft/internal/overview"
 	"github.com/jackellisw/croft/internal/pack"
+	"github.com/jackellisw/croft/internal/pages"
 	"github.com/jackellisw/croft/packs"
 )
 
-const probeTimeout = 3 * time.Second
+const (
+	probeTimeout = 3 * time.Second
+	// A film from a provider takes longer to answer than a folder.
+	readTimeout = 20 * time.Second
+)
 
 // check returns 0 when it finds no problem, 1 when it finds one, and 2 when it can't check.
 func check(args []string, out, errOut io.Writer) int {
@@ -107,7 +114,38 @@ func look(ctx context.Context, keysFile string, readMedia bool) (engine.Report, 
 	if err != nil {
 		return engine.Report{}, err
 	}
-	return engine.Check(ctx, cfg)
+	report, err := engine.Check(ctx, cfg)
+	if err == nil {
+		if err := rememberPlays(ctx, report.Plays); err != nil {
+			log.Print("croft couldn't remember what plays: ", err)
+		}
+	}
+	return report, err
+}
+
+// The kinds of things that Croft remembers, and how many of each.
+const (
+	seenPlays, mostPlays = "plays", 24
+	seenSpeed, mostSpeed = "speed", 20
+)
+
+// rememberPlays keeps the last film of each device. Croft sees only what plays
+// while it checks, so without this the page would nearly always be empty.
+func rememberPlays(ctx context.Context, plays []engine.Play) error {
+	if len(plays) == 0 {
+		return nil
+	}
+	dir, err := stateDir()
+	if err != nil {
+		return err
+	}
+	now := time.Now().UTC()
+	for _, p := range plays {
+		if err := history.See(ctx, dir, seenPlays, p.Container+"/"+p.Device, pages.Played{Play: p, At: now}, mostPlays); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // configure connects the engine to this machine, and to one stack on it.
@@ -143,6 +181,9 @@ func configure(keysFile string, readMedia bool) (engine.Config, error) {
 		},
 		Space: func(ctx context.Context, path string) (mounts.Space, mounts.State) {
 			return mounts.SpaceOf(ctx, path, probeTimeout)
+		},
+		ReadPart: func(ctx context.Context, path string, offset, length int64) (mounts.Part, mounts.State) {
+			return mounts.ReadPart(ctx, path, offset, length, readTimeout)
 		},
 		Dial: func(ctx context.Context, address string) error {
 			connection, err := (&net.Dialer{Timeout: probeTimeout}).DialContext(ctx, "tcp", address)

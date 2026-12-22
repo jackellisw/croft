@@ -9,6 +9,7 @@ import (
 	"testing/fstest"
 
 	"github.com/jackellisw/croft/internal/api"
+	"github.com/jackellisw/croft/internal/overview"
 	"github.com/jackellisw/croft/internal/pack"
 )
 
@@ -38,6 +39,71 @@ func (s shelf) Request(_ context.Context, kind pack.Kind, title string) (api.Jou
 	return api.Journey{Kind: kind, Title: title + " (2010)"}, s.fails
 }
 
+func (s shelf) Performance(context.Context) (api.Performance, error) {
+	return api.Performance{Film: "Sintel"}, s.fails
+}
+
+func (s shelf) TestSpeed(context.Context) (api.Performance, error) {
+	return api.Performance{Film: "Tested"}, s.fails
+}
+
+// slow is a shelf whose speed test goes on until somebody ends it.
+type slow struct {
+	shelf
+	began, end chan struct{}
+}
+
+func (s slow) TestSpeed(ctx context.Context) (api.Performance, error) {
+	s.began <- struct{}{}
+	select {
+	case <-s.end:
+		return api.Performance{}, nil
+	case <-ctx.Done():
+		return api.Performance{}, ctx.Err()
+	}
+}
+
+func TestOneSpeedTestAtATime(t *testing.T) {
+	s := slow{began: make(chan struct{}, 1), end: make(chan struct{})}
+	looked := make(chan bool, 1)
+	h := api.Handler(nil, func(_ context.Context, readMedia bool) (overview.Picture, error) {
+		looked <- readMedia
+		return overview.Picture{}, nil
+	}, nil, s, fstest.MapFS{})
+	ask := func(ctx context.Context, method, path, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequestWithContext(ctx, method, path, strings.NewReader(body))
+		r.Host = "localhost"
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	running := func() bool {
+		return strings.Contains(ask(t.Context(), "GET", "/api/performance", "").Body.String(), `"running":true`)
+	}
+	const yes = `{"read_media":true}`
+	ctx, leave := context.WithCancel(t.Context())
+	first := make(chan int)
+	go func() { first <- ask(ctx, "POST", "/api/speed", yes).Code }()
+	<-s.began
+	if !running() {
+		t.Error("nothing says that a test runs")
+	}
+	if w := ask(t.Context(), "POST", "/api/speed", yes); w.Code != 409 {
+		t.Errorf("a second test got %d", w.Code)
+	}
+	// An ordinary check doesn't read a film, so it needn't wait.
+	if ask(t.Context(), "POST", "/api/picture", `{}`); <-looked {
+		t.Error("the check read a film")
+	}
+	leave() // The person closes the page.
+	if code := <-first; code != 409 {
+		t.Errorf("the test that was left got %d", code)
+	}
+	if running() {
+		t.Error("the test goes on for nobody")
+	}
+}
+
 func TestPages(t *testing.T) {
 	tests := []struct {
 		name, method, path, body, site string
@@ -55,6 +121,11 @@ func TestPages(t *testing.T) {
 		{name: "nonsense", method: "POST", path: "/api/request", body: `Sintel`, status: 400, want: "didn't understand"},
 		{name: "the old list of films", method: "GET", path: "/api/films", status: 404},
 		{name: "one film for another website", method: "POST", path: "/api/request", body: `{"title":"Sintel"}`, site: "cross-site", status: 403},
+		{name: "the speed", method: "GET", path: "/api/performance", status: 200, want: `"film":"Sintel","running":false`},
+		{name: "a speed test", method: "POST", path: "/api/speed", body: `{"read_media":true}`, status: 200, want: `"film":"Tested"`},
+		{name: "a speed test that nobody allowed", method: "POST", path: "/api/speed", body: `{}`, status: 409, want: "Allow that first"},
+		{name: "a speed test through a link", method: "GET", path: "/api/speed", status: 404},
+		{name: "a speed test for another website", method: "POST", path: "/api/speed", body: `{"read_media":true}`, site: "cross-site", status: 403},
 		{name: "a fault", method: "GET", path: "/api/activity", fails: errors.New("the disk is broken"), status: 500, want: `"error":"the disk is broken"`},
 	}
 	for _, tt := range tests {

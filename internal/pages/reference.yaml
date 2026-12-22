@@ -1,0 +1,13 @@
+# The machine that the Performance page compares with.
+#
+# Nobody has measured one yet, so this file has no numbers, and the page shows no
+# comparison. Never put an example or a guess here. Somebody has to run Croft's
+# own speed test on that machine, with a streamed film. Then fill in all of
+# these, and nothing else:
+#
+#   machine:   what the page calls it, such as "Fast mini PC"
+#   start_ms:  the number under Start, in milliseconds
+#   skip_ms:   the number under Skip, in milliseconds
+#   fetch:     the number under Fetch, in Mbit/s
+#   measured:  the date, such as 2027-01-31
+#   how:       the hardware, the apps with their versions, and the provider's plan

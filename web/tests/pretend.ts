@@ -38,6 +38,8 @@ const usual: Record<string, () => unknown> = {
 	requests: () => read("requests"),
 	request: () => read("request-stuck"),
 	storage: () => read("storage"),
+	performance: () => read("performance"),
+	speed: () => read("performance"),
 	settings: () => read("settings"),
 	setup: () => read("choices"),
 	plan: () => read("plan"),

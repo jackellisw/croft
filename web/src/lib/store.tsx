@@ -12,6 +12,7 @@ import type {
 	App,
 	CatalogApp,
 	Event,
+	Performance,
 	Picture,
 	Requests,
 	Settings,
@@ -27,6 +28,7 @@ export type Open =
 	| { kind: "plan"; ask: Ask; app?: AppRef }
 	| { kind: "job" }
 	| { kind: "test"; route?: string; costs?: string }
+	| { kind: "speed"; costs: string }
 	| { kind: "key"; app: string }
 	| null;
 
@@ -40,6 +42,7 @@ type Answers = {
 	catalog: CatalogApp[];
 	requests: Requests;
 	storage: Storage;
+	performance: Performance;
 	settings: Settings;
 };
 type Name = keyof Answers;
@@ -51,6 +54,19 @@ const nothing: Partial<Answers> = {
 	activity: [],
 	requests: { why: "", kinds: [], items: [], unnamed: [] },
 	storage: { disks: [], folders: [] },
+	performance: {
+		tested_at: null,
+		film: "",
+		running: false,
+		problem: "",
+		cant_test: "",
+		costs: "",
+		measures: [],
+		saw: [],
+		plays: [],
+		tips: [],
+		machine: [],
+	},
 };
 const nothingFound: Picture = {
 	server: "This server",
@@ -70,6 +86,9 @@ type Store = {
 	checking: boolean;
 	/** Looks at everything again. It reads part of a film only if "reads" is true. */
 	check: (reads?: boolean) => Promise<Picture | No | undefined>;
+	/** Whether this page runs a speed test. */
+	timing: boolean;
+	testSpeed: () => Promise<Performance | No>;
 	answers: Answered;
 	need: (name: Name) => void;
 	/** Asks again, because the page itself has changed something. */
@@ -105,6 +124,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 	const [scope, setScope] = useState<Scope | No>();
 	const [picture, setPicture] = useState<Picture | No>();
 	const [checking, setChecking] = useState(false);
+	const [timing, setTiming] = useState(false);
 	const [answers, setAnswers] = useState<Answered>({});
 	const [open, show] = useState<Open>(null);
 	const [draft, setDraft] = useState(empty);
@@ -132,13 +152,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 			// A page keeps what it shows until the new answer is there.
 			const shown = [...asked.current];
 			asked.current.clear();
-			for (const name of shown) ask(name);
+			// A check also finds out what plays, so that answer has to wait for it.
+			for (const name of shown) if (name !== "performance") ask(name);
 			let found: Picture | No = at instanceof No ? at : nothingFound;
 			if (looks.current) found = await or(croft.picture(reads));
 			// A failed check replaces the last answer, because that may no longer be true.
 			if (!(found instanceof No)) found = named(found);
 			setPicture(found);
 			setChecking(false);
+			if (shown.includes("performance")) ask("performance");
 			return found;
 		},
 		[ask],
@@ -156,6 +178,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 		},
 		[look],
 	);
+
+	const testSpeed = useCallback(async () => {
+		setTiming(true);
+		const found = await or(croft.speed());
+		if (!(found instanceof No))
+			setAnswers((old) => ({ ...old, performance: found }));
+		setTiming(false);
+		return found;
+	}, []);
 
 	// A check that is under way began before the change was done.
 	const checkAfter = useCallback(async () => {
@@ -195,6 +226,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 				picture,
 				checking,
 				check,
+				timing,
+				testSpeed,
 				answers,
 				need,
 				renew: ask,

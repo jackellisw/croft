@@ -1,6 +1,8 @@
 import {
 	Check,
+	ChevronRight,
 	CircleDashed,
+	Gauge,
 	KeyRound,
 	Layers,
 	Lock,
@@ -256,6 +258,25 @@ export function Settings() {
 				line={checked_at ? `Croft on ${server}` : "How Croft works here"}
 			/>
 			<div className="flex flex-col gap-6">
+				{chosen && (
+					<Card className="md:hidden">
+						<a
+							href={linkTo("/performance")}
+							className="flex min-h-16 items-center gap-3.5 px-4 py-3"
+						>
+							<IconTile>
+								<Gauge />
+							</IconTile>
+							<span className="min-w-0 flex-1">
+								<span className="block font-medium">Performance</span>
+								<span className="block text-soft text-sm">
+									How fast your films play
+								</span>
+							</span>
+							<ChevronRight aria-hidden className="size-4 text-faint" />
+						</a>
+					</Card>
+				)}
 				{known && (
 					<>
 						{" "}

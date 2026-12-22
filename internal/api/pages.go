@@ -2,7 +2,10 @@ package api
 
 import (
 	"context"
+	"errors"
 	"net/http"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackellisw/croft/internal/pack"
@@ -24,6 +27,11 @@ type Pages interface {
 	// Request follows one film, series, album or book to the media server. It
 	// never reads it. The kind can be empty.
 	Request(ctx context.Context, kind pack.Kind, title string) (Journey, error)
+	// Performance says what Croft knows about speed. It measures nothing.
+	Performance(ctx context.Context) (Performance, error)
+	// TestSpeed reads parts of a film, which can cost the user money. It stops
+	// when ctx ends.
+	TestSpeed(ctx context.Context) (Performance, error)
 }
 
 // Health is how something is doing. Unknown means that Croft didn't check, and
@@ -209,6 +217,119 @@ type Stop struct {
 	Pack   string `json:"pack"`
 	Health Health `json:"health"`
 	Say    string `json:"say"`
+}
+
+// Performance is how fast films play here. The page shows these words as they
+// are, and never adds a judgement of its own.
+type Performance struct {
+	// TestedAt is nil if nobody has run the test, or if the last one failed.
+	TestedAt *time.Time `json:"tested_at"`
+	Film     string     `json:"film"`
+	// Running is true while a test runs.
+	Running bool `json:"running"`
+	// Problem says why the last test gave no numbers. It can be empty.
+	Problem string `json:"problem"`
+	// CantTest says why there is nothing to test with. It can be empty.
+	CantTest string `json:"cant_test"`
+	// Costs says what a test can use.
+	Costs    string    `json:"costs"`
+	Measures []Measure `json:"measures"`
+	// Saw explains what was measured.
+	Saw     []string `json:"saw"`
+	Plays   []Play   `json:"plays"`
+	Tips    []Tip    `json:"tips"`
+	Machine []Fact   `json:"machine"`
+}
+
+// A Measure is one thing that a person waits for.
+type Measure struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Line string `json:"line"`
+	// Value is empty if there is no number.
+	Value string `json:"value"`
+	// Compare is nil until somebody has measured the machine to compare with.
+	Compare *Compare `json:"compare"`
+	// Parts add up to the value.
+	Parts []Share `json:"parts"`
+	So    string  `json:"so"`
+}
+
+// A Compare puts a measure next to the same one on another machine.
+type Compare struct {
+	Machine string `json:"machine"`
+	Value   string `json:"value"`
+	// Score is between 0 and 1, where 1 is at least as fast as that machine.
+	Score float64 `json:"score"`
+	Fast  bool    `json:"fast"`
+}
+
+// A Share is a part of a time. The shares of all parts add up to 1.
+type Share struct {
+	Name  string  `json:"name"`
+	Share float64 `json:"share"`
+	Value string  `json:"value"`
+}
+
+// A Play is what a device played the last time that Croft saw it.
+type Play struct {
+	Device string `json:"device"`
+	App    string `json:"app"`
+	Title  string `json:"title"`
+	// Way is one of the ways in internal/engine.
+	Way string    `json:"way"`
+	Why string    `json:"why"`
+	At  time.Time `json:"at"`
+}
+
+// A Tip is something that would make films play better, and that Croft can prove.
+type Tip struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	Line  string `json:"line"`
+	// Helps names the measure that it helps. It can be empty.
+	Helps string `json:"helps"`
+}
+
+// A Fact is something about this server.
+type Fact struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+// speed adds the calls about speed. media is locked while something reads a
+// film, because a second reader would spoil the numbers.
+func speed(mux *http.ServeMux, pages Pages, media *sync.Mutex) {
+	var running atomic.Bool
+	mux.HandleFunc("GET /api/performance", func(w http.ResponseWriter, r *http.Request) {
+		found, err := pages.Performance(r.Context())
+		found.Running = running.Load()
+		answer(w, found, err)
+	})
+	mux.HandleFunc("POST /api/speed", func(w http.ResponseWriter, r *http.Request) {
+		var ask struct {
+			ReadMedia bool `json:"read_media"`
+		}
+		if !read(w, r, &ask) {
+			return
+		}
+		if !ask.ReadMedia {
+			answer(w, nil, Refusal("A speed test reads part of a film. Allow that first."))
+			return
+		}
+		if !media.TryLock() {
+			answer(w, nil, Refusal("Croft is reading a film already. Wait until it's done."))
+			return
+		}
+		defer media.Unlock()
+		running.Store(true)
+		defer running.Store(false)
+		found, err := pages.TestSpeed(r.Context())
+		if errors.Is(err, context.Canceled) {
+			err = Refusal("The test was stopped.")
+		}
+		answer(w, found, err)
+	})
 }
 
 // shelf adds the calls that fill the pages.

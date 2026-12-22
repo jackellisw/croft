@@ -3,6 +3,7 @@ import { KeyDialog } from "./components/key-dialog";
 import { PlanDialog } from "./components/plan-dialog";
 import { ProblemPanel } from "./components/problems";
 import { Shell } from "./components/shell";
+import { SpeedDialog } from "./components/speed-dialog";
 import { TestDialog } from "./components/test-dialog";
 import { Toast } from "./components/toast";
 import { Loading, Trouble } from "./components/trouble";
@@ -13,6 +14,7 @@ import { AppPage } from "./pages/app";
 import { Apps } from "./pages/apps";
 import { Catalog } from "./pages/catalog";
 import { Home } from "./pages/home";
+import { Performance } from "./pages/performance";
 import { Requests } from "./pages/requests";
 import { Settings } from "./pages/settings";
 import { Setup } from "./pages/setup/page";
@@ -31,6 +33,7 @@ const alone: Record<string, ReactNode> = {
 const pages: Record<string, ReactNode> = {
 	"/apps": <Apps />,
 	"/requests": <Requests />,
+	"/performance": <Performance />,
 	"/storage": <Storage />,
 };
 
@@ -83,6 +86,7 @@ export function App() {
 			<ProblemPanel />
 			<PlanDialog />
 			<TestDialog />
+			<SpeedDialog />
 			<KeyDialog />
 			<Toast />
 		</StoreProvider>

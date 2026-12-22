@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackellisw/croft/internal/api"
 	"github.com/jackellisw/croft/internal/engine"
+	"github.com/jackellisw/croft/internal/machine"
 )
 
 // Pages implements api.Pages.
@@ -18,6 +19,17 @@ type Pages struct {
 	Events func(context.Context) ([]api.Event, error)
 	// HasPassword reports whether somebody has set the Croft password.
 	HasPassword func() (bool, error)
+	// Reading is Configure for somebody who allowed Croft to read a film.
+	Reading func() (engine.Config, error)
+	// Plays lists what Croft saw playing, and Tests the speed tests, with the
+	// newest first. Keep remembers a test.
+	Plays func(context.Context) ([]Played, error)
+	Tests func(context.Context) ([]SpeedTest, error)
+	Keep  func(context.Context, SpeedTest) error
+	// Machine says what this server is made of, with the disks of these numbers.
+	Machine func(disks []string) machine.Machine
+	// Reference is the machine to compare with. It is nil until somebody has measured one.
+	Reference *Reference
 }
 
 // Activity lists what Croft changed. Without Docker, there is still a history.

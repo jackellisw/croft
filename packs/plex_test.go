@@ -34,7 +34,7 @@ func plexList(entries string) string {
 // plex answers the way Plex does, in XML unless it is asked for JSON.
 func plex(t *testing.T, over map[string]string) http.HandlerFunc {
 	t.Helper()
-	a := map[string]string{"/identity": plexIdentity, "/library/sections/all": plexLibraries, "/library/all": plexList(plexFilm + "}")}
+	a := map[string]string{"/identity": plexIdentity, "/library/sections/all": plexLibraries, "/library/all": plexList(plexFilm + "}"), "/status/sessions": plexNothing}
 	for path, answer := range over {
 		a[path] = answer
 	}
