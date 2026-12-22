@@ -87,6 +87,10 @@ func (s Stack) unanswered(added []pack.Pack, now Now) error {
 				u.Needed = append(u.Needed, q)
 			}
 		}
+		if fresh && s.takesUsenetToo(p) && !s.answered(pack.UsenetProvider) {
+			i := slices.IndexFunc(Questions, func(q pack.Question) bool { return q.Ask == pack.UsenetProvider })
+			u.Needed = append(u.Needed, Questions[i])
+		}
 	}
 	for _, p := range added {
 		_, err := s.signIn(p, now)

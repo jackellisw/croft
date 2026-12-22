@@ -21,6 +21,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -44,13 +45,18 @@ const (
 	debridFiles = ".download.real-debrid.com"
 	debridKey   = "rig-only-debrid" //nolint:gosec // It isn't a real secret.
 	debridFilm  = "Debrid.Film.2019.720p.WEB-DL.x264-RIG"
+	debridHash  = "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
 	// debridMount is where Decypharr mounts its films, in every container.
 	debridMount = "/data/debrid/decypharr"
+	// decyphered is where it does that in a stack that Croft built, below the stack's folder too.
+	decyphered = "/data/streams/decypharr"
 )
 
 // A debrid is a debrid service with one account.
 type debrid struct {
 	film string
+	// name is what the service calls the film.
+	name string
 	size int64
 	// link names the film in the account, and download is where the film comes from.
 	link, download string
@@ -60,6 +66,8 @@ type debrid struct {
 	mu sync.Mutex
 	// refuses means that it doesn't accept the key any more.
 	refuses bool
+	// empty means that the film isn't in the account until an app adds it.
+	empty bool
 	// holds makes it keep everybody waiting for the list of films, until it is closed.
 	holds chan struct{}
 	// strays are the places that an app tried to reach through the proxy, other than the service.
@@ -79,6 +87,13 @@ func (d *debrid) hold() (release func()) {
 	holds := make(chan struct{})
 	d.holds = holds
 	return sync.OnceFunc(func() { close(holds) })
+}
+
+// has says whether the film is in the account already.
+func (d *debrid) has(film bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.empty = !film
 }
 
 func (d *debrid) waits(r *http.Request) {
@@ -113,13 +128,13 @@ func certificate(t *testing.T) (tls.Certificate, string) {
 	return tls.Certificate{Certificate: [][]byte{made}, PrivateKey: key}, string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: made}))
 }
 
-func serveDebrid(t *testing.T, film, link, download string) *debrid {
+func serveDebrid(t *testing.T, film, name, link, download string) *debrid {
 	t.Helper()
 	about, err := os.Stat(film)
 	if err != nil {
 		t.Fatal(err)
 	}
-	d := &debrid{film: film, size: about.Size(), link: link, download: download}
+	d := &debrid{film: film, name: name, size: about.Size(), link: link, download: download}
 	own, text := certificate(t)
 	d.certificate = text
 	api := httptest.NewUnstartedServer(d.api())
@@ -184,7 +199,7 @@ func (d *debrid) api() http.Handler {
 	const day = "2026-12-01T00:00:00.000Z"
 	link := "https://real-debrid.com/d/" + d.link
 	film := object{
-		"id": "RIG1", "filename": debridFilm, "original_filename": debridFilm, "hash": strings.Repeat("0a", 20),
+		"id": "RIG1", "filename": d.name, "original_filename": d.name, "hash": debridHash,
 		"bytes": d.size, "original_bytes": d.size, "host": "real-debrid.com", "split": 2000, "progress": 100,
 		"status": "downloaded", "added": day, "ended": day, "links": []string{link},
 	}
@@ -209,12 +224,24 @@ func (d *debrid) api() http.Handler {
 		"id": 1, "username": "rig", "email": "rig@example.test", "points": 0, "locale": "en", "avatar": "",
 		"type": "premium", "premium": 100000000, "expiration": "2030-01-01T00:00:00.000Z",
 	}))
-	films := pages([]any{film})
+	films, nothing := pages([]any{film}), pages([]any{})
 	mux.HandleFunc("GET /rest/1.0/torrents", func(w http.ResponseWriter, r *http.Request) {
 		d.waits(r)
+		d.mu.Lock()
+		empty := d.empty
+		d.mu.Unlock()
+		if empty {
+			nothing(w, r)
+			return
+		}
 		films(w, r)
 	})
-	info := object{"files": []object{{"id": 1, "path": "/" + debridFilm + ".mkv", "bytes": d.size, "selected": 1}}}
+	mux.HandleFunc("POST /rest/1.0/torrents/addMagnet", func(w http.ResponseWriter, r *http.Request) {
+		d.has(true)
+		w.WriteHeader(http.StatusCreated)
+		say(object{"id": "RIG1", "uri": "https://" + debridHost + "/rest/1.0/torrents/info/RIG1"})(w, r)
+	})
+	info := object{"files": []object{{"id": 1, "path": "/" + d.name + ".mkv", "bytes": d.size, "selected": 1}}}
 	for name, value := range film {
 		info[name] = value
 	}
@@ -224,7 +251,7 @@ func (d *debrid) api() http.Handler {
 	mux.Handle("GET /rest/1.0/traffic/details", say(object{}))
 	mux.Handle("POST /rest/1.0/unrestrict/check", say(object{"link": link, "supported": 1}))
 	unrestrict := say(object{
-		"id": "RIGLINK", "filename": debridFilm + ".mkv", "mimeType": "video/x-matroska", "filesize": d.size, "link": link,
+		"id": "RIGLINK", "filename": d.name + ".mkv", "mimeType": "video/x-matroska", "filesize": d.size, "link": link,
 		"host": "real-debrid.com", "chunks": 8, "crc": 1, "download": d.download, "streamable": 1,
 	})
 	mux.Handle("POST /rest/1.0/unrestrict/link", unrestrict)
@@ -251,7 +278,7 @@ func (d *debrid) api() http.Handler {
 // sources too. A fault in it must not make Croft blame anything else.
 func TestDecypharr(t *testing.T) {
 	s := healthy(t)
-	service := serveDebrid(t, filepath.Join(s.dir, "media/film.mkv"), "RIGFILM", "http://debrid.rig"+debridPort+"/d/film.mkv")
+	service := serveDebrid(t, filepath.Join(s.dir, "media/film.mkv"), debridFilm, "RIGFILM", "http://debrid.rig"+debridPort+"/d/film.mkv")
 	s.startDecypharr(t)
 
 	const (
@@ -331,6 +358,73 @@ func TestDecypharr(t *testing.T) {
 		},
 	}) {
 		return
+	}
+	service.onlyIt(t, "Decypharr")
+}
+
+// Somebody builds a stack with Decypharr. Radarr sends it a film, the debrid
+// service has that one, and Jellyfin plays it through a link in the library.
+func TestSetupDecypharr(t *testing.T) {
+	const (
+		app     = "croft-decypharr"
+		release = "Sintel.2010.720p.WEB-DL.x264-RIG"
+	)
+	s, home := building(t)
+	s.vpn = vpn{"none", "none"} // The rig's own Compose file wants a value, but nothing here uses the VPN.
+	s.patience = time.Minute
+	s.record(t, 310, 4) // Radarr takes a short copy of a 15 minute film for a sample.
+	proxy := "http://" + s.gateway(t) + debridPort
+	service := serveDebrid(t, filepath.Join(s.dir, "media/film.mkv"), release, "RIGFILM", proxy+"/d/film.mkv")
+	service.has(false)
+	// Croft's own Decypharr has no way to the rig's debrid service, so this Croft adds one. The rest is as it is.
+	const key = `"api_key": "{debrid-account.token}"`
+	s.must(t, "go", "build", "-overlay", s.changedPack(t, "decypharr", [2]string{regexp.QuoteMeta(key), key + `, "proxy": "` + proxy + `"`}), "-o", s.croft, "../cmd/croft")
+	s.setPassword(t)
+
+	s.want(t, home, "radarr, decypharr, jellyfin", "")
+	out, err := s.terminal("Real-Debrid\n"+debridKey+"\n"+rigCroftPassword+"\n", "setup", s.dir+"/croft.yaml")
+	// Before the first question, the terminal repeats what the test types.
+	_, says, _ := strings.Cut(out, "Croft needs your debrid service first")
+	t.Logf("croft setup:\n%s", says)
+	if err != nil {
+		t.Fatalf("croft setup: %v\n%s", err, out)
+	}
+	for _, want := range []string{"SYS_ADMIN lets it do much of what root can do on this machine", "Your apps are running.", "asks for a key"} {
+		if !strings.Contains(says, want) {
+			t.Errorf("croft setup doesn't say %q", want)
+		}
+	}
+	if strings.Contains(says, debridKey) {
+		t.Error("Croft shows the key")
+	}
+	if found, _ := s.command("sudo", "-n", "grep", "--recursive", "--files-with-matches", "--fixed-strings", debridKey, s.dir+"/home", home+"/compose.yaml", home+"/croft.yaml"); found != "" {
+		t.Errorf("the key is also in %s", found)
+	}
+
+	films := withKey("http://127.0.0.1:7878/api/v3", madeKey(t, home+"/settings/radarr/config/config.xml"))
+	films.grab(t, release, "torrent", "magnet:?xt=urn:btih:"+debridHash+"&dn="+release+"&tr=http://tracker.example.test/announce")
+	links, err := filepath.Glob(home + "/data/library/films/*/*.mkv")
+	if err != nil || len(links) != 1 {
+		t.Fatalf("the library has %q, %v", links, err)
+	}
+	// Every container has the mount at this path, so the link works in all of them.
+	if target, err := os.Readlink(links[0]); err != nil || !strings.HasPrefix(target, decyphered+"/") {
+		t.Errorf("the film in the library is a link to %q, %v", target, err)
+	}
+	s.write(t, "home/croft/keys.json", fmt.Sprintf(`{"croft-jellyfin": %q}`, setUpJellyfin(t, "http://127.0.0.1:8096", "/data/library/films", 1)))
+	works := []string{app + "/debrid-services", app + "/mount", "croft-radarr/reaches-download-client@" + app, "croft-jellyfin/sees-mount@" + app, "croft-jellyfin/plays-a-file@" + app}
+	s.expect(t, "the film to play", works, nil)
+	// It leaves a dead mount behind. The apps that run must get the new one.
+	s.must(t, "docker", "kill", app)
+	s.must(t, "docker", "start", app)
+	s.expect(t, "the film to play after Decypharr was killed", works, nil)
+
+	if out, err := s.terminal(rigCroftPassword+"\n", "undo"); err != nil || !strings.Contains(out, "The apps are gone.") {
+		t.Errorf("croft undo: %v\n%s", err, out)
+	}
+	s.allGone(t)
+	if out, err := s.command("findmnt", home+decyphered); err == nil {
+		t.Errorf("the mount is still there: %s", out)
 	}
 	service.onlyIt(t, "Decypharr")
 }

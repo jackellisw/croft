@@ -192,9 +192,11 @@ export const titleOf = (from?: From) =>
 	sources.find((s) => s.id === from)?.title;
 
 export function Source({ found, draft, change }: StepProps) {
-	const streams = options(found.apps, draft, "torrents").some(
-		(a) => a.source === "debrid",
-	);
+	const streams = options(
+		found.apps,
+		{ ...draft, from: "torrents" },
+		"torrents",
+	).some((a) => a.source === "debrid");
 	const line: Record<From, string> = {
 		usenet: "Fast, needs a paid account",
 		torrents: streams
@@ -211,11 +213,15 @@ export function Source({ found, draft, change }: StepProps) {
 			onPick={() => change({ from: id })}
 			icon={
 				<Logos
-					apps={(["usenet", "torrents"] as const).flatMap((way) =>
-						id === way || id === "both"
-							? onlyIf(picked(found.apps, draft, way))
-							: [],
-					)}
+					apps={[
+						...new Set(
+							(["usenet", "torrents"] as const).flatMap((way) =>
+								id === way || id === "both"
+									? onlyIf(picked(found.apps, { ...draft, from: id }, way))
+									: [],
+							),
+						),
+					]}
 				/>
 			}
 			title={title}
@@ -227,15 +233,22 @@ export function Source({ found, draft, change }: StepProps) {
 export function Torrents({ found, draft, change }: StepProps) {
 	const scrapers = options(found.apps, draft, "scraper");
 	const on = pickedAll(found.apps, draft, "scraper");
+	const app = picked(found.apps, draft, "torrents");
+	const saves = app?.source === "debrid" && saver(found.apps, draft);
 	return (
 		<>
 			<Apps
 				kind="radio"
 				group="torrents"
 				apps={options(found.apps, draft, "torrents")}
-				on={onlyIf(picked(found.apps, draft, "torrents"))}
+				on={onlyIf(app)}
 				onPick={(a) => change({ picks: { ...draft.picks, torrents: a.id } })}
 			/>
+			{saves && (
+				<p className="mt-1 pl-0.5 text-soft text-sm">
+					{app.name} only streams. {saves.name} saves your books.
+				</p>
+			)}
 			{scrapers.length > 0 && (
 				<>
 					<Question

@@ -219,7 +219,7 @@ func readAccount(q pack.Question, id string, typed map[string]string, known pack
 }
 
 func takesAccount(p pack.Pack, ask pack.Ask) bool {
-	return slices.ContainsFunc(p.Run.Accounts, func(a pack.Account) bool { return a.Ask == ask })
+	return ask == pack.UsenetProvider && p.Run.Also != nil || slices.ContainsFunc(p.Run.Accounts, func(a pack.Account) bool { return a.Ask == ask })
 }
 
 // read turns what somebody typed into what a pack can use. name is what the

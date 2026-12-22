@@ -56,8 +56,9 @@ func makeFolder(in, folder string, uid, gid int) error {
 	return os.Lchown(folder, uid, gid)
 }
 
-// randomText is a placeholder for a new key, such as "{random 32}".
-var randomText = regexp.MustCompile(`\{random (\d+)\}`)
+// randomText is a placeholder for a new key, such as "{random 32}". One with a
+// name, such as "{random 32 apps}", is the same key each time.
+var randomText = regexp.MustCompile(`\{random (\d+)( [a-z]+)?\}`)
 
 // writeFile writes a new file, or replaces the one that Croft wrote before. It
 // never writes over anything else.
@@ -78,11 +79,20 @@ func writeFile(f engine.File) error {
 	text := f.Text
 	if f.Settings {
 		mode = 0o600 // It can hold a key.
+		named := map[string]string{}
 		text = randomText.ReplaceAllStringFunc(text, func(match string) string {
-			n, _ := strconv.Atoi(randomText.FindStringSubmatch(match)[1])
+			if has := named[match]; has != "" {
+				return has
+			}
+			found := randomText.FindStringSubmatch(match)
+			n, _ := strconv.Atoi(found[1])
 			key := make([]byte, (n+1)/2)
 			_, _ = rand.Read(key) // It never fails.
-			return hex.EncodeToString(key)[:n]
+			made := hex.EncodeToString(key)[:n]
+			if found[2] != "" {
+				named[match] = made
+			}
+			return made
 		})
 	}
 	file, err := os.OpenFile(f.Path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode) //nolint:gosec // The plan names the file.

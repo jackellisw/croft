@@ -14,8 +14,10 @@ export type Choice = {
 	say: string;
 	usual: boolean;
 	takes: { name: string; say: string; file: string } | null;
-	/** alone means that no other app can download next to it. */
+	/** alone means that films can come from no other app next to it. */
 	alone?: boolean;
+	/** also is a second source that it takes, with an account for that. */
+	also?: string;
 	/** accounts names what Croft can put in the app. */
 	accounts: string[];
 };
@@ -180,8 +182,9 @@ function does(app: Choice, way: Way, draft: Draft): boolean {
 	if (way === "torrents")
 		return (
 			app.job === "download-client" &&
-			(app.source === "torrents" || app.source === "debrid") &&
-			!(app.alone && has(draft, "usenet"))
+			(app.source === "torrents" ||
+				(app.source === "debrid" && wants(draft, "films", "music"))) &&
+			!(app.alone && !app.also && has(draft, "usenet"))
 		);
 	return app.job === way;
 }
@@ -190,6 +193,8 @@ const usualFirst = (a: Choice, b: Choice) => Number(b.usual) - Number(a.usual);
 
 /** options lists the apps for one way, the usual one first. Only those with something to say are a choice. */
 export function options(apps: Choice[], draft: Draft, way: Way): Choice[] {
+	const both = way === "usenet" && takesBoth(apps, draft);
+	if (both) return [both];
 	const all = apps.filter((a) => does(a, way, draft)).sort(usualFirst);
 	// What scrapers find is for a debrid service. An app that shares files itself can't use it.
 	if (way === "scraper")
@@ -205,6 +210,13 @@ export function options(apps: Choice[], draft: Draft, way: Way): Choice[] {
 			? [player]
 			: options(apps, draft, "media-server")),
 	];
+}
+
+/** takesBoth is the app for torrents if it takes usenet too, so that no other app has to. */
+function takesBoth(apps: Choice[], draft: Draft): Choice | undefined {
+	if (!has(draft, "usenet") || !has(draft, "torrents")) return undefined;
+	const app = picked(apps, draft, "torrents");
+	return app?.also ? app : undefined;
 }
 
 export function picked(
@@ -228,18 +240,21 @@ export function pickedAll(
 	return ids ? all.filter((a) => ids.includes(a.id)) : all.slice(0, 1);
 }
 
-/** saver is the app that saves books from usenet beside the one that streams, if it takes both. */
+/** saver is the app that saves books beside the one that streams, if it takes both. */
 export function saver(apps: Choice[], draft: Draft): Choice | undefined {
-	const first = has(draft, "usenet") && picked(apps, draft, "usenet");
+	const way = has(draft, "usenet") ? "usenet" : "torrents";
+	const first = has(draft, way) && picked(apps, draft, way);
 	if (!first || !streams(first) || !findsBooks(draft)) return undefined;
-	return options(apps, draft, "usenet").find((a) => !streams(a));
+	return apps
+		.filter((a) => does(a, way, draft) && !streams(a))
+		.sort(usualFirst)[0];
 }
 
 function appsFor(apps: Choice[], draft: Draft, way: Way): Choice[] {
 	if (way === "book-server" || way === "scraper")
 		return pickedAll(apps, draft, way);
 	const app = picked(apps, draft, way);
-	if (way === "usenet")
+	if (way === "usenet" || way === "torrents")
 		return [app, saver(apps, draft)].filter((a) => a !== undefined);
 	return app && (way !== "vpn" || shares(apps, draft)) ? [app] : [];
 }
@@ -247,7 +262,7 @@ function appsFor(apps: Choice[], draft: Draft, way: Way): Choice[] {
 /** shares says whether an app shares files with others, who can then see where it is. */
 const shares = (apps: Choice[], draft: Draft) =>
 	has(draft, "torrents") &&
-	picked(apps, draft, "torrents")?.source === "torrents";
+	appsFor(apps, draft, "torrents").some((a) => a.source === "torrents");
 
 export const chosen = (apps: Choice[], draft: Draft): Choice[] => [
 	...new Set(needed(draft).flatMap((way) => appsFor(apps, draft, way))),
@@ -281,12 +296,19 @@ export function extras(apps: Choice[], draft: Draft): Extra[] {
 /** taken lists the accounts that the chosen apps can use. */
 function taken(found: Choices, draft: Draft): Account[] {
 	const apps = chosen(found.apps, draft);
-	return found.accounts.filter(
-		(a) =>
-			apps.some((app) => app.accounts.includes(a.id)) &&
-			// The app that searches takes a usenet account, also if files only come as torrents.
-			(!a.id.startsWith("usenet-") || has(draft, "usenet")),
-	);
+	return found.accounts
+		.filter(
+			(a) =>
+				apps.some((app) => app.accounts.includes(a.id)) &&
+				// The app that searches takes a usenet account, also if files only come as torrents.
+				(!a.id.startsWith("usenet-") || has(draft, "usenet")),
+		)
+		.map((a) =>
+			// This app gets its provider with its first settings, and never after that.
+			a.id === provider && takesBoth(found.apps, draft)
+				? { ...a, needed: true }
+				: a,
+		);
 }
 
 /** listed are the accounts for which Croft knows some services, so the person can pick theirs. */
@@ -321,7 +343,8 @@ export type Entry = Account & { of: string; site?: string };
 /** asked lists what the person can type now. */
 export function asked(found: Choices, draft: Draft): Entry[] {
 	const all = taken(found, draft).flatMap((a): Entry[] => {
-		if (!a.known?.length) return [{ ...a, of: a.id }];
+		if (!a.known?.length || (a.needed && !draft.sites[a.id]?.length))
+			return [{ ...a, of: a.id }];
 		return (draft.sites[a.id] ?? []).map((site) => {
 			const known = a.known?.find((k) => k.id === site);
 			return {

@@ -85,7 +85,7 @@ func newStack(folder string) ([]engine.Step, engine.Step) {
 	compose := &docker.Compose{Project: "croft", Dir: folder, Files: []string{folder + "/compose.yaml"}}
 	return []engine.Step{
 		{Do: engine.MakeFolders, Folders: &engine.Folders{In: folder, Paths: []string{folder + "/data/films", folder + "/settings/fetcher"}, UID: uid, GID: gid}},
-		{Do: engine.WriteFile, Container: "fetcher", File: &engine.File{Path: folder + "/settings/fetcher/app.ini", Text: "key={random 9}\nport=1\n", UID: uid, GID: gid, Settings: true}},
+		{Do: engine.WriteFile, Container: "fetcher", File: &engine.File{Path: folder + "/settings/fetcher/app.ini", Text: "key={random 9}\nport=1\none={random 8 apps}\nother={random 8 apps}\nthird={random 8}\n", UID: uid, GID: gid, Settings: true}},
 		{Do: engine.WriteFile, File: &engine.File{Path: folder + "/compose.yaml", Text: "name: croft\n", UID: uid, GID: gid}},
 		{Do: engine.ComposeAll, Compose: compose},
 		{Do: engine.Add, Container: "keeper", Entry: &engine.Entry{
@@ -128,7 +128,8 @@ func TestBuild(t *testing.T) {
 		t.Errorf("the app has %v", app.entries)
 	}
 	settings, err := os.ReadFile(folder + "/settings/fetcher/app.ini") //nolint:gosec // The test made it.
-	if err != nil || !regexp.MustCompile(`^key=[0-9a-f]{9}\nport=1\n$`).Match(settings) {
+	found := regexp.MustCompile(`^key=[0-9a-f]{9}\nport=1\none=([0-9a-f]{8})\nother=([0-9a-f]{8})\nthird=([0-9a-f]{8})\n$`).FindStringSubmatch(string(settings))
+	if err != nil || found == nil || found[1] != found[2] || found[1] == found[3] {
 		t.Errorf("the settings are %q, %v", settings, err)
 	}
 	if info, err := os.Stat(folder + "/settings/fetcher/app.ini"); err != nil || info.Mode().Perm() != 0o600 {

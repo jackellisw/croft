@@ -31,6 +31,7 @@ const why: Record<string, string> = {
 	"usenet-provider@": "Usenet provider",
 	"usenet-indexer@": "Usenet indexer",
 	debrid: "Streams your torrents",
+	"debrid-account": "Streams your torrents",
 };
 
 function whyOf(found: Choices, draft: Draft, e: Entry) {

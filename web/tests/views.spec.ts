@@ -81,11 +81,15 @@ const wizard: [step: string, does?: (page: Page) => Promise<void>][] = [
 	["Review"],
 ];
 
-/** setup goes through the wizard as far as one of its steps. */
+/**
+ * setup goes through the wizard as far as one of its steps. The usual app for
+ * torrents takes usenet too, so another one leaves more to ask for.
+ */
 const setup = (
 	step: string,
 	before?: View["before"],
 	found = knowing(),
+	torrents = "qBittorrent",
 ): View => ({
 	at: "/#/setup",
 	answers: {
@@ -99,6 +103,7 @@ const setup = (
 		for (const [name, does] of wizard) {
 			await onTo(page, name);
 			if (name === step) break;
+			if (name === "Torrents") await pick(page, torrents);
 			await does?.(page);
 		}
 		await before?.(page);
@@ -140,7 +145,7 @@ const views: Record<string, View> = {
 	"checks-only": {
 		at: "/#/apps/add",
 		answers: busy,
-		before: (page) => button(page, "Decypharr: checks only").click(),
+		before: (page) => button(page, "Comet: checks only").click(),
 	},
 	requests: {
 		at: "/#/requests",
@@ -308,6 +313,7 @@ const views: Record<string, View> = {
 		"Accounts",
 		(page) => button(page, "Add your debrid service").click(),
 		streaming(),
+		"Brook",
 	),
 	"setup-usenet-real": {
 		at: "/#/setup",

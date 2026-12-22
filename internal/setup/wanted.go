@@ -182,7 +182,7 @@ func startable(packs []pack.Pack) []string {
 // missing says which apps can't work without another one that isn't in the stack.
 func (s Stack) missing(packs []pack.Pack) []error {
 	var errs []error
-	if own := s.ownLibrary(); own != nil && len(s.doing(pack.DownloadClient)) > 1 {
+	if own := s.ownLibrary(); own != nil && len(s.doing(pack.DownloadClient)) > 1 && !s.savesToo() {
 		errs = append(errs, fmt.Errorf("%s keeps your library in its own mount, where no other download client can put a film. So it has to be the only one", own.Name))
 	}
 	for _, p := range s.Apps {
@@ -199,7 +199,7 @@ func (s Stack) missing(packs []pack.Pack) []error {
 					}
 				}
 				errs = append(errs, fmt.Errorf("%s needs one of these apps: %s", p.Name, strings.Join(able, ", ")))
-			case n.Job == pack.DownloadClient && len(s.doing(n.Job)) == len(s.paused):
+			case n.Job == pack.DownloadClient && !slices.ContainsFunc(s.clients(p), func(c pack.Pack) bool { return !slices.Contains(s.paused, c.ID) }):
 				errs = append(errs, fmt.Errorf("%s needs a download client that takes new downloads", p.Name))
 			case n.Folder == pack.Streams && !s.streams():
 				errs = append(errs, fmt.Errorf("%s needs an app that provides a mount, and there is none in the list", p.Name))
@@ -207,6 +207,23 @@ func (s Stack) missing(packs []pack.Pack) []error {
 		}
 	}
 	return errs
+}
+
+// savesToo reports whether something goes in the ordinary library, next to the
+// films and shows in an app's own mount. Only then is there work for another
+// download client.
+func (s Stack) savesToo() bool {
+	own := slices.DeleteFunc(slices.Clone(s.Apps), func(p pack.Pack) bool { return p.Run.Library == nil })
+	return len(own) == 1 && len(s.doing(pack.BookManager))+len(s.doing(pack.MusicManager)) > 0
+}
+
+// clients returns the download clients that an app can use. Films and shows that
+// belong in an app's own mount can only come from that app.
+func (s Stack) clients(p pack.Pack) []pack.Pack {
+	own := s.ownLibrary()
+	return slices.DeleteFunc(s.doing(pack.DownloadClient), func(c pack.Pack) bool {
+		return own != nil && c.ID != own.ID && (p.Job == pack.FilmManager || p.Job == pack.SeriesManager)
+	})
 }
 
 // doing returns the apps that do a job.

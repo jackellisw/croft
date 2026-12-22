@@ -153,6 +153,7 @@ func (c *checker) run() {
 	for _, api := range slices.Sorted(maps.Keys(p.Connect)) {
 		c.uses("connect."+api+".call", p.Connect[api].Call, Change)
 		c.uses("connect."+api+".undo", p.Connect[api].Undo, Change)
+		c.test("connect."+api+".kind", p.Connect[api].Kind)
 	}
 	for i, f := range p.First {
 		c.first(fmt.Sprintf("first[%d]", i), f)
@@ -230,6 +231,9 @@ func (c *checker) runSection() {
 		c.require(c.pack.Job == DownloadClient && slices.Contains(c.pack.Provides, Streams), "run.library is only for a download client that provides streams")
 		c.require(strings.HasPrefix(l.Films, "{streams}/") && strings.HasPrefix(l.TV, "{streams}/"), "run.library: films and tv must be folders in {streams}")
 	}
+	if r.Also != nil {
+		c.also(r)
+	}
 	for i, folder := range r.Makes {
 		c.require(slices.ContainsFunc(c.pack.Needs, func(n Need) bool {
 			return n.Folder != "" && strings.HasPrefix(folder, n.Folder+"/") && path.Clean(folder) == folder
@@ -279,6 +283,15 @@ func (c *checker) runSection() {
 	if m := r.Permissions; m != nil {
 		c.require(len(m.Capabilities)+len(m.Devices)+len(m.Security) > 0 && m.Why != "" && !strings.Contains(m.Why, "\n"), "run.permissions needs capabilities, devices or security, and one sentence that says why")
 	}
+}
+
+// also checks how a download client takes usenet too.
+func (c *checker) also(r *Run) {
+	a := r.Also
+	c.require(c.pack.Job == DownloadClient && (a.Source == UsenetStreamed || a.Source == UsenetDownloaded), "run.also is only for a download client, and its source must be usenet")
+	c.require(a.Name != "" && a.Name != c.pack.Name && len(a.Offers) > 0, "run.also needs a name of its own, and offers")
+	c.require(len(r.Files) == 1 && strings.Contains(a.Text, "{backups}") && a.Backup != "", "run.also needs one file in run.files, a text with {backups} in it, and backup")
+	c.require(!slices.ContainsFunc(r.Accounts, func(a Account) bool { return a.Ask == UsenetProvider }), "run.also takes the usenet provider, so run.accounts can't")
 }
 
 // question checks what only this app asks for.

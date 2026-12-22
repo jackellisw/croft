@@ -117,7 +117,8 @@ func textAt(value any, at string) string {
 	return first(value, at)
 }
 
-var placeholder = regexp.MustCompile(`\{([^{}]+)\}`)
+// placeholder never has a quote in it, so that a file can have {"on": true}.
+var placeholder = regexp.MustCompile(`\{([^{}"]+)\}`)
 
 // fill puts values from item into a sentence.
 func fill(sentence string, item any) string {

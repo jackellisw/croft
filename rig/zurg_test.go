@@ -30,7 +30,7 @@ const (
 //	https://github.com/debridmediamanager/zurg-public/blob/main/config.yml
 func TestZurg(t *testing.T) {
 	s := healthy(t)
-	service := serveDebrid(t, filepath.Join(s.dir, "media/film.mkv"), zurgLink, zurgDownload)
+	service := serveDebrid(t, filepath.Join(s.dir, "media/film.mkv"), debridFilm, zurgLink, zurgDownload)
 	// It is slow to give up on a film that it can't get.
 	s.patience = time.Minute
 	release := service.hold()
@@ -184,7 +184,7 @@ func TestSetupZurg(t *testing.T) {
 	s.vpn = vpn{"none", "none"} // The rig's own Compose file wants a value, but nothing here uses the VPN.
 	s.patience = time.Minute
 	s.record(t, 60, 24)
-	service := serveDebrid(t, filepath.Join(s.dir, "media/film.mkv"), zurgLink, zurgDownload)
+	service := serveDebrid(t, filepath.Join(s.dir, "media/film.mkv"), debridFilm, zurgLink, zurgDownload)
 	s.staysInside(t)
 	// Croft's own Zurg has no way to the rig's debrid service, so this Croft adds one. The rest is as it is.
 	s.must(t, "go", "build", "-overlay", s.changedPack(t, "zurg-free",

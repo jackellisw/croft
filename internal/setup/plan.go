@@ -75,7 +75,28 @@ func (s Stack) finish(apps []pack.Pack) ([]string, error) {
 		list = append(list, fmt.Sprint(text))
 	}
 	left, err := s.left(apps)
-	return append(list, left...), err
+	return slices.Concat(list, s.cantStream(apps), left), err
+}
+
+// cantStream says which download client an app needs that can't open films from
+// a mount. The person connects such an app, and could pick the wrong one.
+func (s Stack) cantStream(apps []pack.Pack) []string {
+	clients := s.doing(pack.DownloadClient)
+	streams := streaming(clients)
+	saves := slices.DeleteFunc(clients, func(c pack.Pack) bool { return len(streaming([]pack.Pack{c})) > 0 })
+	var list []string
+	for _, p := range apps {
+		loads := slices.ContainsFunc(p.Needs, func(n pack.Need) bool { return n.Job == pack.DownloadClient })
+		opens := slices.ContainsFunc(p.Needs, func(n pack.Need) bool { return n.Folder == pack.Streams })
+		switch {
+		case !loads || opens || len(streams) == 0:
+		case len(saves) == 0:
+			list = append(list, fmt.Sprintf("%s can't open what %s streams. It gets nothing new before you add an app that saves.", p.Name, names(streams)))
+		default:
+			list = append(list, fmt.Sprintf("In %s, add only %s as a download client. It can't open what %s streams.", p.Name, names(saves), names(streams)))
+		}
+	}
+	return list
 }
 
 // ownLibrary returns the app that keeps the library in its mount, if there is one.
@@ -214,7 +235,7 @@ func (s Stack) entries() ([]engine.Step, error) {
 		}
 	}
 	for _, p := range s.Apps {
-		for _, peer := range s.Apps {
+		for _, peer := range s.peers(p) {
 			i := slices.IndexFunc(p.Links, func(l pack.Link) bool { return l.Job == peer.Job })
 			offer := slices.IndexFunc(peer.Offers, func(api string) bool { return p.Connect[api].Call != "" })
 			if i < 0 || offer < 0 {
@@ -226,6 +247,9 @@ func (s Stack) entries() ([]engine.Step, error) {
 			same := []pack.Test{{At: l.Host, Is: host}, {At: l.Port, Is: port}}
 			if l.URL != "" {
 				same = []pack.Test{{At: l.URL, Is: fmt.Sprintf("http://%s:%d", host, port)}}
+			}
+			if s.takesUsenetToo(peer) && connect.Kind != nil {
+				same = append(same, *connect.Kind) // Both entries have the same address.
 			}
 			e, err := s.entry(p, connect.Call, connect.Undo, peer.Name, l.Call, l.Each, same, &peer)
 			if err != nil {
@@ -250,6 +274,18 @@ func (s Stack) entries() ([]engine.Step, error) {
 	// The apps are connected by now, so they pass an account on to each other.
 	accounts, err := s.typedAccounts()
 	return append(steps, accounts...), err
+}
+
+// peers lists the apps that p can use, as p sees them.
+func (s Stack) peers(p pack.Pack) []pack.Pack {
+	var list []pack.Pack
+	clients := s.clients(p)
+	for _, peer := range s.Apps {
+		if peer.Job != pack.DownloadClient || slices.ContainsFunc(clients, func(c pack.Pack) bool { return c.ID == peer.ID }) {
+			list = append(list, s.faces(peer)...)
+		}
+	}
+	return list
 }
 
 // entry fills in one of p's calls. list, each and same find what it adds.

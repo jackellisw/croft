@@ -23,6 +23,9 @@ func Offers(packs []pack.Pack, known pack.Known, signedIn func(pack.Pack) bool) 
 		if t := p.Run.Takes; t != nil {
 			c.Takes = &api.Takes{Name: t.Name, Say: t.Say, File: t.File}
 		}
+		if a := p.Run.Also; a != nil {
+			c.Also, c.Accounts = string(a.Source), append(c.Accounts, string(pack.UsenetProvider))
+		}
 		for _, a := range p.Run.Accounts {
 			c.Accounts = append(c.Accounts, string(a.Ask))
 		}

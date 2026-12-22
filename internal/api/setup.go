@@ -80,8 +80,11 @@ type Choice struct {
 	// Usual is true for the app that Croft suggests for the job.
 	Usual bool   `json:"usual"`
 	Takes *Takes `json:"takes"`
-	// Alone means that no other download client can be in the same stack.
+	// Alone means that films and shows can come from no other download client in
+	// the same stack.
 	Alone bool `json:"alone,omitempty"`
+	// Also is a second source that the app takes, if the person has an account for it.
+	Also string `json:"also,omitempty"`
 	// Accounts names the ones that the app can use.
 	Accounts []string `json:"accounts"`
 }

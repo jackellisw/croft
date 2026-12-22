@@ -50,6 +50,16 @@ async function share(page: Page, step: string) {
 	await onTo(page, step);
 }
 
+/** backTo goes back to a step. */
+async function backTo(page: Page, step: string) {
+	const at = page.locator("[aria-current=step]");
+	while ((await at.textContent()) !== step) {
+		const name = (await at.textContent()) ?? "";
+		await button(page, "Back").click();
+		await expect(at).not.toHaveText(name);
+	}
+}
+
 const choiceOf = (page: Page, name: string) =>
 	page.getByRole("checkbox", { name: new RegExp(`^${name}`) });
 const steps = (page: Page) =>
@@ -79,6 +89,7 @@ test("a new server goes from Home to running apps", async ({ page }) => {
 	await next(page);
 
 	await expect(title(page)).toHaveText("Which app handles torrents?");
+	await choice(page, "qBittorrent");
 	await expect(page.getByRole("radio", { name: /^qBittorrent/ })).toBeChecked();
 	await next(page);
 
@@ -297,15 +308,22 @@ test("only the steps that apply are there", async ({ page }) => {
 	]);
 	await onTo(page, "Source");
 	await choice(page, "Torrents");
-	expect((await steps(page)).slice(4)).toEqual(["Torrents", ...last]);
-	// Only an app that shares files gets a VPN.
+	const shares = ["Torrents", "Extras", ...last];
+	// The app that streams needs one beside it that shares files, for the books.
+	expect((await steps(page)).slice(4)).toEqual(shares);
 	await next(page);
 	await choice(page, "qBittorrent");
-	expect((await steps(page)).slice(4)).toEqual([
-		...["Torrents", "Extras"],
-		...last,
-	]);
-	await button(page, "Back").click();
+	expect((await steps(page)).slice(4)).toEqual(shares);
+	// Only an app that shares files gets a VPN.
+	await backTo(page, "Library");
+	await choice(page, "Books");
+	expect((await steps(page)).slice(3)).toEqual(shares);
+	await onTo(page, "Torrents");
+	await choice(page, "Zurg");
+	expect((await steps(page)).slice(3)).toEqual(["Torrents", ...last]);
+	await backTo(page, "Library");
+	await choice(page, "Books");
+	await onTo(page, "Source");
 	await choice(page, "Usenet");
 	expect((await steps(page)).slice(4)).toEqual([
 		...["Usenet", "Extras"],
@@ -578,10 +596,68 @@ test("Zurg comes first, and can't start without its accounts", async ({
 test("an app that must download alone isn't offered beside usenet", async ({
 	page,
 }) => {
-	await pretend(page, all);
+	const choices = read<Choices>("choices");
+	for (const app of choices.apps) delete app.also;
+	await pretend(page, { ...all, setup: [{ body: choices }] });
 	await walk(page, "Both", "Torrents");
-	await expect(page.getByRole("radio", { name: /^qBittorrent/ })).toBeChecked();
+	await expect(page.getByRole("radio", { name: /^Decypharr/ })).toBeChecked();
+	await expect(page.getByRole("radio", { name: /^qBittorrent/ })).toBeVisible();
 	await expect(page.getByRole("radio", { name: /^Zurg/ })).toHaveCount(0);
+});
+
+test("Zurg takes usenet too, so nothing else has to", async ({ page }) => {
+	const asked = await pretend(page, { ...all, setup: [{ body: knowing() }] });
+	await walk(page, "Both", "Torrents");
+	await expect(page.getByRole("radio").first()).toBeChecked();
+	await expect(page.getByRole("radio", { name: /^Zurg/ })).toBeChecked();
+	await expect(yours(page)).not.toContainText("InfiniDysk");
+	await onTo(page, "Accounts");
+	// Croft writes its settings only once, so the provider can't wait.
+	await expect(page.getByText(/^Croft needs .*usenet provider/)).toBeVisible();
+	await button(page, "Add your debrid service").click();
+	await page.getByLabel("Service").selectOption("Real-Debrid");
+	await page.getByLabel("API token").fill("debrid-token");
+	await button(page, "Add account").click();
+	await button(page, "Add GitHub sign-in for Zurg").click();
+	await page.getByLabel("GitHub name").fill("sam");
+	await page.getByLabel("GitHub token").fill("github-token");
+	await button(page, "Add account").click();
+	await expect(button(page, "Continue")).toBeDisabled();
+	await button(page, "Add your usenet provider").click();
+	await page.getByLabel("Server address").fill("news.example.com");
+	await page.getByLabel("Username").fill("sam");
+	await page.getByLabel("Password").fill("a-secret");
+	await button(page, "Add account").click();
+	await onTo(page, "Review");
+	await expect(page.getByText("What Croft will do")).toBeVisible();
+	expect(asks(asked).at(-1)).toMatchObject({
+		setup: { typed: { "usenet-provider.address": "news.example.com" } },
+	});
+	const sent = JSON.stringify(asks(asked).at(-1));
+	expect(sent).toContain('"zurg"');
+	expect(sent).not.toMatch(/"(infinidysk-v2|sabnzbd|qbittorrent)"/);
+});
+
+test("books come through an app that saves, beside one that streams", async ({
+	page,
+}) => {
+	await pretend(page, all);
+	await page.goto("/#/setup");
+	await choice(page, "Books");
+	await onTo(page, "Source");
+	await choice(page, "Both");
+	await next(page);
+	await expect(page.getByRole("radio", { name: /^Zurg/ })).toBeChecked();
+	await expect(
+		page.getByText("Zurg only streams. SABnzbd saves your books."),
+	).toBeVisible();
+	await button(page, "Back").click();
+	await choice(page, "Torrents");
+	await next(page);
+	await expect(page.getByText("qBittorrent saves your books")).toBeVisible();
+	// That one shares files, so other people could see where it is.
+	await onTo(page, "Extras");
+	await expect(page.getByText("VPN for torrents")).toBeVisible();
 });
 
 test("new apps for torrents appear by themselves", async ({ page }) => {

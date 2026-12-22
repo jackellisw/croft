@@ -104,7 +104,7 @@
 		"what": "Streams from a debrid service",
 		"group": "Stream",
 		"installed": false,
-		"support": "checks only",
+		"support": "sets up",
 		"usual": false
 	},
 	{

@@ -6,12 +6,18 @@
 #   Services  https://github.com/sirrobot01/decypharr/blob/d6f8df094dfe58eff16932f64c5e13bc24ae1d3a/pkg/stats/stats.go
 #             https://github.com/sirrobot01/decypharr/blob/d6f8df094dfe58eff16932f64c5e13bc24ae1d3a/pkg/debrid/types/torrent.go
 #   Mount     https://github.com/sirrobot01/decypharr/blob/d6f8df094dfe58eff16932f64c5e13bc24ae1d3a/pkg/mount/dfs/backend/hanwen/backend.go
+#   Start     https://github.com/sirrobot01/decypharr/blob/d6f8df094dfe58eff16932f64c5e13bc24ae1d3a/docs/src/content/docs/guides/installation.md
+#   Downloads https://github.com/sirrobot01/decypharr/blob/d6f8df094dfe58eff16932f64c5e13bc24ae1d3a/docs/src/content/docs/guides/arrs.mdx
+#             https://github.com/sirrobot01/decypharr/blob/d6f8df094dfe58eff16932f64c5e13bc24ae1d3a/pkg/server/qbit/context.go
+#   Sharing   https://github.com/sirrobot01/decypharr/blob/d6f8df094dfe58eff16932f64c5e13bc24ae1d3a/docs/src/content/docs/guides/hearsay.md
 #
 # The rig plays the part of Real-Debrid, so nobody has tested this with a real
 # account. The rig also tests only Decypharr's own mount (DFS). These are not
 # tested with Croft:
 #   - The other services: AllDebrid, Debrid-Link, Premiumize and TorBox.
 #   - Its two ways to mount through rclone, and streaming from usenet.
+# The rig has a test for the stack that croft setup builds with it. That one
+# hasn't run yet.
 format: 1
 id: decypharr
 name: Decypharr
@@ -22,14 +28,72 @@ source: debrid
 recognise:
   images: ["sirrobot01/decypharr", "cy01/blackhole"]
 
-# Croft can't start or update it yet, so there is no image here.
 run:
+  image: ghcr.io/sirrobot01/decypharr
+  version: v2.7.2
+  digest: sha256:1fb75ea43e4f47b3f8c387178e880d79b1d73c7aab4ba6f7e1f4fa484711e450
+  choice: {short: "Streams too, and its code is open", say: "Films play straight from your debrid service, and Decypharr adds new ones itself. It is free, and needs no sign-in."}
+  finish: "Decypharr's page at {page} asks for a key. It is api_token in auth.json, in the folder settings/decypharr/config of your stack."
+  asks:
+    - ask: debrid-account
+      name: Your debrid service
+      what: your debrid service
+      say: Your account page on its website shows an API token or API key.
+      fields:
+        - id: service
+          name: Service
+          options:
+            - {id: realdebrid, name: Real-Debrid}
+            - {id: torbox, name: TorBox}
+            - {id: alldebrid, name: AllDebrid}
+            - {id: premiumize, name: Premiumize}
+            - {id: debridlink, name: Debrid-Link}
+        - {id: token, name: API token, secret: true}
   user_env: [PUID, PGID]
   ports: {web: 8282}
   folders: {config: /app}
+  makes: [downloads/decypharr]
+  files:
+    # Decypharr puts a link to each film in its download folder. Sonarr and Radarr
+    # move the link, so the film itself stays in the mount. Without the last line,
+    # Decypharr tells strangers which torrents its account could get. Its own limit
+    # for the films that it keeps is 500 MB, and its guide says 50 GB.
+    - path: /app/config.json
+      text: |
+        {
+          "use_auth": true,
+          "download_folder": "{downloads}/decypharr",
+          "categories": ["movies", "tv", "music"],
+          "debrids": [
+            {
+              "provider": "{debrid-account.service}",
+              "name": "{debrid-account.service}",
+              "api_key": "{debrid-account.token}"
+            }
+          ],
+          "mount": {
+            "type": "dfs",
+            "mount_path": "{streams}/decypharr",
+            "dfs": {"cache_dir": "/app/cache/dfs", "disk_cache_size": "50GB"}
+          },
+          "hearsay": {"disabled": true}
+        }
+    - path: /app/auth.json
+      text: |
+        {"token_only": true, "api_token": "{random 64}"}
+  permissions:
+    capabilities: [SYS_ADMIN]
+    devices: [/dev/fuse]
+    security: ["apparmor:unconfined"]
+    why: Decypharr needs these to mount its films as a folder. SYS_ADMIN lets it do much of what root can do on this machine, so only give it to an app you trust.
+
+needs:
+  - folder: downloads
+    access: write
 
 # It has a mount if somebody chose one in its settings.
 provides: [streams]
+offers: [qbittorrent]
 
 # It makes this key itself when its login is switched on. Without a login it
 # needs no key. The variable DECYPHARR_API_TOKEN isn't here, because this

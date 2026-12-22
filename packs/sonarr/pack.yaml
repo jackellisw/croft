@@ -358,8 +358,8 @@ follow:
       - {short: Nothing found yet, say: "Sonarr is looking for {item}, but hasn't found a download yet.", after: [indexers, download-clients]}
 
 connect:
-  sabnzbd: {call: add-sabnzbd, undo: remove-download-client}
-  qbittorrent: {call: add-qbittorrent, undo: remove-download-client}
+  sabnzbd: {call: add-sabnzbd, undo: remove-download-client, kind: {at: protocol, is: usenet}}
+  qbittorrent: {call: add-qbittorrent, undo: remove-download-client, kind: {at: protocol, is: torrent}}
 
 first:
   - {call: add-root-folder, what: its library folder, list: root-folders, each: ., same: [{at: path, is: "{tv}"}]}

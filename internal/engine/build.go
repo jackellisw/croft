@@ -195,13 +195,20 @@ func Typed(name string) string { return "{typed " + name + "}" }
 // Asks reports whether the file holds something that the person typed.
 func (f File) Asks() bool { return inTyped.MatchString(f.Text) }
 
-// Fill puts what the person typed in the text of a new settings file. missing
-// is true if some of that isn't there any more.
+// Quoted is a text as it goes between the quotes of a YAML or JSON file. It also
+// hides what would look like a placeholder.
+func Quoted(text string) string {
+	quoted, _ := json.Marshal(text) // A text never fails.
+	return strings.ReplaceAll(string(quoted[1:len(quoted)-1]), "{", `\u007b`)
+}
+
+// Fill puts what the person typed in the text of a new settings file, where each
+// placeholder stands in quotes. missing is true if some of that isn't there any more.
 func (f File) Fill(typed map[string]string) (text string, missing bool) {
 	text = inTyped.ReplaceAllStringFunc(f.Text, func(match string) string {
 		value := typed[inTyped.FindStringSubmatch(match)[1]]
 		missing = missing || value == ""
-		return value
+		return Quoted(value)
 	})
 	return text, missing
 }

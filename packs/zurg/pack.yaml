@@ -6,10 +6,12 @@
 #   Ready      https://notes.debridmediamanager.com/zurg/setup/docker/#up-versus-ready
 #   Settings   https://notes.debridmediamanager.com/zurg/reference/config/
 #   Downloads  https://notes.debridmediamanager.com/zurg/guides/sonarr-radarr-torrents/
+#   Usenet     https://notes.debridmediamanager.com/zurg/guides/usenet/
+#              https://notes.debridmediamanager.com/zurg/guides/sonarr-radarr/
 #
 # Not tested with an account, and neither is the stack that croft setup builds
 # with it. The image is private, so the rig can't start it, and nobody has tried
-# this pack by hand yet. Its usenet side isn't in here.
+# this pack by hand yet. That goes for its usenet side too.
 format: 1
 id: zurg
 name: Zurg
@@ -62,9 +64,6 @@ run:
     - path: /config/config.yml
       text: |
         zurg: v1
-        providers:
-          - type: {debrid.service}
-            token: "{debrid.token}"
         dmm_api_key: "{dmm.key}"
         mount_path: "{streams}/zurg"
         rclone_enabled: true
@@ -77,7 +76,7 @@ run:
           enabled: true
         qbittorrent:
           enabled: true
-          api_key: "{random 32}"
+          api_key: "{random 32 apps}"
           categories: [movies, tv]
         directories:
           shows:
@@ -90,6 +89,36 @@ run:
             group: media
             filters:
               - regex: /.*/
+        # The accounts go last, because Croft puts the one for usenet after them.
+        providers:
+        - type: {debrid.service}
+          token: "{debrid.token}"
+  # Zurg takes only one entry of the type nzb. The other providers go inside that
+  # one, and Zurg asks a backup only for what the main one doesn't have. Both
+  # clients put what is ready in the same folder of the mount. A category is no
+  # folder, but an app complains about one that isn't in the list. Lidarr's is audio.
+  also:
+    source: usenet-streamed
+    name: Zurg for usenet
+    offers: [sabnzbd]
+    text: |
+      - type: nzb
+        nntp:
+          host: "{usenet-provider.host}"
+          port: {usenet-provider.port}
+          tls: {usenet-provider.encrypted}
+          username: "{usenet-provider.name}"
+          password: "{usenet-provider.password}"
+          connections: {usenet-provider.connections}
+          servers: {backups}
+      sabnzbd:
+        enabled: true
+        api_key: "{random 32 apps}"
+        categories: [movies, tv, audio]
+    backup: >-
+      {host: "{usenet-provider.host}", port: {usenet-provider.port}, tls: {usenet-provider.encrypted},
+      username: "{usenet-provider.name}", password: "{usenet-provider.password}",
+      connections: {usenet-provider.connections}, backup: true}
   library: {films: "{streams}/zurg/__magic__/movies", tv: "{streams}/zurg/__magic__/tv"}
   # Docker shares the folder around the mount with the other apps, so they see
   # the mount when it comes, also after a restart of Zurg or of the machine.

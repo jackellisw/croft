@@ -116,6 +116,13 @@ func (s Stack) Summary() (Summary, error) {
 	if err != nil {
 		return Summary{}, err
 	}
+	for _, p := range s.Apps {
+		for _, a := range s.typedIn {
+			if a.ask == pack.UsenetProvider && s.takesUsenetToo(p) {
+				sum.Accounts = append(sum.Accounts, p.Name+" gets "+s.called(a))
+			}
+		}
+	}
 	for _, step := range links {
 		if step.Entry.KeyOf != "" {
 			sum.Links = append(sum.Links, step.Entry.App+" to "+step.Entry.What)

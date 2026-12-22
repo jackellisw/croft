@@ -226,6 +226,8 @@ type Run struct {
 	Command []string `yaml:"command"`
 	// Library is for a download client whose films must stay in its own mount.
 	Library *OwnLibrary `yaml:"library"`
+	// Also is for a download client that can do a second app's work.
+	Also *Also `yaml:"also"`
 	// PortEnv is the variable that moves the API's port inside the container.
 	// It is for apps that refuse a call to any other port than their own.
 	PortEnv string `yaml:"port_env"`
@@ -261,6 +263,21 @@ type Run struct {
 type OwnLibrary struct {
 	Films string `yaml:"films"`
 	TV    string `yaml:"tv"`
+}
+
+// Also says how a download client takes usenet too, once somebody has a provider
+// for it. The other apps then have it as two download clients, with one key.
+type Also struct {
+	// Source is how films from usenet arrive through it.
+	Source Source `yaml:"source"`
+	// Name is what the other apps call the second client, and Offers which API
+	// that one copies.
+	Name   string   `yaml:"name"`
+	Offers []string `yaml:"offers"`
+	// Text goes at the end of the app's one settings file. It has the main
+	// provider, and {backups} is a list with the text of Backup for each other one.
+	Text   string `yaml:"text"`
+	Backup string `yaml:"backup"`
 }
 
 // A SignIn says what a person needs to download the image. The registry is in
@@ -360,7 +377,7 @@ type Try struct {
 // A File is a settings file for an app that has never run. Text can have
 // placeholders. {library} and {downloads} are the shared folders, {self.host}
 // is the app's name on the network, and {random 32} is a new key of 32
-// characters.
+// characters. {random 32 apps} is the same key wherever it stands.
 type File struct {
 	Path string `yaml:"path"`
 	Text string `yaml:"text"`
@@ -1074,6 +1091,8 @@ type Lacks struct {
 type Connect struct {
 	Call string `yaml:"call"`
 	Undo string `yaml:"undo"`
+	// Kind tells this entry from another one that leads to the same app.
+	Kind *Test `yaml:"kind"`
 }
 
 // First is a call that a new app needs once, such as the one that adds its

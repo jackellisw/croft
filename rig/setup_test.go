@@ -89,7 +89,7 @@ func (s *stack) takesDown(t *testing.T, folder string) {
 	t.Cleanup(func() {
 		// A mount can outlive the container that made it. This fails when there is none.
 		defer func() {
-			for _, mount := range []string{streamed, shown} {
+			for _, mount := range []string{streamed, shown, decyphered} {
 				_, _ = s.command("sudo", "-n", "umount", "--lazy", folder+mount)
 			}
 		}()

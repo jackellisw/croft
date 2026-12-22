@@ -1,9 +1,13 @@
 package packs_test
 
 import (
+	"encoding/json"
 	"net/http"
+	"slices"
+	"strings"
 	"testing"
 
+	"github.com/jackellisw/croft/internal/engine"
 	"github.com/jackellisw/croft/internal/pack"
 )
 
@@ -108,5 +112,76 @@ func TestRadarrReachesDecypharr(t *testing.T) {
 			}
 			expect(t, r, tt.status, tt.say)
 		})
+	}
+}
+
+// A new stack with Decypharr. Its settings follow its own guide, and the ones
+// that the rig starts it with.
+func TestNewStackWithDecypharr(t *testing.T) {
+	typed := map[string]string{"debrid-account.service": "torbox", "debrid-account.token": "made-up-token"}
+	_, work := zurgWork(t, "sonarr, radarr, lidarr, prowlarr, decypharr, sabnzbd, jellyfin", typed)
+	var config struct {
+		Login      bool   `json:"use_auth"`
+		Downloads  string `json:"download_folder"`
+		Categories []string
+		Debrids    []struct {
+			Provider, Name string
+			Key            string `json:"api_key"`
+		}
+		Mount struct {
+			Type string
+			Path string `json:"mount_path"`
+			DFS  struct {
+				Cache string `json:"cache_dir"`
+				Size  string `json:"disk_cache_size"`
+			}
+		}
+		Hearsay struct{ Disabled bool }
+	}
+	var login struct {
+		Only bool   `json:"token_only"`
+		Key  string `json:"api_token"`
+	}
+	clients := map[string][]string{}
+	for _, step := range work.Steps {
+		if strings.Contains(step.Say()+step.Command(), "made-up") {
+			t.Errorf("the plan shows a key: %s", step.Command())
+		}
+		if step.Do == engine.WriteFile && step.Container == "croft-decypharr" {
+			into := any(&config)
+			if strings.HasSuffix(step.File.Path, "/settings/decypharr/config/auth.json") {
+				into = &login
+			}
+			text, missing := step.File.Fill(typed)
+			if err := json.Unmarshal([]byte(text), into); err != nil || missing || !step.File.Settings {
+				t.Fatalf("%s: %v, missing: %t", step.File.Path, err, missing)
+			}
+		}
+		if step.Do == engine.Add && step.Entry.KeyOf == "croft-decypharr" {
+			clients[step.Entry.App] = append(clients[step.Entry.App], string(step.Entry.Body))
+		}
+	}
+	if len(config.Debrids) != 1 || config.Debrids[0].Provider != "torbox" || config.Debrids[0].Key != "made-up-token" {
+		t.Errorf("the account is %+v", config.Debrids)
+	}
+	// It would share with strangers what the account can get.
+	if !config.Hearsay.Disabled {
+		t.Error("Decypharr shares what it knows")
+	}
+	if !config.Login || !login.Only || login.Key != "{random 64}" {
+		t.Errorf("anybody could open Decypharr: %+v", login)
+	}
+	if config.Mount.Type != "dfs" || config.Mount.Path != "/data/streams/decypharr" || config.Mount.DFS.Size == "" || config.Downloads != "/data/downloads/decypharr" {
+		t.Errorf("the folders are %+v", config)
+	}
+	for app, category := range map[string]string{"Radarr": "movies", "Sonarr": "tv", "Lidarr": "music"} {
+		if len(clients[app]) != 1 || !strings.Contains(clients[app][0], `"value":"`+category+`"`) || !slices.Contains(config.Categories, category) {
+			t.Errorf("%s gets %q", app, clients[app])
+		}
+	}
+	for _, step := range work.Steps {
+		if step.File != nil && strings.HasSuffix(step.File.Path, "/compose.yaml") && !strings.Contains(step.File.Text, "/srv/media/data/streams:/data/streams:rshared") {
+			t.Error("the other apps never see the mount")
+		}
 	}
 }

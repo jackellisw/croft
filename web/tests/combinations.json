@@ -1,0 +1,844 @@
+[
+	{
+		"from": "usenet",
+		"kinds": [
+			"films"
+		],
+		"apps": [
+			"bazarr",
+			"infinidysk-v2",
+			"jellyfin",
+			"prowlarr",
+			"radarr",
+			"seerr",
+			"sonarr"
+		]
+	},
+	{
+		"from": "usenet",
+		"kinds": [
+			"music"
+		],
+		"apps": [
+			"infinidysk-v2",
+			"lidarr",
+			"navidrome",
+			"prowlarr"
+		]
+	},
+	{
+		"from": "usenet",
+		"kinds": [
+			"books"
+		],
+		"apps": [
+			"audiobookshelf",
+			"bindery",
+			"prowlarr",
+			"sabnzbd"
+		]
+	},
+	{
+		"from": "usenet",
+		"kinds": [
+			"films",
+			"music"
+		],
+		"apps": [
+			"bazarr",
+			"infinidysk-v2",
+			"jellyfin",
+			"lidarr",
+			"navidrome",
+			"prowlarr",
+			"radarr",
+			"seerr",
+			"sonarr"
+		]
+	},
+	{
+		"from": "usenet",
+		"kinds": [
+			"films",
+			"books"
+		],
+		"apps": [
+			"audiobookshelf",
+			"bazarr",
+			"bindery",
+			"infinidysk-v2",
+			"jellyfin",
+			"prowlarr",
+			"radarr",
+			"sabnzbd",
+			"seerr",
+			"sonarr"
+		]
+	},
+	{
+		"from": "usenet",
+		"kinds": [
+			"music",
+			"books"
+		],
+		"apps": [
+			"audiobookshelf",
+			"bindery",
+			"infinidysk-v2",
+			"lidarr",
+			"navidrome",
+			"prowlarr",
+			"sabnzbd"
+		]
+	},
+	{
+		"from": "usenet",
+		"kinds": [
+			"films",
+			"music",
+			"books"
+		],
+		"apps": [
+			"audiobookshelf",
+			"bazarr",
+			"bindery",
+			"infinidysk-v2",
+			"jellyfin",
+			"lidarr",
+			"navidrome",
+			"prowlarr",
+			"radarr",
+			"sabnzbd",
+			"seerr",
+			"sonarr"
+		]
+	},
+	{
+		"from": "torrents",
+		"kinds": [
+			"films"
+		],
+		"torrents": "decypharr",
+		"apps": [
+			"bazarr",
+			"decypharr",
+			"jellyfin",
+			"prowlarr",
+			"radarr",
+			"seerr",
+			"sonarr",
+			"stremthru"
+		]
+	},
+	{
+		"from": "torrents",
+		"kinds": [
+			"films"
+		],
+		"torrents": "qbittorrent",
+		"apps": [
+			"bazarr",
+			"gluetun",
+			"jellyfin",
+			"prowlarr",
+			"qbittorrent",
+			"radarr",
+			"seerr",
+			"sonarr"
+		]
+	},
+	{
+		"from": "torrents",
+		"kinds": [
+			"films"
+		],
+		"torrents": "zurg",
+		"apps": [
+			"bazarr",
+			"jellyfin",
+			"prowlarr",
+			"radarr",
+			"seerr",
+			"sonarr",
+			"stremthru",
+			"zurg"
+		]
+	},
+	{
+		"from": "torrents",
+		"kinds": [
+			"music"
+		],
+		"torrents": "decypharr",
+		"apps": [
+			"decypharr",
+			"lidarr",
+			"navidrome",
+			"prowlarr",
+			"stremthru"
+		]
+	},
+	{
+		"from": "torrents",
+		"kinds": [
+			"music"
+		],
+		"torrents": "qbittorrent",
+		"apps": [
+			"gluetun",
+			"lidarr",
+			"navidrome",
+			"prowlarr",
+			"qbittorrent"
+		]
+	},
+	{
+		"from": "torrents",
+		"kinds": [
+			"music"
+		],
+		"torrents": "zurg",
+		"apps": [
+			"lidarr",
+			"navidrome",
+			"prowlarr",
+			"stremthru",
+			"zurg"
+		]
+	},
+	{
+		"from": "torrents",
+		"kinds": [
+			"books"
+		],
+		"torrents": "qbittorrent",
+		"apps": [
+			"audiobookshelf",
+			"bindery",
+			"gluetun",
+			"prowlarr",
+			"qbittorrent"
+		]
+	},
+	{
+		"from": "torrents",
+		"kinds": [
+			"films",
+			"music"
+		],
+		"torrents": "decypharr",
+		"apps": [
+			"bazarr",
+			"decypharr",
+			"jellyfin",
+			"lidarr",
+			"navidrome",
+			"prowlarr",
+			"radarr",
+			"seerr",
+			"sonarr",
+			"stremthru"
+		]
+	},
+	{
+		"from": "torrents",
+		"kinds": [
+			"films",
+			"music"
+		],
+		"torrents": "qbittorrent",
+		"apps": [
+			"bazarr",
+			"gluetun",
+			"jellyfin",
+			"lidarr",
+			"navidrome",
+			"prowlarr",
+			"qbittorrent",
+			"radarr",
+			"seerr",
+			"sonarr"
+		]
+	},
+	{
+		"from": "torrents",
+		"kinds": [
+			"films",
+			"music"
+		],
+		"torrents": "zurg",
+		"apps": [
+			"bazarr",
+			"jellyfin",
+			"lidarr",
+			"navidrome",
+			"prowlarr",
+			"radarr",
+			"seerr",
+			"sonarr",
+			"stremthru",
+			"zurg"
+		]
+	},
+	{
+		"from": "torrents",
+		"kinds": [
+			"films",
+			"books"
+		],
+		"torrents": "decypharr",
+		"apps": [
+			"audiobookshelf",
+			"bazarr",
+			"bindery",
+			"decypharr",
+			"gluetun",
+			"jellyfin",
+			"prowlarr",
+			"qbittorrent",
+			"radarr",
+			"seerr",
+			"sonarr",
+			"stremthru"
+		]
+	},
+	{
+		"from": "torrents",
+		"kinds": [
+			"films",
+			"books"
+		],
+		"torrents": "qbittorrent",
+		"apps": [
+			"audiobookshelf",
+			"bazarr",
+			"bindery",
+			"gluetun",
+			"jellyfin",
+			"prowlarr",
+			"qbittorrent",
+			"radarr",
+			"seerr",
+			"sonarr"
+		]
+	},
+	{
+		"from": "torrents",
+		"kinds": [
+			"films",
+			"books"
+		],
+		"torrents": "zurg",
+		"apps": [
+			"audiobookshelf",
+			"bazarr",
+			"bindery",
+			"gluetun",
+			"jellyfin",
+			"prowlarr",
+			"qbittorrent",
+			"radarr",
+			"seerr",
+			"sonarr",
+			"stremthru",
+			"zurg"
+		]
+	},
+	{
+		"from": "torrents",
+		"kinds": [
+			"music",
+			"books"
+		],
+		"torrents": "decypharr",
+		"apps": [
+			"audiobookshelf",
+			"bindery",
+			"decypharr",
+			"gluetun",
+			"lidarr",
+			"navidrome",
+			"prowlarr",
+			"qbittorrent",
+			"stremthru"
+		]
+	},
+	{
+		"from": "torrents",
+		"kinds": [
+			"music",
+			"books"
+		],
+		"torrents": "qbittorrent",
+		"apps": [
+			"audiobookshelf",
+			"bindery",
+			"gluetun",
+			"lidarr",
+			"navidrome",
+			"prowlarr",
+			"qbittorrent"
+		]
+	},
+	{
+		"from": "torrents",
+		"kinds": [
+			"music",
+			"books"
+		],
+		"torrents": "zurg",
+		"apps": [
+			"audiobookshelf",
+			"bindery",
+			"gluetun",
+			"lidarr",
+			"navidrome",
+			"prowlarr",
+			"qbittorrent",
+			"stremthru",
+			"zurg"
+		]
+	},
+	{
+		"from": "torrents",
+		"kinds": [
+			"films",
+			"music",
+			"books"
+		],
+		"torrents": "decypharr",
+		"apps": [
+			"audiobookshelf",
+			"bazarr",
+			"bindery",
+			"decypharr",
+			"gluetun",
+			"jellyfin",
+			"lidarr",
+			"navidrome",
+			"prowlarr",
+			"qbittorrent",
+			"radarr",
+			"seerr",
+			"sonarr",
+			"stremthru"
+		]
+	},
+	{
+		"from": "torrents",
+		"kinds": [
+			"films",
+			"music",
+			"books"
+		],
+		"torrents": "qbittorrent",
+		"apps": [
+			"audiobookshelf",
+			"bazarr",
+			"bindery",
+			"gluetun",
+			"jellyfin",
+			"lidarr",
+			"navidrome",
+			"prowlarr",
+			"qbittorrent",
+			"radarr",
+			"seerr",
+			"sonarr"
+		]
+	},
+	{
+		"from": "torrents",
+		"kinds": [
+			"films",
+			"music",
+			"books"
+		],
+		"torrents": "zurg",
+		"apps": [
+			"audiobookshelf",
+			"bazarr",
+			"bindery",
+			"gluetun",
+			"jellyfin",
+			"lidarr",
+			"navidrome",
+			"prowlarr",
+			"qbittorrent",
+			"radarr",
+			"seerr",
+			"sonarr",
+			"stremthru",
+			"zurg"
+		]
+	},
+	{
+		"from": "both",
+		"kinds": [
+			"films"
+		],
+		"torrents": "decypharr",
+		"apps": [
+			"bazarr",
+			"decypharr",
+			"infinidysk-v2",
+			"jellyfin",
+			"prowlarr",
+			"radarr",
+			"seerr",
+			"sonarr",
+			"stremthru"
+		]
+	},
+	{
+		"from": "both",
+		"kinds": [
+			"films"
+		],
+		"torrents": "qbittorrent",
+		"apps": [
+			"bazarr",
+			"gluetun",
+			"infinidysk-v2",
+			"jellyfin",
+			"prowlarr",
+			"qbittorrent",
+			"radarr",
+			"seerr",
+			"sonarr"
+		]
+	},
+	{
+		"from": "both",
+		"kinds": [
+			"films"
+		],
+		"torrents": "zurg",
+		"apps": [
+			"bazarr",
+			"jellyfin",
+			"prowlarr",
+			"radarr",
+			"seerr",
+			"sonarr",
+			"stremthru",
+			"zurg"
+		]
+	},
+	{
+		"from": "both",
+		"kinds": [
+			"music"
+		],
+		"torrents": "decypharr",
+		"apps": [
+			"decypharr",
+			"infinidysk-v2",
+			"lidarr",
+			"navidrome",
+			"prowlarr",
+			"stremthru"
+		]
+	},
+	{
+		"from": "both",
+		"kinds": [
+			"music"
+		],
+		"torrents": "qbittorrent",
+		"apps": [
+			"gluetun",
+			"infinidysk-v2",
+			"lidarr",
+			"navidrome",
+			"prowlarr",
+			"qbittorrent"
+		]
+	},
+	{
+		"from": "both",
+		"kinds": [
+			"music"
+		],
+		"torrents": "zurg",
+		"apps": [
+			"lidarr",
+			"navidrome",
+			"prowlarr",
+			"stremthru",
+			"zurg"
+		]
+	},
+	{
+		"from": "both",
+		"kinds": [
+			"books"
+		],
+		"torrents": "qbittorrent",
+		"apps": [
+			"audiobookshelf",
+			"bindery",
+			"gluetun",
+			"prowlarr",
+			"qbittorrent",
+			"sabnzbd"
+		]
+	},
+	{
+		"from": "both",
+		"kinds": [
+			"films",
+			"music"
+		],
+		"torrents": "decypharr",
+		"apps": [
+			"bazarr",
+			"decypharr",
+			"infinidysk-v2",
+			"jellyfin",
+			"lidarr",
+			"navidrome",
+			"prowlarr",
+			"radarr",
+			"seerr",
+			"sonarr",
+			"stremthru"
+		]
+	},
+	{
+		"from": "both",
+		"kinds": [
+			"films",
+			"music"
+		],
+		"torrents": "qbittorrent",
+		"apps": [
+			"bazarr",
+			"gluetun",
+			"infinidysk-v2",
+			"jellyfin",
+			"lidarr",
+			"navidrome",
+			"prowlarr",
+			"qbittorrent",
+			"radarr",
+			"seerr",
+			"sonarr"
+		]
+	},
+	{
+		"from": "both",
+		"kinds": [
+			"films",
+			"music"
+		],
+		"torrents": "zurg",
+		"apps": [
+			"bazarr",
+			"jellyfin",
+			"lidarr",
+			"navidrome",
+			"prowlarr",
+			"radarr",
+			"seerr",
+			"sonarr",
+			"stremthru",
+			"zurg"
+		]
+	},
+	{
+		"from": "both",
+		"kinds": [
+			"films",
+			"books"
+		],
+		"torrents": "decypharr",
+		"apps": [
+			"audiobookshelf",
+			"bazarr",
+			"bindery",
+			"decypharr",
+			"infinidysk-v2",
+			"jellyfin",
+			"prowlarr",
+			"radarr",
+			"sabnzbd",
+			"seerr",
+			"sonarr",
+			"stremthru"
+		]
+	},
+	{
+		"from": "both",
+		"kinds": [
+			"films",
+			"books"
+		],
+		"torrents": "qbittorrent",
+		"apps": [
+			"audiobookshelf",
+			"bazarr",
+			"bindery",
+			"gluetun",
+			"infinidysk-v2",
+			"jellyfin",
+			"prowlarr",
+			"qbittorrent",
+			"radarr",
+			"sabnzbd",
+			"seerr",
+			"sonarr"
+		]
+	},
+	{
+		"from": "both",
+		"kinds": [
+			"films",
+			"books"
+		],
+		"torrents": "zurg",
+		"apps": [
+			"audiobookshelf",
+			"bazarr",
+			"bindery",
+			"jellyfin",
+			"prowlarr",
+			"radarr",
+			"sabnzbd",
+			"seerr",
+			"sonarr",
+			"stremthru",
+			"zurg"
+		]
+	},
+	{
+		"from": "both",
+		"kinds": [
+			"music",
+			"books"
+		],
+		"torrents": "decypharr",
+		"apps": [
+			"audiobookshelf",
+			"bindery",
+			"decypharr",
+			"infinidysk-v2",
+			"lidarr",
+			"navidrome",
+			"prowlarr",
+			"sabnzbd",
+			"stremthru"
+		]
+	},
+	{
+		"from": "both",
+		"kinds": [
+			"music",
+			"books"
+		],
+		"torrents": "qbittorrent",
+		"apps": [
+			"audiobookshelf",
+			"bindery",
+			"gluetun",
+			"infinidysk-v2",
+			"lidarr",
+			"navidrome",
+			"prowlarr",
+			"qbittorrent",
+			"sabnzbd"
+		]
+	},
+	{
+		"from": "both",
+		"kinds": [
+			"music",
+			"books"
+		],
+		"torrents": "zurg",
+		"apps": [
+			"audiobookshelf",
+			"bindery",
+			"lidarr",
+			"navidrome",
+			"prowlarr",
+			"sabnzbd",
+			"stremthru",
+			"zurg"
+		]
+	},
+	{
+		"from": "both",
+		"kinds": [
+			"films",
+			"music",
+			"books"
+		],
+		"torrents": "decypharr",
+		"apps": [
+			"audiobookshelf",
+			"bazarr",
+			"bindery",
+			"decypharr",
+			"infinidysk-v2",
+			"jellyfin",
+			"lidarr",
+			"navidrome",
+			"prowlarr",
+			"radarr",
+			"sabnzbd",
+			"seerr",
+			"sonarr",
+			"stremthru"
+		]
+	},
+	{
+		"from": "both",
+		"kinds": [
+			"films",
+			"music",
+			"books"
+		],
+		"torrents": "qbittorrent",
+		"apps": [
+			"audiobookshelf",
+			"bazarr",
+			"bindery",
+			"gluetun",
+			"infinidysk-v2",
+			"jellyfin",
+			"lidarr",
+			"navidrome",
+			"prowlarr",
+			"qbittorrent",
+			"radarr",
+			"sabnzbd",
+			"seerr",
+			"sonarr"
+		]
+	},
+	{
+		"from": "both",
+		"kinds": [
+			"films",
+			"music",
+			"books"
+		],
+		"torrents": "zurg",
+		"apps": [
+			"audiobookshelf",
+			"bazarr",
+			"bindery",
+			"jellyfin",
+			"lidarr",
+			"navidrome",
+			"prowlarr",
+			"radarr",
+			"sabnzbd",
+			"seerr",
+			"sonarr",
+			"stremthru",
+			"zurg"
+		]
+	}
+]

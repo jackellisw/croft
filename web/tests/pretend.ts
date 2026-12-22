@@ -252,19 +252,19 @@ export function streaming(): Choices {
 }
 
 /** next goes on to the next step. */
-export const next = (page: Page) =>
-	page
+export async function next(page: Page) {
+	const at = page.locator("[aria-current=step]");
+	const name = (await at.textContent()) ?? "";
+	await page
 		.locator("footer")
 		.getByRole("button", { name: /^(Continue|Skip the rest)$/ })
 		.click();
+	// The step changes a moment after the click. Without this, a second click can land on the wrong one.
+	await expect(at).not.toHaveText(name);
+}
 
 /** onTo goes to a step, and takes everything on the way as it is. */
 export async function onTo(page: Page, step: string) {
 	const at = page.locator("[aria-current=step]");
-	for (;;) {
-		const name = (await at.textContent()) ?? "";
-		if (name === step) return;
-		await next(page);
-		await expect(at).not.toHaveText(name);
-	}
+	while ((await at.textContent()) !== step) await next(page);
 }

@@ -128,7 +128,7 @@ func (s *Stack) Settle(old *Stack, now Now) {
 func (s Stack) Work(old *Stack, now Now) (Work, error) {
 	was, runs := "", old.runs(now)
 	s.Settle(old, now)
-	if err := s.clash(old); err != nil {
+	if err := errors.Join(s.clash(old), s.settled(old)); err != nil {
 		return Work{}, err
 	}
 	if old != nil {
@@ -185,7 +185,7 @@ func (s Stack) Work(old *Stack, now Now) (Work, error) {
 			return Work{}, err
 		}
 		if len(p.Run.Asks) > 0 && !fresh {
-			if slices.ContainsFunc(p.Run.Asks, s.told) {
+			if slices.ContainsFunc(p.Run.Asks, s.told) || p.Run.Also != nil && s.answered(pack.UsenetProvider) {
 				notes = append(notes, p.Name+" has its settings from before, and Croft leaves them as they are. What you typed for it changes nothing.")
 			}
 			continue
@@ -220,7 +220,7 @@ func (s Stack) Work(old *Stack, now Now) (Work, error) {
 			move.To = to.Entry.Same
 			back.Entry = new(move.Back())
 			there.Do, back.Do, there.Entry = engine.Move, engine.Move, &move
-			moved[step.Container+" "+step.Entry.KeyOf] = true
+			moved[pair(step)] = true
 			all = []engine.Step{back}
 		}
 		if err := tell(there, all...); err != nil {
@@ -257,7 +257,7 @@ func (s Stack) Work(old *Stack, now Now) (Work, error) {
 	do(up)
 	running := len(w.Steps)
 	for _, step := range links {
-		if same(before, step) || moved[step.Container+" "+step.Entry.KeyOf] {
+		if same(before, step) || moved[pair(step)] {
 			step.Entry.Again = true
 		}
 		if was := earlier(before, step); step.Do == engine.Hold && (was == nil || was.Do != engine.Hold) {
@@ -313,6 +313,13 @@ func (s Stack) firstFiles(p pack.Pack, do func(engine.Step)) error {
 		filled, err := engine.Fill(f.Text, values)
 		if err != nil {
 			return fmt.Errorf("%s: %w", p.Name, err)
+		}
+		if s.takesUsenetToo(p) {
+			more, err := s.providersFor(p)
+			if err != nil {
+				return err
+			}
+			filled = fmt.Sprint(filled) + more
 		}
 		do(engine.Step{Do: engine.WriteFile, Container: s.container(p), File: &engine.File{
 			Path: s.onMachine(p, f.Path), Text: fmt.Sprint(filled), UID: s.UID, GID: s.GID, Settings: true,
@@ -450,10 +457,16 @@ func held(before []engine.Step, step engine.Step) (there, back engine.Step, ok b
 	return there, back, true
 }
 
+// pair names the two apps of a step. One app can be two download clients, and
+// those have different names.
+func pair(step engine.Step) string {
+	return step.Container + " " + step.Entry.KeyOf + " " + step.Entry.What
+}
+
 // earlier returns the step for the same two apps in the stack from before.
 func earlier(before []engine.Step, step engine.Step) *engine.Step {
 	i := slices.IndexFunc(before, func(other engine.Step) bool {
-		return step.Entry.KeyOf != "" && other.Container == step.Container && other.Entry.KeyOf == step.Entry.KeyOf
+		return step.Entry.KeyOf != "" && pair(other) == pair(step)
 	})
 	if i < 0 {
 		return nil
@@ -464,7 +477,7 @@ func earlier(before []engine.Step, step engine.Step) *engine.Step {
 // successor returns the entry for the same app at its new address, if the app's pack says how to move one.
 func successor(links []engine.Step, step engine.Step) *engine.Step {
 	i := slices.IndexFunc(links, func(other engine.Step) bool {
-		return step.Entry.Put != "" && step.Entry.KeyOf != "" && other.Container == step.Container && other.Entry.KeyOf == step.Entry.KeyOf
+		return step.Entry.Put != "" && step.Entry.KeyOf != "" && pair(other) == pair(step)
 	})
 	if i < 0 {
 		return nil

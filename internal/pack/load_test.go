@@ -163,6 +163,42 @@ func TestParseAcceptsAPrivateImage(t *testing.T) {
 	}
 }
 
+const loads = `format: 1
+id: both
+name: Both
+job: download-client
+source: debrid
+recognise: {images: ["*/both"]}
+run:
+  image: example.org/both
+  version: "1"
+  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+  folders: {config: /config}
+  files: [{path: /config/app.yml, text: "accounts:\n"}]
+  also: {source: usenet-streamed, name: Both for usenet, offers: [loading], text: "more: {backups}\n", backup: "{name: a}"}
+provides: [streams]
+offers: [sharing]
+`
+
+// A download client can take usenet too, in the one file with its settings.
+func TestParseAlso(t *testing.T) {
+	if p, err := pack.Parse([]byte(loads)); err != nil || p.Run.Also.Name != "Both for usenet" {
+		t.Fatalf("got %+v, %v", p.Run, err)
+	}
+	for _, tt := range []struct{ name, old, new, want string }{
+		{"another source", "source: usenet-streamed", "source: torrents", "source must be usenet"},
+		{"the app's own name", "name: Both for usenet", "name: Both", "a name of its own"},
+		{"no way to reach it", "offers: [loading], ", "", "and offers"},
+		{"no place for the backups", "{backups}", "none", "{backups}"},
+		{"no settings", "  files: [{path: /config/app.yml, text: \"accounts:\\n\"}]\n", "", "one file in run.files"},
+	} {
+		text := strings.Replace(loads, tt.old, tt.new, 1)
+		if _, err := pack.Parse([]byte(text)); text == loads || err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("%s: got %v, want %q", tt.name, err, tt.want)
+		}
+	}
+}
+
 func TestParseRejects(t *testing.T) {
 	tests := []struct {
 		name, old, new, want string

@@ -59,7 +59,7 @@ func TestSetupStreamed(t *testing.T) {
 	addProvider(t, gateway)
 	films := withKey("http://127.0.0.1:7878/api/v3", madeKey(t, home+"/settings/radarr/config/config.xml"))
 	const release = "Sintel.2010.720p.WEB-DL.x264-RIG"
-	films.grab(t, release, serveNZB(t, gateway, provider.post(release+".mkv", film)))
+	films.grab(t, release, "usenet", serveNZB(t, gateway, provider.post(release+".mkv", film)))
 	links, err := filepath.Glob(home + "/data/library/films/*/*.mkv")
 	if err != nil || len(links) != 1 {
 		t.Fatalf("the library has %q, %v", links, err)
@@ -207,7 +207,7 @@ func serveNZB(t *testing.T, host string, nzb []byte) string {
 
 // grab adds a film to Radarr, gives it a release for that film, and waits until
 // Radarr has put it in the library.
-func (a service) grab(t *testing.T, release, nzb string) {
+func (a service) grab(t *testing.T, release, protocol, from string) {
 	t.Helper()
 	var film object
 	eventually(t, "Radarr to look up the film", func() error {
@@ -220,7 +220,7 @@ func (a service) grab(t *testing.T, release, nzb string) {
 		Rejections []string
 	}
 	a.must(t, "POST", "/release/push", object{
-		"title": release, "downloadUrl": nzb, "protocol": "usenet", "publishDate": time.Now().Add(-time.Hour).UTC().Format(time.RFC3339),
+		"title": release, "downloadUrl": from, "protocol": protocol, "publishDate": time.Now().Add(-time.Hour).UTC().Format(time.RFC3339),
 	}, &pushed)
 	if len(pushed) != 1 || !pushed[0].Approved {
 		t.Fatalf("Radarr doesn't want the release: %+v", pushed)

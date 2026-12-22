@@ -70,6 +70,19 @@
 			"accounts": []
 		},
 		{
+			"id": "decypharr",
+			"name": "Decypharr",
+			"job": "download-client",
+			"source": "debrid",
+			"short": "Streams too, and its code is open",
+			"say": "Films play straight from your debrid service, and Decypharr adds new ones itself. It is free, and needs no sign-in.",
+			"usual": false,
+			"takes": null,
+			"accounts": [
+				"debrid-account"
+			]
+		},
+		{
 			"id": "emby",
 			"name": "Emby",
 			"job": "media-server",
@@ -288,7 +301,9 @@
 			"usual": true,
 			"takes": null,
 			"alone": true,
+			"also": "usenet-streamed",
 			"accounts": [
+				"usenet-provider",
 				"debrid",
 				"dmm",
 				"sign-in-zurg"
@@ -495,6 +510,50 @@
 					"usual": ""
 				}
 			]
+		},
+		{
+			"id": "debrid-account",
+			"name": "Your debrid service",
+			"say": "Your account page on its website shows an API token or API key.",
+			"fields": [
+				{
+					"id": "service",
+					"name": "Service",
+					"note": "",
+					"secret": false,
+					"usual": "",
+					"options": [
+						{
+							"id": "realdebrid",
+							"name": "Real-Debrid"
+						},
+						{
+							"id": "torbox",
+							"name": "TorBox"
+						},
+						{
+							"id": "alldebrid",
+							"name": "AllDebrid"
+						},
+						{
+							"id": "premiumize",
+							"name": "Premiumize"
+						},
+						{
+							"id": "debridlink",
+							"name": "Debrid-Link"
+						}
+					]
+				},
+				{
+					"id": "token",
+					"name": "API token",
+					"note": "",
+					"secret": true,
+					"usual": ""
+				}
+			],
+			"needed": true
 		},
 		{
 			"id": "debrid",

@@ -139,6 +139,117 @@ func TestNewStackWithZurg(t *testing.T) {
 	}
 }
 
+// zurgWork plans a new stack with what somebody typed.
+func zurgWork(t *testing.T, apps string, typed map[string]string) (setup.Stack, setup.Work) {
+	t.Helper()
+	s, err := zurgStack(t, apps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	all, err := pack.LoadKnown(packs.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Take(typed, all); err != nil {
+		t.Fatal(err)
+	}
+	work, err := s.Work(nil, setup.Now{
+		Used: func(string) bool { return false }, Read: func(string) ([]byte, error) { return nil, nil }, Has: func(string) bool { return false },
+		SignIns: engine.SignIns{Folder: signin.Folder(t.TempDir()), Typed: typed},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s, work
+}
+
+// Zurg answers as qBittorrent and as SABnzbd, so no other app is needed for
+// usenet. This follows its public pages, and nobody has run it.
+func TestZurgTakesUsenetToo(t *testing.T) {
+	const secret = `made-up "password"`
+	typed := map[string]string{
+		"debrid.service": "realdebrid", "debrid.token": "made-up-token", "sign-in-zurg.name": "sam", "sign-in-zurg.token": "made-up-token",
+		"usenet-provider@other.address": "news.example.test", "usenet-provider@other.name": "sam", "usenet-provider@other.password": secret, "usenet-provider@other.connections": "30", "usenet-provider@other.role": "main",
+		"usenet-provider@other-2.address": "block.example.test:119", "usenet-provider@other-2.name": "sam", "usenet-provider@other-2.password": secret, "usenet-provider@other-2.connections": "8", "usenet-provider@other-2.role": "backup",
+	}
+	_, work := zurgWork(t, "sonarr, radarr, lidarr, prowlarr, zurg, jellyfin", typed)
+	type server struct {
+		Host, Username, Password string
+		Port, Connections        int
+		TLS, Backup              bool
+	}
+	var config struct {
+		Providers []struct {
+			Type string
+			NNTP struct {
+				server  `yaml:",inline"`
+				Servers []server
+			}
+		}
+		Magic    struct{ Enabled bool }
+		Torrents struct {
+			Enabled bool
+			Key     string `yaml:"api_key"`
+		} `yaml:"qbittorrent"`
+		Usenet struct {
+			Enabled    bool
+			Key        string `yaml:"api_key"`
+			Categories []string
+		} `yaml:"sabnzbd"`
+	}
+	category := map[string]string{}
+	for _, step := range work.Steps {
+		if strings.Contains(step.Say()+step.Command(), "made-up") {
+			t.Errorf("the plan shows a password: %s", step.Command())
+		}
+		if step.Do == engine.WriteFile && step.Container == "croft-zurg" {
+			text, missing := step.File.Fill(typed)
+			if err := yaml.Load([]byte(text), &config); err != nil || missing {
+				t.Fatalf("%v, missing: %t", err, missing)
+			}
+		}
+		if step.Do != engine.Add || step.Entry.KeyOf != "croft-zurg" {
+			continue
+		}
+		var body struct {
+			Name, Protocol, Implementation string
+			Fields                         []struct {
+				Name  string
+				Value any
+			}
+		}
+		if err := json.Unmarshal(step.Entry.Body, &body); err != nil {
+			t.Fatal(err)
+		}
+		if step.Entry.What != body.Name || step.Entry.Same[2].Is != body.Protocol {
+			t.Errorf("Croft would look for %+v, and add %+v", step.Entry.Same, body)
+		}
+		for _, f := range body.Fields {
+			if strings.HasSuffix(f.Name, "Category") {
+				category[step.Entry.App+" "+body.Implementation+" "+body.Name] = fmt.Sprint(f.Value)
+			}
+		}
+	}
+	want := server{Host: "news.example.test", Username: "sam", Password: secret, Port: 563, Connections: 30, TLS: true}
+	backup := server{Host: "block.example.test", Username: "sam", Password: secret, Port: 119, Connections: 8, Backup: true}
+	if len(config.Providers) != 2 || config.Providers[0].Type != "realdebrid" || config.Providers[1].Type != "nzb" ||
+		config.Providers[1].NNTP.server != want || !slices.Equal(config.Providers[1].NNTP.Servers, []server{backup}) {
+		t.Errorf("the accounts are %+v", config.Providers)
+	}
+	if !config.Magic.Enabled || !config.Torrents.Enabled || !config.Usenet.Enabled || config.Usenet.Key != config.Torrents.Key || config.Usenet.Key != "{random 32 apps}" {
+		t.Errorf("Zurg's settings are %+v", config)
+	}
+	if len(category) != 6 {
+		t.Errorf("the apps get %v", category)
+	}
+	for client, name := range category {
+		// An app refuses a client without its category. For torrents it makes its own.
+		if strings.HasSuffix(client, "Sabnzbd Zurg for usenet") && !slices.Contains(config.Usenet.Categories, name) {
+			t.Errorf("%s has the category %s", client, name)
+		}
+	}
+}
+
 func TestZurgIsTheOnlyDownloadClient(t *testing.T) {
 	if _, err := zurgStack(t, "radarr, prowlarr, zurg, sabnzbd, jellyfin"); err == nil || !strings.Contains(err.Error(), "Zurg keeps your library in its own mount") {
 		t.Errorf("got %v", err)
