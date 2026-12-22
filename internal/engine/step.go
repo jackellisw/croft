@@ -2,7 +2,10 @@ package engine
 
 import (
 	"path"
+	"regexp"
 	"strings"
+
+	"github.com/jackellisw/croft/internal/docker"
 )
 
 // An Action is one kind of thing Croft can do to a stack.
@@ -17,20 +20,71 @@ const (
 	Unmount Action = "unmount"
 )
 
-// A Step is one thing Croft can do to fix a problem. It only describes it.
+// The actions an update uses as well.
+const (
+	// Pull downloads an image. The apps don't notice.
+	Pull Action = "pull"
+	// Measure finds out how big a folder is, and stops the plan if there is no room for a copy.
+	Measure Action = "measure"
+	// Tag gives an image another name.
+	Tag Action = "tag"
+	// ComposeStop, ComposeStart and ComposeUp work on the services in Compose.
+	// ComposeUp makes their containers again if the image changed.
+	ComposeStop  Action = "compose stop"
+	ComposeStart Action = "compose start"
+	ComposeUp    Action = "compose up"
+	// Copy copies everything in one folder to another.
+	Copy Action = "copy"
+	// Empty deletes everything in a folder, to put a copy back.
+	Empty Action = "empty"
+	// Forget deletes an old copy, now that there is a newer one.
+	Forget Action = "forget"
+)
+
+// A Step is one thing Croft can do. It only describes it.
 type Step struct {
-	Do        Action `json:"do"`
+	Do Action `json:"do"`
+	// Container is its name. ID is its number in Docker. A new container with
+	// the same name has another one.
 	Container string `json:"container"`
-	// ID and Image are the container's, as Docker numbers them. A new container
-	// with the same name has another ID.
-	ID    string `json:"container_id"`
-	Image string `json:"image,omitempty"`
+	ID        string `json:"container_id,omitempty"`
+	Image     string `json:"image,omitempty"`
 	// Path is the mount to clear, for Unmount.
 	Path string `json:"path,omitempty"`
+	// Ref is the new name, for Tag.
+	Ref string `json:"ref,omitempty"`
+	// From and To are the folders for Copy, Measure and Empty.
+	From Folder `json:"from,omitzero"`
+	To   Folder `json:"to,omitzero"`
+	// Compose and Services say what the Compose actions work on.
+	Compose  *docker.Compose `json:"compose,omitempty"`
+	Services []string        `json:"services,omitempty"`
+}
+
+// A Folder is on this machine, or in one of Docker's volumes. One of the two is set.
+type Folder struct {
+	Path   string `json:"path,omitempty"`
+	Volume string `json:"volume,omitempty"`
+}
+
+func (f Folder) String() string {
+	if f.Volume != "" {
+		return "volume " + f.Volume
+	}
+	return f.Path
+}
+
+// at returns the option that shows the folder to a container.
+func (f Folder) at(inside, more string) string {
+	if f.Volume != "" {
+		return "type=volume,source=" + f.Volume + ",target=" + inside + more
+	}
+	return "type=bind,source=" + f.Path + ",target=" + inside + more
 }
 
 // Say describes the step in plain words.
 func (s Step) Say() string {
+	services := strings.Join(s.Services, " and ")
 	switch s.Do {
 	case Start:
 		return "Start container " + s.Container + "."
@@ -40,10 +94,32 @@ func (s Step) Say() string {
 		return "Restart container " + s.Container + "."
 	case Unmount:
 		return "Clear the mount at " + s.Path + ". This uses a throwaway container that can see " + path.Dir(s.Path) + " and may change its mounts."
+	case Pull:
+		return "Download the image. Nothing uses it yet."
+	case Measure:
+		return "Measure " + s.From.String() + ", and stop here if there is no room for a copy."
+	case Tag:
+		return "Let the name " + s.Ref + " stand for this image."
+	case ComposeStop:
+		return "Stop " + services + "."
+	case ComposeStart:
+		return "Start " + services + " again."
+	case ComposeUp:
+		return "Start " + services + " from the image, with the settings in your Compose file."
+	case Copy:
+		return "Copy everything in " + s.From.String() + " to " + s.To.String() + "."
+	case Empty:
+		return "Empty " + s.To.String() + ", so that the copy in " + s.From.String() + " can go back."
+	case Forget:
+		return "Delete the copy in " + s.To.String() + ", which is from before the last update. There is a newer one now."
 	default:
 		return ""
 	}
 }
+
+// inside is where a throwaway container sees the folders it works on. No image
+// has anything here that they would hide.
+const inside = "/croft"
 
 // Docker returns the arguments for the docker program. It is nil for an action it doesn't know.
 func (s Step) Docker() []string {
@@ -51,19 +127,60 @@ func (s Step) Docker() []string {
 	case Start, Unpause, Restart:
 		return []string{string(s.Do), s.Container}
 	case Unmount:
-		const inside = "/croft" // No image has anything here that this would hide.
-		return []string{"run", "--rm", "--pull", "never", "--network", "none", "--user", "0",
-			"--cap-drop", "ALL", "--cap-add", "SYS_ADMIN",
-			"--mount", "type=bind,source=" + path.Dir(s.Path) + ",target=" + inside + ",bind-propagation=rshared",
-			"--entrypoint", "umount", s.Image, "-l", path.Join(inside, path.Base(s.Path))}
+		return s.throwaway([]string{"SYS_ADMIN"}, []string{Folder{Path: path.Dir(s.Path)}.at(inside, ",bind-propagation=rshared")},
+			"umount", "-l", path.Join(inside, path.Base(s.Path)))
+	case Pull:
+		return []string{"pull", "--quiet", s.Image}
+	case Tag:
+		return []string{"tag", s.Image, s.Ref}
+	case Measure:
+		return s.throwaway([]string{"DAC_READ_SEARCH"}, []string{s.From.at(inside, ",readonly")}, "du", "-x", "-s", "-k", inside)
+	case Copy:
+		return s.throwaway([]string{"CHOWN", "DAC_OVERRIDE", "FOWNER", "FSETID"},
+			[]string{s.From.at(inside+"/from", ",readonly"), s.To.at(inside+"/to", "")}, "cp", "-a", inside+"/from/.", inside+"/to/")
+	case Empty, Forget:
+		return s.throwaway([]string{"DAC_OVERRIDE", "FOWNER"}, []string{s.To.at(inside, "")}, "find", inside, "-xdev", "-mindepth", "1", "-delete")
+	}
+	if s.Compose == nil {
+		return nil
+	}
+	switch s.Do {
+	case ComposeStop:
+		return s.Compose.Args(append([]string{"stop"}, s.Services...)...)
+	case ComposeStart:
+		return s.Compose.Args(append([]string{"start"}, s.Services...)...)
+	case ComposeUp:
+		return s.Compose.Args(append([]string{"up", "--detach", "--no-deps", "--no-build", "--pull", "never"}, s.Services...)...)
 	default:
 		return nil
 	}
 }
 
-// Command is the step as you would type it. Croft puts only plain paths and
-// Docker's own names in a step, so nothing in it needs quotes.
-func (s Step) Command() string { return "docker " + strings.Join(s.Docker(), " ") }
+// throwaway runs one program from an image that is already here. It gets no
+// network and only the permissions it needs.
+func (s Step) throwaway(permissions, mounts []string, program string, args ...string) []string {
+	list := []string{"run", "--rm", "--pull", "never", "--network", "none", "--user", "0", "--cap-drop", "ALL"}
+	for _, p := range permissions {
+		list = append(list, "--cap-add", p)
+	}
+	for _, m := range mounts {
+		list = append(list, "--mount", m)
+	}
+	return append(append(list, "--entrypoint", program, s.Image), args...)
+}
+
+var plainWord = regexp.MustCompile(`^[A-Za-z0-9@%+=:,./_-]+$`)
+
+// Command is the step as you would type it.
+func (s Step) Command() string {
+	words := append([]string{"docker"}, s.Docker()...)
+	for i, w := range words {
+		if !plainWord.MatchString(w) {
+			words[i] = "'" + strings.ReplaceAll(w, "'", `'\''`) + "'"
+		}
+	}
+	return strings.Join(words, " ")
+}
 
 // step describes something to do to a's container.
 func (a app) step(do Action) Step {

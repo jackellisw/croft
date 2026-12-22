@@ -1,0 +1,169 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strconv"
+	"syscall"
+	"time"
+
+	"github.com/jackellisw/croft/internal/change"
+	"github.com/jackellisw/croft/internal/docker"
+	"github.com/jackellisw/croft/internal/engine"
+)
+
+// update moves one app to its newest image. Without a name, it lists what is new.
+func update(ctx context.Context, args []string, in *os.File, out, errOut io.Writer) int {
+	flags := flag.NewFlagSet("update", flag.ContinueOnError)
+	flags.SetOutput(errOut)
+	flags.Usage = func() { _, _ = fmt.Fprint(errOut, usage) }
+	keysFile := flags.String("keys", "", "")
+	noRead := flags.Bool("no-read", false, "")
+	if err := flags.Parse(args); err != nil {
+		return 2
+	}
+	if flags.NArg() > 1 {
+		flags.Usage()
+		return 2
+	}
+	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	cfg, err := configure(*keysFile, false)
+	if err != nil {
+		_, _ = fmt.Fprintln(errOut, "Croft couldn't check your stack:", err)
+		return 2
+	}
+	if flags.NArg() == 0 {
+		return listUpdates(ctx, cfg, out, errOut)
+	}
+	name := flags.Arg(0)
+	again := func(ctx context.Context) (change.Plan, error) {
+		u, err := planUpdate(ctx, cfg, name)
+		if err != nil {
+			return change.Plan{}, err
+		}
+		return change.Update(u, !*noRead), nil
+	}
+	plan, err := again(ctx)
+	if errors.Is(err, engine.UpToDate) {
+		_, _ = fmt.Fprintf(out, "There is nothing newer for %s.\n", name)
+		return 0
+	}
+	if err != nil {
+		_, _ = fmt.Fprintf(errOut, "Croft can't update %s. %v.\n", name, err)
+		return 2
+	}
+	return carryOut(ctx, plan, again, *keysFile, in, out, errOut)
+}
+
+func planUpdate(ctx context.Context, cfg engine.Config, container string) (engine.Update, error) {
+	if !containerName.MatchString(container) {
+		return engine.Update{}, engine.Refusal("That isn't the name of a container")
+	}
+	copies, old, err := copiesFor(container)
+	if err != nil {
+		return engine.Update{}, err
+	}
+	return engine.PlanUpdate(ctx, cfg, docker.Hash, container, copies, old)
+}
+
+// copiesFor returns a new place for a copy of the container's data, and the
+// places of the copies from earlier updates.
+func copiesFor(container string) (fresh string, old []string, err error) {
+	dir, err := stateDir()
+	if err != nil {
+		return "", nil, err
+	}
+	dir = filepath.Join(dir, "copies", container)
+	updates, err := os.ReadDir(dir)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return "", nil, err
+	}
+	last := 0
+	for _, u := range updates {
+		n, err := strconv.Atoi(u.Name())
+		if err != nil {
+			continue // Croft didn't make it.
+		}
+		last = max(last, n)
+		folders, err := os.ReadDir(filepath.Join(dir, u.Name()))
+		if err != nil {
+			return "", nil, err
+		}
+		for _, f := range folders {
+			old = append(old, filepath.Join(dir, u.Name(), f.Name()))
+		}
+	}
+	return filepath.Join(dir, strconv.Itoa(last+1)), old, nil
+}
+
+func listUpdates(ctx context.Context, cfg engine.Config, out, errOut io.Writer) int {
+	report, err := engine.Check(ctx, cfg)
+	if err != nil {
+		_, _ = fmt.Fprintln(errOut, "Croft couldn't check your stack:", err)
+		return 2
+	}
+	for _, a := range report.Apps {
+		_, err := planUpdate(ctx, cfg, a.Container)
+		var no engine.Refusal
+		switch {
+		case err == nil:
+			_, _ = fmt.Fprintf(out, "%s has a newer image. To update it, run: croft update %s\n", a.Name, a.Container)
+		case errors.Is(err, engine.UpToDate):
+			_, _ = fmt.Fprintf(out, "%s is up to date.\n", a.Name)
+		case errors.As(err, &no):
+			_, _ = fmt.Fprintf(out, "Croft can't update %s. %v.\n", a.Name, no)
+		default:
+			_, _ = fmt.Fprintf(out, "Croft couldn't find out about %s: %v.\n", a.Name, err)
+		}
+	}
+	return 0
+}
+
+// undo takes the last update back.
+func undo(ctx context.Context, args []string, in *os.File, out, errOut io.Writer) int {
+	flags := flag.NewFlagSet("undo", flag.ContinueOnError)
+	flags.SetOutput(errOut)
+	flags.Usage = func() { _, _ = fmt.Fprint(errOut, usage) }
+	keysFile := flags.String("keys", "", "")
+	if err := flags.Parse(args); err != nil {
+		return 2
+	}
+	if flags.NArg() > 0 {
+		flags.Usage()
+		return 2
+	}
+	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	entries, err := readHistory(ctx)
+	if err != nil {
+		_, _ = fmt.Fprintf(errOut, "Croft can't read its history: %v.\n", err)
+		return 2
+	}
+	again := func(ctx context.Context) (change.Plan, error) {
+		plan, err := change.TakeBack(entries, time.Now())
+		if err != nil {
+			return change.Plan{}, err
+		}
+		if err := plan.Ready(); err != nil {
+			return change.Plan{}, err
+		}
+		cfg, err := configure(*keysFile, false)
+		if err != nil {
+			return change.Plan{}, err
+		}
+		return plan, engine.CanUndo(ctx, cfg, docker.Hash, plan.App, plan.Newest)
+	}
+	plan, err := again(ctx)
+	if err != nil {
+		_, _ = fmt.Fprintf(errOut, "Croft can't undo anything. %v.\n", err)
+		return 2
+	}
+	return carryOut(ctx, plan, again, *keysFile, in, out, errOut)
+}

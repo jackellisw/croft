@@ -2,7 +2,9 @@ package change_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -12,6 +14,7 @@ import (
 
 	"github.com/jackellisw/croft/internal/approval"
 	"github.com/jackellisw/croft/internal/change"
+	"github.com/jackellisw/croft/internal/docker"
 	"github.com/jackellisw/croft/internal/engine"
 	"github.com/jackellisw/croft/internal/history"
 	"github.com/jackellisw/croft/internal/pack"
@@ -24,11 +27,20 @@ type stack struct {
 	looks []engine.Report
 	ran   []string
 	fail  error
+	// failAt limits fail to commands that contain it.
+	failAt string
+	reads  int
+	// again makes the plan. Without it, the plan is for the first problem.
+	again func(context.Context) (change.Plan, error)
 	// during is called while a step runs.
 	during func()
 }
 
-func (s *stack) look(context.Context) (engine.Report, error) {
+func (s *stack) look(_ context.Context, reads bool) (engine.Report, error) {
+	if reads {
+		s.reads++
+	}
+
 	r := s.looks[0]
 	if len(s.looks) > 1 {
 		s.looks = s.looks[1:]
@@ -36,15 +48,32 @@ func (s *stack) look(context.Context) (engine.Report, error) {
 	return r, nil
 }
 
-func (s *stack) docker(ctx context.Context, args ...string) error {
+func (s *stack) docker(ctx context.Context, args ...string) (string, error) {
 	if s.during != nil {
 		s.during()
 	}
 	if err := ctx.Err(); err != nil {
-		return err
+		return "", err
 	}
-	s.ran = append(s.ran, strings.Join(args, " "))
-	return s.fail
+	line := strings.Join(args, " ")
+	s.ran = append(s.ran, line)
+	if s.failAt != "" && !strings.Contains(line, s.failAt) {
+		return "0", nil
+	}
+	return "0", s.fail
+}
+
+// planFor makes the plan for one problem from the next look.
+func (s *stack) planFor(problem string) func(context.Context) (change.Plan, error) {
+	return func(ctx context.Context) (change.Plan, error) {
+		r, err := s.look(ctx, false)
+		for _, p := range change.Plans(r) {
+			if p.Problem == problem {
+				return p, err
+			}
+		}
+		return change.Plan{}, err
+	}
 }
 
 func report(results ...engine.Result) engine.Report { return engine.Report{Results: results} }
@@ -75,13 +104,25 @@ func (s *stack) apply(t *testing.T, ctx context.Context) (change.Outcome, histor
 		t.Fatal(err)
 	}
 	defer func() { _ = log.Close() }()
-	plan := change.Plans(s.looks[0])[0]
+	again := s.again
+	if again == nil {
+		again = s.planFor(change.Plans(s.looks[0])[0].Problem)
+	}
+	first := s.looks
+	if s.again == nil { // Making the plan again takes a look of its own.
+		first = append([]engine.Report{first[0]}, first...)
+	}
+	plan, err := again(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.looks = first
 	yes, err := approval.Give(file, password, plan.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := change.Changer{Look: s.look, Docker: s.docker, Log: log, Tell: func(string) {}, Settle: 50 * time.Millisecond, Pause: time.Millisecond}
-	out, failed := c.Apply(ctx, plan, yes)
+	c := change.Changer{Look: s.look, Docker: s.docker, Log: log, Tell: func(string) {}, Settle: 50 * time.Millisecond, Pause: time.Millisecond, Down: time.Hour}
+	out, failed := c.Apply(ctx, plan.ID, again, yes)
 	entries, err := log.Entries(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -163,7 +204,7 @@ func TestApplyRefusesAnOldPlan(t *testing.T) {
 				t.Fatal(err)
 			}
 			s.looks = []engine.Report{now}
-			_, err = change.Changer{Look: s.look, Docker: s.docker}.Apply(t.Context(), plan, yes)
+			_, err = change.Changer{Look: s.look, Docker: s.docker}.Apply(t.Context(), plan.ID, s.planFor("films/answers"), yes)
 			if !errors.Is(err, change.ErrChanged) || s.ran != nil {
 				t.Errorf("got %v and ran %q. Want ErrChanged and nothing run", err, s.ran)
 			}
@@ -175,7 +216,7 @@ func TestApplyNeedsAYes(t *testing.T) {
 	s := &stack{looks: []engine.Report{report(broken("films/answers", restart))}}
 	plan := change.Plans(s.looks[0])[0]
 	for _, forged := range []*approval.Approval{nil, {}} {
-		if _, err := (change.Changer{Look: s.look, Docker: s.docker}).Apply(t.Context(), plan, forged); err == nil || s.ran != nil {
+		if _, err := (change.Changer{Look: s.look, Docker: s.docker}).Apply(t.Context(), plan.ID, s.planFor("films/answers"), forged); err == nil || s.ran != nil {
 			t.Errorf("got %v and ran %q without a yes", err, s.ran)
 		}
 	}
@@ -222,5 +263,132 @@ func TestApplyWaitsForAnAppToStart(t *testing.T) {
 	}
 	if len(s.looks[0].Results) != 3 {
 		t.Error("Croft stopped looking while the app was still starting")
+	}
+}
+
+// updateOf is a small update of films. Its copy goes to a folder of its own.
+func updateOf(data, copies string) engine.Update {
+	compose := &docker.Compose{Project: "media", Service: "films", Dir: "/srv", Files: []string{"/srv/compose.yaml"}}
+	services := []string{"films"}
+	from, kept := engine.Folder{Path: data}, engine.Folder{Path: copies}
+	return engine.Update{
+		Container: "films", App: "Films", Newest: "sha256:new", Affects: []string{"films"}, Copies: []string{copies},
+		Steps: []engine.Step{
+			{Do: engine.Pull, Image: "example.org/films@sha256:new"},
+			{Do: engine.Measure, Image: "sha256:old", From: from, To: kept},
+			{Do: engine.ComposeStop, Compose: compose, Services: services},
+			{Do: engine.Copy, Image: "sha256:old", From: from, To: kept},
+			{Do: engine.ComposeUp, Compose: compose, Services: services},
+		},
+		Back: []engine.Return{
+			{From: 5, Step: engine.Step{Do: engine.Empty, Image: "sha256:old", From: kept, To: from}},
+			{From: 5, Step: engine.Step{Do: engine.Copy, Image: "sha256:old", From: kept, To: from}},
+			{From: 5, Step: engine.Step{Do: engine.Tag, Image: "sha256:old", Ref: "example.org/films:1"}},
+			{From: 3, Until: 5, Step: engine.Step{Do: engine.ComposeStart, Compose: compose, Services: services}},
+		},
+	}
+}
+
+func TestUpdate(t *testing.T) {
+	works := report(ok("films/answers"), ok("shows/answers"))
+	down := report(broken("films/answers"), ok("shows/answers"))
+	all := []string{"pull", "du", "stop", "cp", "up"}
+	tests := []struct {
+		name  string
+		after []engine.Report
+		// failAt is part of the command that fails, and copied says whether the copy has anything in it.
+		failAt string
+		copied bool
+		ran    []string
+		result history.Result
+		say    string
+	}{
+		{name: "it works", after: []engine.Report{works}, copied: true, ran: all, result: history.Worked, say: "Updated."},
+		{name: "the app needs a moment", after: []engine.Report{down, works}, copied: true, ran: all, result: history.Worked},
+		{name: "the new version is broken", after: []engine.Report{down}, copied: true,
+			ran: slices.Concat(all, []string{"find", "cp", "tag"}), result: history.Undone, say: "films/answers is broken"},
+		{name: "the download fails", after: []engine.Report{works}, failAt: "pull", ran: all[:1], result: history.Failed, say: "Step 1 of 5"},
+		{name: "the copy fails, so the old version starts again", after: []engine.Report{works}, failAt: "--entrypoint cp",
+			ran: []string{"pull", "du", "stop", "cp", "start"}, result: history.Undone, say: "Step 4 of 5"},
+		{name: "there is nothing to put back, so nothing is deleted", after: []engine.Report{down}, copied: false,
+			ran: all, result: history.Failed, say: "there is no copy"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			copies := filepath.Join(t.TempDir(), "1", "1")
+			s := &stack{looks: slices.Concat([]engine.Report{works}, tt.after), failAt: tt.failAt}
+			if tt.failAt != "" {
+				s.fail = errors.New("no")
+			}
+			if tt.copied {
+				if err := errors.Join(os.MkdirAll(copies, 0o700), os.WriteFile(filepath.Join(copies, "films.db"), nil, 0o600)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			u := updateOf(t.TempDir(), copies)
+			s.again = func(context.Context) (change.Plan, error) { return change.Update(u, true), nil }
+			out, entry, err := s.apply(t, t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			var ran []string
+			for _, line := range s.ran {
+				words := strings.Fields(line)
+				for _, known := range []string{"pull", "du", "stop", "cp", "up", "find", "tag", "start"} {
+					if words[0] == known || words[0] == "compose" && slices.Contains(words, known) || words[0] == "run" && strings.Contains(line, "--entrypoint "+known+" ") {
+						ran = append(ran, known)
+						break
+					}
+				}
+			}
+			if !slices.Equal(ran, tt.ran) {
+				t.Errorf("ran %q, want %q", ran, tt.ran)
+			}
+			if out.Result != tt.result || !strings.Contains(out.Say, tt.say) || entry.Result != tt.result {
+				t.Errorf("got %+v, want %s and %q", out, tt.result, tt.say)
+			}
+			if want := map[bool]int{true: 2, false: 1}[tt.result == history.Worked || tt.result == history.Undone && tt.after[0].Problems() == nil]; s.reads != want {
+				t.Errorf("read films %d times, want %d", s.reads, want)
+			}
+		})
+	}
+}
+
+func TestTakeBack(t *testing.T) {
+	now := time.Date(2026, 12, 22, 5, 0, 0, 0, time.UTC)
+	entry := func(id int64, p change.Plan, r history.Result, step int) history.Entry {
+		data, err := json.Marshal(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return history.Entry{ID: id, Plan: data, Result: r, Step: step, Started: now.Add(-3 * time.Hour)}
+	}
+	up := change.Update(updateOf("/srv/films", "/copies/1"), false)
+	fixed, _ := change.For(broken("films/answers", restart))
+	tests := []struct {
+		name    string
+		entries []history.Entry
+		undoes  int64
+		steps   int
+	}{
+		{name: "nothing happened yet"},
+		{name: "only a fix", entries: []history.Entry{entry(1, fixed, history.Worked, 1)}},
+		{name: "an update", entries: []history.Entry{entry(2, fixed, history.Worked, 1), entry(1, up, history.Worked, 5)}, undoes: 1, steps: 3},
+		{name: "an update that Croft undid already", entries: []history.Entry{entry(1, up, history.Undone, 5)}},
+		{name: "an update that was undone later", entries: []history.Entry{entry(2, change.Plan{Undoes: 1}, history.Worked, 3), entry(1, up, history.Worked, 5)}},
+		{name: "cut off while it copied", entries: []history.Entry{entry(1, up, history.Running, 3)}, undoes: 1, steps: 1},
+		{name: "cut off while the new version started", entries: []history.Entry{entry(1, up, history.Running, 4)}, undoes: 1, steps: 3},
+		{name: "cut off before anything stopped", entries: []history.Entry{entry(1, up, history.Running, 0)}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p, err := change.TakeBack(tt.entries, now)
+			if (err == nil) != (tt.undoes != 0) || p.Undoes != tt.undoes || len(p.Steps) != tt.steps {
+				t.Errorf("got %+v, %v. Want %d steps that undo %d", p, err, tt.steps, tt.undoes)
+			}
+			if tt.steps == 3 && !strings.Contains(p.Undo, "about 3 hours old") {
+				t.Errorf("it doesn't say how old the copy is: %s", p.Undo)
+			}
+		})
 	}
 }

@@ -20,6 +20,8 @@ var version = "dev"
 const usage = `Usage:
   croft check [--json] [--read-media] [--keys FILE]
   croft fix [--keys FILE] [PROBLEM]
+  croft update [--no-read] [--keys FILE] [CONTAINER]
+  croft undo [--keys FILE]
   croft history
   croft password
   croft serve [--port 4747] [--keys FILE]
@@ -47,6 +49,10 @@ func run(args []string, out, errOut io.Writer) int {
 		return check(args[1:], out, errOut)
 	case len(args) >= 1 && args[0] == "fix":
 		return fix(context.Background(), args[1:], os.Stdin, out, errOut)
+	case len(args) >= 1 && args[0] == "update":
+		return update(context.Background(), args[1:], os.Stdin, out, errOut)
+	case len(args) >= 1 && args[0] == "undo":
+		return undo(context.Background(), args[1:], os.Stdin, out, errOut)
 	case len(args) >= 1 && args[0] == "history":
 		return showHistory(context.Background(), args[1:], out, errOut)
 	case len(args) >= 1 && args[0] == "password":

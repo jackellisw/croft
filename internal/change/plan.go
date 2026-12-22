@@ -6,22 +6,51 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
 
 	"github.com/jackellisw/croft/internal/engine"
+	"github.com/jackellisw/croft/internal/history"
 )
 
-// A Plan is everything Croft would do about one problem.
+// A Plan is everything Croft would do, and how to go back.
 type Plan struct {
 	// ID comes from the rest of the plan, so a different plan has a different one.
 	ID string `json:"id"`
-	// Problem is the ID of the result that this plan fixes.
-	Problem string `json:"problem"`
-	// Title says what is wrong, and Say what to do about it.
+	// Problem is the ID of the result that this plan fixes. An update has none.
+	Problem string `json:"problem,omitempty"`
+	// Title says what is wrong or what this is, and Say what to do about it.
 	Title string        `json:"title"`
-	Say   string        `json:"say"`
+	Say   string        `json:"say,omitempty"`
 	Steps []engine.Step `json:"steps"`
 	// Undo says what it takes to go back.
 	Undo string `json:"undo"`
+	// Back holds the steps to go back. Croft takes them by itself if a step
+	// fails, or if something that worked is broken afterwards.
+	Back []engine.Return `json:"back,omitempty"`
+	// Reads means that Croft reads part of a film before and after.
+	Reads bool `json:"reads,omitempty"`
+	// App and Newest say which container gets which image. Only an update has them.
+	App    string `json:"app,omitempty"`
+	Newest string `json:"newest,omitempty"`
+	// Affects names the containers that stop for a while.
+	Affects []string `json:"affects,omitempty"`
+	// Undoes is the change in the history that this one takes back.
+	Undoes int64 `json:"undoes,omitempty"`
+}
+
+// sign gives the plan its ID.
+func sign(p Plan) Plan {
+	p.ID = ""
+	data, err := json.Marshal(p)
+	if err != nil {
+		return Plan{} // Nothing in a plan can cause this. A plan with no ID can't be approved.
+	}
+	sum := sha256.Sum256(data)
+	p.ID = hex.EncodeToString(sum[:6])
+	return p
 }
 
 // For makes the plan that fixes a problem. It returns false if only the user can fix it.
@@ -29,17 +58,10 @@ func For(problem engine.Result) (Plan, bool) {
 	if problem.Fix == nil || len(problem.Fix.Steps) == 0 {
 		return Plan{}, false
 	}
-	p := Plan{
+	return sign(Plan{
 		Problem: problem.ID, Title: problem.Say, Say: problem.Fix.Say, Steps: problem.Fix.Steps,
 		Undo: "There is nothing to undo. This changes no files and no settings.",
-	}
-	data, err := json.Marshal(p)
-	if err != nil {
-		return Plan{}, false
-	}
-	sum := sha256.Sum256(data)
-	p.ID = hex.EncodeToString(sum[:6])
-	return p, true
+	}), true
 }
 
 // Plans returns a plan for each problem that Croft can fix.
@@ -51,4 +73,97 @@ func Plans(r engine.Report) []Plan {
 		}
 	}
 	return plans
+}
+
+// Update makes the plan for an update.
+func Update(u engine.Update, reads bool) Plan {
+	undo := []string{
+		"If something that works now is broken afterwards, Croft puts back the old image and the old data by itself.",
+		"Anything that " + u.App + " accepts after the copy is lost then. Changes it made in other apps can stay.",
+	}
+	if len(u.Copies) == 0 {
+		undo = []string{"If something that works now is broken afterwards, Croft puts back the old image by itself."}
+	}
+	return sign(Plan{
+		Title: "Update " + u.App + ".", Say: strings.Join(u.Breaking, " "), Steps: u.Steps, Back: u.Back, Undo: strings.Join(undo, " "),
+		Reads: reads, App: u.Container, Newest: u.Newest, Affects: u.Affects,
+	})
+}
+
+// TakeBack makes the plan that undoes the last update. It returns why not if it can't.
+func TakeBack(entries []history.Entry, now time.Time) (Plan, error) {
+	undone := map[int64]bool{}
+	for _, e := range entries { // The newest comes first.
+		var p Plan
+		if err := json.Unmarshal(e.Plan, &p); err != nil {
+			return Plan{}, fmt.Errorf("croft can't read its own history: %w", err)
+		}
+		if p.Undoes != 0 && e.Result == history.Worked {
+			undone[p.Undoes] = true
+		}
+		started := len(p.Steps)
+		if e.Result == history.Running {
+			started = min(e.Step+1, started)
+		}
+		if len(p.Back) == 0 || undone[e.ID] || e.Result != history.Worked && e.Result != history.Running {
+			continue
+		}
+		back := applies(p.Back, started)
+		if len(back) == 0 {
+			continue
+		}
+		title := fmt.Sprintf("Undo the update of %s from %s.", p.App, e.Started.Local().Format("15:04 on 2 January"))
+		lost := "This puts back the old image."
+		if slices.ContainsFunc(back, func(s engine.Step) bool { return s.Do == engine.Copy }) {
+			lost = fmt.Sprintf("The copy of the old data is %s old. Everything that %s accepted since then is lost, and Croft can't get it back.", age(now.Sub(e.Started)), p.App)
+		}
+		undo := Plan{Title: title, Steps: back, Undo: lost, App: p.App, Affects: p.Affects, Undoes: e.ID}
+		if e.Result == history.Worked {
+			undo.Newest = p.Newest
+		}
+		return sign(undo), nil
+	}
+	return Plan{}, engine.Refusal("There is no update to undo")
+}
+
+// Ready makes sure that every copy the plan would put back is there.
+func (p Plan) Ready() error {
+	for _, step := range p.Steps {
+		if step.Do == engine.Empty {
+			if err := hasCopy(step); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// applies returns the steps back that make sense once this many steps were started.
+func applies(back []engine.Return, started int) []engine.Step {
+	var steps []engine.Step
+	for _, b := range back {
+		if started >= b.From && (b.Until == 0 || started < b.Until) {
+			steps = append(steps, b.Step)
+		}
+	}
+	return steps
+}
+
+// age says how long ago something was. It changes slowly, because it is part of
+// a plan, and the plan has to stay the same while a person reads it.
+func age(d time.Duration) string {
+	plural := func(n int, unit string) string {
+		if n == 1 {
+			return "about 1 " + unit
+		}
+		return fmt.Sprintf("about %d %ss", n, unit)
+	}
+	switch hours := int(d.Hours()); {
+	case hours < 1:
+		return "less than an hour"
+	case hours < 48:
+		return plural(hours, "hour")
+	default:
+		return plural(hours/24, "day")
+	}
 }

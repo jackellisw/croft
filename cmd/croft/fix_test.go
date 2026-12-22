@@ -74,7 +74,7 @@ func TestDescribeHistory(t *testing.T) {
 		{Title: "Films stopped.", Started: at, Result: history.Worked, Say: "Fixed."},
 	})
 	const want = `22 December 2026, 03:04  Shows stopped.
-  Croft was cut off after step 1. To see how things are now, run: croft check
+  Croft was cut off after step 1. To see how things are now, run: croft check. If it was an update, croft undo puts it back.
 22 December 2026, 03:04  Films stopped.
   Fixed.
 `

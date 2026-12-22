@@ -66,19 +66,28 @@ func check(args []string, out, errOut io.Writer) int {
 }
 
 func look(ctx context.Context, keysFile string, readMedia bool) (engine.Report, error) {
-	known, err := pack.Load(packs.FS)
+	cfg, err := configure(keysFile, readMedia)
 	if err != nil {
 		return engine.Report{}, err
+	}
+	return engine.Check(ctx, cfg)
+}
+
+// configure connects the engine to this machine.
+func configure(keysFile string, readMedia bool) (engine.Config, error) {
+	known, err := pack.Load(packs.FS)
+	if err != nil {
+		return engine.Config{}, err
 	}
 	keys, err := loadKeys(keysFile)
 	if err != nil {
-		return engine.Report{}, err
+		return engine.Config{}, err
 	}
 	socket, err := docker.SocketFromEnv()
 	if err != nil {
-		return engine.Report{}, err
+		return engine.Config{}, err
 	}
-	return engine.Check(ctx, engine.Config{
+	return engine.Config{
 		Packs:           known,
 		Docker:          docker.New(socket),
 		Keys:            keys,
@@ -106,7 +115,7 @@ func look(ctx context.Context, keysFile string, readMedia bool) (engine.Report, 
 		ReadKey: func(ctx context.Context, root, file string, source pack.KeySource) (string, appkey.State) {
 			return appkey.Read(ctx, root, file, source, probeTimeout)
 		},
-	})
+	}, nil
 }
 
 // addresses returns this machine's own addresses. Without them, Croft can't

@@ -1,0 +1,270 @@
+package engine
+
+import (
+	"context"
+	"fmt"
+	"path"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/jackellisw/croft/internal/docker"
+	"github.com/jackellisw/croft/internal/mounts"
+)
+
+// An Update is everything it takes to move one app to a new image, and back again.
+type Update struct {
+	// Container and App name what is updated.
+	Container, App string
+	// Newest is the digest of the new image.
+	Newest string
+	Steps  []Step
+	// Back puts the old image and the old data back.
+	Back []Return
+	// Copies are the folders that hold the old data afterwards.
+	Copies []string
+	// Affects names the containers that stop during the update.
+	Affects []string
+	// Breaking is what the pack says about going back.
+	Breaking []string
+}
+
+// A Return is one step on the way back. Croft takes it if the update got as
+// far as starting step From, counted from 1, but not step Until. An Until of 0
+// means there is no limit.
+type Return struct {
+	Step
+	From  int `json:"from_step"`
+	Until int `json:"until_step,omitempty"`
+}
+
+// A Refusal says why Croft can't update an app.
+type Refusal string
+
+func (r Refusal) Error() string { return string(r) }
+
+// UpToDate means there is nothing to update.
+const UpToDate Refusal = "it already has the newest image"
+
+// ComposeHash returns the hash that a container made now would have.
+type ComposeHash func(context.Context, docker.Compose) (string, error)
+
+// PlanUpdate works out how to update one container. It asks the image's
+// registry what is new, and changes nothing. copies is an empty place for the
+// old data, and old lists the copies from earlier updates. The answer is a Refusal if Croft can't promise to undo the update.
+func PlanUpdate(ctx context.Context, cfg Config, hash ComposeHash, container, copies string, old []string) (Update, error) {
+	containers, err := cfg.Docker.Containers(ctx, variables(cfg.Packs)...)
+	if err != nil {
+		return Update{}, err
+	}
+	apps, _ := recognise(containers, cfg.Packs)
+	i := slices.IndexFunc(apps, func(a app) bool { return a.container.Name == container })
+	if i < 0 {
+		return Update{}, Refusal(fmt.Sprintf("Croft doesn't know an app in a container called %q, so it can't tell what to back up", container))
+	}
+	a := apps[i]
+	u := Update{Container: container, App: a.name}
+	c := a.container
+	switch {
+	case !c.State.Running || c.State.Paused || c.State.Restarting:
+		return Update{}, Refusal(a.name + " isn't running. Fix that first, so that Croft can tell whether the update broke anything")
+	case c.Compose == nil:
+		return Update{}, Refusal("Docker Compose didn't start " + a.name + ", so Croft can't tell how to start it again")
+	case strings.Contains(c.Image, "@"):
+		return Update{}, Refusal(a.name + " is fixed to one exact image in your Compose file. Change it there to update")
+	}
+	together, err := withSharedNetwork(containers, c)
+	if err != nil {
+		return Update{}, err
+	}
+	var services []string
+	for _, each := range together {
+		if err := asWritten(ctx, hash, each); err != nil {
+			return Update{}, err
+		}
+		services = append(services, each.Compose.Service)
+		u.Affects = append(u.Affects, each.Name)
+	}
+	for _, other := range apps {
+		if !a.provides() || !other.container.State.Running || !other.uses(a) || other.follows(a) {
+			continue
+		}
+		return Update{}, Refusal(fmt.Sprintf("%s would lose the mount, because it only sees a mount that was there first. Add :rslave to that folder of %s in your Compose file, and start it again", other.name, other.name))
+	}
+	digest, have, err := cfg.Docker.Newest(ctx, c.Image, c.ImageID)
+	if err != nil {
+		return Update{}, fmt.Errorf("croft can't find out what is new for %s: %w", a.name, err)
+	}
+	if have {
+		return Update{}, UpToDate
+	}
+	table, err := cfg.HostMounts()
+	if err != nil {
+		return Update{}, err
+	}
+	data, err := a.data(table)
+	if err != nil {
+		return Update{}, err
+	}
+	if !copyable(copies) {
+		return Update{}, Refusal(fmt.Sprintf("Croft can't keep a copy in %q, because its name has a comma, a quote or a line break in it", copies))
+	}
+	u.Newest = digest
+	u.plan(a, data, services, copies, old)
+	return u, nil
+}
+
+// plan fills in the steps. The order matters: nothing that the old version
+// needs changes before there is a whole copy of its data.
+func (u *Update) plan(a app, data []Folder, services []string, copies string, old []string) {
+	c := a.container
+	tagless := c.Image
+	if i := strings.LastIndex(tagless, ":"); i > strings.LastIndex(tagless, "/") {
+		tagless = tagless[:i]
+	}
+	newest := tagless + "@" + u.Newest
+	do := func(step Step) int {
+		step.Container = c.Name
+		u.Steps = append(u.Steps, step)
+		return len(u.Steps)
+	}
+	back := func(from, until int, step Step) {
+		step.Container = c.Name
+		u.Back = append(u.Back, Return{Step: step, From: from, Until: until})
+	}
+	compose := func(action Action) Step { return Step{Do: action, Compose: c.Compose, Services: services} }
+
+	do(Step{Do: Pull, Image: newest})
+	// Without a name of its own, "docker image prune" would delete the old image.
+	do(Step{Do: Tag, Image: c.ImageID, Ref: "croft-undo/" + strings.ToLower(c.Name) + ":" + path.Base(copies)})
+	for i, folder := range data {
+		u.Copies = append(u.Copies, filepath.Join(copies, strconv.Itoa(i+1)))
+		do(Step{Do: Measure, Image: c.ImageID, From: folder, To: Folder{Path: u.Copies[i]}})
+	}
+	stopped := do(compose(ComposeStop))
+	for i, folder := range data {
+		do(Step{Do: Copy, Image: c.ImageID, From: folder, To: Folder{Path: u.Copies[i]}})
+	}
+	for _, folder := range old {
+		if len(u.Copies) > 0 {
+			do(Step{Do: Forget, Image: c.ImageID, From: Folder{Path: u.Copies[0]}, To: Folder{Path: folder}})
+		}
+	}
+	named := do(Step{Do: Tag, Image: newest, Ref: c.Image})
+	up := do(compose(ComposeUp))
+
+	back(up, 0, compose(ComposeStop))
+	for i, folder := range data {
+		back(up, 0, Step{Do: Empty, Image: c.ImageID, From: Folder{Path: u.Copies[i]}, To: folder})
+		back(up, 0, Step{Do: Copy, Image: c.ImageID, From: Folder{Path: u.Copies[i]}, To: folder})
+	}
+	back(named, 0, Step{Do: Tag, Image: c.ImageID, Ref: c.Image})
+	back(up, 0, compose(ComposeUp))
+	back(stopped, up, compose(ComposeStart))
+	for _, b := range a.pack.Breaking {
+		u.Breaking = append(u.Breaking, b.Say)
+	}
+}
+
+// withSharedNetwork returns the container and every running one that uses its
+// network. Those lose it when the container is made again.
+func withSharedNetwork(containers []docker.Container, c docker.Container) ([]docker.Container, error) {
+	together := []docker.Container{c}
+	for _, other := range containers {
+		if other.NetworkOf == "" || other.NetworkOf != c.ID && other.NetworkOf != c.Name || !other.State.Running {
+			continue
+		}
+		if !c.Compose.SameStack(other.Compose) {
+			return nil, Refusal(fmt.Sprintf("Container %s uses the network of %s, but it isn't in the same Compose file, so Croft can't restart them together", other.Name, c.Name))
+		}
+		together = append(together, other)
+	}
+	return together, nil
+}
+
+// asWritten makes sure that the Compose file still says what the container was
+// made from. If it doesn't, starting the app again would change more than the image.
+func asWritten(ctx context.Context, hash ComposeHash, c docker.Container) error {
+	if c.Compose == nil {
+		return Refusal("Docker Compose didn't start container " + c.Name)
+	}
+	now, err := hash(ctx, *c.Compose)
+	if err != nil {
+		return Refusal(fmt.Sprintf("Croft can't read the Compose file for container %s: %v", c.Name, err))
+	}
+	if now != c.Compose.Hash {
+		return Refusal(fmt.Sprintf("The Compose file has changes for %s that aren't running yet. Run docker compose up --detach first, and check that all is well", c.Compose.Service))
+	}
+	return nil
+}
+
+// data returns the folders on this machine that hold the app's data.
+func (a app) data(table []mounts.Entry) ([]Folder, error) {
+	if a.pack.Backup == nil {
+		return nil, nil
+	}
+	var folders []Folder
+	for _, inside := range a.pack.Backup.Include {
+		m, ok := a.mountFor(inside)
+		if !ok {
+			return nil, Refusal(fmt.Sprintf("%s keeps its data inside its container at %s, where an update would delete it. Share that folder in your Compose file first", a.name, inside))
+		}
+		host, _ := a.hostPath(inside)
+		// Croft would copy the mount as well, and empty it to put the copy back.
+		if i := slices.IndexFunc(table, func(e mounts.Entry) bool { return within(e.Path, host) && path.Clean(e.Path) != path.Clean(host) }); i >= 0 {
+			return nil, Refusal(fmt.Sprintf("Something else is mounted at %s, inside the folder with %s's data, so Croft can't copy that folder safely", table[i].Path, a.name))
+		}
+		folder := Folder{Volume: m.Name}
+		if m.Name == "" {
+			folder.Path = host
+		} else if path.Clean(m.Destination) != path.Clean(inside) {
+			return nil, Refusal(a.name + "'s data is only part of a volume, and Croft can't copy a part")
+		}
+		if !copyable(folder.Path) {
+			return nil, Refusal(fmt.Sprintf("Croft can't copy %q, because its name has a comma, a quote or a line break in it", folder.Path))
+		}
+		folders = append(folders, folder)
+	}
+	return folders, nil
+}
+
+// copyable reports whether Docker can share a folder with this path. It splits
+// the option at commas, and reads quotes in it.
+func copyable(folder string) bool { return !strings.ContainsAny(folder, ",\"\n") }
+
+// follows reports whether a sees it when provider makes its mount again.
+func (a app) follows(provider app) bool {
+	for _, m := range a.container.Mounts {
+		shared := slices.ContainsFunc(provider.sharedFolders(), func(f string) bool { return within(m.Source, f) || within(f, m.Source) })
+		if shared && !strings.Contains(m.Propagation, "slave") && !strings.Contains(m.Propagation, "shared") {
+			return false
+		}
+	}
+	return true
+}
+
+// CanUndo makes sure that a container still runs the image it was updated to,
+// with the settings in its Compose file. A container that is gone is fine. An
+// empty newest stands for an update that was cut off, so any image will do.
+func CanUndo(ctx context.Context, cfg Config, hash ComposeHash, container, newest string) error {
+	containers, err := cfg.Docker.Containers(ctx)
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(containers, func(c docker.Container) bool { return c.Name == container })
+	if i < 0 {
+		return nil
+	}
+	c := containers[i]
+	if newest != "" {
+		have, err := cfg.Docker.Has(ctx, c.ImageID, c.Image, newest)
+		if err != nil {
+			return err
+		}
+		if !have {
+			return Refusal(fmt.Sprintf("Container %s doesn't run the image that Croft gave it any more", container))
+		}
+	}
+	return asWritten(ctx, hash, c)
+}

@@ -83,6 +83,8 @@ type Container struct {
 	Env map[string]string
 	// User is who Docker runs it as. It is empty if that is up to the image.
 	User string
+	// Compose is nil if Docker Compose didn't make the container.
+	Compose *Compose
 	// ExtraGroups is true when the container's user was given more groups.
 	ExtraGroups bool
 }
@@ -124,6 +126,8 @@ type State struct {
 
 // A Mount is a folder or volume from the machine inside the container.
 type Mount struct {
+	// Name is set for a volume.
+	Name        string
 	Source      string
 	Destination string
 	Propagation string
@@ -182,9 +186,10 @@ type inspect struct {
 	// RestartCount is Docker's name for Restarts.
 	RestartCount int
 	Config       struct {
-		Image string
-		User  string
-		Env   []string
+		User   string
+		Image  string
+		Env    []string
+		Labels map[string]string
 	}
 	HostConfig struct {
 		NetworkMode  string
@@ -222,6 +227,7 @@ func (i inspect) container(env []string, drivers map[string]string) Container {
 		HostNetwork: i.HostConfig.NetworkMode == "host",
 		User:        i.Config.User,
 		ExtraGroups: len(i.HostConfig.GroupAdd) > 0,
+		Compose:     madeBy(i.Config.Labels),
 	}
 	if owner, ok := strings.CutPrefix(i.HostConfig.NetworkMode, "container:"); ok {
 		c.NetworkOf = owner

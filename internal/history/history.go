@@ -24,6 +24,8 @@ const (
 	Worked   Result = "worked"
 	NotFixed Result = "not fixed"
 	Failed   Result = "failed"
+	// Undone means that Croft put everything back.
+	Undone Result = "undone"
 )
 
 // An Entry is one change.

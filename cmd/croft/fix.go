@@ -40,10 +40,7 @@ func fix(ctx context.Context, args []string, in *os.File, out, errOut io.Writer)
 	}
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	see := func(ctx context.Context) (engine.Report, error) {
-		return look(ctx, *keysFile, false)
-	}
-	report, err := see(ctx)
+	report, err := look(ctx, *keysFile, false)
 	if err != nil {
 		_, _ = fmt.Fprintln(errOut, "Croft couldn't check your stack:", err)
 		return 2
@@ -56,17 +53,26 @@ func fix(ctx context.Context, args []string, in *os.File, out, errOut io.Writer)
 		}
 		return 2
 	}
+	again := func(ctx context.Context) (change.Plan, error) {
+		report, err := look(ctx, *keysFile, false)
+		if err != nil {
+			return change.Plan{}, err
+		}
+		plan, _, _ := choose(report, plan.Problem)
+		return plan, nil
+	}
+	return carryOut(ctx, plan, again, *keysFile, in, out, errOut)
+}
+
+// carryOut shows a plan, asks for the password, and does it.
+func carryOut(ctx context.Context, plan change.Plan, again func(context.Context) (change.Plan, error), keysFile string, in *os.File, out, errOut io.Writer) int {
 	_, _ = fmt.Fprint(out, describePlan(plan))
 	outcome, err := func() (change.Outcome, error) {
 		yes, err := askYes(in, out, plan.ID)
 		if err != nil {
 			return change.Outcome{}, err
 		}
-		dir, err := stateDir()
-		if err != nil {
-			return change.Outcome{}, err
-		}
-		log, err := history.Open(ctx, dir)
+		log, err := openHistory(ctx)
 		if err != nil {
 			return change.Outcome{}, err
 		}
@@ -76,9 +82,10 @@ func fix(ctx context.Context, args []string, in *os.File, out, errOut io.Writer)
 			return change.Outcome{}, err
 		}
 		return change.Changer{
-			Look: see, Docker: change.CLI(socket), Log: log, Settle: 90 * time.Second, Pause: 2 * time.Second,
+			Look:   func(ctx context.Context, reads bool) (engine.Report, error) { return look(ctx, keysFile, reads) },
+			Docker: change.CLI(socket), Log: log, Settle: 3 * time.Minute, Pause: 2 * time.Second, Down: 30 * time.Second,
 			Tell: func(step string) { _, _ = fmt.Fprintln(out, step) },
-		}.Apply(ctx, plan, yes)
+		}.Apply(ctx, plan.ID, again, yes)
 	}()
 	if err != nil {
 		_, _ = fmt.Fprintf(errOut, "Croft didn't change anything: %v.\n", err)
@@ -136,7 +143,23 @@ func describePlan(p change.Plan) string {
 	for i, step := range p.Steps {
 		line("\n%d. %s\n   %s", i+1, step.Say(), step.Command())
 	}
-	line("\n%s\n", p.Undo)
+	if len(p.Affects) > 0 {
+		line("\nThis stops %s for a while.", strings.Join(p.Affects, " and "))
+	}
+	if p.Say != "" && p.App != "" {
+		line("\n%s", p.Say)
+	}
+	if p.Reads {
+		line("\nBefore and after, Croft reads about 1 MB of a film from each source, to see whether it plays. Your provider can charge for that. To leave it out, add --no-read.")
+	}
+	line("\n%s", p.Undo)
+	if len(p.Back) > 0 {
+		line("\nThese are the steps back. Croft takes only the ones it needs.\n")
+		for _, step := range p.Back {
+			line("   %s", step.Command())
+		}
+	}
+	line("")
 	return text.String()
 }
 
@@ -147,10 +170,13 @@ func describeOutcome(o change.Outcome) string {
 	for _, r := range o.Worse {
 		line("This worked before and doesn't now. %s", r.Say)
 	}
+	for _, r := range o.Unsure {
+		line("This worked before, and Croft can't tell whether it still does. %s", r.Say)
+	}
 	for _, r := range o.Next {
 		line("There is another problem. %s", r.Say)
 	}
-	if o.Result != history.Worked || len(o.Worse)+len(o.Next) > 0 {
+	if o.Result != history.Worked || len(o.Worse)+len(o.Next)+len(o.Unsure) > 0 {
 		line("For the details, run: croft check")
 	}
 	return text.String()
@@ -246,24 +272,30 @@ func showHistory(ctx context.Context, args []string, out, errOut io.Writer) int 
 		_, _ = fmt.Fprint(errOut, usage)
 		return 2
 	}
-	entries, err := func() ([]history.Entry, error) {
-		dir, err := stateDir()
-		if err != nil {
-			return nil, err
-		}
-		log, err := history.Open(ctx, dir)
-		if err != nil {
-			return nil, err
-		}
-		defer func() { _ = log.Close() }()
-		return log.Entries(ctx)
-	}()
+	entries, err := readHistory(ctx)
 	if err != nil {
 		_, _ = fmt.Fprintf(errOut, "Croft can't read its history: %v.\n", err)
 		return 2
 	}
 	_, _ = fmt.Fprint(out, describeHistory(entries))
 	return 0
+}
+
+func openHistory(ctx context.Context) (*history.Log, error) {
+	dir, err := stateDir()
+	if err != nil {
+		return nil, err
+	}
+	return history.Open(ctx, dir)
+}
+
+func readHistory(ctx context.Context) ([]history.Entry, error) {
+	log, err := openHistory(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = log.Close() }()
+	return log.Entries(ctx)
 }
 
 func describeHistory(entries []history.Entry) string {
@@ -274,7 +306,7 @@ func describeHistory(entries []history.Entry) string {
 	for _, e := range entries {
 		say := e.Say
 		if e.Result == history.Running { // Nothing else has the history open, so this one can't be.
-			say = fmt.Sprintf("Croft was cut off after step %d. To see how things are now, run: croft check", e.Step)
+			say = fmt.Sprintf("Croft was cut off after step %d. To see how things are now, run: croft check. If it was an update, croft undo puts it back.", e.Step)
 		}
 		_, _ = fmt.Fprintf(&text, "%s  %s\n  %s\n", e.Started.Local().Format("2 January 2006, 15:04"), e.Title, say)
 	}

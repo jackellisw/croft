@@ -23,7 +23,7 @@ func TestContainers(t *testing.T) {
 	mux.HandleFunc("GET /containers/abc/json", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"Id":"abc","Name":"/films","Image":"sha256:1f","Args":["mount","films:"],"RestartCount":2,
 			"State":{"Running":false,"ExitCode":137,"StartedAt":"2026-12-21T20:00:00Z","FinishedAt":"2026-12-21T21:14:03.5Z"},
-			"Config":{"Image":"example.org/films:1","Env":["PASSWORD=hunter2","WANTED=a=b"]},
+			"Config":{"Image":"example.org/films:1","Env":["PASSWORD=hunter2","WANTED=a=b"],"Labels":{"com.docker.compose.project":"media","com.docker.compose.service":"films","com.docker.compose.project.working_dir":"/srv/media","com.docker.compose.project.config_files":"/srv/media/a.yaml,/srv/media/b.yaml","com.docker.compose.config-hash":"c0"}},
 			"HostConfig":{"NetworkMode":"media_default","ExtraHosts":["Films.lan:192.0.2.7","host.docker.internal=host-gateway"],"PortBindings":{"80/tcp":[{"HostIp":"","HostPort":"8080"}],"70/tcp":[{"HostIp":"127.0.0.1","HostPort":"7070"}]}},
 			"Mounts":[{"Type":"bind","Source":"/srv","Destination":"/data","Propagation":"rshared"}],
 			"NetworkSettings":{"Networks":{"media_default":{"IPAddress":"172.18.0.2","Aliases":["movies"],"DNSNames":["films","movies","abc"]},"bridge":{"IPAddress":"172.17.0.2"}},
@@ -46,6 +46,7 @@ func TestContainers(t *testing.T) {
 			{Name: "bridge", Address: "172.17.0.2"},
 			{Name: "media_default", Driver: "bridge", Address: "172.18.0.2", Names: []string{"abc", "films", "movies"}},
 		},
+		Compose:    &docker.Compose{Project: "media", Service: "films", Dir: "/srv/media", Files: []string{"/srv/media/a.yaml", "/srv/media/b.yaml"}, Hash: "c0"},
 		Published:  []docker.Port{{IP: "127.0.0.1", Outside: 7070, Inside: 70}, {Outside: 8080, Inside: 80}},
 		ExtraHosts: map[string]string{"films.lan": "192.0.2.7", "host.docker.internal": docker.HostGateway},
 		Env:        map[string]string{"WANTED": "a=b"},
@@ -91,4 +92,27 @@ func serve(t *testing.T, h http.Handler) string {
 	server.Start()
 	t.Cleanup(server.Close)
 	return socket
+}
+
+func TestNewest(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /images/sha256:1f/json", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"RepoDigests":["example.org/films@sha256:old","docker.io/library/other@sha256:new"]}`))
+	})
+	newest := "sha256:new"
+	mux.HandleFunc("GET /distribution/example.org/films:latest/json", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"Descriptor":{"digest":"` + newest + `"}}`))
+	})
+	client := docker.New(serve(t, mux))
+	digest, have, err := client.Newest(t.Context(), "example.org/films:latest", "sha256:1f")
+	if err != nil || digest != "sha256:new" || have {
+		t.Errorf("a new one: %q, %v, %v", digest, have, err)
+	}
+	newest = "sha256:old"
+	if _, have, err := client.Newest(t.Context(), "example.org/films:latest", "sha256:1f"); err != nil || !have {
+		t.Errorf("the same one: %v, %v", have, err)
+	}
+	if _, _, err := client.Newest(t.Context(), "example.org/films/../../containers", "sha256:1f"); err == nil {
+		t.Error("asked Docker about something that isn't an image")
+	}
 }
