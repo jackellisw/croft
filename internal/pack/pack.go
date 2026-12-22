@@ -5,6 +5,7 @@
 package pack
 
 import "slices"
+import "strings"
 
 // Format is the version of the pack format this program reads.
 const Format = 1
@@ -328,6 +329,27 @@ type API struct {
 	Optional bool `yaml:"optional"`
 	// Names is for an app that answers only to the names on a list of its own.
 	Names *Names `yaml:"names"`
+}
+
+// KeyedCall returns a small call that the app answers only with the right key.
+// It is the first one among the checks and the links that needs a key.
+func (p Pack) KeyedCall() (Call, bool) {
+	if p.API == nil || p.API.Header == "" {
+		return Call{}, false
+	}
+	var names []string
+	for _, k := range p.Checks {
+		names = append(names, k.Call)
+	}
+	for _, l := range p.Links {
+		names = append(names, l.Call)
+	}
+	for _, name := range names {
+		if c, ok := p.Calls[name]; ok && c.Get != "" && c.Effect == None && !c.Open && !c.ReadsMedia && !strings.Contains(c.Get, "{") {
+			return c, true
+		}
+	}
+	return Call{}, false
 }
 
 // Names says how an app treats the name that it is called by.

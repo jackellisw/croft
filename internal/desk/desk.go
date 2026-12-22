@@ -56,6 +56,8 @@ type Desk struct {
 	Offer func(context.Context) (api.Choices, error)
 	// Apply carries out a plan, and tells how far it is.
 	Apply func(ctx context.Context, id string, work Work, yes *approval.Approval, reach func(change.Point)) (change.Outcome, error)
+	// Keep tries a key on the app in a container, and saves it if the app takes it.
+	Keep func(ctx context.Context, container, key string) error
 	// Password is the file that holds the password.
 	Password string
 	// Life ends when Croft stops. A plan that runs then finishes its step and
@@ -69,6 +71,8 @@ type Desk struct {
 	wrong int
 	later time.Time
 	work  sync.WaitGroup
+	// keeping stops two keys from being saved over each other.
+	keeping sync.Mutex
 }
 
 type shown struct {
@@ -180,17 +184,14 @@ func (d *Desk) Approve(id, password string) error {
 	case !ok || now.After(plan.view.Expires):
 		return api.Refusal("This plan is too old. Croft has to look again and make a new one.")
 	case now.Before(d.later):
-		return api.Refusal("That was wrong too often. Wait half a minute, then try again.")
+		return tooOften
 	}
 	yes, err := approval.Give(d.Password, password, id)
 	if errors.Is(err, approval.ErrWrong) {
-		if d.wrong++; d.wrong >= tries {
-			d.later = d.Now().Add(wait)
-		}
-		return api.ErrWrongPassword
+		return d.guessed()
 	}
 	if errors.Is(err, approval.ErrNoPassword) {
-		return api.Refusal("There is no Croft password yet. Set one in a terminal on your server with croft password, then approve this again.")
+		return api.Refusal("There is no Croft password yet. Set one in Settings, then approve this again.")
 	}
 	if err != nil {
 		return err
@@ -206,6 +207,55 @@ func (d *Desk) Approve(id, password string) error {
 		d.end(out, err, plan)
 	})
 	return nil
+}
+
+const tooOften api.Refusal = "That was wrong too often. Wait half a minute, then try again."
+
+// guessed counts a wrong password.
+func (d *Desk) guessed() error {
+	if d.wrong++; d.wrong >= tries {
+		d.later = d.Now().Add(wait)
+	}
+	return api.ErrWrongPassword
+}
+
+// SetPassword sets the first password, or replaces the current one. A wrong
+// current one counts like a wrong one at a plan, or this would be the easy way
+// to guess it.
+func (d *Desk) SetPassword(current, next string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	switch {
+	case len(next) < approval.Shortest:
+		return api.Refusal(fmt.Sprintf("A password needs at least %d characters.", approval.Shortest))
+	case d.Now().Before(d.later):
+		return tooOften
+	}
+	err := approval.Set(d.Password, current, next)
+	if errors.Is(err, approval.ErrWrong) {
+		return d.guessed()
+	}
+	if err == nil {
+		d.wrong = 0
+	}
+	return err
+}
+
+// longestKey is more than any app's key needs.
+const longestKey = 1024
+
+// SaveKey keeps a key for the app in a container, if the app takes it.
+func (d *Desk) SaveKey(ctx context.Context, container, key string) error {
+	key = strings.TrimSpace(key)
+	switch odd := func(r rune) bool { return r <= ' ' || r > '~' }; {
+	case key == "":
+		return api.Refusal("Paste the key first.")
+	case len(key) > longestKey || strings.ContainsFunc(key, odd):
+		return api.Refusal("That doesn't look like a key. Copy it again.")
+	}
+	d.keeping.Lock()
+	defer d.keeping.Unlock()
+	return refusal(d.Keep(ctx, container, key))
 }
 
 // Wait returns when no plan is running.

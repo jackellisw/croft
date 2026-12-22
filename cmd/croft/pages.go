@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/jackellisw/croft/internal/api"
+	"github.com/jackellisw/croft/internal/approval"
 	"github.com/jackellisw/croft/internal/desk"
 	"github.com/jackellisw/croft/internal/engine"
 	"github.com/jackellisw/croft/internal/history"
@@ -17,6 +18,13 @@ func newPages(keysFile string) pages.Pages {
 		Configure: func() (engine.Config, error) {
 			const readMedia = false
 			return configure(keysFile, readMedia)
+		},
+		HasPassword: func() (bool, error) {
+			file, err := passwordFile()
+			if err != nil {
+				return false, err
+			}
+			return approval.Exists(file)
 		},
 		Events: func(ctx context.Context) ([]api.Event, error) {
 			dir, err := stateDir()

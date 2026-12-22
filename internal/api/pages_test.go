@@ -25,6 +25,10 @@ func (s shelf) Storage(context.Context) (api.Storage, error) {
 	return api.Storage{Disks: []api.Disk{{Path: "/srv", Used: 1, Free: 2}}}, s.fails
 }
 
+func (s shelf) Settings(context.Context) (api.Settings, error) {
+	return api.Settings{Password: true, Keys: []api.AppKey{{App: "films", State: "saved"}}}, s.fails
+}
+
 func TestPages(t *testing.T) {
 	tests := []struct {
 		name, method, path, body, site string
@@ -35,6 +39,7 @@ func TestPages(t *testing.T) {
 		{name: "the history", method: "GET", path: "/api/activity", status: 200, want: `[{"id":7,`},
 		{name: "the catalogue", method: "GET", path: "/api/catalog", status: 200, want: `[{"pack":"films",`},
 		{name: "the disks", method: "GET", path: "/api/storage", status: 200, want: `{"disks":[{"path":"/srv","used":1,"free":2}]`},
+		{name: "the settings", method: "GET", path: "/api/settings", status: 200, want: `{"password":true,"keys":[{"app":"films",`},
 		{name: "a fault", method: "GET", path: "/api/activity", fails: errors.New("the disk is broken"), status: 500, want: `"error":"the disk is broken"`},
 	}
 	for _, tt := range tests {

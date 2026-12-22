@@ -43,6 +43,9 @@ func TestShortTexts(t *testing.T) {
 				t.Errorf("%s/%s needs a short text for its notes", p.ID, k.ID)
 			}
 		}
+		if _, ok := p.KeyedCall(); !ok && p.API != nil && p.API.Header != "" {
+			t.Errorf("%s has no call that shows whether a key works", p.ID)
+		}
 	}
 }
 

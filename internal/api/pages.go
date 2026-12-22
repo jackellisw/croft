@@ -17,6 +17,8 @@ type Pages interface {
 	Catalog(ctx context.Context) ([]CatalogApp, error)
 	// Storage says where the stack keeps its films, and how much room there is.
 	Storage(ctx context.Context) (Storage, error)
+	// Settings says whether there is a password, and which apps have a key. It never holds either.
+	Settings(ctx context.Context) (Settings, error)
 }
 
 // Health is how something is doing. Unknown means that Croft didn't check, and
@@ -100,11 +102,31 @@ type Folder struct {
 	Apps []string `json:"apps"`
 }
 
+// Settings is what a person can change about Croft itself.
+type Settings struct {
+	// Password is true if somebody has set one.
+	Password bool     `json:"password"`
+	Keys     []AppKey `json:"keys"`
+}
+
+// An AppKey says how Croft gets on with an app's key.
+type AppKey struct {
+	// App is the container.
+	App  string `json:"app"`
+	Pack string `json:"pack"`
+	Name string `json:"name"`
+	// State is one of the states in internal/engine.
+	State string `json:"state"`
+	// Where says where to get one.
+	Where string `json:"where"`
+}
+
 // shelf adds the calls that fill the pages.
 func shelf(mux *http.ServeMux, pages Pages) {
 	mux.HandleFunc("GET /api/activity", show(pages.Activity))
 	mux.HandleFunc("GET /api/catalog", show(pages.Catalog))
 	mux.HandleFunc("GET /api/storage", show(pages.Storage))
+	mux.HandleFunc("GET /api/settings", show(pages.Settings))
 }
 
 // show answers a call that has nothing to ask.

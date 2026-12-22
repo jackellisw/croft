@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -16,6 +17,8 @@ import (
 	"syscall"
 
 	"golang.org/x/term"
+
+	"github.com/jackellisw/croft/internal/engine"
 )
 
 // saveKey asks for an app's API key and keeps it in Croft's own keys file.
@@ -33,12 +36,9 @@ func saveKey(args []string, in *os.File, out, errOut io.Writer) int {
 	}
 	name := flags.Arg(0)
 	if err := func() error {
-		keys, err := loadKeys(*file)
-		if err != nil && (*file == "" || !errors.Is(err, fs.ErrNotExist)) {
+		keys, err := savedKeys(*file)
+		if err != nil {
 			return err
-		}
-		if keys == nil {
-			keys = map[string]string{}
 		}
 		_, _ = fmt.Fprintf(out, "API key for %s: ", name)
 		key, err := readSecret(in)
@@ -50,18 +50,26 @@ func saveKey(args []string, in *os.File, out, errOut io.Writer) int {
 			return errors.New("no key was given, so nothing changed")
 		}
 		keys[name] = key
-		if *file == "" {
-			if *file, err = usualKeysFile(); err != nil {
-				return err
-			}
-		}
-		return writeKeys(*file, keys)
+		*file, err = writeKeys(*file, keys)
+		return err
 	}(); err != nil {
 		_, _ = fmt.Fprintln(errOut, "Croft didn't save the key:", err)
 		return 2
 	}
 	_, _ = fmt.Fprintf(out, "Saved in %s. Only you can open that file.\n", *file)
 	return 0
+}
+
+// savedKeys returns the keys in a file that doesn't have to be there yet.
+func savedKeys(file string) (map[string]string, error) {
+	keys, err := loadKeys(file)
+	if err != nil && (file == "" || !errors.Is(err, fs.ErrNotExist)) {
+		return nil, err
+	}
+	if keys == nil {
+		keys = map[string]string{}
+	}
+	return keys, nil
 }
 
 // These are the names that Docker allows.
@@ -114,22 +122,44 @@ func usualKeysFile() (string, error) {
 }
 
 // writeKeys replaces the whole file at once, so a crash can't leave half of it.
-func writeKeys(file string, keys map[string]string) error {
+// With no file named, it uses the usual one. It returns the file it wrote.
+func writeKeys(file string, keys map[string]string) (string, error) {
+	if file == "" {
+		usual, err := usualKeysFile()
+		if err != nil {
+			return "", err
+		}
+		file = usual
+	}
 	data, err := json.MarshalIndent(keys, "", "  ")
 	if err != nil {
-		return err
+		return file, err
 	}
 	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
-		return err
+		return file, err
 	}
 	draft, err := os.CreateTemp(filepath.Dir(file), ".keys-*") // Only its owner can open it.
 	if err != nil {
-		return err
+		return file, err
 	}
 	defer func() { _ = os.Remove(draft.Name()) }()
 	_, err = draft.Write(append(data, '\n'))
 	if err := errors.Join(err, draft.Close()); err != nil {
+		return file, err
+	}
+	return file, os.Rename(draft.Name(), file)
+}
+
+// keepKey saves a key that a person typed on the page, if the app takes it.
+func keepKey(ctx context.Context, cfg engine.Config, file, name, key string) error {
+	if err := engine.TryKey(ctx, cfg, name, key); err != nil {
 		return err
 	}
-	return os.Rename(draft.Name(), file)
+	keys, err := savedKeys(file)
+	if err != nil {
+		return err
+	}
+	keys[name] = key
+	_, err = writeKeys(file, keys)
+	return err
 }

@@ -26,9 +26,55 @@ func (c *clerk) Approve(plan, password string) error {
 	c.given = [2]string{plan, password}
 	return c.fails
 }
+func (c *clerk) SetPassword(current, next string) error {
+	c.given = [2]string{current, next}
+	return c.fails
+}
+func (c *clerk) SaveKey(_ context.Context, container, key string) error {
+	c.given = [2]string{container, key}
+	return c.fails
+}
 func (c *clerk) Job() *api.Job { return nil }
 func (c *clerk) Choices(context.Context) (api.Choices, error) {
 	return api.Choices{Folder: "/srv/media"}, c.fails
+}
+
+// Neither the password nor a key may come back, and no website may send one.
+func TestSecrets(t *testing.T) {
+	const password, key = `{"current":"the old one","next":"a good one"}`, `{"app":"films","key":"a good one"}`
+	tests := []struct {
+		name, path, body, site string
+		fails                  error
+		status                 int
+		want                   string
+		reached                bool
+	}{
+		{name: "a new password", path: "/api/password", body: password, status: 200, want: "null", reached: true},
+		{name: "a wrong password", path: "/api/password", body: password, fails: api.ErrWrongPassword, status: 403, want: "Nothing has changed", reached: true},
+		{name: "a password from another website", path: "/api/password", body: password, site: "cross-site", status: 403},
+		{name: "a password from another app on this machine", path: "/api/password", body: password, site: "same-site", status: 403},
+		{name: "a new key", path: "/api/key", body: key, status: 200, want: "null", reached: true},
+		{name: "a wrong key", path: "/api/key", body: key, fails: api.Refusal("Films doesn't accept that key."), status: 409, want: "doesn't accept", reached: true},
+		{name: "a key from another website", path: "/api/key", body: key, site: "cross-site", status: 403},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := &clerk{fails: tt.fails}
+			r := httptest.NewRequestWithContext(t.Context(), "POST", tt.path, strings.NewReader(tt.body))
+			r.Host = "localhost:4747"
+			if tt.site != "" {
+				r.Header.Set("Sec-Fetch-Site", tt.site)
+			}
+			w := httptest.NewRecorder()
+			api.Handler(nil, nil, c, nil, fstest.MapFS{}).ServeHTTP(w, r)
+			if w.Code != tt.status || !strings.Contains(w.Body.String(), tt.want) || strings.Contains(w.Body.String(), " one") {
+				t.Errorf("got %d %q, want %d with %q", w.Code, w.Body, tt.status, tt.want)
+			}
+			if reached := c.given[1] == "a good one"; reached != tt.reached {
+				t.Errorf("it got through: %t", reached)
+			}
+		})
+	}
 }
 
 func TestWork(t *testing.T) {

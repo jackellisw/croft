@@ -23,6 +23,10 @@ type Desk interface {
 	// Job is the plan that is running, or the last one that ran. It is nil if
 	// there was none since Croft started.
 	Job() *Job
+	// SetPassword sets the first password, or replaces the current one.
+	SetPassword(current, next string) error
+	// SaveKey keeps a key for the app in a container, if the app takes it.
+	SaveKey(ctx context.Context, container, key string) error
 }
 
 // The kinds of plan that a person can ask for.
@@ -148,6 +152,18 @@ func work(mux *http.ServeMux, desk Desk) {
 		if read(w, r, &yes) {
 			err := desk.Approve(yes.Plan, yes.Password)
 			answer(w, desk.Job(), err)
+		}
+	})
+	mux.HandleFunc("POST /api/password", func(w http.ResponseWriter, r *http.Request) {
+		var change struct{ Current, Next string }
+		if read(w, r, &change) {
+			answer(w, nil, desk.SetPassword(change.Current, change.Next))
+		}
+	})
+	mux.HandleFunc("POST /api/key", func(w http.ResponseWriter, r *http.Request) {
+		var given struct{ App, Key string }
+		if read(w, r, &given) {
+			answer(w, nil, desk.SaveKey(r.Context(), given.App, given.Key))
 		}
 	})
 	mux.HandleFunc("GET /api/job", func(w http.ResponseWriter, _ *http.Request) {

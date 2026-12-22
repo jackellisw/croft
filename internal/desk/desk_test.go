@@ -245,6 +245,90 @@ func TestGuessing(t *testing.T) {
 	r.Wait()
 }
 
+func TestSetPassword(t *testing.T) {
+	r := newRoom(t)
+	var no api.Refusal
+	if err := r.SetPassword(password, "short"); !errors.As(err, &no) || !strings.Contains(string(no), "at least 8") {
+		t.Errorf("a short one: %v", err)
+	}
+	if err := r.SetPassword("", "the next one"); !errors.Is(err, api.ErrWrongPassword) {
+		t.Errorf("without the current one: %v", err)
+	}
+	if err := r.SetPassword(password, "the next one"); err != nil {
+		t.Fatal(err)
+	}
+	id := r.ask(t).ID
+	if err := r.Approve(id, password); !errors.Is(err, api.ErrWrongPassword) {
+		t.Errorf("the old one still works: %v", err)
+	}
+	if err := r.Approve(id, "the next one"); err != nil {
+		t.Errorf("the new one doesn't work: %v", err)
+	}
+	r.Wait()
+}
+
+func TestFirstPassword(t *testing.T) {
+	r := newRoom(t)
+	r.Password += ".none"
+	id := r.ask(t).ID
+	if err := r.SetPassword("", "the first one"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Approve(id, "the first one"); err != nil {
+		t.Error(err)
+	}
+	r.Wait()
+}
+
+// Changing the password must not be the easy way to guess it. Tries here and
+// at a plan count together.
+func TestGuessingAtTheSettings(t *testing.T) {
+	r := newRoom(t)
+	id := r.ask(t).ID
+	for range 3 {
+		if err := r.SetPassword("a guess", "the next one"); !errors.Is(err, api.ErrWrongPassword) {
+			t.Fatal(err)
+		}
+	}
+	for range 2 {
+		if err := r.Approve(id, "a guess"); !errors.Is(err, api.ErrWrongPassword) {
+			t.Fatal(err)
+		}
+	}
+	var no api.Refusal
+	if err := r.SetPassword(password, "the next one"); !errors.As(err, &no) {
+		t.Errorf("after five guesses, the right one gives %v", err)
+	}
+	r.now = r.now.Add(31 * time.Second)
+	if err := r.SetPassword(password, "the next one"); err != nil {
+		t.Errorf("after a wait: %v", err)
+	}
+}
+
+func TestSaveKey(t *testing.T) {
+	var kept string
+	r := newRoom(t)
+	r.Keep = func(_ context.Context, container, key string) error {
+		if key == "wrong" {
+			return engine.Refusal("films doesn't accept that key")
+		}
+		kept = container + " " + key
+		return nil
+	}
+	for key, want := range map[string]string{
+		"": "Paste the key first.", "two words": "That doesn't look like a key. Copy it again.", "a\nb": "That doesn't look like a key. Copy it again.",
+		strings.Repeat("a", 2000): "That doesn't look like a key. Copy it again.", "wrong": "Films doesn't accept that key.",
+	} {
+		var no api.Refusal
+		if err := r.SaveKey(t.Context(), "films", key); !errors.As(err, &no) || string(no) != want || kept != "" {
+			t.Errorf("%.20q: got %v and kept %q, want %q", key, err, kept, want)
+		}
+	}
+	if err := r.SaveKey(t.Context(), "films", " 1f2e\n"); err != nil || kept != "films 1f2e" {
+		t.Errorf("kept %q, %v", kept, err)
+	}
+}
+
 func TestOnePlanAtATime(t *testing.T) {
 	r := newRoom(t)
 	let := make(chan struct{})

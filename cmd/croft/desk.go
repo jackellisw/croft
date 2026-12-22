@@ -33,6 +33,13 @@ func newDesk(ctx context.Context, keysFile string) (*desk.Desk, error) {
 		Apply: func(ctx context.Context, id string, work desk.Work, yes *approval.Approval, reach func(change.Point)) (change.Outcome, error) {
 			return apply(ctx, keysFile, id, work.Again, yes, work.Typed, func(string) {}, reach)
 		},
+		Keep: func(ctx context.Context, container, key string) error {
+			cfg, err := configure(keysFile, false)
+			if err != nil {
+				return err
+			}
+			return keepKey(ctx, cfg, keysFile, container, key)
+		},
 		Password: password, Life: ctx, Now: time.Now,
 	}, nil
 }

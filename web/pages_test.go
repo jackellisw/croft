@@ -6,6 +6,7 @@ package web_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/jackellisw/croft/internal/api"
+	"github.com/jackellisw/croft/internal/appkey"
 	changes "github.com/jackellisw/croft/internal/change"
 	"github.com/jackellisw/croft/internal/desk"
 	"github.com/jackellisw/croft/internal/docker"
@@ -40,7 +42,7 @@ var home = []struct{ name, image, folders string }{
 	{"radarr", "lscr.io/linuxserver/radarr:latest", data + ":/data:rslave"},
 	{"rclone", "rclone/rclone:latest", data + "/streams:/streams:rshared"},
 	{"sabnzbd", "lscr.io/linuxserver/sabnzbd:latest", data + "/downloads:/downloads"},
-	{"seerr", "ghcr.io/seerr-team/seerr:latest", ""},
+	{"seerr", "ghcr.io/seerr-team/seerr:latest", "/srv/media/settings/seerr:/app/config"},
 	{"sonarr", "lscr.io/linuxserver/sonarr:latest", data + ":/data:rslave"},
 	{"homepage", "example.org/homepage:latest", ""},
 }
@@ -57,6 +59,7 @@ func containers() []object {
 		c := object{
 			"Id": h.name, "Name": "/" + h.name, "State": object{"Running": true}, "Config": object{"Image": h.image},
 			"HostConfig": object{"NetworkMode": "media"}, "Mounts": mounts,
+			"NetworkSettings": object{"Networks": object{"media": object{"IPAddress": "127.0.0.1"}}},
 		}
 		if h.name == "rclone" {
 			c["Args"] = []string{"mount", "usenet:", "/streams/usenet"}
@@ -66,14 +69,42 @@ func containers() []object {
 	return list
 }
 
-// configure connects the engine to home.
-func configure(t *testing.T) engine.Config {
+// configure connects the engine to home. answers has a server for each app that
+// answers, by pack. The others don't.
+func configure(t *testing.T, answers map[string]http.HandlerFunc) engine.Config {
 	t.Helper()
 	all, err := pack.Load(packs.FS)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return engine.Config{Packs: all, Docker: docker.New(serveDocker(t, containers()))}
+	for i := range all {
+		if all[i].Run == nil || all[i].API == nil {
+			continue
+		}
+		port := 1 // This machine can run a real stack, with every app on its usual port.
+		if h := answers[all[i].ID]; h != nil {
+			server := httptest.NewServer(h)
+			t.Cleanup(server.Close)
+			port = server.Listener.Addr().(*net.TCPAddr).Port
+		}
+		all[i].Run.Ports = map[string]int{all[i].API.Port: port}
+	}
+	return engine.Config{
+		Packs: all, Docker: docker.New(serveDocker(t, containers())),
+		HostMounts: func() ([]mounts.Entry, error) {
+			return []mounts.Entry{
+				{Path: "/srv/media", Type: "ext4", Device: "8:1"},
+				{Path: data + "/streams/usenet", Type: "fuse.rclone", Device: "0:91"},
+			}, nil
+		},
+		ReadKey: func(_ context.Context, root, _ string, source pack.KeySource) (string, appkey.State) {
+			// The port is the usual one, and one app keeps its key where Croft can't read it.
+			if strings.Contains(source.At, "ort") || filepath.Base(root) == "infinidysk" {
+				return "", appkey.Missing
+			}
+			return "a-key-for-" + filepath.Base(root), appkey.Found
+		},
+	}
 }
 
 func serveDocker(t *testing.T, list []object) string {
@@ -100,7 +131,7 @@ func serveDocker(t *testing.T, list []object) string {
 }
 
 func TestActivityAnswer(t *testing.T) {
-	cfg := configure(t)
+	cfg := configure(t, nil)
 	now := time.Date(2026, 12, 21, 21, 30, 0, 0, time.UTC)
 	var entries []history.Entry
 	add := func(at string, p changes.Plan, result history.Result, step int, say string) {
@@ -120,7 +151,7 @@ func TestActivityAnswer(t *testing.T) {
 		p, _ := changes.For(engine.Result{ID: problem, Say: wrong, Fix: &engine.Fix{Say: say, Steps: steps}})
 		return p
 	}
-	built := newStack(t, cfg.Packs)
+	built := newStack(t)
 	add("2026-12-19T18:05:00Z", built, history.Worked, len(built.Steps), built.Done)
 	add("2026-12-20T10:20:00Z", fix("rclone/running", "The mount died because rclone stopped.", "Clear the dead mount, then start rclone again.", steps...),
 		history.Failed, 1, `Step 2 of 2 didn't work. docker said "no such image".`)
@@ -141,7 +172,7 @@ func TestActivityAnswer(t *testing.T) {
 }
 
 func TestCatalogAnswer(t *testing.T) {
-	cfg := configure(t)
+	cfg := configure(t, nil)
 	answer, err := pages.Pages{Configure: func() (engine.Config, error) { return cfg, nil }}.Catalog(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -150,13 +181,7 @@ func TestCatalogAnswer(t *testing.T) {
 }
 
 func TestStorageAnswer(t *testing.T) {
-	cfg := configure(t)
-	cfg.HostMounts = func() ([]mounts.Entry, error) {
-		return []mounts.Entry{
-			{Path: "/srv/media", Type: "ext4", Device: "8:1"},
-			{Path: data + "/streams/usenet", Type: "fuse.rclone", Device: "0:91"},
-		}, nil
-	}
+	cfg := configure(t, nil)
 	cfg.Probe = func(context.Context, string) mounts.State { return mounts.Live }
 	cfg.Space = func(context.Context, string) (mounts.Space, mounts.State) {
 		return mounts.Space{Free: 5.6e12, Total: 14.3e12}, mounts.Live
@@ -168,9 +193,31 @@ func TestStorageAnswer(t *testing.T) {
 	compare(t, "storage", answer)
 }
 
+func TestSettingsAnswer(t *testing.T) {
+	cfg := configure(t, map[string]http.HandlerFunc{
+		"sonarr": func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusUnauthorized) },
+	})
+	cfg.Keys = map[string]string{"infinidysk": "a-key-that-was-typed"}
+	answer, err := pages.Pages{
+		Configure:   func() (engine.Config, error) { return cfg, nil },
+		HasPassword: func() (bool, error) { return true, nil },
+	}.Settings(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text := fmt.Sprintf("%+v", answer); strings.Contains(text, "a-key") {
+		t.Errorf("the settings hold a key: %s", text)
+	}
+	compare(t, "settings", answer)
+}
+
 // newStack is the plan for a stack of a few apps.
-func newStack(t *testing.T, all []pack.Pack) changes.Plan {
+func newStack(t *testing.T) changes.Plan {
 	t.Helper()
+	all, err := pack.Load(packs.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
 	stack, err := setup.New(setup.Wanted{Folder: "/srv/media", User: "1000:1000", Timezone: "Europe/London", Apps: []string{"jellyfin", "seerr", "radarr", "prowlarr", "sabnzbd"}}, all)
 	if err != nil {
 		t.Fatal(err)

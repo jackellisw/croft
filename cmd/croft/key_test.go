@@ -2,12 +2,65 @@ package main
 
 import (
 	"bytes"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/jackellisw/croft/internal/engine"
+	"github.com/jackellisw/croft/internal/mounts"
+	"github.com/jackellisw/croft/internal/pack"
 )
+
+const lockedPack = `
+format: 1
+id: locked
+name: Locked
+job: media-server
+recognise: {images: [test/locked]}
+run: {ports: {web: PORT}}
+api: {port: web, header: X-Key, value: "{key}", ask: Copy the key.}
+calls:
+  films: {get: /films, effect: none}
+checks:
+  - {id: answers, call: films, must: {at: id, exists: true}, ok: It answers., broken: It doesn't.}
+`
+
+// The page saves a key in the same place as the command, but only if the app takes it.
+func TestKeyFromThePage(t *testing.T) {
+	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Key") != "hunter1" {
+			w.WriteHeader(http.StatusUnauthorized)
+		}
+		_, _ = w.Write([]byte("{}"))
+	}))
+	t.Cleanup(app.Close)
+	_, port, _ := net.SplitHostPort(app.Listener.Addr().String())
+	locked, err := pack.Parse([]byte(strings.Replace(lockedPack, "PORT", port, 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const container = `{"Id":"films","Name":"/films","State":{"Running":true},"Config":{"Image":"test/locked"},"NetworkSettings":{"Networks":{"media":{"IPAddress":"127.0.0.1"}}}}`
+	cfg := engine.Config{Packs: []pack.Pack{locked}, Docker: serveContainers(t, container), HostMounts: func() ([]mounts.Entry, error) { return nil, nil }}
+
+	file := filepath.Join(t.TempDir(), "croft", "keys.json")
+	if err := keepKey(t.Context(), cfg, file, "films", "hunter2"); err == nil || strings.Contains(err.Error(), "hunter") {
+		t.Errorf("a wrong key: %v", err)
+	}
+	if _, err := os.Stat(file); err == nil {
+		t.Error("it saved a wrong key")
+	}
+	if err := keepKey(t.Context(), cfg, file, "films", "hunter1"); err != nil {
+		t.Fatal(err)
+	}
+	if keys, err := loadKeys(file); err != nil || keys["films"] != "hunter1" {
+		t.Errorf("saved %v, %v", keys, err)
+	}
+}
 
 func TestKey(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())

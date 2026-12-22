@@ -1,0 +1,54 @@
+{
+	"password": true,
+	"keys": [
+		{
+			"app": "bazarr",
+			"pack": "bazarr",
+			"name": "Bazarr",
+			"state": "found",
+			"where": "Open Bazarr's settings and copy the API key from the Security part of the General page."
+		},
+		{
+			"app": "infinidysk",
+			"pack": "infinidysk-v1",
+			"name": "InfiniDysk 1.x",
+			"state": "saved",
+			"where": "Copy the API key from InfiniDysk 1.x's settings."
+		},
+		{
+			"app": "jellyfin",
+			"pack": "jellyfin",
+			"name": "Jellyfin",
+			"state": "missing",
+			"where": "Open Jellyfin's dashboard and create an API key for Croft."
+		},
+		{
+			"app": "prowlarr",
+			"pack": "prowlarr",
+			"name": "Prowlarr",
+			"state": "found",
+			"where": "Copy the API key from Prowlarr's settings."
+		},
+		{
+			"app": "radarr",
+			"pack": "radarr",
+			"name": "Radarr",
+			"state": "found",
+			"where": "Copy the API key from Radarr's settings."
+		},
+		{
+			"app": "seerr",
+			"pack": "seerr",
+			"name": "Seerr",
+			"state": "found",
+			"where": "Copy the API key from Seerr's settings."
+		},
+		{
+			"app": "sonarr",
+			"pack": "sonarr",
+			"name": "Sonarr",
+			"state": "refused",
+			"where": "Copy the API key from Sonarr's settings."
+		}
+	]
+}

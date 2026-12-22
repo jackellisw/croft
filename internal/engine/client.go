@@ -96,11 +96,15 @@ func (c *client) key(ctx context.Context) foundKey {
 }
 
 func (c *client) addKey() *Fix {
-	ask := c.app.pack.API.Ask
-	if ask == "" {
-		ask = "Copy the API key from " + c.app.name + "'s settings."
+	return &Fix{Say: c.app.whereKey() + " Then give it to Croft.", Command: "croft key " + c.app.container.Name}
+}
+
+// whereKey says where a person finds the app's key.
+func (a app) whereKey() string {
+	if a.pack.API.Ask != "" {
+		return a.pack.API.Ask
 	}
-	return &Fix{Say: ask + " Then give it to Croft.", Command: "croft key " + c.app.container.Name}
+	return "Copy the API key from " + a.name + "'s settings."
 }
 
 // ask sends a call and decodes the answer.

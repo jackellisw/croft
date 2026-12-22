@@ -16,6 +16,8 @@ type Pages struct {
 	Configure func() (engine.Config, error)
 	// Events lists the changes in the history, without the apps they are about.
 	Events func(context.Context) ([]api.Event, error)
+	// HasPassword reports whether somebody has set the Croft password.
+	HasPassword func() (bool, error)
 }
 
 // Activity lists what Croft changed. Without Docker, there is still a history.
