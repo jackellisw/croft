@@ -38,7 +38,12 @@ type Pack struct {
 	// Follow has an entry for each kind that Croft can follow through the app.
 	Follow []Follow `yaml:"follow"`
 	// Playing is nil when Croft can't see what the app plays.
-	Playing  *Playing           `yaml:"playing"`
+	Playing *Playing `yaml:"playing"`
+	// Next is nil when Croft can't tell what somebody is likely to play next.
+	Next *Next `yaml:"next"`
+	// Keeps says how long the app keeps what was read from a film. Without it, a
+	// second read is no faster than the first.
+	Keeps    []Keep             `yaml:"keeps"`
 	Connect  map[string]Connect `yaml:"connect"`
 	First    []First            `yaml:"first"`
 	Backup   *Backup            `yaml:"backup"`
@@ -537,6 +542,9 @@ type Names struct {
 
 // A KeySource is one place to read the app's key, or its port. Exactly one of File and Env is set.
 // In XML, "/@Name" at the end of At is an attribute.
+//
+// Only a Setting can have a Flag. Alone, it is an argument of the container, such
+// as "cache-mode" for "--cache-mode full". With File, it is one in the text at At.
 type KeySource struct {
 	File   string            `yaml:"file"`
 	Format string            `yaml:"format"`
@@ -546,6 +554,7 @@ type KeySource struct {
 	// Inside is a path in the JSON that a database holds at At.
 	Inside string `yaml:"inside"`
 	Env    string `yaml:"env"`
+	Flag   string `yaml:"flag"`
 }
 
 // Effect is what a call does to the app.
@@ -840,6 +849,95 @@ type Playing struct {
 type Why struct {
 	At    string            `yaml:"at"`
 	Words map[string]string `yaml:"words"`
+}
+
+// Next says how to find what somebody is likely to play next. It needs Playing.
+// ID, User, Series, At and Length are places in an entry of what plays. The calls
+// can use the first three as {id}, {user} and {series}. Croft forgets the user as
+// soon as the film has stopped.
+type Next struct {
+	ID     string `yaml:"id"`
+	User   string `yaml:"user"`
+	Series string `yaml:"series"`
+	At     string `yaml:"at"`
+	Length string `yaml:"length"`
+	// Second is how many units of At and Length are one second.
+	Second int64 `yaml:"second"`
+	// Each is where all the calls below have their list, and Item how to read an entry.
+	Each string   `yaml:"each"`
+	Item NextItem `yaml:"item"`
+	// One finds a film or an episode by its {id}, and Stopped also says where
+	// somebody left it. After lists the episodes of a {series} in order, or the
+	// ones from {id} on. New lists what came last, with the newest first, and Of
+	// finds a {series}, with the numbers that Follow knows.
+	One     string `yaml:"one"`
+	Stopped string `yaml:"stopped"`
+	After   string `yaml:"after"`
+	New     string `yaml:"new"`
+	Of      string `yaml:"of"`
+	// Read is the call that reads the film. An entry fills its placeholders.
+	Read string `yaml:"read"`
+}
+
+// A NextItem has places in an entry that is a film or an episode. Only an
+// episode has something at Series.
+type NextItem struct {
+	ID   string `yaml:"id"`
+	File string `yaml:"file"`
+	// Title lists sentences. The first one that has all its values wins.
+	Title   []string `yaml:"title"`
+	Stopped string   `yaml:"stopped"`
+	Series  string   `yaml:"series"`
+	Season  string   `yaml:"season"`
+	Episode string   `yaml:"episode"`
+}
+
+// A Keep says how long something that was read from a film stays at hand. It
+// holds if all of Set and Only fit. The first one that holds wins.
+type Keep struct {
+	// Set are settings of the app that Croft reads without asking it.
+	Set []Setting `yaml:"set"`
+	// Call asks the app about its settings, and Only tests the answer.
+	Call string `yaml:"call"`
+	Only []Test `yaml:"only"`
+	// For is how long, such as "1h". Without it, there is no such limit.
+	For *Setting `yaml:"for"`
+	// Fleeting means that a film that plays can push it out.
+	Fleeting bool `yaml:"fleeting"`
+}
+
+// Usual reports whether it holds if nobody changed a setting.
+func (k Keep) Usual() bool {
+	for _, s := range k.Set {
+		if s.Usual != s.Is {
+			return false
+		}
+	}
+	return true
+}
+
+// Settings returns every setting that Keeps looks at.
+func (p Pack) Settings() []Setting {
+	var all []Setting
+	for _, k := range p.Keeps {
+		all = append(all, k.Set...)
+		if k.For != nil {
+			all = append(all, *k.For)
+		}
+	}
+	return all
+}
+
+// A Setting is a value in the app's own settings, variables or arguments.
+type Setting struct {
+	In []KeySource `yaml:"in"`
+	// At takes the place of In, for a value in the answer to the call. Unit goes
+	// behind it.
+	At   string `yaml:"at"`
+	Unit string `yaml:"unit"`
+	// Usual is what the app does if nobody set it. Without it, Croft can't tell.
+	Usual string `yaml:"usual"`
+	Is    string `yaml:"is"`
 }
 
 // ReachID is the name of the result that a link gives.

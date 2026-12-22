@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"log"
 	"slices"
 	"strings"
 	"time"
@@ -11,11 +12,14 @@ import (
 	"github.com/jackellisw/croft/internal/change"
 	"github.com/jackellisw/croft/internal/desk"
 	"github.com/jackellisw/croft/internal/engine"
+	"github.com/jackellisw/croft/internal/history"
 	"github.com/jackellisw/croft/internal/pack"
+	"github.com/jackellisw/croft/internal/setup"
+	"github.com/jackellisw/croft/internal/warm"
 )
 
 // newDesk lets a person approve on the page what they can approve in a terminal.
-func newDesk(ctx context.Context, keysFile string) (*desk.Desk, error) {
+func newDesk(ctx context.Context, keysFile string, warmer *warm.Watcher) (*desk.Desk, error) {
 	password, err := passwordFile()
 	if err != nil {
 		return nil, err
@@ -32,7 +36,15 @@ func newDesk(ctx context.Context, keysFile string) (*desk.Desk, error) {
 		Offer:  func(ctx context.Context) (api.Choices, error) { return findChoices(ctx, keysFile) },
 		Stacks: findScope, Use: useStack,
 		Apply: func(ctx context.Context, _ string, work desk.Work, yes *approval.Approval, reach func(change.Point)) (change.Outcome, error) {
-			return apply(ctx, keysFile, work.Plan, work.Again, yes, work.Typed, func(string) {}, reach)
+			resume := warmer.Pause()
+			defer resume()
+			out, err := apply(ctx, keysFile, work.Plan, work.Again, yes, work.Typed, func(string) {}, reach)
+			if err == nil && startsWarm(work, out) {
+				if err := warmer.StartOn(setup.Project); err != nil { // The review said so.
+					log.Print("croft couldn't switch warm up on: ", err)
+				}
+			}
+			return out, err
 		},
 		Keep: func(ctx context.Context, container, key string) error {
 			cfg, err := configure(keysFile, false)
@@ -43,6 +55,12 @@ func newDesk(ctx context.Context, keysFile string) (*desk.Desk, error) {
 		},
 		Password: password, Life: ctx, Now: time.Now,
 	}, nil
+}
+
+// startsWarm reports whether a stack was just set up whose review said that warm
+// up starts on.
+func startsWarm(work desk.Work, out change.Outcome) bool {
+	return work.Review != nil && work.Review.WarmUp && out.Result == history.Worked
 }
 
 // makeWork makes the plan that a person asks for on the page.

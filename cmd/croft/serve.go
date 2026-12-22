@@ -11,11 +11,13 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/jackellisw/croft/internal/api"
 	"github.com/jackellisw/croft/internal/engine"
 	"github.com/jackellisw/croft/internal/overview"
+	"github.com/jackellisw/croft/internal/warm"
 	"github.com/jackellisw/croft/web"
 )
 
@@ -51,26 +53,29 @@ func serve(ctx context.Context, args []string, out, errOut io.Writer) int {
 	}
 	ctx, stop := signal.NotifyContext(ctx, stops...)
 	defer stop()
-	work, err := newDesk(ctx, *keysFile)
+	warmer := newWarmer(*keysFile)
+	work, err := newDesk(ctx, *keysFile, warmer)
 	if err != nil {
 		_, _ = fmt.Fprintln(errOut, "Croft can't start:", err)
 		return 2
 	}
-	shown, err := newPages(*keysFile)
+	shown, err := newPages(*keysFile, warmer)
 	if err != nil {
 		_, _ = fmt.Fprintln(errOut, "Croft can't start:", err)
 		return 2
 	}
 	server := &http.Server{
 		Handler: api.Handler(
-			showing(*keysFile, func(r engine.Report) overview.Overview { return overview.Build(r, time.Now()) }),
-			showing(*keysFile, func(r engine.Report) overview.Picture { return overview.Paint(r, serverName(), time.Now()) }),
+			showing(*keysFile, warmer, func(r engine.Report) overview.Overview { return overview.Build(r, time.Now()) }),
+			showing(*keysFile, warmer, func(r engine.Report) overview.Picture { return overview.Paint(r, serverName(), time.Now()) }),
 			work, shown, page,
 		),
 		ReadHeaderTimeout: 5 * time.Second,
 		// Stopping Croft also stops a check that is under way.
 		BaseContext: func(net.Listener) context.Context { return ctx },
 	}
+	var watching sync.WaitGroup
+	watching.Go(func() { warmer.Run(ctx) })
 	failed := make(chan error, 1)
 	go func() { failed <- server.Serve(listener) }()
 	_, _ = fmt.Fprintf(out, "Croft is at http://localhost:%d\nPress Ctrl+C to stop it. Your apps keep running.\n", listener.Addr().(*net.TCPAddr).Port)
@@ -83,6 +88,7 @@ func serve(ctx context.Context, args []string, out, errOut io.Writer) int {
 		err = server.Shutdown(grace)
 	}
 	stop()
+	watching.Wait()
 	work.Wait() // A plan that is running finishes its step and puts things back.
 	if err != nil && !errors.Is(err, http.ErrServerClosed) {
 		_, _ = fmt.Fprintln(errOut, "Croft stopped:", err)
@@ -92,8 +98,11 @@ func serve(ctx context.Context, args []string, out, errOut io.Writer) int {
 }
 
 // showing checks the stack, and turns what it finds into an answer for the page.
-func showing[T any](keysFile string, show func(engine.Report) T) api.Look[T] {
+func showing[T any](keysFile string, warmer *warm.Watcher, show func(engine.Report) T) api.Look[T] {
 	return func(ctx context.Context, readMedia bool) (T, error) {
+		if readMedia {
+			defer warmer.Pause()() // One film at a time.
+		}
 		report, err := look(ctx, keysFile, readMedia)
 		if err != nil {
 			var none T

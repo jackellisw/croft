@@ -12,3 +12,11 @@ func LimitSpeed(t *testing.T, long, all time.Duration) {
 	longRead, wholeTest = long, all
 	t.Cleanup(func() { longRead, wholeTest = oldLong, oldAll })
 }
+
+// HurryWarmUp makes a warm up wait less after its last read, until the test ends.
+func HurryWarmUp(t *testing.T) {
+	t.Helper()
+	old := calm
+	calm = time.Millisecond
+	t.Cleanup(func() { calm = old })
+}

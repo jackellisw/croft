@@ -160,23 +160,28 @@ func writeKeys(file string, keys map[string]string) (string, error) {
 		}
 		file = usual
 	}
-	data, err := json.MarshalIndent(keys, "", "  ")
+	return file, writeSettings(file, keys)
+}
+
+// writeSettings replaces the whole file at once. Only its owner can open it.
+func writeSettings(file string, what any) error {
+	data, err := json.MarshalIndent(what, "", "  ")
 	if err != nil {
-		return file, err
+		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
-		return file, err
+		return err
 	}
 	draft, err := os.CreateTemp(filepath.Dir(file), ".keys-*") // Only its owner can open it.
 	if err != nil {
-		return file, err
+		return err
 	}
 	defer func() { _ = os.Remove(draft.Name()) }()
 	_, err = draft.Write(append(data, '\n'))
 	if err := errors.Join(err, draft.Close()); err != nil {
-		return file, err
+		return err
 	}
-	return file, os.Rename(draft.Name(), file)
+	return os.Rename(draft.Name(), file)
 }
 
 // keepKey saves a key that a person typed on the page, if the app takes it.

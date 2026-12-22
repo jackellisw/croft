@@ -4,6 +4,7 @@
 #   Settings   https://github.com/infinidysk/infinidysk/blob/0dccb0ecdba26d835786f930e7247d319c30ed75/backend/Config/ConfigManager.cs
 #   Providers  https://github.com/infinidysk/infinidysk/blob/0dccb0ecdba26d835786f930e7247d319c30ed75/backend/Services/Metrics/ProviderCircuitOverviewEnricher.cs
 #   Start      https://github.com/infinidysk/infinidysk/blob/0dccb0ecdba26d835786f930e7247d319c30ed75/entrypoint.sh
+#   Cache      https://github.com/infinidysk/infinidysk/blob/0dccb0ecdba26d835786f930e7247d319c30ed75/backend/Clients/Usenet/SegmentCacheNntpClient.cs
 format: 1
 id: infinidysk-v1
 name: InfiniDysk 1.x
@@ -71,6 +72,21 @@ checks:
     short: {ok: InfiniDysk reports a usable usenet provider, broken: InfiniDysk can't use any usenet provider, empty: InfiniDysk has no usenet provider switched on}
     ok: InfiniDysk reports no problem with at least one usenet provider.
     broken: Every usenet provider that InfiniDysk uses has failed, and none has worked since.
+
+# It keeps nothing unless somebody switched its segment cache on. The oldest goes
+# first when that is full.
+keeps:
+  - set:
+      - in:
+          - {env: NZBDAV_CONFIG__USENET__SEGMENT_CACHE__ENABLED}
+          - file: /config/db.sqlite
+            format: sqlite
+            table: ConfigItems
+            where: {ConfigName: usenet.segment-cache.enabled}
+            at: ConfigValue
+        usual: "false"
+        is: "true"
+    fleeting: true
 
 backup:
   include: [/config]

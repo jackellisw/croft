@@ -10,6 +10,8 @@
 #   Downloads https://github.com/sirrobot01/decypharr/blob/d6f8df094dfe58eff16932f64c5e13bc24ae1d3a/docs/src/content/docs/guides/arrs.mdx
 #             https://github.com/sirrobot01/decypharr/blob/d6f8df094dfe58eff16932f64c5e13bc24ae1d3a/pkg/server/qbit/context.go
 #   Sharing   https://github.com/sirrobot01/decypharr/blob/d6f8df094dfe58eff16932f64c5e13bc24ae1d3a/docs/src/content/docs/guides/hearsay.md
+#   Cache     https://github.com/sirrobot01/decypharr/blob/d6f8df094dfe58eff16932f64c5e13bc24ae1d3a/pkg/mount/dfs/vfs/cache.go
+#             https://github.com/sirrobot01/decypharr/blob/d6f8df094dfe58eff16932f64c5e13bc24ae1d3a/internal/config/mount.go
 #
 # The rig plays the part of Real-Debrid, so nobody has tested this with a real
 # account. The rig also tests only Decypharr's own mount (DFS). These are not
@@ -136,6 +138,19 @@ checks:
     short: {ok: Decypharr could log in to its debrid services}
     ok: Decypharr could log in to its debrid services when it last asked them.
     broken: "Decypharr can't log in to {profile.name}. The service refuses its key, or Decypharr can't reach it."
+
+# Its own mount keeps what was read on disk, and so does the rclone in it when
+# that has the mode "full". By default the first one has only 500 MB for it, so a
+# film that plays pushes the rest out.
+keeps:
+  - set: [{in: [{file: /app/config.json, format: json, at: mount.type}], is: dfs}]
+    for: {in: [{env: DECYPHARR_MOUNT__DFS__CACHE_EXPIRY}, {file: /app/config.json, format: json, at: mount.dfs.cache_expiry}], usual: 24h}
+    fleeting: true
+  - set:
+      - {in: [{file: /app/config.json, format: json, at: mount.type}], is: rclone}
+      - {in: [{env: DECYPHARR_RCLONE__VFS_CACHE_MODE}, {file: /app/config.json, format: json, at: mount.rclone.vfs_cache_mode}], usual: "off", is: full}
+    for: {in: [{file: /app/config.json, format: json, at: mount.rclone.vfs_cache_max_age}], usual: 1h}
+    fleeting: true
 
 backup:
   include: [/app]

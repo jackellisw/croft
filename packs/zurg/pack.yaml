@@ -166,6 +166,12 @@ checks:
     ok: Zurg has loaded its library.
     broken: Zurg hasn't loaded its library.
 
+# Its own mount keeps everything for 72 hours, unless its settings say otherwise.
+keeps:
+  - set: [{in: [{file: /config/config.yml, format: yaml, at: rclone_extra_args, flag: vfs-cache-mode}], usual: full, is: full}]
+    for: {in: [{file: /config/config.yml, format: yaml, at: rclone_extra_args, flag: vfs-cache-max-age}], usual: 72h}
+    fleeting: true
+
 backup:
   include: [/config]
   skip: [/config/data/rclone-cache, /config/logs]

@@ -14,12 +14,13 @@ import (
 )
 
 // newPages connects the pages to this machine.
-func newPages(keysFile string) (pages.Pages, error) {
+func newPages(keysFile string, warmer pages.Warmer) (pages.Pages, error) {
 	reference, err := pages.OwnReference()
 	if err != nil {
 		return pages.Pages{}, err
 	}
 	return pages.Pages{
+		Warmer:    warmer,
 		Reference: reference,
 		Machine:   hardware.Read,
 		Reading: func() (engine.Config, error) {

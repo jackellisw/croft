@@ -1,5 +1,8 @@
 # Source, read 21 December 2026:
 #   Mounts  https://github.com/rclone/rclone/blob/v1.75.2/docs/content/commands/rclone_mount.md
+#   Cache   https://github.com/rclone/rclone/blob/v1.76.1/docs/content/commands/rclone_mount.md
+#           https://github.com/rclone/rclone/blob/v1.76.1/vfs/vfscommon/options.go
+#           https://github.com/rclone/rclone/blob/v1.76.1/vfs/vfscache/cache.go
 format: 1
 id: rclone
 name: rclone
@@ -12,3 +15,14 @@ recognise:
   command: mount
 
 provides: [streams]
+
+# Only the mode "full" keeps what was read. If the cache has a limit, the oldest
+# goes first, so a film that plays can push it out.
+keeps:
+  - set:
+      - {in: [{flag: vfs-cache-mode}, {env: RCLONE_VFS_CACHE_MODE}], usual: "off", is: full}
+      - {in: [{flag: vfs-cache-max-size}, {env: RCLONE_VFS_CACHE_MAX_SIZE}], usual: "off", is: "off"}
+    for: {in: [{flag: vfs-cache-max-age}, {env: RCLONE_VFS_CACHE_MAX_AGE}], usual: 1h}
+  - set: [{in: [{flag: vfs-cache-mode}, {env: RCLONE_VFS_CACHE_MODE}], usual: "off", is: full}]
+    for: {in: [{flag: vfs-cache-max-age}, {env: RCLONE_VFS_CACHE_MAX_AGE}], usual: 1h}
+    fleeting: true

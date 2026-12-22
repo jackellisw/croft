@@ -28,6 +28,8 @@ type Pages struct {
 	Keep  func(context.Context, SpeedTest) error
 	// Machine says what this server is made of, with the disks of these numbers.
 	Machine func(disks []string) machine.Machine
+	// Warmer warms up what somebody is likely to play next.
+	Warmer Warmer
 	// Reference is the machine to compare with. It is nil until somebody has measured one.
 	Reference *Reference
 }

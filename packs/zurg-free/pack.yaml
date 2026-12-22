@@ -47,7 +47,7 @@ run:
         rclone_enabled: true
         # Zurg keeps what it reads from a film in its settings folder. Without a
         # limit, that grows to 256 GB.
-        rclone_extra_args: ["--vfs-cache-max-size", "50G", "--vfs-cache-min-free-space", "20G"]
+        rclone_extra_args: ["--vfs-cache-mode", "full", "--vfs-cache-max-size", "50G", "--vfs-cache-min-free-space", "20G"]
         directories:
           shows:
             group_order: 20
@@ -110,6 +110,12 @@ checks:
     topic: storage
     ok: Zurg has loaded its library.
     broken: Zurg hasn't loaded its library.
+
+# Its public pages don't say what this version does without the mode.
+keeps:
+  - set: [{in: [{file: /app/data/config.yml, format: yaml, at: rclone_extra_args, flag: vfs-cache-mode}], is: full}]
+    for: {in: [{file: /app/data/config.yml, format: yaml, at: rclone_extra_args, flag: vfs-cache-max-age}], usual: 1h}
+    fleeting: true
 
 backup:
   include: [/app/data]

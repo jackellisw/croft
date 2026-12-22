@@ -32,6 +32,7 @@ type Pages interface {
 	// TestSpeed reads parts of a film, which can cost the user money. It stops
 	// when ctx ends.
 	TestSpeed(ctx context.Context) (Performance, error)
+	Warmer
 }
 
 // Health is how something is doing. Unknown means that Croft didn't check, and

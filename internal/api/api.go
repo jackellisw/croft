@@ -35,6 +35,7 @@ func Handler(check Look[overview.Overview], picture Look[overview.Picture], desk
 	if pages != nil {
 		shelf(mux, pages)
 		speed(mux, pages, &media)
+		warm(mux, pages)
 	}
 	return onlyThisMachine(http.NewCrossOriginProtection().Handler(mux))
 }

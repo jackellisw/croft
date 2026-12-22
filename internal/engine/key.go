@@ -140,6 +140,13 @@ func variables(packs []pack.Pack) []string {
 		for _, k := range p.Checks {
 			names = append(names, k.Variables...)
 		}
+		for _, s := range p.Settings() {
+			for _, source := range s.In {
+				if source.Env != "" {
+					names = append(names, source.Env)
+				}
+			}
+		}
 		if p.API == nil {
 			continue
 		}

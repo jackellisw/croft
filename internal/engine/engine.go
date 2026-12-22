@@ -44,6 +44,9 @@ type Config struct {
 	Owner func(ctx context.Context, path string) (mounts.Owner, mounts.State)
 	// ReadPart times a read of a file on this machine without getting stuck.
 	ReadPart func(ctx context.Context, path string, offset, length int64) (mounts.Part, mounts.State)
+	// Received counts the bytes that have come in over the network of a process,
+	// since that network is there.
+	Received func(pid int) (int64, error)
 	// Space says how much room is left on the filesystem that holds a folder.
 	Space func(ctx context.Context, path string) (mounts.Space, mounts.State)
 	// Addresses are this machine's own addresses.

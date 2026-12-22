@@ -8,6 +8,8 @@
 #   Account    https://github.com/infinidysk/infinidysk/blob/6d2fbf00f583d8ffc7e5ee7066d57d13d6b5a623/crates/infinidysk/src/admin/settings.rs
 #   Priority   https://github.com/infinidysk/infinidysk/blob/6d2fbf00f583d8ffc7e5ee7066d57d13d6b5a623/crates/infinidysk/src/config/providers.rs
 #   Mount      https://github.com/infinidysk/infinidysk/blob/6d2fbf00f583d8ffc7e5ee7066d57d13d6b5a623/crates/infinidysk/src/config/mount.rs
+#   Cache      https://github.com/infinidysk/infinidysk/blob/6d2fbf00f583d8ffc7e5ee7066d57d13d6b5a623/crates/stream/src/cache.rs
+#              https://github.com/infinidysk/infinidysk/blob/6d2fbf00f583d8ffc7e5ee7066d57d13d6b5a623/crates/infinidysk/src/config/performance.rs
 format: 1
 id: infinidysk-v2
 name: InfiniDysk 2.x
@@ -145,6 +147,17 @@ checks:
     short: {ok: InfiniDysk can connect to a usenet provider, broken: InfiniDysk couldn't connect to any usenet provider, empty: InfiniDysk hasn't connected to a usenet provider yet}
     ok: InfiniDysk can connect to at least one usenet provider.
     broken: Every usenet provider that InfiniDysk has tried failed the last time.
+
+# Without a disk cache it keeps what was read in memory, until a film that plays
+# or a restart pushes it out.
+keeps:
+  - call: settings
+    only: [{at: settings.performance.disk_cache_enabled, is: true}]
+    for: {at: settings.performance.disk_cache_max_age_hours, unit: h, usual: 168h}
+    fleeting: true
+  - call: settings
+    only: [{at: settings.performance.memory_cache_enabled, not_in: [false]}]
+    fleeting: true
 
 backup:
   include: [/config]

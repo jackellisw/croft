@@ -39,7 +39,7 @@ func TestRead(t *testing.T) {
 	write(filepath.Join(root, "c.xml"), `<?xml version="1.0"?><Settings Other="no" Token="right"/>`, 0o600)
 	write(filepath.Join(root, "a.json"), `{"main":{"apiKey":"right"},"number":5}`, 0o600)
 	write(filepath.Join(root, "a.ini"), "[other]\napi_key = no\n[misc]\n# api_key = no\napi_key = \"right\"\nWebUI\\Key=right\n", 0o600)
-	write(filepath.Join(root, "a.yaml"), "other:\n  apikey: no\nauth:\n  apikey: 1234e5\n  type: null\n  quoted: '0012'\n", 0o600)
+	write(filepath.Join(root, "a.yaml"), "other:\n  apikey: no\nauth:\n  apikey: 1234e5\n  type: null\n  quoted: '0012'\nwords: [--one, \"2\"]\n", 0o600)
 	write(filepath.Join(root, "bad.yaml"), "auth: [\n", 0o600)
 	write(filepath.Join(root, "empty.yaml"), "", 0o600)
 	write(filepath.Join(root, "bad.json"), `{"main":`, 0o600)
@@ -69,6 +69,7 @@ func TestRead(t *testing.T) {
 		{"ini with a backslash", "a.ini", pack.KeySource{Format: "ini", At: `misc/WebUI\Key`}, "right", appkey.Found},
 		{"yaml with a key that looks like a number", "a.yaml", pack.KeySource{Format: "yaml", At: "auth.apikey"}, "1234e5", appkey.Found},
 		{"yaml with quotes", "a.yaml", pack.KeySource{Format: "yaml", At: "auth.quoted"}, "0012", appkey.Found},
+		{"yaml with a list", "a.yaml", pack.KeySource{Format: "yaml", At: "words"}, "--one 2", appkey.Found},
 		{"yaml without the key", "a.yaml", pack.KeySource{Format: "yaml", At: "auth.other.key"}, "", appkey.Missing},
 		{"yaml with nothing there", "a.yaml", pack.KeySource{Format: "yaml", At: "auth.type"}, "", appkey.Missing},
 		{"yaml with more than a text", "a.yaml", pack.KeySource{Format: "yaml", At: "auth"}, "", appkey.Missing},

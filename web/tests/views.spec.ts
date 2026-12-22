@@ -196,6 +196,19 @@ const views: Record<string, View> = {
 			],
 		},
 	},
+	...Object.fromEntries(
+		["off", "limit", "blind", "cant", "nobody"].map((name) => [
+			`performance-warm-${name}`,
+			{
+				at: "/#/performance",
+				answers: { warm: [{ body: read(`warm-${name}`) }] },
+			},
+		]),
+	),
+	"performance-warm-lost": {
+		at: "/#/performance",
+		answers: { warm: [no(500, "docker didn't answer")] },
+	},
 	"performance-no-apps": {
 		at: "/#/performance",
 		answers: picture("picture-nothing"),

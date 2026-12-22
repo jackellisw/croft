@@ -29,6 +29,7 @@ import (
 	"github.com/jackellisw/croft/internal/pack"
 	"github.com/jackellisw/croft/internal/pages"
 	"github.com/jackellisw/croft/internal/setup"
+	"github.com/jackellisw/croft/internal/warm"
 	"github.com/jackellisw/croft/packs"
 )
 
@@ -523,6 +524,40 @@ func TestPerformanceAnswers(t *testing.T) {
 				return machine.Machine{Processor: "AMD Ryzen 5 5500U, 6 cores", Memory: "12 GB", Disk: "NVMe", Network: machine.Network{Speed: 1000, Port: 2500}}
 			},
 		}.Performance(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		compare(t, name, answer)
+	}
+}
+
+// warming is a warm up that somebody else thought of.
+type warming struct {
+	pages.Warmer
+	status warm.Status
+}
+
+func (w warming) Status(context.Context) (warm.Status, error) { return w.status, nil }
+
+func TestWarmAnswers(t *testing.T) {
+	now := time.Now()
+	film := func(title string, why warm.Reason, at time.Duration, warmed time.Time) warm.Film {
+		return warm.Film{Upcoming: engine.Upcoming{Container: "jellyfin", ID: title, Title: title, At: at}, Reason: why, Warmed: warmed}
+	}
+	films := []warm.Film{
+		film("Pioneer One S1 E4", warm.Next, 0, now),
+		film("Sintel (2010)", warm.Stopped, 6*time.Minute+12*time.Second, now),
+		film("Spring (2019)", warm.Arrived, 0, time.Time{}),
+	}
+	for name, s := range map[string]warm.Status{
+		"warm-off":    {Streams: true},
+		"warm":        {Streams: true, On: true, Used: 2e8, Films: films},
+		"warm-limit":  {Streams: true, On: true, Used: 1.1e9, Limit: 1e9, Full: true, Films: films[2:]},
+		"warm-blind":  {Streams: true, On: true, Blind: true, Limit: 5e9, Films: films[2:]},
+		"warm-cant":   {Streams: true, Cant: "rclone and InfiniDysk 1.x keep nothing of what was read"},
+		"warm-nobody": {},
+	} {
+		answer, err := pages.Pages{Warmer: warming{status: s}}.Warm(t.Context())
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -113,6 +113,8 @@ type stack struct {
 	noApp bool
 	// checks and extraCalls add to the player's pack.
 	checks, extraCalls string
+	// keeps adds to the provider's pack.
+	keeps string
 	// more is the pack of one more app, which needs no key.
 	more string
 	// inside is the mount table that the player's container sees.
@@ -188,7 +190,7 @@ func (s *stack) checkWith(t *testing.T, ctx context.Context) (engine.Report, err
 func (s *stack) packs(t *testing.T) []pack.Pack {
 	t.Helper()
 	player := strings.NewReplacer("PORT", s.serveApp(t), "checks:\n", s.extraCalls+"checks:\n", "backup:", s.checks+"backup:").Replace(playerPack)
-	packs := []pack.Pack{parse(t, providerPack), parse(t, player)}
+	packs := []pack.Pack{parse(t, providerPack+s.keeps), parse(t, player)}
 	if s.more != "" {
 		app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			body, ok := s.answers[r.URL.Path]

@@ -47,6 +47,14 @@ func (s shelf) TestSpeed(context.Context) (api.Performance, error) {
 	return api.Performance{Film: "Tested"}, s.fails
 }
 
+func (s shelf) Warm(context.Context) (api.Warm, error) {
+	return api.Warm{Shown: true, Films: []api.WarmFilm{}}, s.fails
+}
+
+func (s shelf) SetWarm(_ context.Context, wish api.WarmWish) (api.Warm, error) {
+	return api.Warm{WarmWish: wish}, s.fails
+}
+
 // slow is a shelf whose speed test goes on until somebody ends it.
 type slow struct {
 	shelf
@@ -126,6 +134,10 @@ func TestPages(t *testing.T) {
 		{name: "a speed test that nobody allowed", method: "POST", path: "/api/speed", body: `{}`, status: 409, want: "Allow that first"},
 		{name: "a speed test through a link", method: "GET", path: "/api/speed", status: 404},
 		{name: "a speed test for another website", method: "POST", path: "/api/speed", body: `{"read_media":true}`, site: "cross-site", status: 403},
+		{name: "the warm up", method: "GET", path: "/api/warm", status: 200, want: `{"shown":true,"can":false,"line":"","on":false,"limit":0,"used":"","films":[]}`},
+		{name: "switching the warm up on", method: "POST", path: "/api/warm", body: `{"on":true,"limit":5}`, status: 200, want: `"on":true,"limit":5`},
+		{name: "a warm up that can't help", method: "POST", path: "/api/warm", body: `{"on":true}`, fails: api.Refusal("It keeps nothing."), status: 409, want: "It keeps nothing."},
+		{name: "the warm up for another website", method: "POST", path: "/api/warm", body: `{"on":true}`, site: "cross-site", status: 403},
 		{name: "a fault", method: "GET", path: "/api/activity", fails: errors.New("the disk is broken"), status: 500, want: `"error":"the disk is broken"`},
 	}
 	for _, tt := range tests {

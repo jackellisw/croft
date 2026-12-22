@@ -165,6 +165,12 @@ test("a new server goes from Home to running apps", async ({ page }) => {
 	await expect(page.getByText("1 skipped, add later")).toBeVisible();
 	const compose = page.getByText("name: croft");
 	await expect(compose).toHaveCount(0);
+	await page.getByRole("button", { name: /^Warm up Starts on/ }).click();
+	await expect(
+		page.getByText(
+			"Croft reads the start of what you are likely to play next.",
+		),
+	).toBeVisible();
 	await page.getByRole("button", { name: /^Compose file/ }).click();
 	await expect(compose).toBeVisible();
 	// Another app may have the usual port, so Croft names each one.

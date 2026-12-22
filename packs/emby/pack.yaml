@@ -73,6 +73,11 @@ calls:
     query: {IncludeItemTypes: Series, Recursive: "true", GroupItemsIntoCollections: "false", EnableImages: "false", EnableUserData: "false", Fields: "ProviderIds,OriginalTitle,ProductionYear"}
     effect: none
   sessions: {get: /Sessions, effect: none}
+  one-video: {get: /Items, query: {Ids: "{id}", Fields: "Path,ProductionYear"}, effect: none}
+  where-stopped: {get: /Items, query: {Ids: "{id}", UserId: "{user}", Fields: "Path,ProductionYear"}, effect: none}
+  # The list starts with the episode itself.
+  episodes: {get: "/Shows/{series}/Episodes", query: {StartItemId: "{id}", Limit: "2", IsMissing: "false", Fields: Path}, effect: none}
+  one-series: {get: /Items, query: {Ids: "{series}", Fields: "ProviderIds,OriginalTitle,ProductionYear"}, effect: none}
   file: {get: "/Videos/{Id}/stream", query: {static: "true"}, effect: none, reads_media: true}
 
 checks:
@@ -120,7 +125,8 @@ follow:
     has: "Emby has {item}."
     lacks: {say: "Emby doesn't list {item}.", after: [library-folders]}
 
-# Croft reads this only when it checks. The app doesn't touch a film for it.
+# Croft reads this when it checks, and now and then while warm up is on. The app
+# doesn't touch a film for it.
 playing:
   call: sessions
   each: .
@@ -160,6 +166,30 @@ playing:
         UnknownVideoStreamInfo: Emby doesn't know this video format
         UnknownAudioStreamInfo: Emby doesn't know this sound format
         DirectPlayError: Playing it directly failed
+
+# What somebody is likely to play next. Of these calls, only "file" reads a film.
+next:
+  id: NowPlayingItem.Id
+  user: UserId
+  series: NowPlayingItem.SeriesId
+  at: PlayState.PositionTicks
+  length: NowPlayingItem.RunTimeTicks
+  second: 10000000
+  each: Items
+  item:
+    id: Id
+    file: Path
+    title: ["{SeriesName} S{ParentIndexNumber} E{IndexNumber}", "{Name} ({ProductionYear})", "{Name}"]
+    stopped: UserData.PlaybackPositionTicks
+    series: SeriesId
+    season: ParentIndexNumber
+    episode: IndexNumber
+  one: one-video
+  stopped: where-stopped
+  after: episodes
+  new: newest-video
+  of: one-series
+  read: file
 
 backup:
   include: [/config]

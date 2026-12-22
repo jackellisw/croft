@@ -192,7 +192,8 @@ func fromJSON(data []byte, at string) (string, error) {
 }
 
 // fromYAML returns the text at a path such as "auth.apikey", exactly as it is
-// in the file. A key such as 1234e5 must not turn into a number.
+// in the file. A key such as 1234e5 must not turn into a number. The words of a
+// list come with a space between them.
 func fromYAML(data []byte, at string) (string, error) {
 	var doc map[string]yaml.Node
 	if err := yaml.Unmarshal(data, &doc); err != nil {
@@ -209,6 +210,13 @@ func fromYAML(data []byte, at string) (string, error) {
 			}
 		}
 		node = next
+	}
+	if node.Kind == yaml.SequenceNode {
+		var words []string
+		for _, one := range node.Content {
+			words = append(words, one.Value)
+		}
+		return strings.Join(words, " "), nil
 	}
 	if node.Kind != yaml.ScalarNode || node.Tag == "!!null" {
 		return "", nil

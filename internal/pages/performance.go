@@ -70,6 +70,9 @@ func (p Pages) TestSpeed(ctx context.Context) (api.Performance, error) {
 			worked = append(worked, t.Speed)
 		}
 	}
+	if p.Warmer != nil {
+		defer p.Warmer.Pause()() // Two readers at once would spoil the numbers.
+	}
 	speed, err := engine.MeasureSpeed(ctx, cfg, worked)
 	test := SpeedTest{Speed: speed}
 	var no engine.Refusal

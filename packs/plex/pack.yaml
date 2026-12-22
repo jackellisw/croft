@@ -3,6 +3,7 @@
 #   API      https://developer.plex.tv/pms/
 #   Playing  https://developer.plex.tv/pms/#tag/Status/operation/statusGetSlash
 #            https://github.com/pkkid/python-plexapi/blob/faa3bdccfc61a9b19824c98553e0b9f5dbb58dd0/plexapi/media.py#L571
+#   Next     https://developer.plex.tv/pms/#tag/Library/operation/libraryMetadataGetAllLeaves
 #   Numbers  https://github.com/pkkid/python-plexapi/blob/faa3bdccfc61a9b19824c98553e0b9f5dbb58dd0/plexapi/library.py
 #   Token    https://github.com/linuxserver/docker-plex/blob/cac3823c935a9c12af019a4bcdf1a4b0f12f217d/root/etc/s6-overlay/s6-rc.d/init-plex-claim/run
 #   Folders  https://github.com/plexinc/pms-docker/blob/647a8174ff61fa5a50b01471c0f578c27a80c655/README.md
@@ -86,6 +87,10 @@ calls:
     effect: none
     none: {at: MediaContainer.size, is: 0}
   sessions: {get: /status/sessions, effect: none, none: {at: MediaContainer.size, is: 0}}
+  one-video: {get: "/library/metadata/{id}", effect: none, none: {at: MediaContainer.size, is: 0}}
+  # Every episode of the series, in order.
+  episodes: {get: "/library/metadata/{series}/allLeaves", effect: none, none: {at: MediaContainer.size, is: 0}}
+  one-series: {get: "/library/metadata/{series}", query: {includeGuids: "1"}, effect: none, none: {at: MediaContainer.size, is: 0}}
   # The last two parts of the path are for a player's cache. Plex finds the file by its number.
   file: {get: "/library/parts/{Media.Part.id}/0/file", effect: none, reads_media: true}
 
@@ -132,8 +137,8 @@ follow:
     has: "Plex has {item}."
     lacks: {say: "Plex doesn't list {item}.", after: [library-folders]}
 
-# Croft reads this only when it checks. Plex doesn't touch a film for it. Plex
-# says what it converts, and not why the device needs that.
+# Croft reads this when it checks, and now and then while warm up is on. Plex
+# doesn't touch a film for it. It says what it converts, and not why the device needs that.
 playing:
   call: sessions
   each: MediaContainer.Metadata
@@ -149,6 +154,29 @@ playing:
       words: {transcode: Its picture is converted, copy: "", ignore: "", none: ""}
     - at: TranscodeSession.audioDecision
       words: {transcode: Its sound is converted, copy: "", ignore: "", none: ""}
+
+# What somebody is likely to play next. Of these calls, only "file" reads a film.
+# Plex says where somebody stopped only to that person's own token. So Croft goes
+# by the place where it saw the film last.
+next:
+  id: ratingKey
+  series: grandparentRatingKey
+  at: viewOffset
+  length: duration
+  second: 1000
+  each: MediaContainer.Metadata
+  item:
+    id: ratingKey
+    file: Media.Part.file
+    title: ["{grandparentTitle} S{parentIndex} E{index}", "{title} ({year})", "{title}"]
+    series: grandparentRatingKey
+    season: parentIndex
+    episode: index
+  one: one-video
+  after: episodes
+  new: newest-video
+  of: one-series
+  read: file
 
 backup:
   include: [/config]

@@ -7,6 +7,9 @@
 #            https://github.com/jellyfin/jellyfin/blob/v12.4/MediaBrowser.Model/Session/TranscodeReason.cs
 #            https://github.com/jellyfin/jellyfin-web/blob/v12.4/src/components/playback/playbackmanager.js#L2855-L2935
 #   Search   https://github.com/jellyfin/jellyfin/blob/v12.4/Jellyfin.Api/Controllers/ItemsController.cs
+#   Next     https://github.com/jellyfin/jellyfin/blob/v12.4/Jellyfin.Api/Controllers/TvShowsController.cs
+#            https://github.com/jellyfin/jellyfin/blob/v12.4/MediaBrowser.Model/Session/PlayerStateInfo.cs
+#            https://github.com/jellyfin/jellyfin/blob/v12.4/MediaBrowser.Model/Dto/UserItemDataDto.cs
 format: 1
 id: jellyfin
 name: Jellyfin
@@ -69,6 +72,11 @@ calls:
     query: {IncludeItemTypes: Series, Recursive: "true", collapseBoxSetItems: "false", enableImages: "false", Fields: "ProviderIds,OriginalTitle"}
     effect: none
   sessions: {get: /Sessions, effect: none}
+  one-video: {get: /Items, query: {Ids: "{id}", Fields: Path}, effect: none}
+  where-stopped: {get: /Items, query: {Ids: "{id}", UserId: "{user}", Fields: Path}, effect: none}
+  # The list starts with the episode itself.
+  episodes: {get: "/Shows/{series}/Episodes", query: {startItemId: "{id}", limit: "2", isMissing: "false", fields: Path}, effect: none}
+  one-series: {get: /Items, query: {Ids: "{series}", Fields: "ProviderIds,OriginalTitle"}, effect: none}
   file: {get: "/Videos/{Id}/stream", query: {static: "true"}, effect: none, reads_media: true}
 
 checks:
@@ -116,7 +124,8 @@ follow:
     has: "Jellyfin has {item}."
     lacks: {say: "Jellyfin doesn't list {item}.", after: [library-folders]}
 
-# Croft reads this only when it checks. The app doesn't touch a film for it.
+# Croft reads this when it checks, and now and then while warm up is on. The app
+# doesn't touch a film for it.
 playing:
   call: sessions
   each: .
@@ -158,6 +167,30 @@ playing:
         UnknownVideoStreamInfo: Jellyfin doesn't know this video format
         UnknownAudioStreamInfo: Jellyfin doesn't know this sound format
         DirectPlayError: Playing it directly failed
+
+# What somebody is likely to play next. Of these calls, only "file" reads a film.
+next:
+  id: NowPlayingItem.Id
+  user: UserId
+  series: NowPlayingItem.SeriesId
+  at: PlayState.PositionTicks
+  length: NowPlayingItem.RunTimeTicks
+  second: 10000000
+  each: Items
+  item:
+    id: Id
+    file: Path
+    title: ["{SeriesName} S{ParentIndexNumber} E{IndexNumber}", "{Name} ({ProductionYear})", "{Name}"]
+    stopped: UserData.PlaybackPositionTicks
+    series: SeriesId
+    season: ParentIndexNumber
+    episode: IndexNumber
+  one: one-video
+  stopped: where-stopped
+  after: episodes
+  new: newest-video
+  of: one-series
+  read: file
 
 backup:
   include: [/config]

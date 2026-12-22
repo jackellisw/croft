@@ -108,6 +108,8 @@ type Review struct {
 	Open     []string `json:"open"`
 	// Ports says where each app answers on this machine.
 	Ports []Port `json:"ports"`
+	// WarmUp means that Croft reads the start of what's next in this stack.
+	WarmUp bool `json:"warm_up"`
 }
 
 // A Port is where an app answers on this machine.

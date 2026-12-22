@@ -9,6 +9,7 @@ import type {
 	Settings,
 	Storage,
 	Update,
+	Warm,
 } from "@/model";
 import type { Review } from "@/setup";
 import { sentence } from "@/words";
@@ -133,6 +134,8 @@ export const croft = {
 	storage: () => call<Storage>("storage"),
 	performance: () => call<Performance>("performance"),
 	speed: () => call<Performance>("speed", { read_media: true }),
+	warm: () => call<Warm>("warm"),
+	setWarm: (on: boolean, limit: number) => call<Warm>("warm", { on, limit }),
 	settings: () => call<Settings>("settings"),
 	password: (current: string, next: string) =>
 		call<null>("password", { current, next }),

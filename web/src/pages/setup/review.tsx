@@ -225,6 +225,17 @@ function Details({ plan }: { plan: Plan }) {
 					"Croft opens nothing to the internet.",
 				]}
 			/>
+			{review.warm_up && (
+				<Detail
+					title="Warm up"
+					value="Starts on"
+					lines={[
+						"Croft reads the start of what you are likely to play next.",
+						"That takes a few MB for each film. An app that reads ahead can take more.",
+						"The Performance page has a switch and a data limit.",
+					]}
+				/>
+			)}
 			<Detail
 				title="Compose file"
 				value="Yours to read and edit"

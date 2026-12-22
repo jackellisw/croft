@@ -1,0 +1,25 @@
+{
+	"shown": true,
+	"can": true,
+	"line": "Waits while something plays",
+	"on": true,
+	"limit": 0,
+	"used": "0.2 GB used today",
+	"films": [
+		{
+			"title": "Pioneer One S1 E4",
+			"why": "Next episode",
+			"ready": true
+		},
+		{
+			"title": "Sintel (2010)",
+			"why": "You stopped at 6:12",
+			"ready": true
+		},
+		{
+			"title": "Spring (2019)",
+			"why": "Arrived from a request",
+			"ready": false
+		}
+	]
+}

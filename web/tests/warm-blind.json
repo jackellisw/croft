@@ -1,0 +1,15 @@
+{
+	"shown": true,
+	"can": true,
+	"line": "Waits, because Croft can't see what plays",
+	"on": true,
+	"limit": 5,
+	"used": "0 MB used today",
+	"films": [
+		{
+			"title": "Spring (2019)",
+			"why": "Arrived from a request",
+			"ready": false
+		}
+	]
+}

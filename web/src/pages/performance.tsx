@@ -13,6 +13,7 @@ import { Status } from "@/components/status";
 import { Loading, Trouble } from "@/components/trouble";
 import { Button } from "@/components/ui/button";
 import { Card, Empty, PageHead, Section } from "@/components/ui/card";
+import { WarmUp } from "@/components/warm-up";
 import { useNow } from "@/lib/hooks";
 import { linkTo } from "@/lib/router";
 import { useAnswer, useStore, useWorld } from "@/lib/store";
@@ -288,6 +289,8 @@ export function Performance() {
 					</div>
 				</Section>
 			)}
+
+			<WarmUp />
 
 			{found.machine.length > 0 && (
 				<Section title="This server">

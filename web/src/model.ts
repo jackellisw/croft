@@ -267,6 +267,23 @@ export type Performance = {
 	machine: { name: string; value: string }[];
 };
 
+// GET /api/warm, and POST /api/warm {on, limit} answers the same
+
+export type Warm = {
+	/** False if no films stream here. */
+	shown: boolean;
+	/** False if it can't help. The line then says why. */
+	can: boolean;
+	line: string;
+	on: boolean;
+	/** In GB a day, and 0 is no limit. */
+	limit: number;
+	/** How much Croft read today. */
+	used: string;
+	/** ready is true only if Croft read it, and it can still be at hand. */
+	films: { title: string; why: string; ready: boolean }[];
+};
+
 // GET /api/settings
 
 export type Settings = {

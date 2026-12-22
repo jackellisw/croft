@@ -18,6 +18,7 @@ import type {
 	Settings,
 	Storage,
 	Update,
+	Warm,
 } from "@/model";
 import { type Draft, empty } from "@/setup";
 import { type Ask, croft, type Job, No, or, type Scope } from "@/work";
@@ -43,6 +44,7 @@ type Answers = {
 	requests: Requests;
 	storage: Storage;
 	performance: Performance;
+	warm: Warm;
 	settings: Settings;
 };
 type Name = keyof Answers;
@@ -66,6 +68,15 @@ const nothing: Partial<Answers> = {
 		plays: [],
 		tips: [],
 		machine: [],
+	},
+	warm: {
+		shown: false,
+		can: false,
+		line: "",
+		on: false,
+		limit: 0,
+		used: "",
+		films: [],
 	},
 };
 const nothingFound: Picture = {

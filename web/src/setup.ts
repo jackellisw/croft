@@ -71,6 +71,8 @@ export type Review = {
 	open: string[] | null;
 	/** ports says where an app answers on this machine. */
 	ports: { app: string; port: number }[] | null;
+	/** True if warm up starts on in this stack. */
+	warm_up: boolean;
 };
 
 /** A Kind is one thing that a library can hold. */

@@ -260,6 +260,7 @@
 				"app": "Gluetun",
 				"port": 8000
 			}
-		]
+		],
+		"warm_up": true
 	}
 }

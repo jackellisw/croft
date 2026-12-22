@@ -21,6 +21,7 @@ import (
 	"github.com/jackellisw/croft/internal/change"
 	"github.com/jackellisw/croft/internal/engine"
 	"github.com/jackellisw/croft/internal/history"
+	hardware "github.com/jackellisw/croft/internal/machine"
 	"github.com/jackellisw/croft/internal/mounts"
 	"github.com/jackellisw/croft/internal/overview"
 	"github.com/jackellisw/croft/internal/pack"
@@ -185,6 +186,7 @@ func configure(keysFile string, readMedia bool) (engine.Config, error) {
 		ReadPart: func(ctx context.Context, path string, offset, length int64) (mounts.Part, mounts.State) {
 			return mounts.ReadPart(ctx, path, offset, length, readTimeout)
 		},
+		Received: hardware.Received,
 		Dial: func(ctx context.Context, address string) error {
 			connection, err := (&net.Dialer{Timeout: probeTimeout}).DialContext(ctx, "tcp", address)
 			if err != nil {

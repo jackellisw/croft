@@ -70,6 +70,8 @@ type Summary struct {
 	Open []string
 	// Ports says where each app answers on this machine.
 	Ports []Port
+	// WarmUp means that reading the start of a film makes it start sooner here.
+	WarmUp bool
 }
 
 // A Port is where an app answers on this machine.
@@ -95,7 +97,7 @@ type Place struct{ Path, Say string }
 
 // Summary describes the stack for a person who is about to approve it.
 func (s Stack) Summary() (Summary, error) {
-	sum := Summary{Ports: s.Ports()}
+	sum := Summary{Ports: s.Ports(), WarmUp: s.warmsUp()}
 	for _, p := range s.Apps {
 		sum.Apps = append(sum.Apps, p.Name)
 		if m := p.Run.Permissions; m != nil {
@@ -132,6 +134,13 @@ func (s Stack) Summary() (Summary, error) {
 		}
 	}
 	return sum, nil
+}
+
+// warmsUp reports whether Croft can tell what comes next, and an app keeps what
+// was read as it comes.
+func (s Stack) warmsUp() bool {
+	return slices.ContainsFunc(s.Apps, func(p pack.Pack) bool { return p.Next != nil }) &&
+		slices.ContainsFunc(s.Apps, func(p pack.Pack) bool { return slices.ContainsFunc(p.Keeps, pack.Keep.Usual) })
 }
 
 // keeps says what goes in the library.

@@ -40,6 +40,7 @@ const usual: Record<string, () => unknown> = {
 	storage: () => read("storage"),
 	performance: () => read("performance"),
 	speed: () => read("performance"),
+	warm: () => read("warm"),
 	settings: () => read("settings"),
 	setup: () => read("choices"),
 	plan: () => read("plan"),

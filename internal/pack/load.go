@@ -150,6 +150,10 @@ func (c *checker) run() {
 	if p.Playing != nil {
 		c.playing()
 	}
+	if p.Next != nil {
+		c.next()
+	}
+	c.keeps()
 	for _, api := range slices.Sorted(maps.Keys(p.Connect)) {
 		c.uses("connect."+api+".call", p.Connect[api].Call, Change)
 		c.uses("connect."+api+".undo", p.Connect[api].Undo, Change)
@@ -355,6 +359,7 @@ func (c *checker) sources(where string, sources []KeySource) {
 	for i, k := range sources {
 		where := fmt.Sprintf("%s[%d]", where, i)
 		c.require((k.File == "") != (k.Env == ""), "%s: set file or env, not both", where)
+		c.require(k.Flag == "", "%s: flag is only for a setting in keeps", where)
 		if k.File == "" {
 			continue
 		}
@@ -624,6 +629,61 @@ func (c *checker) playing() {
 		c.require(w.At != "" && len(w.Words) > 0, "playing.why[%d]: at and words are required", i)
 		for _, reason := range slices.Sorted(maps.Keys(w.Words)) {
 			c.require(words(w.Words[reason]) <= longestShort, "playing.why[%d].words.%s can have at most %d words", i, reason, longestShort)
+		}
+	}
+}
+
+func (c *checker) next() {
+	n := c.pack.Next
+	c.require(c.pack.Playing != nil, "next needs playing, which says what somebody plays now")
+	c.require(n.ID != "" && n.Series != "" && n.At != "" && n.Length != "" && n.Second > 0, "next: id, series, at, length and second are required")
+	c.require(n.Item.ID != "" && n.Item.File != "" && len(n.Item.Title) > 0 && n.Item.Series != "" && n.Item.Season != "" && n.Item.Episode != "", "next.item: id, file, title, series, season and episode are required")
+	c.list("next", n.Each)
+	c.looks("next.one", n.One)
+	c.looks("next.after", n.After)
+	c.looks("next.new", n.New)
+	c.looks("next.of", n.Of)
+	if n.Stopped != "" {
+		c.looks("next.stopped", n.Stopped)
+	}
+	c.require((n.Stopped == "") == (n.Item.Stopped == ""), "next: stopped and item.stopped go together")
+	c.uses("next.read", n.Read, None)
+	c.require(c.pack.Calls[n.Read].ReadsMedia, "next.read: %q must be marked reads_media", n.Read)
+	c.require(c.pack.Follows(Film) != nil && c.pack.Follows(TV) != nil, "next needs follow for film and tv, which says whether somebody asked for something new")
+}
+
+func (c *checker) keeps() {
+	c.require(len(c.pack.Keeps) == 0 || c.pack.Source.Streams() || c.pack.Job == StreamMount, "keeps is only for an app that streams films")
+	for i, k := range c.pack.Keeps {
+		where := fmt.Sprintf("keeps[%d]", i)
+		c.require(k.For != nil || k.Fleeting, "%s: say for how long, or that it is fleeting", where)
+		c.require((k.Call == "") == (len(k.Only) == 0), "%s: call and only go together", where)
+		if k.Call != "" {
+			c.looks(where+".call", k.Call)
+		}
+		c.tests(where+".only", k.Only)
+		for j, s := range k.Set {
+			c.setting(fmt.Sprintf("%s.set[%d]", where, j), k, s)
+			c.require(s.Is != "", "%s.set[%d]: is is missing", where, j)
+		}
+		if k.For != nil {
+			c.setting(where+".for", k, *k.For)
+			c.require(k.For.Is == "", "%s.for can't have is", where)
+		}
+	}
+}
+
+func (c *checker) setting(where string, k Keep, s Setting) {
+	c.require(len(s.In) == 0 || s.At == "", "%s: set in or at, not both", where)
+	c.require(len(s.In) > 0 || s.At != "" || s.Usual != "", "%s needs in, at or usual", where)
+	c.require(s.At == "" || k.Call != "", "%s: at needs a call", where)
+	c.require(s.Unit == "" || s.At != "", "%s: unit goes with at", where)
+	for i, source := range s.In {
+		if source.Flag == "" || source.File != "" {
+			source.Flag = ""
+			c.sources(fmt.Sprintf("%s.in[%d]", where, i), []KeySource{source})
+		} else {
+			c.require(source.Env == "", "%s.in[%d]: set flag or env, not both", where, i)
 		}
 	}
 }

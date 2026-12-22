@@ -1,0 +1,15 @@
+{
+	"shown": true,
+	"can": true,
+	"line": "Waits while something plays",
+	"on": true,
+	"limit": 1,
+	"used": "1.1 GB used today, goes on tomorrow",
+	"films": [
+		{
+			"title": "Spring (2019)",
+			"why": "Arrived from a request",
+			"ready": false
+		}
+	]
+}

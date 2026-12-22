@@ -104,6 +104,30 @@ playing:
   converted: [{at: way, is: changed}]
   direct: [{at: way, is: same}]
   why: [{at: reason, words: {sound: It can't play the sound}}]
+next:
+  id: film.id
+  series: film.series
+  at: at
+  length: film.length
+  second: 1000
+  each: list
+  item: {id: id, file: path, title: ["{name}"], series: series, season: season, episode: number}
+  one: items
+  after: items
+  new: items
+  of: items
+  read: file
+`
+
+// keepsFilms belongs to an app that streams.
+const keepsFilms = `
+keeps:
+  - set:
+      - {in: [{flag: cache}, {env: CACHE}, {file: /config/app.json, format: json, at: args, flag: cache}], usual: "off", is: full}
+    call: status
+    only: [{at: cache, is: true}]
+    for: {at: hours, unit: h, usual: 1h}
+    fleeting: true
 `
 
 func TestParseAcceptsAGoodPack(t *testing.T) {
@@ -317,6 +341,14 @@ func TestParseRejects(t *testing.T) {
 		{"an account that nothing finds", `same: [{at: name, is: "{login.name}"}], `, "", "undo needs same"},
 		{"an account that undo only reads", "undo: remove, ours", "undo: items, ours", `"items" must have effect change`},
 		{"a form with nothing in it", `form: true, body: {name: "{login.name}"}`, "form: true", "form needs post and a body"},
+		{"what comes next, without what plays", good[strings.Index(good, "playing:"):strings.Index(good, "next:")], "", "next needs playing"},
+		{"what comes next, from a call that changes the app", "  after: items\n", "  after: add\n", `"add" must have effect none`},
+		{"what comes next, from a call that reads media", "  new: items\n", "  new: file\n", "reads media"},
+		{"a film read with a call that doesn't read one", "  read: file\n", "  read: items\n", "must be marked reads_media"},
+		{"a time with no unit", "  second: 1000\n", "", "id, series, at, length and second are required"},
+		{"a place that somebody left, and no call for it", "episode: number}", "episode: number, stopped: at}", "stopped and item.stopped go together"},
+		{"a cache in an app that streams nothing", "next:\n", keepsFilms[1:] + "next:\n", "keeps is only for an app that streams"},
+		{"a flag for a key", "{file: /config/app.json, format: json, at: key}", "{file: /config/app.json, format: json, at: key, flag: key}", "flag is only for a setting in keeps"},
 		{"a key in two places", "  header: X-Key\n", "  header: X-Key\n  param: apikey\n", "param needs key"},
 	}
 	for _, tt := range tests {
@@ -329,6 +361,30 @@ func TestParseRejects(t *testing.T) {
 				t.Errorf("got error %v, want one containing %q", err, tt.want)
 			}
 		})
+	}
+}
+
+func TestParseKeeps(t *testing.T) {
+	mount := func(keeps string) error {
+		_, err := pack.Parse([]byte(strings.Replace(good, "job: media-server", "job: download-client\nsource: debrid", 1) + keeps))
+		return err
+	}
+	// The rest of the good pack is for a media server, and these are its mistakes.
+	usual := mount("").Error()
+	if err := mount(keepsFilms); err.Error() != usual {
+		t.Errorf("got %v", err)
+	}
+	for _, tt := range []struct{ name, old, new, want string }{
+		{"nothing about how long", "    for: {at: hours, unit: h, usual: 1h}\n    fleeting: true\n", "", "say for how long, or that it is fleeting"},
+		{"a value to test that isn't there", ", is: full}", "}", "is is missing"},
+		{"an answer that nobody asks for", "    call: status\n    only: [{at: cache, is: true}]\n", "", "at needs a call"},
+		{"a call without a test", "    only: [{at: cache, is: true}]\n", "", "call and only go together"},
+		{"a setting outside the app's folders", "/config/app.json", "/etc/shadow", "not inside run.folders"},
+		{"a flag that is also a variable", "{flag: cache}", "{flag: cache, env: CACHE}", "set flag or env"},
+	} {
+		if err := mount(strings.Replace(keepsFilms, tt.old, tt.new, 1)); err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("%s: got %v", tt.name, err)
+		}
 	}
 }
 
