@@ -196,8 +196,8 @@ func (c *checker) runSection() {
 	}
 	for i, folder := range r.Makes {
 		c.require(slices.ContainsFunc(c.pack.Needs, func(n Need) bool {
-			return n.Access == Write && strings.HasPrefix(folder, n.Folder+"/") && path.Clean(folder) == folder
-		}), "run.makes[%d]: %q must be inside a shared folder that the app writes to", i, folder)
+			return n.Folder != "" && strings.HasPrefix(folder, n.Folder+"/") && path.Clean(folder) == folder
+		}), "run.makes[%d]: %q must be inside a shared folder that the app needs", i, folder)
 	}
 	for i, f := range r.Files {
 		c.require(c.inFolders(f.Path) && f.Text != "", "run.files[%d] needs a path inside run.folders, and a text", i)

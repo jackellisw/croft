@@ -164,7 +164,7 @@
 			},
 			{
 				"say": "Write the first settings for croft-sabnzbd, unless it has some",
-				"command": "/srv/media/settings/sabnzbd/config/sabnzbd.ini\n     | [misc]\n     | api_key = {random 32}\n     | nzb_key = {random 32}\n     | port = 8080\n     | host_whitelist = sabnzbd, localhost\n     | download_dir = /data/downloads/usenet/incomplete\n     | complete_dir = /data/downloads/usenet/complete\n     | [categories]\n     | [[*]]\n     | order = 0\n     | pp = 3\n     | script = None\n     | priority = 0\n     | [[movies]]\n     | order = 1\n     | [[tv]]\n     | order = 2",
+				"command": "/srv/media/settings/sabnzbd/config/sabnzbd.ini\n     | [misc]\n     | api_key = {random 32}\n     | nzb_key = {random 32}\n     | port = 8080\n     | host_whitelist = sabnzbd, localhost\n     | download_dir = /data/downloads/usenet/incomplete\n     | complete_dir = /data/downloads/usenet/complete\n     | [categories]\n     | [[*]]\n     | order = 0\n     | pp = 3\n     | script = None\n     | priority = 0\n     | [[movies]]\n     | order = 1\n     | [[tv]]\n     | order = 2\n     | [[audio]]\n     | order = 3",
 				"done": true
 			},
 			{

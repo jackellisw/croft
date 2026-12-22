@@ -334,8 +334,9 @@ func (a app) data(table []mounts.Entry) ([]Folder, error) {
 		}
 		host, _ := a.hostPath(inside)
 		if i := slices.IndexFunc(a.container.Mounts, func(other docker.Mount) bool {
-			// A share from inside the same folder is part of the copy anyway.
-			return other.Destination != m.Destination && within(other.Destination, inside) && !within(other.Source, host) && !a.skipped(other.Destination)
+			// A share from inside the same folder is part of the copy anyway, and one
+			// that the app can only read holds none of its data.
+			return other.RW && other.Destination != m.Destination && within(other.Destination, inside) && !within(other.Source, host) && !a.skipped(other.Destination)
 		}); i >= 0 {
 			return nil, Refusal(fmt.Sprintf("%s keeps some of its data in a folder of its own, %s, and Croft would copy only %s", a.name, clean(a.container.Mounts[i].Destination), inside))
 		}

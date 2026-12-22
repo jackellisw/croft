@@ -75,7 +75,12 @@ func setUpJellyfin(t *testing.T, address, folder string, films int) string {
 // eventually tries until it works, for up to two minutes.
 func eventually(t *testing.T, what string, try func() error) {
 	t.Helper()
-	deadline := time.Now().Add(2 * time.Minute)
+	within(t, 2*time.Minute, what, try)
+}
+
+func within(t *testing.T, limit time.Duration, what string, try func() error) {
+	t.Helper()
+	deadline := time.Now().Add(limit)
 	for {
 		err := try()
 		if err == nil {

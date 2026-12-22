@@ -1,0 +1,61 @@
+# Sources, read 22 December 2026, at release 0.65.0:
+#   Calls     https://github.com/navidrome/navidrome/blob/b2debbb31c4c75cfede0c9f757c1abd03de476d4/server/subsonic/api.go
+#   Login     https://github.com/navidrome/navidrome/blob/b2debbb31c4c75cfede0c9f757c1abd03de476d4/server/subsonic/middlewares.go
+#   Account   https://github.com/navidrome/navidrome/blob/b2debbb31c4c75cfede0c9f757c1abd03de476d4/server/auth.go
+#   Settings  https://github.com/navidrome/navidrome/blob/b2debbb31c4c75cfede0c9f757c1abd03de476d4/conf/configuration.go
+#   Image     https://github.com/navidrome/navidrome/blob/b2debbb31c4c75cfede0c9f757c1abd03de476d4/Dockerfile
+format: 1
+id: navidrome
+name: Navidrome
+what: Plays your music
+job: music-server
+
+recognise:
+  images: ["*/navidrome"]
+
+# The first person who opens the page makes the account of the owner. Navidrome
+# has a setting that makes one by itself, but only for people who develop it.
+run:
+  image: ghcr.io/navidrome/navidrome
+  version: 0.65.0
+  digest: sha256:9e53a54af883627d7c4ca54a7a11c804e4b89844544eb715656fa93badce0ce4
+  finish: "Open Navidrome at {page} to make your account. Do it soon, because the first person to open the page becomes its owner."
+  any_user: true
+  env: {ND_MUSICFOLDER: "{library}/music"}
+  ports: {web: 4533}
+  folders: {data: /data}
+  makes: [library/music]
+
+needs:
+  - folder: library
+    access: read
+  - folder: streams
+    access: read
+    optional: true
+
+offers: [navidrome]
+
+# Navidrome gives nothing about its library without a login, and it takes one
+# only in the address of a call. An address ends up in logs, so Croft asks for
+# no login.
+api:
+  port: web
+  port_in: [{env: ND_PORT}]
+
+# Navidrome also has /ping, but that gives the same dot as many other apps. This
+# call lists what its API can do.
+calls:
+  about: {get: /rest/getOpenSubsonicExtensions, query: {f: json}, effect: none, open: true}
+
+checks:
+  - id: answers
+    call: about
+    must: {at: subsonic-response.type, is: navidrome}
+    ok: Navidrome answers. Croft doesn't test whether it finds your music.
+    broken: Navidrome isn't answering.
+
+# The rest of the folder is a database with the playlists, the ratings and the
+# accounts. Navidrome fills its cache again by itself.
+backup:
+  include: [/data]
+  skip: [/data/cache]

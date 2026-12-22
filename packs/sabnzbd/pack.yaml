@@ -45,6 +45,8 @@ run:
         order = 1
         [[tv]]
         order = 2
+        [[audio]]
+        order = 3
 
 needs:
   - folder: downloads

@@ -1,0 +1,313 @@
+# Sources, read 22 December 2026, at release 3.1.6.5079:
+#   Key      https://github.com/Lidarr/Lidarr/blob/da7b4dfb1a9e7e1d6625c2dbc3fff96971ab26bd/src/NzbDrone.Core/Configuration/ConfigFileProvider.cs
+#   Health   https://github.com/Lidarr/Lidarr/tree/da7b4dfb1a9e7e1d6625c2dbc3fff96971ab26bd/src/NzbDrone.Core/HealthCheck/Checks
+#   Folders  https://github.com/Lidarr/Lidarr/blob/da7b4dfb1a9e7e1d6625c2dbc3fff96971ab26bd/src/NzbDrone.Core/RootFolders/RootFolderService.cs
+#            https://github.com/Lidarr/Lidarr/blob/da7b4dfb1a9e7e1d6625c2dbc3fff96971ab26bd/src/Lidarr.Api.V1/RootFolders/RootFolderController.cs
+#   Profiles https://github.com/Lidarr/Lidarr/blob/da7b4dfb1a9e7e1d6625c2dbc3fff96971ab26bd/src/NzbDrone.Core/Profiles/Qualities/QualityProfileService.cs
+#            https://github.com/Lidarr/Lidarr/blob/da7b4dfb1a9e7e1d6625c2dbc3fff96971ab26bd/src/NzbDrone.Core/Profiles/Metadata/MetadataProfileService.cs
+#   Clients  https://github.com/Lidarr/Lidarr/tree/da7b4dfb1a9e7e1d6625c2dbc3fff96971ab26bd/src/NzbDrone.Core/Download/Clients
+#   Tags     https://github.com/Lidarr/Lidarr/blob/da7b4dfb1a9e7e1d6625c2dbc3fff96971ab26bd/src/NzbDrone.Core/Download/DownloadClientProvider.cs
+#            https://github.com/Lidarr/Lidarr/blob/da7b4dfb1a9e7e1d6625c2dbc3fff96971ab26bd/src/NzbDrone.Core/Download/TrackedDownloads/DownloadMonitoringService.cs
+#   Names    https://github.com/Lidarr/Lidarr/blob/da7b4dfb1a9e7e1d6625c2dbc3fff96971ab26bd/src/NzbDrone.Host/ConfigureHostFilteringOptions.cs
+format: 1
+id: lidarr
+name: Lidarr
+what: Finds and sorts music
+job: music-manager
+
+recognise:
+  images: ["*/lidarr", "binhex/arch-lidarr"]
+
+run:
+  image: ghcr.io/linuxserver/lidarr
+  version: 3.1.6.5079-ls53
+  digest: sha256:840da67c4cb3994238e3d05002851a0ff8f311eb0a37e622720b1e909ee987c9
+  finish: "Open Lidarr at {page} to choose a login. Its music goes in {library}/music. Add that folder to your media server to play it there."
+  user_env: [PUID, PGID]
+  ports: {web: 8686}
+  folders: {config: /config}
+  makes: [library/music]
+
+needs:
+  - job: indexer-manager
+  - job: download-client
+    many: true
+  - folder: library
+    access: write
+    where: {call: root-folders, each: ., paths: path}
+  - folder: downloads
+    access: write
+    optional: true
+  - folder: streams
+    access: read
+    optional: true
+
+offers: [lidarr]
+
+api:
+  port: web
+  header: X-Api-Key
+  value: "{key}"
+  key:
+    - {env: LIDARR__AUTH__APIKEY} # It wins over the file.
+    - {file: /config/config.xml, format: xml, at: Config/ApiKey}
+  port_in:
+    - {env: LIDARR__SERVER__PORT}
+    - {file: /config/config.xml, format: xml, at: Config/Port}
+  # With a list of allowed hosts, Lidarr refuses a call to any other name.
+  # localhost is always allowed.
+  names:
+    use: localhost
+    refused: 400
+    allow: Add {name} to Allowed Hosts in Lidarr's settings, under General. Then restart Lidarr.
+
+calls:
+  status: {get: /api/v1/system/status, effect: none}
+  health: {get: /api/v1/health, effect: none}
+  root-folders: {get: /api/v1/rootfolder, effect: none}
+  download-clients: {get: /api/v1/downloadclient, effect: none}
+  indexers: {get: /api/v1/indexer, effect: none}
+  # Lidarr also has /downloadclient/testall. Croft doesn't use it, because each
+  # failed test makes Lidarr ignore that client for longer.
+  check-health:
+    post: /api/v1/command
+    body: {name: CheckHealth}
+    effect: refresh
+    why: Lidarr's scheduled checks run every six hours. Running them now may send Lidarr's own notifications.
+    done: {call: command, must: {at: status, is: completed}}
+  command: {get: "/api/v1/command/{id}", effect: none}
+  add-root-folder:
+    post: /api/v1/rootfolder
+    # These are the profiles that Lidarr makes when it first starts. Quality
+    # profile 3 is Standard, which takes MP3 files. Metadata profile 1 is
+    # Standard too, and follows only albums. A person can change both.
+    body:
+      name: Music
+      path: "{library}/music"
+      defaultMetadataProfileId: 1
+      defaultQualityProfileId: 3
+      defaultMonitorOption: all
+      defaultNewItemMonitorOption: all
+    effect: change
+    why: Tells Lidarr where to keep its music. Lidarr then looks through that folder once, and adds the artists that it finds there.
+  # Lidarr refuses a category that the client doesn't have. SABnzbd and the apps
+  # that copy its API call this one audio.
+  add-sabnzbd:
+    post: /api/v1/downloadclient
+    body:
+      name: "{peer.name}"
+      enable: true
+      protocol: usenet
+      priority: 1
+      implementation: Sabnzbd
+      configContract: SabnzbdSettings
+      fields:
+        - {name: host, value: "{peer.host}"}
+        - {name: port, value: "{peer.port}"}
+        - {name: apiKey, value: "{peer.key}"}
+        - {name: musicCategory, value: audio}
+    effect: change
+    why: Adds the download client to Lidarr.
+  add-qbittorrent:
+    post: /api/v1/downloadclient
+    body:
+      name: "{peer.name}"
+      enable: true
+      protocol: torrent
+      priority: 1
+      implementation: QBittorrent
+      configContract: QBittorrentSettings
+      fields:
+        - {name: host, value: "{peer.host}"}
+        - {name: port, value: "{peer.port}"}
+        - {name: apiKey, value: "{peer.key}"}
+        - {name: musicCategory, value: music}
+    effect: change
+    why: Adds the download client to Lidarr.
+  # Without forceSave, Lidarr refuses a client that doesn't answer yet, and then
+  # Croft couldn't undo a change. Croft checks the connection itself. A key comes
+  # back from the GET as asterisks, and Lidarr takes those to mean the key it has.
+  save-download-client:
+    put: /api/v1/downloadclient/{id}
+    query: {forceSave: "true"}
+    effect: change
+    why: Changes how Lidarr connects to the download client.
+  remove-download-client:
+    delete: /api/v1/downloadclient/{id}
+    effect: change
+    why: Removes a download client that Croft added.
+  tags: {get: /api/v1/tag, effect: none}
+  add-tag:
+    post: /api/v1/tag
+    body: {label: croft-no-new-downloads}
+    effect: change
+    why: Makes a tag for a download client that gets nothing new.
+
+# Lidarr gets the names of artists and albums from a server on the internet, and
+# has no health check for it. So Croft can't tell when that server has trouble.
+checks:
+  - id: answers
+    call: status
+    must: {at: appName, is: Lidarr}
+    ok: Lidarr answers. Croft doesn't test whether it can look up artists.
+    broken: Lidarr isn't answering.
+  - id: root-folders
+    after: [answers]
+    call: root-folders
+    each: .
+    paths: path
+    access: write
+    must: {at: accessible, is: true}
+    empty: {status: broken, say: Lidarr has no library folder.}
+    ok: Lidarr can open its library folders.
+    broken: "Lidarr can't open its library folder {path}."
+  # The rest are Lidarr's own health checks. Each is matched by its source,
+  # because the messages follow the language of Lidarr's page.
+  #
+  # This one misses a fault in SABnzbd. Lidarr asks for the downloads there, but
+  # never looks at the answer. So Croft says only what Lidarr reports.
+  - id: download-clients
+    after: [answers, reaches-download-client]
+    call: health
+    refresh: check-health
+    each: .
+    only: [{at: source, is: DownloadClientCheck}]
+    must: {at: type, not_in: [error]}
+    note: {only: [{at: type, in: [warning]}], say: "{message}"}
+    empty: {status: ok, say: Lidarr reports no trouble with its download clients.}
+    short: {broken: Lidarr can't use a download client, note: Lidarr has trouble with its download clients}
+    ok: Lidarr has a warning about its download clients.
+    broken: "Lidarr says: {message}"
+  # The only sign of a wrong key for SABnzbd. It comes after five minutes of
+  # failures. Lidarr then waits for up to an hour, or until a person tests the
+  # client in Lidarr's settings.
+  - id: rested-clients
+    after: [answers, reaches-download-client]
+    call: health
+    each: .
+    only: [{at: source, is: DownloadClientStatusCheck}]
+    must: {at: type, not_in: [error]}
+    note: {only: [{at: type, in: [warning]}], say: "{message}"}
+    empty: {status: ok, say: Lidarr isn't avoiding any download client.}
+    short: {broken: Lidarr stopped using its download clients, note: Lidarr is avoiding a download client}
+    ok: Lidarr is avoiding a download client.
+    broken: Lidarr stopped using its download clients for now, because they failed.
+  # Lidarr's own health check notices this only after a while. Croft would then
+  # blame a change that it made in the meantime.
+  - id: has-indexers
+    after: [answers]
+    call: indexers
+    each: .
+    enough: one
+    must: {at: enableRss, is: true}
+    empty: {status: broken, say: Lidarr has no indexers.}
+    topic: accounts
+    short: {ok: Lidarr has a search site switched on, broken: Lidarr has no search site switched on, empty: Lidarr has no search sites}
+    ok: Lidarr has an indexer that it checks for new releases.
+    broken: Lidarr has no indexer that it checks for new releases.
+  - id: indexers
+    after: [answers, reaches-indexer-manager, has-indexers]
+    call: health
+    refresh: check-health
+    each: .
+    only: [{at: source, in: [IndexerRssCheck, IndexerSearchCheck, IndexerStatusCheck, IndexerLongTermStatusCheck]}]
+    must: {at: type, not_in: [error]}
+    note: {only: [{at: type, in: [warning]}], say: "{message}"}
+    empty: {status: ok, say: Lidarr can use its indexers.}
+    topic: accounts
+    short: {broken: Lidarr can't use its search sites, empty: Lidarr can use its search sites, note: Lidarr has a failing search site}
+    ok: Lidarr has a warning about its indexers.
+    broken: "Lidarr says: {message}"
+  # Lidarr looks here at the folders its library uses, which can differ from the
+  # ones in its settings. The answer can be old, so it isn't a break.
+  - id: used-folders
+    after: [answers, root-folders]
+    call: health
+    refresh: check-health
+    each: .
+    only: [{at: source, is: RootFolderCheck}]
+    must: {at: source, exists: true}
+    note: {only: [{at: source, exists: true}], say: "{message}. This can be up to six hours old."}
+    empty: {status: ok, say: Lidarr reports no missing folder.}
+    short: {note: Lidarr is missing a library folder}
+    ok: Lidarr reported a missing folder.
+    broken: Lidarr reported a missing folder.
+  - id: own-warnings
+    after: [answers]
+    call: health
+    refresh: check-health
+    each: .
+    only:
+      - at: source
+        not_in: [UpdateCheck, AllowedHostsCheck, RootFolderCheck, DownloadClientCheck, DownloadClientStatusCheck, IndexerRssCheck, IndexerSearchCheck, IndexerStatusCheck, IndexerLongTermStatusCheck, RemovedArtistCheck, NotificationStatusCheck, ImportListStatusCheck, ImportListRootFolderCheck]
+    must: {at: type, not_in: [error]}
+    note: {only: [{at: type, in: [warning]}], say: "{message}"}
+    empty: {status: ok, say: Lidarr reports no problems.}
+    short: {broken: Lidarr reports a problem, note: Lidarr has a warning}
+    ok: Lidarr has a warning.
+    broken: "Lidarr says: {message}"
+  # Lidarr calls some of these errors, but what a person asks for still arrives.
+  - id: other-warnings
+    after: [answers]
+    call: health
+    each: .
+    only: [{at: source, in: [UpdateCheck, AllowedHostsCheck, RemovedArtistCheck, NotificationStatusCheck, ImportListStatusCheck, ImportListRootFolderCheck]}]
+    must: {at: type, exists: true}
+    note: {only: [{at: type, in: [error, warning]}], say: "{message}", minor: true}
+    empty: {status: ok, say: Lidarr has no other warnings.}
+    ok: Lidarr has a warning, but it still works.
+    broken: Lidarr has a warning.
+
+links:
+  # Lidarr keeps its data in a file of its own unless its settings name a
+  # PostgreSQL server. This is read from the settings, and never the login.
+  # Lidarr also takes a whole connection string, with the login in it. Croft looks
+  # only whether there is one. Lidarr doesn't start with just the string for its
+  # log database, so Croft doesn't look for that one:
+  # https://github.com/Lidarr/Lidarr/blob/da7b4dfb1a9e7e1d6625c2dbc3fff96971ab26bd/src/NzbDrone.Core/Datastore/ConnectionStringFactory.cs
+  # https://github.com/Lidarr/Lidarr/blob/da7b4dfb1a9e7e1d6625c2dbc3fff96971ab26bd/src/NzbDrone.Core/Datastore/PostgresOptions.cs
+  - job: database
+    settings:
+      host:
+        - {env: LIDARR__POSTGRES__HOST} # It wins over the file.
+        - {file: /config/config.xml, format: xml, at: Config/PostgresHost}
+      port:
+        - {env: LIDARR__POSTGRES__PORT}
+        - {file: /config/config.xml, format: xml, at: Config/PostgresPort}
+      usual_port: 5432
+      hidden:
+        - {env: LIDARR__POSTGRES__MAINDBCONNECTIONSTRING}
+        - {file: /config/config.xml, format: xml, at: Config/PostgresMainDbConnectionString}
+    elsewhere: true
+  - job: download-client
+    call: download-clients
+    each: .
+    only: [{at: enable, is: true}]
+    name: name
+    host: "fields[name=host].value"
+    port: "fields[name=port].value"
+    save: {call: save-download-client}
+    # Lidarr gives a client with tags only artists that have one of them, and still
+    # imports what the client has. It forgets the downloads of a client that is
+    # switched off or removed.
+    hold: {call: add-tag, what: the tag croft-no-new-downloads, list: tags, each: ., same: [{at: label, is: croft-no-new-downloads}], at: tags, id: id}
+  # People also add indexers directly, so an address can lead to the internet.
+  - job: indexer-manager
+    call: indexers
+    each: .
+    only: [{at: implementation, in: [Newznab, Torznab]}]
+    unless: [{at: enableRss, is: false}, {at: enableAutomaticSearch, is: false}, {at: enableInteractiveSearch, is: false}]
+    name: name
+    url: "fields[name=baseUrl].value"
+    elsewhere: true
+
+connect:
+  sabnzbd: {call: add-sabnzbd, undo: remove-download-client}
+  qbittorrent: {call: add-qbittorrent, undo: remove-download-client}
+
+first:
+  - {call: add-root-folder, what: its library folder, list: root-folders, each: ., same: [{at: path, is: "{library}/music"}]}
+
+backup:
+  include: [/config]
+  skip: [/config/logs]

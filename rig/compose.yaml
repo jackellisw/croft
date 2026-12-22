@@ -356,6 +356,42 @@ services:
     healthcheck: {disable: true}
     ports: ["127.0.0.1:18191:8191"]
 
+  # Only TestMusic starts the next two. Lidarr looks up artists on a server on the
+  # internet. The rig keeps it away from there, so that no test depends on it.
+  lidarr:
+    <<: *rig
+    container_name: rig-lidarr
+    profiles: [music]
+    image: ghcr.io/linuxserver/lidarr:3.1.6.5079-ls53@sha256:840da67c4cb3994238e3d05002851a0ff8f311eb0a37e622720b1e909ee987c9
+    environment:
+      PUID: "${RIG_UID:?}"
+      PGID: "${RIG_UID:?}"
+      LIDARR__AUTH__APIKEY: "${RIG_KEY:?}"
+      LIDARR__AUTH__METHOD: External
+      LIDARR__LOG__ANALYTICSENABLED: "false"
+      LIDARR__SERVER__ALLOWEDHOSTS: lidarr
+    ports: ["127.0.0.1:18686:8686"]
+    extra_hosts: ["api.lidarr.audio:127.0.0.1"]
+    volumes:
+      - "${RIG_DIR:?}/config/lidarr:/config"
+      - "${RIG_DIR:?}/library:/library"
+      - "${RIG_DIR:?}/downloads:/downloads"
+
+  navidrome:
+    <<: *rig
+    container_name: rig-navidrome
+    profiles: [music]
+    image: ghcr.io/navidrome/navidrome:0.65.0@sha256:9e53a54af883627d7c4ca54a7a11c804e4b89844544eb715656fa93badce0ce4
+    user: "${RIG_UID:?}"
+    environment:
+      ND_MUSICFOLDER: /library/music
+      ND_ENABLEINSIGHTSCOLLECTOR: "false"
+      ND_ENABLEEXTERNALSERVICES: "false"
+    ports: ["127.0.0.1:14533:4533"]
+    volumes:
+      - "${RIG_DIR:?}/config/navidrome:/data"
+      - "${RIG_DIR:?}/library:/library:ro"
+
 networks:
   # The VPN server needs an address that doesn't change. Docker hands out the
   # upper half.

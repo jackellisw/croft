@@ -267,6 +267,60 @@ func TestAppsBesideTheChain(t *testing.T) {
 	}
 }
 
+// An app for music or books can share the apps that find and download films.
+func TestMusicAndBooksShareApps(t *testing.T) {
+	for _, job := range []pack.Job{pack.MusicManager, pack.BookManager} {
+		shared := func() engine.Report {
+			r := stack()
+			r.Apps = append(r.Apps, engine.App{Container: "extra", Name: "Extra", Job: job}, engine.App{Container: "seeker", Name: "Seeker", Job: pack.IndexerManager})
+			r.Results = append(
+				r.Results,
+				engine.Result{ID: "extra/reaches@loader", Container: "extra", App: "Extra", Peer: "loader", Status: pack.OK, Say: "Extra can reach Loader."},
+				engine.Result{ID: "seeker/reaches@extra", Container: "seeker", App: "Seeker", Peer: "extra", Status: pack.OK, Say: "Seeker can reach Extra."},
+			)
+			return r
+		}
+		for _, tt := range []struct{ broken, say, last string }{
+			{"extra/reaches@loader", "Extra can't reach Loader.", "Broken: Run (Broken)"},
+			{"seeker/reaches@extra", "Seeker can't reach Extra.", "Working: Run"},
+		} {
+			r := shared()
+			fail(&r, tt.broken, tt.say)
+			set(&r, tt.broken, func(res *engine.Result) { res.Down = false })
+			o := overview.Build(r, stopped)
+			if got := chains(o); len(got) != 3 || !strings.HasSuffix(got[2], tt.last) || strings.Contains(got[0]+got[1], "Broken") {
+				t.Errorf("%s: %q, want %q at the end and no problem before it", tt.broken, got, tt.last)
+			}
+			if got := strings.Join(o.Headline, " ") + " " + o.Note; got != tt.say+" Streamed films and downloaded films still play." {
+				t.Errorf("Croft says %q", got)
+			}
+		}
+	}
+}
+
+// Without an app that finds films, what stops has nothing to do with films.
+func TestOnlyMusic(t *testing.T) {
+	r := engine.Report{
+		Apps: []engine.App{
+			{Container: "extra", Name: "Extra", Job: pack.MusicManager},
+			{Container: "seeker", Name: "Seeker", Job: pack.IndexerManager},
+			{Container: "loader", Name: "Loader", Job: pack.DownloadClient, Source: pack.Torrents},
+		},
+		Results: []engine.Result{
+			{ID: "loader/running", Container: "loader", App: "Loader", Status: pack.OK, Say: "Loader is running."},
+			{ID: "seeker/running", Container: "seeker", App: "Seeker", Status: pack.OK, Say: "Seeker is running."},
+		},
+	}
+	for id, say := range map[string]string{"loader/running": "Loader stopped.", "seeker/running": "Seeker stopped."} {
+		broken := r
+		broken.Results = slices.Clone(r.Results)
+		fail(&broken, id, say)
+		if got := strings.Join(overview.Build(broken, stopped).Headline, " "); got != say {
+			t.Errorf("Croft says %q, want %q", got, say)
+		}
+	}
+}
+
 // A database that an app uses is part of what the app does. Otherwise it is on its own.
 func TestDatabaseBesideTheChain(t *testing.T) {
 	for _, used := range []bool{true, false} {

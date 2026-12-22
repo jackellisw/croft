@@ -25,8 +25,8 @@ import (
 // promises to put back "the old data".
 func TestDataInASecondFolder(t *testing.T) {
 	s := composed{newest: "sha256:second", containers: []object{service("films", player, object{"Mounts": []object{
-		{"Type": "bind", "Source": "/srv/films", "Destination": "/config", "Propagation": "rprivate"},
-		{"Type": "bind", "Source": "/fast/films-db", "Destination": "/config/db", "Propagation": "rprivate"},
+		{"Type": "bind", "Source": "/srv/films", "Destination": "/config", "Propagation": "rprivate", "RW": true},
+		{"Type": "bind", "Source": "/fast/films-db", "Destination": "/config/db", "Propagation": "rprivate", "RW": true},
 	}})}}
 	u, err := s.plan(t, "films")
 	if err != nil {
@@ -38,6 +38,24 @@ func TestDataInASecondFolder(t *testing.T) {
 	}
 	if !strings.Contains(all.String(), "/fast/films-db") {
 		t.Errorf("the plan doesn't copy /fast/films-db, and doesn't say so:\n%s", all.String())
+	}
+}
+
+// A folder that the app may only read holds none of its data, wherever it is. A
+// music server can have its settings in /data and the library in /data/library.
+func TestReadOnlyFolderInTheData(t *testing.T) {
+	s := composed{newest: "sha256:second", containers: []object{service("films", player, object{"Mounts": []object{
+		{"Type": "bind", "Source": "/srv/films", "Destination": "/config", "Propagation": "rprivate", "RW": true},
+		{"Type": "bind", "Source": "/srv/library", "Destination": "/config/library", "Propagation": "rprivate", "RW": false},
+	}})}}
+	u, err := s.plan(t, "films")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range u.Steps {
+		if strings.Contains(step.Command(), "/srv/library") {
+			t.Errorf("the update touches the library: %s", step.Command())
+		}
 	}
 }
 

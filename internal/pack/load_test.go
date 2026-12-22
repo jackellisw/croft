@@ -97,6 +97,14 @@ func TestParseAcceptsAPackThatOnlyChecks(t *testing.T) {
 	}
 }
 
+// An app that only reads a folder still needs it to be there.
+func TestParseAcceptsAFolderToMake(t *testing.T) {
+	p, err := pack.Parse([]byte(strings.Replace(good, "  ports: {web: 80}\n", "  ports: {web: 80}\n  makes: [library/films]\n", 1)))
+	if err != nil || len(p.Run.Makes) != 1 {
+		t.Errorf("got %v, and %q", err, p.Run.Makes)
+	}
+}
+
 func TestParseRejects(t *testing.T) {
 	tests := []struct {
 		name, old, new, want string
@@ -146,6 +154,7 @@ func TestParseRejects(t *testing.T) {
 		{"a stop explained by a check that isn't there", "after: [answers]}\n    - {say", "after: [weather]}\n    - {say", `"weather" must name a check or a link`},
 		{"a variable that Croft sets itself", "  ports: {web: 80}\n", "  ports: {web: 80}\n  env: {TZ: Etc/UTC}\n", `run.env: Croft can't set "TZ"`},
 		{"a variable that Docker Compose would change", "  ports: {web: 80}\n", "  ports: {web: 80}\n  env: {PLACE: $HOME}\n", "run.env.PLACE"},
+		{"a folder to make that the app has no part in", "  ports: {web: 80}\n", "  ports: {web: 80}\n  makes: [downloads/new]\n", "must be inside a shared folder that the app needs"},
 		{"a permission with no reason", "  ports: {web: 80}\n", "  ports: {web: 80}\n  permissions: {security: [\"apparmor:unconfined\"]}\n", "run.permissions"},
 		{"a key for apps that have nothing to use", "  key:\n", "  key_for_apps: [{env: OTHER_KEY}]\n  key:\n", "api.key_for_apps needs offers"},
 		{"half of an image", "  version: \"1\"\n", "", "image and version are required"},

@@ -117,6 +117,24 @@
 		"usual": false
 	},
 	{
+		"pack": "lidarr",
+		"name": "Lidarr",
+		"what": "Finds and sorts music",
+		"group": "Music",
+		"installed": false,
+		"support": "sets up",
+		"usual": false
+	},
+	{
+		"pack": "navidrome",
+		"name": "Navidrome",
+		"what": "Plays your music",
+		"group": "Music",
+		"installed": false,
+		"support": "sets up",
+		"usual": false
+	},
+	{
 		"pack": "gluetun",
 		"name": "Gluetun",
 		"what": "VPN for torrents",

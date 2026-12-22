@@ -77,6 +77,28 @@
 			"accounts": []
 		},
 		{
+			"id": "lidarr",
+			"name": "Lidarr",
+			"job": "music-manager",
+			"source": "",
+			"short": "",
+			"say": "",
+			"usual": false,
+			"takes": null,
+			"accounts": []
+		},
+		{
+			"id": "navidrome",
+			"name": "Navidrome",
+			"job": "music-server",
+			"source": "",
+			"short": "",
+			"say": "",
+			"usual": false,
+			"takes": null,
+			"accounts": []
+		},
+		{
 			"id": "plex",
 			"name": "Plex",
 			"job": "media-server",

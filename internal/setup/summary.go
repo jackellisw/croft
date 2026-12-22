@@ -99,7 +99,11 @@ func (s Stack) Summary() (Summary, error) {
 		}
 	}
 	in := s.Folder + shared + "/"
-	sum.Folders = []Place{{in + pack.Library, "for films and TV"}, {in + pack.Downloads, "for downloads"}}
+	library := "for films and TV"
+	if len(s.doing(pack.MusicManager))+len(s.doing(pack.MusicServer)) > 0 {
+		library = "for films, TV and music"
+	}
+	sum.Folders = []Place{{in + pack.Library, library}, {in + pack.Downloads, "for downloads"}}
 	if s.streams() {
 		sum.Folders = append(sum.Folders, Place{in + pack.Streams, "where streamed films appear"})
 	}

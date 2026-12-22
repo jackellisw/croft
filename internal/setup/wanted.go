@@ -134,7 +134,7 @@ func check(w Wanted, packs []pack.Pack) (Stack, error) {
 	}
 	if w.Open == nil {
 		for _, p := range s.Apps {
-			if p.Job == pack.MediaServer || p.Job == pack.RequestManager {
+			if slices.Contains([]pack.Job{pack.MediaServer, pack.RequestManager, pack.MusicServer}, p.Job) {
 				s.open = append(s.open, p.ID)
 			}
 		}

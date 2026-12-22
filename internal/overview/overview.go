@@ -198,8 +198,11 @@ func usersOf(r engine.Report, helper engine.App) []engine.App {
 	})
 }
 
+// musicAndBooks lists the jobs that are about music or books, and not about films.
+var musicAndBooks = []pack.Job{pack.MusicManager, pack.MusicServer, pack.BookManager, pack.BookServer}
+
 // alone lists the jobs that are never part of the way films arrive.
-var alone = []pack.Job{pack.MusicManager, pack.MusicServer, pack.BookManager, pack.BookServer, pack.Subtitles, pack.Statistics, pack.ReverseProxy, pack.ChallengeSolver}
+var alone = append([]pack.Job{pack.Subtitles, pack.Statistics, pack.ReverseProxy, pack.ChallengeSolver}, musicAndBooks...)
 
 // belongs reports whether an app is part of a stage for a source. A VPN or a
 // database is part of every stage that has an app which uses it.
@@ -262,10 +265,12 @@ func build(r engine.Report, k kind) Source {
 	return s
 }
 
-// aboutOther reports whether a result is about an app that belongs to another source.
+// aboutOther reports whether a result is about an app that belongs to another
+// source, or that has nothing to do with films. What is beside the films has no
+// source, so everything that its app says counts.
 func aboutOther(r engine.Report, res engine.Result, k kind) bool {
-	return slices.ContainsFunc(r.Apps, func(a engine.App) bool {
-		return a.Container == res.Peer && a.Source != "" && a.Source != k.source
+	return k.beside == "" && slices.ContainsFunc(r.Apps, func(a engine.App) bool {
+		return a.Container == res.Peer && (a.Source != "" && a.Source != k.source || slices.Contains(musicAndBooks, a.Job))
 	})
 }
 
