@@ -79,12 +79,17 @@ func look(ctx context.Context, keysFile string, readMedia bool) (engine.Report, 
 		return engine.Report{}, err
 	}
 	return engine.Check(ctx, engine.Config{
-		Packs:      known,
-		Docker:     docker.New(socket),
-		Keys:       keys,
-		ReadMedia:  readMedia,
-		HostMounts: mounts.Host,
-		Addresses:  addresses(),
+		Packs:           known,
+		Docker:          docker.New(socket),
+		Keys:            keys,
+		ReadMedia:       readMedia,
+		HostMounts:      mounts.Host,
+		Addresses:       addresses(),
+		ContainerMounts: mounts.Of,
+		SameUsers:       mounts.SameUsers,
+		Owner: func(ctx context.Context, path string) (mounts.Owner, mounts.State) {
+			return mounts.OwnerOf(ctx, path, probeTimeout)
+		},
 		Dial: func(ctx context.Context, address string) error {
 			connection, err := (&net.Dialer{Timeout: probeTimeout}).DialContext(ctx, "tcp", address)
 			if err != nil {

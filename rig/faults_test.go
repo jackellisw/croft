@@ -24,7 +24,8 @@ func TestNothingBroken(t *testing.T) {
 		"rig-seerr/reaches-film-manager@rig-radarr", "rig-seerr/reaches-series-manager@rig-sonarr", "rig-seerr/reaches-media-server@rig-jellyfin",
 		"rig-prowlarr/reaches-film-manager@rig-radarr", "rig-prowlarr/reaches-series-manager@rig-sonarr",
 		"rig-radarr/reaches-download-client@rig-sabnzbd", "rig-radarr/reaches-indexer-manager@rig-prowlarr",
-		"rig-sonarr/reaches-download-client@rig-sabnzbd", "rig-sonarr/reaches-indexer-manager@rig-prowlarr"} {
+		"rig-sonarr/reaches-download-client@rig-sabnzbd", "rig-sonarr/reaches-indexer-manager@rig-prowlarr",
+		"rig-jellyfin/sees-mount@rig-mount"} {
 		if _, asked := results[id]; !asked {
 			t.Errorf("%s was never checked", id)
 		}
@@ -96,6 +97,7 @@ func TestMountKilled(t *testing.T) {
 func TestFaults(t *testing.T) {
 	s := healthy(t)
 	sonarr := s.sonarr(t)
+	film := s.dir + "/library/films/Test Film (2020)/Test Film (2020).mkv"
 	faults := []struct {
 		name             string
 		sabotage, repair func(*testing.T)
@@ -104,6 +106,37 @@ func TestFaults(t *testing.T) {
 		// waiting names checks that must point at the first problem.
 		waiting []string
 	}{
+		{
+			name: "3: Jellyfin starts before the mount",
+			sabotage: func(t *testing.T) {
+				s.compose(t, "stop", "mount")
+				s.propagation = "rprivate"
+				s.compose(t, "up", "--detach", "--no-deps", "jellyfin")
+				s.compose(t, "start", "mount")
+				eventually(t, "Jellyfin to start", func() error {
+					// It answers for a moment before it is ready, and only then opens its library.
+					results, _, _ := s.check(t)
+					if got := results["rig-jellyfin/library-folders"]; got.Status != "ok" {
+						return errors.New(got.Say)
+					}
+					return nil
+				})
+			},
+			repair: func(t *testing.T) {
+				results, _, _ := s.check(t)
+				s.must(t, "sh", "-c", results["rig-jellyfin/sees-mount@rig-mount"].Fix.Command)
+				eventually(t, "Croft's advice to work", func() error {
+					if _, r, code := s.check(t); code != 0 {
+						return errors.New(r.says())
+					}
+					return nil
+				})
+				s.propagation = "rslave"
+				s.compose(t, "up", "--detach", "--no-deps", "jellyfin")
+			},
+			want:    map[string]string{"rig-jellyfin/sees-mount@rig-mount": "Jellyfin can't see the mount, although this machine can."},
+			waiting: []string{"rig-jellyfin/plays-a-file@rig-mount"},
+		},
 		{
 			name:     "4: mount reads hang",
 			sabotage: func(t *testing.T) { s.compose(t, "kill", "--signal", "SIGSTOP", "mount") },
@@ -135,6 +168,12 @@ func TestFaults(t *testing.T) {
 			want:     map[string]string{"rig-sonarr/root-folders": "Sonarr can't open its library folder /library/tv."},
 		},
 		{
+			name:     "9: a library folder is read-only",
+			sabotage: func(t *testing.T) { s.must(t, "chmod", "555", s.dir+"/library/tv") },
+			repair:   func(t *testing.T) { s.must(t, "chmod", "755", s.dir+"/library/tv") },
+			want:     map[string]string{"rig-sonarr/root-folders": "Sonarr isn't allowed to save files in /library/tv."},
+		},
+		{
 			name: "7: the download client is on another network",
 			sabotage: func(t *testing.T) {
 				s.must(t, "docker", "network", "disconnect", "croft-rig_default", "rig-sabnzbd")
@@ -154,6 +193,14 @@ func TestFaults(t *testing.T) {
 			sabotage: func(t *testing.T) { setPort(t, sonarr, 8081) },
 			repair:   func(t *testing.T) { setPort(t, sonarr, 8080) },
 			want:     map[string]string{"rig-sonarr/reaches-download-client@rig-sabnzbd": "Sonarr looks for SABnzbd on the wrong port."},
+		},
+		{
+			// The link still works on this machine, so only the container's view is wrong.
+			name:     "10: a link leads outside Jellyfin's container",
+			sabotage: func(t *testing.T) { s.must(t, "ln", "-sfn", s.dir+"/mnt/remote/film.mkv", film) },
+			repair:   func(t *testing.T) { s.must(t, "ln", "-sfn", "/data/remote/film.mkv", film) },
+			want:     map[string]string{"rig-jellyfin/links": "Jellyfin's library has links to files that it can't see."},
+			waiting:  []string{"rig-jellyfin/plays-a-file@rig-mount"},
 		},
 	}
 	for _, f := range faults {

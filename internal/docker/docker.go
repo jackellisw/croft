@@ -56,12 +56,14 @@ func SocketFromEnv() (string, error) {
 
 // A Container is what Croft needs to know about one container.
 type Container struct {
-	ID     string
-	Name   string
-	Image  string
-	Args   []string
-	State  State
-	Mounts []Mount
+	ID    string
+	Name  string
+	Image string
+	Args  []string
+	State State
+	// Restarts counts how often Docker restarted it since a person last did.
+	Restarts int
+	Mounts   []Mount
 	// Networks are the Docker networks the container is on, sorted by name.
 	Networks []Network
 	// HostNetwork is true when the container shares the machine's network.
@@ -72,6 +74,8 @@ type Container struct {
 	Published map[int]int
 	// Env holds only the variables that Containers was asked to keep.
 	Env map[string]string
+	// ExtraGroups is true when the container's user was given more groups.
+	ExtraGroups bool
 }
 
 // A Network is a container's place on one Docker network.
@@ -89,6 +93,9 @@ type State struct {
 	Restarting bool
 	Paused     bool
 	ExitCode   int
+	// Pid is the number of the container's first process, as this machine sees it.
+	Pid       int
+	StartedAt time.Time
 	// FinishedAt is when the container last stopped.
 	FinishedAt time.Time
 }
@@ -98,6 +105,8 @@ type Mount struct {
 	Source      string
 	Destination string
 	Propagation string
+	// RW is false when the container may only read it.
+	RW bool
 }
 
 // Containers returns every container, including the stopped ones. The
@@ -136,16 +145,21 @@ func (c *Client) get(ctx context.Context, path string, into any) error {
 
 // inspect is the part of Docker's answer that Croft reads.
 type inspect struct {
-	ID     string `json:"Id"`
-	Name   string
-	Args   []string
-	State  State
-	Config struct {
+	ID    string `json:"Id"`
+	Name  string
+	Args  []string
+	State State
+	// RestartCount is Docker's name for Restarts.
+	RestartCount int
+	Config       struct {
 		Image string
 		Env   []string
 	}
-	HostConfig struct{ NetworkMode string }
-	Mounts     []Mount
+	HostConfig struct {
+		NetworkMode string
+		GroupAdd    []string
+	}
+	Mounts []Mount
 
 	NetworkSettings struct {
 		Networks map[string]struct {
@@ -164,8 +178,10 @@ func (i inspect) container(env []string) Container {
 		Image:       i.Config.Image,
 		Args:        i.Args,
 		State:       i.State,
+		Restarts:    i.RestartCount,
 		Mounts:      i.Mounts,
 		HostNetwork: i.HostConfig.NetworkMode == "host",
+		ExtraGroups: len(i.HostConfig.GroupAdd) > 0,
 	}
 	if owner, ok := strings.CutPrefix(i.HostConfig.NetworkMode, "container:"); ok {
 		c.NetworkOf = owner

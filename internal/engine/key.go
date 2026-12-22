@@ -65,10 +65,14 @@ func (a app) settings(inside string) (root, file string, ok bool) {
 	return m.Source, file, true
 }
 
-// keyVariables lists the environment variables that can hold a key.
-func keyVariables(packs []pack.Pack) []string {
+// variables lists the environment variables that Croft reads. They hold a key,
+// or the number of the user that an app runs as.
+func variables(packs []pack.Pack) []string {
 	var names []string
 	for _, p := range packs {
+		if p.Run != nil {
+			names = append(names, p.Run.UserEnv...)
+		}
 		if p.API == nil {
 			continue
 		}

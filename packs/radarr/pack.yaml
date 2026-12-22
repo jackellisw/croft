@@ -103,6 +103,7 @@ checks:
     call: root-folders
     each: .
     paths: path
+    access: write
     must: {at: accessible, is: true}
     empty: {status: broken, say: Radarr has no library folder.}
     ok: Radarr can open its library folders.

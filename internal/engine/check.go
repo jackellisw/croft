@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/jackellisw/croft/internal/mounts"
 	"github.com/jackellisw/croft/internal/pack"
@@ -24,6 +25,9 @@ func (p planner) items(ctx context.Context, a app, c *client, k pack.Check) ([]a
 	if failed != nil {
 		if unclear, ok := failed.unclear(c); ok {
 			return nil, &unclear
+		}
+		if len(k.After) == 0 && a.starting() {
+			return nil, &answer{status: pack.Unknown, say: a.name + " started a moment ago, and it isn't answering yet.", evidence: []string{failed.reason}}
 		}
 		if len(k.After) == 0 {
 			return nil, &answer{status: pack.Broken, down: true, say: fill(k.Broken, nil), evidence: []string{failed.reason}, fix: a.readLogs()}
@@ -53,6 +57,13 @@ func (p planner) items(ctx context.Context, a app, c *client, k pack.Check) ([]a
 		return nil, &answer{status: k.Empty.Status, say: k.Empty.Say}
 	}
 	return items, nil
+}
+
+// starting reports whether the app is new enough that no answer means nothing
+// yet. An app that Docker keeps restarting is always new, so it doesn't count.
+func (a app) starting() bool {
+	const usual = time.Minute
+	return a.container.Restarts == 0 && time.Since(a.container.State.StartedAt) < usual
 }
 
 // judge applies the check's test to every item.
@@ -134,7 +145,18 @@ func (p planner) foldersIn(ctx context.Context, a app, c *client, k pack.Check, 
 	case len(here) == 0:
 		return none
 	case k.Must != nil:
-		return judge(a, k, here)
+		found := judge(a, k, here)
+		if found.status == pack.OK && k.Access == pack.Write {
+			for _, item := range here {
+				paths, _ := texts(item, k.Paths)
+				for _, inside := range paths {
+					if refused := p.cannotWrite(ctx, a, inside); refused != nil {
+						return *refused
+					}
+				}
+			}
+		}
+		return found
 	}
 	return answer{status: pack.OK, say: fill(k.OK, here[0])}
 }

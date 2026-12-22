@@ -20,25 +20,45 @@ const newest = 20
 // playback asks for one file from each place the app plays from. Films on disk
 // can still play while a mount is down, so each place has its own answer.
 func (p planner) playback(a app, c *client, k pack.Check, after []string) []question {
+	links := a.id("links")
+	// If the app can't follow the links, there may be no film left to test.
+	unless := func(earlier func(string) Result, found answer) answer {
+		if l := earlier(links); l.Status == pack.Broken && (l.Down || found.status == pack.Unknown && !found.needsYes) {
+			return blocked(links)
+		}
+		return found
+	}
 	list := []question{{
-		id: a.id(k.ID), app: a.name, container: a.container.Name, place: Disk, after: after,
-		ask: func(ctx context.Context) answer { return p.plays(ctx, a, c, k, Disk) },
+		id: links, app: a.name, container: a.container.Name, first: after,
+		askWith: func(ctx context.Context, earlier func(string) Result) answer {
+			if slices.ContainsFunc(after, func(id string) bool { return causeOf(earlier(id)) != "" }) {
+				return answer{status: pack.Skipped, moot: true}
+			}
+			return p.linksLead(ctx, a, c, k)
+		},
+	}, {
+		id: a.id(k.ID), app: a.name, container: a.container.Name, place: Disk, after: after, first: []string{links},
+		askWith: func(ctx context.Context, earlier func(string) Result) answer {
+			return unless(earlier, p.plays(ctx, a, c, k, Disk))
+		},
 	}}
 	for _, provider := range p.providersFor(a) {
 		place := provider.container.Name
-		needs := append(slices.Clone(after), provider.id("mount"))
+		// One film at a time. Two first plays together can make a media server fail.
+		wait := []string{links, list[len(list)-1].id}
+		needs := append(slices.Clone(after), provider.id("mount"), a.seesID(provider))
 		for _, earlier := range a.pack.Checks {
 			if earlier.Paths != "" && slices.Contains(k.After, earlier.ID) {
 				needs = append(needs, a.id(earlier.ID)+"@"+place)
 			}
 		}
 		list = append(list, question{
-			id: a.id(k.ID) + "@" + place, app: a.name, container: a.container.Name, place: place, after: needs,
-			ask: func(ctx context.Context) answer {
+			id: a.id(k.ID) + "@" + place, app: a.name, container: a.container.Name, place: place, after: needs, first: wait,
+			askWith: func(ctx context.Context, earlier func(string) Result) answer {
 				if !p.cfg.ReadMedia {
-					return answer{status: pack.Unknown, needsYes: true, say: "Croft hasn't tested whether " + a.name + " can play from the mount. The test reads part of a real file, which can use data from your provider."}
+					return unless(earlier, answer{status: pack.Unknown, needsYes: true, say: "Croft hasn't tested whether " + a.name + " can play from the mount. The test reads part of a real file, which can use data from your provider."})
 				}
-				return p.plays(ctx, a, c, k, place)
+				return unless(earlier, p.plays(ctx, a, c, k, place))
 			},
 		})
 	}
@@ -53,19 +73,21 @@ func (p planner) folders(a app, c *client, k pack.Check, after []string) []quest
 		ask: func(ctx context.Context) answer { return p.foldersIn(ctx, a, c, k, "") },
 	}}
 	for _, provider := range p.providersFor(a) {
-		place, mount := provider.container.Name, provider.id("mount")
+		place, needs := provider.container.Name, []string{provider.id("mount"), a.seesID(provider)}
 		q := question{id: a.id(k.ID) + "@" + place, app: a.name, container: a.container.Name, place: place}
 		if k.Must == nil {
-			q.after = append(slices.Clone(after), mount)
+			q.after = slices.Concat(after, needs)
 			q.ask = func(ctx context.Context) answer { return p.foldersIn(ctx, a, c, k, place) }
 		} else {
 			// The app can still answer while the mount is down, so find out first
 			// whether any of its folders are in there.
-			q.after, q.first = after, []string{mount}
+			q.after, q.first = after, needs
 			q.askWith = func(ctx context.Context, earlier func(string) Result) answer {
 				found := p.foldersIn(ctx, a, c, k, place)
-				if cause := causeOf(earlier(mount)); cause != "" && !found.moot {
-					return blocked(cause)
+				for _, id := range needs {
+					if cause := causeOf(earlier(id)); cause != "" && !found.moot {
+						return blocked(cause)
+					}
 				}
 				return found
 			}
@@ -127,41 +149,86 @@ func (p planner) readable(ctx context.Context, a app, c *client, k pack.Check, i
 	return answer{status: pack.OK, played: true, say: fill(k.OK, item)}
 }
 
-// placeOf follows links from a path inside the app's container to where the
-// file lives. It returns "" if it can't tell. It never opens the file, and it
-// stops at the edge of a mount, because looking further could cost money.
+// linksLead checks that the links in the library lead to something the app's
+// own container has. A link can work on the machine and not in the container.
+func (p planner) linksLead(ctx context.Context, a app, c *client, k pack.Check) answer {
+	none := answer{status: pack.Skipped, moot: true}
+	items, early := p.items(ctx, a, c, k)
+	if early != nil {
+		return none // The playback test says why.
+	}
+	items = items[:min(len(items), newest)]
+	var evidence []string
+	lost := 0
+	for _, item := range items {
+		file, ok := lookup(item, k.File)
+		if !ok {
+			return none
+		}
+		if _, target := p.follow(ctx, a, fmt.Sprint(file)); target != "" {
+			lost++
+			if evidence == nil {
+				evidence = []string{fmt.Sprintf("%s in the container is a link to %s. There is nothing at that path in container %s.", clean(file), clean(target), a.container.Name)}
+			}
+		}
+	}
+	if lost == 0 {
+		return none
+	}
+	return answer{
+		status: pack.Broken, down: lost == len(items), evidence: append(evidence, fmt.Sprintf("Croft looked at the newest %d files. %d of them have this problem.", len(items), lost)),
+		say: a.name + "'s library has links to files that it can't see.",
+		fix: &Fix{Say: "Share the folder that those links point to with container " + a.container.Name + ", at the same path."},
+	}
+}
+
+// placeOf returns where a file lives, or "" if Croft can't tell.
 func (p planner) placeOf(ctx context.Context, a app, inside string) string {
+	place, _ := p.follow(ctx, a, inside)
+	return place
+}
+
+// follow goes through links from a path inside the app's container to where the
+// file lives. If a link leads to something the container doesn't have, it
+// returns that path as lost. It never opens the file, and it stops at the edge
+// of a mount, because looking further could cost money.
+func (p planner) follow(ctx context.Context, a app, inside string) (place, lost string) {
 	const maxLinks = 8
-	for range maxLinks {
+	for hop := range maxLinks {
 		if strings.EqualFold(path.Ext(inside), ".strm") {
-			return "" // It is on disk, but it only holds the address of a film elsewhere.
+			return "", "" // It is on disk, but it only holds the address of a film elsewhere.
 		}
 		host, ok := a.hostPath(inside)
-		if !ok {
-			return ""
+		if !ok && hop > 0 {
+			return "", inside
+		} else if !ok {
+			return "", ""
 		}
 		for _, provider := range p.providersFor(a) {
 			if slices.ContainsFunc(p.mountsOf(provider), func(e mounts.Entry) bool { return within(host, e.Path) }) {
-				return provider.container.Name
+				return provider.container.Name, ""
 			}
 		}
 		if filesystem(p.table, host).FUSE() {
-			return "" // Some other program provides it, so reading might cost money.
+			return "", "" // Some other program provides it, so reading might cost money.
 		}
 		link, state := p.cfg.FirstLink(ctx, host)
 		switch {
 		case state == mounts.Missing:
-			return p.unmounted(a, host)
+			if place = p.unmounted(a, host); place == "" && hop > 0 {
+				lost = inside
+			}
+			return place, lost
 		case state != mounts.Live:
-			return ""
+			return "", ""
 		case link.Path == "":
-			return Disk
+			return Disk, ""
 		}
 		if inside, ok = a.throughLink(inside, host, link); !ok {
-			return ""
+			return "", ""
 		}
 	}
-	return ""
+	return "", ""
 }
 
 // throughLink returns the path that the app reaches after following link,

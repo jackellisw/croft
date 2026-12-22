@@ -59,6 +59,8 @@ type stack struct {
 	dir   string
 	croft string
 	keys  string
+	// propagation is how Jellyfin's container shares the folder with the mount.
+	propagation string
 }
 
 // healthy starts a new stack with every app connected, one film on the mount
@@ -66,7 +68,7 @@ type stack struct {
 func healthy(t *testing.T) *stack {
 	t.Helper()
 	dir := t.TempDir()
-	s := &stack{dir: dir, croft: filepath.Join(dir, "croft"), keys: filepath.Join(dir, "keys.json")}
+	s := &stack{dir: dir, croft: filepath.Join(dir, "croft"), keys: filepath.Join(dir, "keys.json"), propagation: "rslave"}
 	for _, folder := range []string{"media", "mnt/remote", "library/films/Test Film (2020)", "library/films/Disk Film (2021)", "library/tv",
 		"downloads/complete", "downloads/incomplete", "config/sonarr", "config/sabnzbd"} {
 		if err := os.MkdirAll(filepath.Join(dir, folder), 0o755); err != nil { //nolint:gosec // The apps run as other users.
@@ -134,7 +136,7 @@ func (s *stack) must(t *testing.T, name string, args ...string) {
 
 func (s *stack) command(name string, args ...string) (string, error) {
 	cmd := exec.Command(name, args...) //nolint:gosec,noctx // Only this file chooses the arguments, and cleanup runs after the test's context ends.
-	cmd.Env = append(os.Environ(), "RIG_DIR="+s.dir, "RIG_UID="+strconv.Itoa(os.Getuid()), "RIG_KEY="+rigKey)
+	cmd.Env = append(os.Environ(), "RIG_DIR="+s.dir, "RIG_UID="+strconv.Itoa(os.Getuid()), "RIG_KEY="+rigKey, "RIG_PROPAGATION="+s.propagation)
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }

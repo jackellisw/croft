@@ -40,7 +40,7 @@ services:
     volumes:
       - config:/config
       - "${RIG_DIR:?}/library:/library:ro"
-      - "${RIG_DIR:?}/mnt:/data:rslave"
+      - "${RIG_DIR:?}/mnt:/data:${RIG_PROPAGATION:?}"
 
   radarr:
     <<: *rig

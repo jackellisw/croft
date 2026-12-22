@@ -3,6 +3,7 @@ package mounts
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -37,6 +38,7 @@ const (
 const (
 	folderCommand = "probe-folder"
 	linkCommand   = "probe-link"
+	ownerCommand  = "probe-owner"
 )
 
 // Probe opens the folder at path and lists at most one name.
@@ -57,6 +59,28 @@ func FirstLink(ctx context.Context, path string, timeout time.Duration) (Link, S
 	return Link{link, target}, state
 }
 
+// An Owner says who may use a folder.
+type Owner struct {
+	UID, GID int
+	Mode     fs.FileMode
+	// Extra is true when the folder has more rules than these, such as an ACL.
+	Extra bool
+}
+
+// OwnerOf looks up who may use the folder at path. The Owner means something
+// only if the State is Live.
+func OwnerOf(ctx context.Context, path string, timeout time.Duration) (Owner, State) {
+	state, answer := ask(ctx, ownerCommand, path, timeout)
+	var o Owner
+	if state != Live {
+		return o, state
+	}
+	if _, err := fmt.Sscanf(answer, "%d %d %o %t", &o.UID, &o.GID, &o.Mode, &o.Extra); err != nil {
+		return Owner{}, Failed
+	}
+	return o, Live
+}
+
 // separator can't be part of a path.
 const separator = "\x00"
 
@@ -75,6 +99,10 @@ func ask(ctx context.Context, command, path string, timeout time.Duration) (Stat
 // Commands are the hidden commands this package needs.
 var Commands = map[string]helper.Command{
 	folderCommand: func(path string) string { return string(look(path)) },
+	ownerCommand: func(path string) string {
+		o, state := owner(path)
+		return fmt.Sprintf("%s%s%d %d %o %t", state, separator, o.UID, o.GID, o.Mode, o.Extra)
+	},
 	linkCommand: func(path string) string {
 		link, state := firstLink(path)
 		return strings.Join([]string{string(state), link.Path, link.Target}, separator)
@@ -94,6 +122,21 @@ func firstLink(path string) (Link, State) {
 		return Link{path[:i], target}, stateOf(err)
 	}
 	return Link{}, Live
+}
+
+func owner(path string) (Owner, State) {
+	info, err := os.Stat(path) //nolint:gosec // Only the owner and mode are returned.
+	if err != nil {
+		return Owner{}, stateOf(err)
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return Owner{}, Failed
+	}
+	// ENODATA is the kernel's word for "it has none".
+	_, err = syscall.Getxattr(path, "system.posix_acl_access", nil)
+	extra := !errors.Is(err, syscall.ENODATA) && !errors.Is(err, syscall.ENOTSUP)
+	return Owner{UID: int(stat.Uid), GID: int(stat.Gid), Mode: info.Mode().Perm(), Extra: extra}, Live
 }
 
 func look(path string) State {

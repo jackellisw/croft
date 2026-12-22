@@ -43,6 +43,7 @@ run:
   digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
   ports: {web: PORT}
   folders: {config: /config}
+  user_env: [PUID, PGID]
 needs:
   - {folder: streams, access: read}
 api:
@@ -100,11 +101,16 @@ type stack struct {
 	noApp bool
 	// checks and extraCalls add to the player's pack.
 	checks, extraCalls string
+	// inside is the mount table that the player's container sees.
+	inside []mounts.Entry
+	owner  mounts.Owner
 	// stop ends the check when the player gets its first call.
 	stop func()
 
 	mu    sync.Mutex
 	calls []string
+	// playing counts the films being read now, and together is the most at one time.
+	playing, together int
 }
 
 func healthy() *stack {
@@ -166,6 +172,9 @@ func (s *stack) checkWith(t *testing.T, ctx context.Context) (engine.Report, err
 			}
 			return mounts.Missing
 		},
+		ContainerMounts: func(int) ([]mounts.Entry, error) { return s.inside, nil },
+		SameUsers:       func(int) bool { return true },
+		Owner:           func(context.Context, string) (mounts.Owner, mounts.State) { return s.owner, mounts.Live },
 		ReadKey: func(_ context.Context, root, file string, _ pack.KeySource) (string, appkey.State) {
 			if at := root + " " + file; at != "/srv/settings settings.json" {
 				t.Errorf("read a key from %q", at)
@@ -208,6 +217,18 @@ func (s *stack) serveApp(t *testing.T) string {
 		if !ok {
 			http.NotFound(w, r)
 			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/file/") {
+			s.mu.Lock()
+			s.playing++
+			s.together = max(s.together, s.playing)
+			s.mu.Unlock()
+			time.Sleep(20 * time.Millisecond)
+			defer func() {
+				s.mu.Lock()
+				s.playing--
+				s.mu.Unlock()
+			}()
 		}
 		http.ServeContent(w, r, "", time.Time{}, strings.NewReader(body))
 	}))
@@ -308,6 +329,25 @@ func TestCheck(t *testing.T) {
 			fault: func(s *stack) { s.folders["/srv/mnt/remote"] = mounts.Denied },
 			want:  map[string]string{"source/mount": "unknown"},
 			say:   []string{"Croft can't look inside the mount."},
+		},
+		{
+			name: "the player has only just started",
+			fault: func(s *stack) {
+				s.noApp = true
+				s.containers[0]["State"] = map[string]any{"Running": true, "StartedAt": time.Now().Add(-5 * time.Second)}
+			},
+			want: map[string]string{"films/answers": "unknown", "films/folders": "unknown", "films/plays": "unknown", "films/plays@source": "unknown"},
+			say:  []string{"Player started a moment ago, and it isn't answering yet."},
+		},
+		{
+			name: "Docker keeps starting the player again",
+			fault: func(s *stack) {
+				s.noApp = true
+				s.containers[0]["State"] = map[string]any{"Running": true, "StartedAt": time.Now().Add(-5 * time.Second)}
+				s.containers[0]["RestartCount"] = 7
+			},
+			want: map[string]string{"films/answers": "broken", "films/folders": "blocked films/answers", "films/plays": "blocked films/answers", "films/plays@source": "blocked films/answers", "films/folders@source": "blocked films/answers"},
+			say:  []string{"Player isn't answering."},
 		},
 		{
 			name:  "the app doesn't answer",
@@ -514,6 +554,18 @@ func TestTwoMountsInOneFolder(t *testing.T) {
 	}
 	if got := statuses(r); got["a/mount"] != "unknown" || got["b/mount"] != "unknown" {
 		t.Errorf("no way to tell: got %v", got)
+	}
+}
+
+// A media server can fail when two first plays arrive together. Croft would then
+// report a fault that it caused itself.
+func TestPlaysOneFilmAtATime(t *testing.T) {
+	s := healthy()
+	if got := statuses(s.check(t)); got["films/plays"] != "ok" || got["films/plays@source"] != "ok" {
+		t.Fatalf("both films should play: %v", got)
+	}
+	if s.together != 1 {
+		t.Errorf("Croft read %d films at once, want 1", s.together)
 	}
 }
 

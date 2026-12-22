@@ -21,8 +21,8 @@ func TestContainers(t *testing.T) {
 		_, _ = w.Write([]byte(`[{"Id":"abc"}]`))
 	})
 	mux.HandleFunc("GET /containers/abc/json", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"Id":"abc","Name":"/films","Args":["mount","films:"],
-			"State":{"Running":false,"ExitCode":137,"FinishedAt":"2026-12-21T21:14:03.5Z"},
+		_, _ = w.Write([]byte(`{"Id":"abc","Name":"/films","Args":["mount","films:"],"RestartCount":2,
+			"State":{"Running":false,"ExitCode":137,"StartedAt":"2026-12-21T20:00:00Z","FinishedAt":"2026-12-21T21:14:03.5Z"},
 			"Config":{"Image":"example.org/films:1","Env":["PASSWORD=hunter2","WANTED=a=b"]},
 			"HostConfig":{"NetworkMode":"media_default"},
 			"Mounts":[{"Type":"bind","Source":"/srv","Destination":"/data","Propagation":"rshared"}],
@@ -35,9 +35,10 @@ func TestContainers(t *testing.T) {
 	}
 	want := []docker.Container{{
 		ID: "abc", Name: "films", Image: "example.org/films:1",
-		Args:   []string{"mount", "films:"},
-		State:  docker.State{ExitCode: 137, FinishedAt: time.Date(2026, 12, 21, 21, 14, 3, 5e8, time.UTC)},
-		Mounts: []docker.Mount{{Source: "/srv", Destination: "/data", Propagation: "rshared"}},
+		Restarts: 2,
+		Args:     []string{"mount", "films:"},
+		State:    docker.State{ExitCode: 137, StartedAt: time.Date(2026, 12, 21, 20, 0, 0, 0, time.UTC), FinishedAt: time.Date(2026, 12, 21, 21, 14, 3, 5e8, time.UTC)},
+		Mounts:   []docker.Mount{{Source: "/srv", Destination: "/data", Propagation: "rshared"}},
 		Networks: []docker.Network{
 			{Name: "bridge", Address: "172.17.0.2"},
 			{Name: "media_default", Address: "172.18.0.2", Names: []string{"abc", "films", "movies"}},

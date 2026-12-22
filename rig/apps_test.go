@@ -250,7 +250,9 @@ func (a service) call(t *testing.T, method, path string, body, into any) error {
 	if err != nil {
 		return err
 	}
-	req.Header.Set(a.header, a.login)
+	if a.header != "" {
+		req.Header.Set(a.header, a.login)
+	}
 	req.Header.Set("Content-Type", "application/json")
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {

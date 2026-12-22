@@ -166,3 +166,42 @@ func waitForMount(t *testing.T, path string) {
 	}
 	t.Fatal(fmt.Errorf("%s was never mounted", path))
 }
+
+func TestOwnerOf(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "shared")
+	if err := os.Mkdir(dir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	want := mounts.Owner{UID: os.Getuid(), GID: os.Getgid(), Mode: 0o750}
+	if got, state := mounts.OwnerOf(t.Context(), dir, 3*time.Second); got != want || state != mounts.Live {
+		t.Errorf("got %+v and %s, want %+v", got, state, want)
+	}
+	if _, state := mounts.OwnerOf(t.Context(), dir+"/gone", 3*time.Second); state != mounts.Missing {
+		t.Errorf("a folder that isn't there: %s", state)
+	}
+	setfacl, err := exec.LookPath("setfacl")
+	if err != nil {
+		t.Skip("setfacl isn't installed")
+	}
+	if err := exec.CommandContext(t.Context(), setfacl, "-m", "u:12345:rwx", dir).Run(); err != nil { //nolint:gosec // Fixed arguments.
+		t.Skip("this filesystem has no ACLs")
+	}
+	if got, _ := mounts.OwnerOf(t.Context(), dir, 3*time.Second); !got.Extra {
+		t.Errorf("a folder with an ACL: %+v", got)
+	}
+}
+
+// This process sees the same mounts by either name.
+func TestOf(t *testing.T) {
+	host, err := mounts.Host()
+	if err != nil {
+		t.Fatal(err)
+	}
+	mine, err := mounts.Of(os.Getpid())
+	if err != nil || len(mine) == 0 || len(mine) != len(host) || mine[0] != host[0] || mine[0].Device == "" {
+		t.Errorf("got %d mounts and %v, want the %d that Host gives", len(mine), err, len(host))
+	}
+	if _, err := mounts.Of(-1); err == nil {
+		t.Error("got no error for a process that can't exist")
+	}
+}

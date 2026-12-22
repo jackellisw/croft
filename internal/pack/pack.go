@@ -179,6 +179,8 @@ type Check struct {
 	// Paths finds the folders that a check is about. Without Must, the app's
 	// container must be able to see them.
 	Paths string `yaml:"paths"`
+	// Access is "write" when the app must be able to save files in Paths.
+	Access Access `yaml:"access"`
 	// Read names the call that reads part of a real file.
 	Read string `yaml:"read"`
 	// File finds the file's path, as the app's container sees it. It goes with Read.

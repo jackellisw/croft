@@ -68,6 +68,19 @@ jobs:
           docker create --name stranger hello-world
           if go test -tags rig -count=1 -run '^$' ./rig; then exit 1; fi
           docker rm stranger
+      - name: Download the apps
+        # The registry refuses some downloads when it is busy.
+        env:
+          RIG_DIR: /tmp
+          RIG_UID: "1000"
+          RIG_KEY: none
+          RIG_PROPAGATION: rslave
+        run: |
+          for attempt in 1 2 3 4 5; do
+            docker compose --file rig/compose.yaml pull --quiet && exit 0
+            sleep $((attempt * 10))
+          done
+          exit 1
       - name: Break a real stack and check that Croft names the cause
         env:
           CROFT_RIG: "1"

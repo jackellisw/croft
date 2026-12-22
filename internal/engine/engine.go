@@ -36,6 +36,12 @@ type Config struct {
 	Probe func(ctx context.Context, path string) mounts.State
 	// FirstLink finds the first link on the way to a path, without following it.
 	FirstLink func(ctx context.Context, path string) (mounts.Link, mounts.State)
+	// ContainerMounts returns the mount table that a container's process sees.
+	ContainerMounts func(pid int) ([]mounts.Entry, error)
+	// SameUsers reports whether user numbers in a container are the same as on this machine.
+	SameUsers func(pid int) bool
+	// Owner says who may use a folder.
+	Owner func(ctx context.Context, path string) (mounts.Owner, mounts.State)
 	// Addresses are this machine's own addresses.
 	Addresses []net.IP
 	// Dial reports whether something accepts a connection. It sends nothing.
@@ -112,7 +118,7 @@ func (r Report) Problems() []Result {
 
 // Check looks at the whole stack once.
 func Check(ctx context.Context, cfg Config) (Report, error) {
-	containers, err := cfg.Docker.Containers(ctx, keyVariables(cfg.Packs)...)
+	containers, err := cfg.Docker.Containers(ctx, variables(cfg.Packs)...)
 	if err != nil {
 		return Report{}, err
 	}

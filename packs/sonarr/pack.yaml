@@ -102,6 +102,7 @@ checks:
     call: root-folders
     each: .
     paths: path
+    access: write
     must: {at: accessible, is: true}
     empty: {status: broken, say: Sonarr has no library folder.}
     ok: Sonarr can open its library folders.

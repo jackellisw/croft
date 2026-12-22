@@ -38,6 +38,9 @@ func (p planner) questions() []question {
 		}
 	}
 	for _, a := range p.apps {
+		list = append(list, p.sees(a)...)
+	}
+	for _, a := range p.apps {
 		c := p.newClient(a)
 		p.clients[a.container.Name] = c
 		for _, k := range a.pack.Checks {

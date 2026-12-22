@@ -227,6 +227,7 @@ func (c *checker) checks() {
 			c.uses(where+".read", k.Read, None)
 			c.require(c.pack.Calls[k.Read].ReadsMedia, "%s: %q must be marked reads_media", where, k.Read)
 		}
+		c.require(k.Access == "" || k.Access == Write && asksAboutPaths, "%s: access can only be write, and it needs paths and must", where)
 		c.require((k.Read == "") == (k.File == ""), "%s: read and file go together", where)
 		c.require(k.Read == "" || k.Each != "", "%s: read needs each", where)
 		c.require(!c.pack.Calls[k.Call].ReadsMedia, "%s: use read for a call that reads media", where)

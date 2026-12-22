@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -15,6 +17,9 @@ type Entry struct {
 	Path string
 	// Type is the filesystem, such as "ext4" or "fuse.sshfs".
 	Type string
+	// Device tells one mounted filesystem from another. It is the same in every
+	// container that sees it.
+	Device string
 }
 
 // FUSE reports whether a program provides the filesystem.
@@ -23,8 +28,21 @@ func (e Entry) FUSE() bool {
 }
 
 // Host returns this machine's mount table.
-func Host() ([]Entry, error) {
-	f, err := os.Open("/proc/self/mountinfo")
+func Host() ([]Entry, error) { return of("self") }
+
+// Of returns the mount table that the process pid sees.
+func Of(pid int) ([]Entry, error) { return of(strconv.Itoa(pid)) }
+
+// SameUsers reports whether user numbers mean the same to the process pid as
+// they do on this machine. Docker can shift them, for example when it runs
+// without root.
+func SameUsers(pid int) bool {
+	data, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/uid_map") //nolint:gosec // It is a number.
+	return err == nil && slices.Equal(strings.Fields(string(data)), []string{"0", "0", "4294967295"})
+}
+
+func of(process string) ([]Entry, error) {
+	f, err := os.Open("/proc/" + process + "/mountinfo") //nolint:gosec // The process is "self" or a number.
 	if err != nil {
 		return nil, err
 	}
@@ -46,7 +64,7 @@ func Parse(r io.Reader) ([]Entry, error) {
 		if !ok || len(left) < 6 || len(right) < 1 {
 			return nil, fmt.Errorf("can't read mount table line %q", lines.Text())
 		}
-		entries = append(entries, Entry{Path: unescape.Replace(left[4]), Type: right[0]})
+		entries = append(entries, Entry{Path: unescape.Replace(left[4]), Type: right[0], Device: left[2]})
 	}
 	return entries, lines.Err()
 }
