@@ -1,0 +1,32 @@
+[
+	{
+		"container": "radarr",
+		"app": "Radarr",
+		"newer": true,
+		"why": ""
+	},
+	{
+		"container": "jellyfin",
+		"app": "Jellyfin",
+		"newer": true,
+		"why": ""
+	},
+	{
+		"container": "seerr",
+		"app": "Seerr",
+		"newer": false,
+		"why": ""
+	},
+	{
+		"container": "sonarr",
+		"app": "Sonarr",
+		"newer": false,
+		"why": ""
+	},
+	{
+		"container": "rclone",
+		"app": "rclone",
+		"newer": false,
+		"why": "Croft can't update rclone. rclone is fixed to one exact image in your Compose file. Change it there to update."
+	}
+]

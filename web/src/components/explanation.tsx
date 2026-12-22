@@ -1,11 +1,7 @@
-import type { ReactNode } from "react";
+import { Actions, More } from "@/components/more";
 import { Button } from "@/components/ui/button";
-import {
-	Collapsible,
-	CollapsibleContent,
-	CollapsibleTrigger,
-} from "@/components/ui/collapsible";
 import type { Detail } from "@/overview";
+import { go } from "@/use-place";
 import { curly, when } from "@/words";
 
 type Props = {
@@ -17,7 +13,7 @@ type Props = {
 
 /** Explanation says why a step is as it is, and what to do about it. */
 export function Explanation({ detail, checking, now, onTest }: Props) {
-	const { title, stopped, text, notes, evidence, fix, test } = detail;
+	const { title, stopped, text, notes, evidence, fix, problem, test } = detail;
 	return (
 		<section>
 			<h3 className="mb-1 text-xl leading-[1.3] font-bold tracking-[-0.01em] wrap-anywhere">
@@ -40,9 +36,20 @@ export function Explanation({ detail, checking, now, onTest }: Props) {
 				</Button>
 			)}
 			{(fix || evidence) && (
-				<div className="mt-1 flex flex-wrap gap-x-6.5">
+				<Actions>
+					{problem && (
+						<Button
+							className="font-bold"
+							onClick={() => go({ page: "plan", kind: "fix", of: problem })}
+						>
+							Fix this
+						</Button>
+					)}
 					{fix && (
-						<More name="How to fix it" strong>
+						<More
+							name={problem ? "Fix it yourself" : "How to fix it"}
+							strong={!problem}
+						>
 							{curly(fix.say)}
 							{fix.command && (
 								<>
@@ -61,24 +68,13 @@ export function Explanation({ detail, checking, now, onTest }: Props) {
 							))}
 						</More>
 					)}
-				</div>
+				</Actions>
+			)}
+			{problem && (
+				<p className="text-muted-foreground">
+					You see every step before anything changes.
+				</p>
 			)}
 		</section>
-	);
-}
-
-/** More is an action that opens text below the row of actions. */
-function More(props: { name: string; strong?: boolean; children: ReactNode }) {
-	return (
-		<Collapsible className="contents">
-			<CollapsibleTrigger asChild>
-				<Button className={props.strong ? "font-bold" : undefined}>
-					{props.name}
-				</Button>
-			</CollapsibleTrigger>
-			<CollapsibleContent className="order-1 mt-1 basis-full text-muted-foreground wrap-anywhere">
-				{props.children}
-			</CollapsibleContent>
-		</Collapsible>
 	);
 }

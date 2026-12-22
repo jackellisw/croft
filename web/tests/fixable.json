@@ -1,0 +1,181 @@
+{
+	"status": "broken",
+	"headline": [
+		"Streamed films won't play.",
+		"The mount is down."
+	],
+	"note": "Downloaded films still play.",
+	"checked_at": "2026-12-21T21:30:00Z",
+	"sources": [
+		{
+			"name": "Usenet, streamed",
+			"status": "broken",
+			"summary": "Broken at the mount",
+			"steps": [
+				{
+					"name": "Request",
+					"apps": [
+						"Seerr"
+					],
+					"status": "ok",
+					"word": "",
+					"details": [
+						{
+							"title": "Seerr works",
+							"text": "Seerr is running."
+						}
+					]
+				},
+				{
+					"name": "Find",
+					"apps": [
+						"Sonarr",
+						"Radarr",
+						"Prowlarr"
+					],
+					"status": "ok",
+					"word": "",
+					"details": [
+						{
+							"title": "Sonarr, Radarr and Prowlarr work",
+							"text": "Sonarr is running. Radarr is running. Prowlarr is running."
+						}
+					]
+				},
+				{
+					"name": "Fetch",
+					"apps": [
+						"InfiniDysk"
+					],
+					"status": "ok",
+					"word": "",
+					"details": [
+						{
+							"title": "InfiniDysk works",
+							"text": "InfiniDysk is running."
+						}
+					]
+				},
+				{
+					"name": "Mount",
+					"apps": [
+						"rclone"
+					],
+					"status": "broken",
+					"word": "Stopped",
+					"details": [
+						{
+							"title": "rclone stopped",
+							"stopped": "2026-12-21T21:14:00Z",
+							"text": "Jellyfin reads streamed films through rclone, so there is nothing to play.",
+							"evidence": [
+								"Container rclone stopped. Its last exit code was 137.",
+								"It left a dead mount at /mnt/usenet."
+							],
+							"fix": {
+								"say": "Clear the dead mount, then start rclone again.",
+								"command": "sudo umount -l /mnt/usenet \u0026\u0026 docker restart rclone",
+								"steps": [
+									{
+										"do": "unmount",
+										"container": "rclone",
+										"image": "sha256:1f2e",
+										"path": "/mnt/usenet"
+									},
+									{
+										"do": "start",
+										"container": "rclone"
+									}
+								]
+							},
+							"problem": "rclone/running"
+						}
+					]
+				},
+				{
+					"name": "Play",
+					"apps": [
+						"Jellyfin"
+					],
+					"status": "blocked",
+					"word": "Waiting",
+					"details": [
+						{
+							"title": "Playback wasn't checked",
+							"text": "Croft can't test streamed films until the problem with rclone is fixed."
+						}
+					]
+				}
+			]
+		},
+		{
+			"name": "Usenet, downloaded",
+			"status": "ok",
+			"summary": "Working",
+			"steps": [
+				{
+					"name": "Request",
+					"apps": [
+						"Seerr"
+					],
+					"status": "ok",
+					"word": "",
+					"details": [
+						{
+							"title": "Seerr works",
+							"text": "Seerr is running."
+						}
+					]
+				},
+				{
+					"name": "Find",
+					"apps": [
+						"Sonarr",
+						"Radarr",
+						"Prowlarr"
+					],
+					"status": "ok",
+					"word": "",
+					"details": [
+						{
+							"title": "Sonarr, Radarr and Prowlarr work",
+							"text": "Sonarr is running. Radarr is running. Prowlarr is running."
+						}
+					]
+				},
+				{
+					"name": "Fetch",
+					"apps": [
+						"SABnzbd"
+					],
+					"status": "ok",
+					"word": "",
+					"details": [
+						{
+							"title": "SABnzbd works",
+							"text": "SABnzbd is running."
+						}
+					]
+				},
+				{
+					"name": "Play",
+					"apps": [
+						"Jellyfin"
+					],
+					"status": "ok",
+					"word": "",
+					"details": [
+						{
+							"title": "Jellyfin works",
+							"text": "Jellyfin is running. Jellyfin can read Example Film (2020)."
+						}
+					]
+				}
+			]
+		}
+	],
+	"not_checked": [
+		"homepage",
+		"watchtower"
+	]
+}

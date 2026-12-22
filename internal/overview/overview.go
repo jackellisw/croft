@@ -61,6 +61,8 @@ type Detail struct {
 	Text     string      `json:"text"`
 	Evidence []string    `json:"evidence,omitempty"`
 	Fix      *engine.Fix `json:"fix,omitempty"`
+	// Problem is the ID to ask a plan for, if Croft can fix this itself.
+	Problem string `json:"problem,omitempty"`
 	// Notes are things to know about apps that work.
 	Notes []string `json:"notes,omitempty"`
 	// Test is true when the user can ask Croft to test playback here.
@@ -419,6 +421,9 @@ func distinct(details []Detail) []Detail {
 
 func (s *Step) problem(r engine.Report, res engine.Result) Detail {
 	d := Detail{Title: strings.TrimSuffix(res.Say, "."), Stopped: res.Stopped, Evidence: res.Evidence, Fix: res.Fix}
+	if res.Fix != nil && len(res.Fix.Steps) > 0 {
+		d.Problem = res.ID
+	}
 	if res.Stopped != nil {
 		d.Title = res.App + " stopped"
 	}

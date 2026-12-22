@@ -2,14 +2,22 @@ package web_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"flag"
 	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
 
+	"github.com/jackellisw/croft/internal/api"
+	"github.com/jackellisw/croft/internal/approval"
+	"github.com/jackellisw/croft/internal/approval/approvaltest"
+	changes "github.com/jackellisw/croft/internal/change"
+	"github.com/jackellisw/croft/internal/desk"
 	"github.com/jackellisw/croft/internal/engine"
+	"github.com/jackellisw/croft/internal/history"
 	"github.com/jackellisw/croft/internal/overview"
 	"github.com/jackellisw/croft/internal/pack"
 )
@@ -29,6 +37,10 @@ func TestAnswers(t *testing.T) {
 		r.Fix = &engine.Fix{Say: "Clear the dead mount, then start rclone again.", Command: "sudo umount -l /mnt/usenet && docker restart rclone"}
 	})
 	change(&broken, "jellyfin/plays@rclone", func(r *engine.Result) { r.Status, r.BlockedBy, r.Played = engine.Blocked, "rclone/running", false })
+
+	fixable := stack()
+	fixable.Results = slices.Clone(broken.Results)
+	change(&fixable, "rclone/running", func(r *engine.Result) { r.Fix = &engine.Fix{Say: r.Fix.Say, Command: r.Fix.Command, Steps: steps} })
 
 	untested := stack()
 	change(&untested, "jellyfin/plays@rclone", func(r *engine.Result) { r.Status, r.NeedsYes, r.Played = pack.Unknown, true, false })
@@ -52,29 +64,98 @@ func TestAnswers(t *testing.T) {
 	many.NotChecked = []string{"backup", "dns", "homepage", "photos", "watchtower"}
 
 	for name, report := range map[string]engine.Report{
-		"working": stack(), "broken": broken, "untested": untested, "many": many,
+		"working": stack(), "broken": broken, "fixable": fixable, "untested": untested, "many": many,
 		"fetch": fetch, "keyless": keyless,
 		"nothing": {NotChecked: []string{"homepage"}},
 	} {
-		got, err := json.MarshalIndent(overview.Build(report, at), "", "\t")
-		if err != nil {
+		compare(t, name, overview.Build(report, at))
+	}
+}
+
+func compare(t *testing.T, name string, answer any) {
+	t.Helper()
+	got, err := json.MarshalIndent(answer, "", "\t")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got = append(got, '\n')
+	file := "tests/" + name + ".json"
+	if *update {
+		if err := os.WriteFile(file, got, 0o600); err != nil {
 			t.Fatal(err)
-		}
-		got = append(got, '\n')
-		file := "tests/" + name + ".json"
-		if *update {
-			if err := os.WriteFile(file, got, 0o600); err != nil {
-				t.Fatal(err)
-			}
-		}
-		want, err := os.ReadFile(file) //nolint:gosec // The names are above.
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !bytes.Equal(got, want) {
-			t.Errorf("%s is out of date. Run go test ./web -update, then the page's tests.", file)
 		}
 	}
+	want, err := os.ReadFile(file) //nolint:gosec // The names are in this file.
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Errorf("%s is out of date. Run go test ./web -update, then the page's tests.", file)
+	}
+}
+
+// steps clear the dead mount and start rclone again.
+var steps = []engine.Step{
+	{Do: engine.Unmount, Container: "rclone", Image: "sha256:1f2e", Path: "/mnt/usenet"},
+	{Do: engine.Start, Container: "rclone"},
+}
+
+// The same for plans, and for how they went.
+func TestPlans(t *testing.T) {
+	at := time.Date(2026, 12, 21, 21, 31, 0, 0, time.UTC)
+	password := filepath.Join(t.TempDir(), "password.json")
+	approvaltest.Save(t, password, "a good one")
+	fix, _ := changes.For(engine.Result{ID: "rclone/running", Say: "The mount died because rclone stopped.", Fix: &engine.Fix{Say: "Clear the dead mount, then start rclone again.", Steps: steps}})
+	fix = fix.Reading()
+	doing := func(i int) changes.Point { return changes.Point{Stage: changes.Doing, Step: i} }
+	checking := changes.Point{Stage: changes.Checking}
+	for name, went := range map[string]struct {
+		points []changes.Point
+		out    changes.Outcome
+	}{
+		"job-running": {points: []changes.Point{doing(0), doing(1)}},
+		"job-worked":  {[]changes.Point{doing(0), doing(1), checking}, changes.Outcome{Result: history.Worked, Say: "Fixed."}},
+		"job-back": {[]changes.Point{doing(0), doing(1), {Stage: changes.GoingBack, Say: "Stop container rclone."}, checking}, changes.Outcome{
+			Result: history.Undone, Say: "Step 2 of 2 didn't work. docker said \"no such image\". Croft put back how it was.",
+		}},
+	} {
+		reached, over := make(chan struct{}), make(chan struct{})
+		d := &desk.Desk{
+			Password: password, Life: t.Context(), Now: func() time.Time { return at },
+			Make: func(context.Context, api.Ask) (desk.Work, error) {
+				return desk.Work{Plan: fix, Title: fix.Say, Why: fix.Title, CanRead: true}, nil
+			},
+			Apply: func(_ context.Context, _ string, _ func(context.Context) (changes.Plan, error), _ *approval.Approval, reach func(changes.Point)) (changes.Outcome, error) {
+				for _, p := range went.points {
+					reach(p)
+				}
+				close(reached)
+				<-over
+				return went.out, nil
+			},
+		}
+		plan, err := d.Plan(t.Context(), api.Ask{Kind: api.KindFix, Of: "rclone/running", Reads: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := d.Approve(plan.ID, "a good one"); err != nil {
+			t.Fatal(err)
+		}
+		<-reached
+		if went.out.Result == "" {
+			compare(t, "plan", plan)
+			compare(t, name, d.Job())
+		}
+		close(over)
+		d.Wait()
+		if went.out.Result != "" {
+			compare(t, name, d.Job())
+		}
+	}
+	compare(t, "updates", []api.Update{
+		{Container: "radarr", App: "Radarr", Newer: true}, {Container: "jellyfin", App: "Jellyfin", Newer: true}, {Container: "seerr", App: "Seerr"},
+		{Container: "sonarr", App: "Sonarr"}, {Container: "rclone", App: "rclone", Why: "Croft can't update rclone. rclone is fixed to one exact image in your Compose file. Change it there to update."},
+	})
 }
 
 // stack is a working stack with one source on disk and one behind a mount.

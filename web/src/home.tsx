@@ -2,14 +2,19 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { SourceRow } from "@/components/source-row";
 import { Button } from "@/components/ui/button";
 import { Unknown } from "@/components/unknown";
+import { useJob } from "@/job-page";
 import { check, type Overview, Problem } from "@/overview";
+import { go } from "@/use-place";
 import { ago, curly } from "@/words";
+import { No } from "@/work";
 
 export function Home() {
 	const [found, setFound] = useState<Overview | Problem>();
 	const [checking, setChecking] = useState(true);
 	const heading = useRef<HTMLHeadingElement>(null);
 	const now = useNow(found);
+	const job = useJob();
+	const working = job && !(job instanceof No) && job.running;
 
 	const look = useCallback(async (readMedia: boolean) => {
 		setChecking(true);
@@ -101,6 +106,17 @@ export function Home() {
 					))}
 				</div>
 			</main>
+			<nav aria-label="More" className="mt-9">
+				{working ? (
+					<Button className="font-bold" onClick={() => go({ page: "job" })}>
+						Croft is changing something. See how far it is
+					</Button>
+				) : (
+					<Button onClick={() => go({ page: "updates" })}>
+						Look for updates
+					</Button>
+				)}
+			</nav>
 			{overview && <Unknown names={overview.not_checked} />}
 		</div>
 	);

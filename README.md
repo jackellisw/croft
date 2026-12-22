@@ -32,13 +32,13 @@ go build -o croft ./cmd/croft
 | `./croft history` | Lists what Croft changed |
 | `./croft setup croft.yaml` | Builds a new stack from the apps you list, and links them to each other. If you change the list and run it again, Croft [changes the stack](docs/decisions/0011-how-croft-changes-a-stack-it-built.md) |
 | `./croft compose croft.yaml` | Only prints the Compose file for that stack. [Decision 10](docs/decisions/0010-how-a-new-stack-is-laid-out.md) has an example |
-| `./croft serve` | Shows the same on a page at `http://localhost:4747` |
+| `./croft serve` | Shows the check on a page at `http://localhost:4747`. On that page you can also fix a problem, update an app, and take back what you just did |
 | `./croft key CONTAINER` | Saves an API key that Croft couldn't find by itself |
 | `./croft mcp` | Lets an AI agent look at the stack |
 
 To try another media server, add `emby` to the `apps` in `croft.yaml` and run `croft setup` again. It gets the same library and its own port, and the first server stays as it is. Accounts and watch history don't move with it.
 
-Croft asks for your password before every change, and shows the exact commands first. Don't give the password to an AI agent. It can't stop a program that already runs as you. Such a program could change Croft's files, or use Docker without Croft.
+Croft asks for your password before every change, on the page too, and shows the exact commands first. Don't give the password to an AI agent. It can't stop a program that already runs as you. Such a program could change Croft's files, or use Docker without Croft.
 
 Croft reads API keys from the apps' own settings where it can. It never writes a key to its output.
 

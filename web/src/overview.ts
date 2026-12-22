@@ -11,6 +11,7 @@ export type Detail = {
 	text: string;
 	evidence?: string[];
 	fix?: { say: string; command?: string };
+	problem?: string;
 	notes?: string[];
 	test?: boolean;
 };
