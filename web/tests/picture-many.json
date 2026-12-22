@@ -56,7 +56,7 @@
 		{
 			"id": "prowlarr/indexers",
 			"health": "warning",
-			"title": "Prowlarr has trouble with a search site",
+			"title": "Prowlarr has a failing search site",
 			"why": "Indexers unavailable due to failures for more than 6 hours: NZB One",
 			"apps": [
 				"prowlarr",
@@ -200,7 +200,7 @@
 			"what": "Finds and sorts films",
 			"group": "Find",
 			"health": "warning",
-			"line": "Has trouble with a search site",
+			"line": "Has a failing search site",
 			"port": 7878,
 			"version": "7.0.2.10733",
 			"checks": [
@@ -292,7 +292,7 @@
 				{
 					"id": "radarr/indexers",
 					"topic": "Accounts",
-					"say": "Has trouble with a search site",
+					"say": "Has a failing search site",
 					"health": "warning",
 					"saw": [
 						"Indexers unavailable due to failures for more than 6 hours: NZB One (Prowlarr)"
@@ -354,7 +354,7 @@
 			"what": "Finds and sorts TV",
 			"group": "Find",
 			"health": "warning",
-			"line": "Has trouble with a search site",
+			"line": "Has a failing search site",
 			"port": 8989,
 			"version": "4.0.17.2952",
 			"checks": [
@@ -446,7 +446,7 @@
 				{
 					"id": "sonarr/indexers",
 					"topic": "Accounts",
-					"say": "Has trouble with a search site",
+					"say": "Has a failing search site",
 					"health": "warning",
 					"saw": [
 						"Indexers unavailable due to failures for more than 6 hours: NZB One (Prowlarr)"
@@ -508,7 +508,7 @@
 			"what": "Searches your sites",
 			"group": "Find",
 			"health": "warning",
-			"line": "Has trouble with a search site",
+			"line": "Has a failing search site",
 			"port": 9696,
 			"version": "3.1.0.5799",
 			"checks": [
@@ -568,7 +568,7 @@
 				{
 					"id": "prowlarr/indexers",
 					"topic": "Accounts",
-					"say": "Has trouble with a search site",
+					"say": "Has a failing search site",
 					"health": "warning",
 					"saw": [
 						"Indexers unavailable due to failures for more than 6 hours: NZB One"

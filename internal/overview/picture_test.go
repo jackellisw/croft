@@ -237,7 +237,7 @@ func TestOneWarningThatAppsRepeat(t *testing.T) {
 	if a := appIn(t, got, "finder"); a.Health != overview.Warning || a.Line != "Has trouble with a site" || !slices.Contains(lines(a), "Accounts: Has trouble with a site (warning)") {
 		t.Errorf("the app: %s, %q, %q", a.Health, a.Line, lines(a))
 	}
-	if route := got.Routes[0]; route.Health != overview.Warning || route.Stops[0].Health != overview.Warning || route.Stops[0].Word != "Has a warning" {
+	if route := got.Routes[0]; route.Health != overview.Warning || route.Line != "A film played, with a warning" || route.Stops[0].Health != overview.Warning || route.Stops[0].Word != "Has a warning" {
 		t.Errorf("the route: %+v", route)
 	}
 

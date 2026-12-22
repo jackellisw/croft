@@ -1,33 +1,90 @@
-import { useState } from "react";
-import { Home } from "@/home";
-import { JobPage } from "@/job-page";
-import { PlanPage } from "@/plan-page";
-import { empty } from "@/setup";
-import { SetupPage } from "@/setup-page";
-import { UpdatesPage } from "@/updates-page";
-import { address, usePlace } from "@/use-place";
+import { type ReactNode, useEffect } from "react";
+import { KeyDialog } from "./components/key-dialog";
+import { PlanDialog } from "./components/plan-dialog";
+import { ProblemPanel } from "./components/problems";
+import { Shell } from "./components/shell";
+import { TestDialog } from "./components/test-dialog";
+import { Toast } from "./components/toast";
+import { Loading, Trouble } from "./components/trouble";
+import { useRoute } from "./lib/router";
+import { StoreProvider, useStore } from "./lib/store";
+import { Activity } from "./pages/activity";
+import { AppPage } from "./pages/app";
+import { Apps } from "./pages/apps";
+import { Catalog } from "./pages/catalog";
+import { Films } from "./pages/films";
+import { Home } from "./pages/home";
+import { Settings } from "./pages/settings";
+import { Setup } from "./pages/setup/page";
+import { Storage } from "./pages/storage";
+import { Welcome } from "./pages/welcome";
+import { No } from "./work";
 
-/** App picks the page that the address names. */
+/** These pages work without a check of the apps. */
+const alone: Record<string, ReactNode> = {
+	"/apps/add": <Catalog />,
+	"/activity": <Activity />,
+	"/settings": <Settings />,
+	"/choose": <Welcome />,
+};
+
+const pages: Record<string, ReactNode> = {
+	"/apps": <Apps />,
+	"/films": <Films />,
+	"/storage": <Storage />,
+};
+
+function Inside({ path }: { path: string }) {
+	const { scope, picture, check } = useStore();
+	if (!scope) return <Loading />;
+	if (scope instanceof No)
+		return (
+			<Trouble
+				title="Croft can't look at this server"
+				no={scope}
+				onAgain={check}
+			/>
+		);
+	if (alone[path]) return alone[path];
+	if (!picture) return <Loading />;
+	if (picture instanceof No)
+		return (
+			<Trouble
+				title="Croft couldn't check your apps"
+				no={picture}
+				onAgain={check}
+			/>
+		);
+	const id = path.match(/^\/apps\/([^/]+)$/)?.[1];
+	return pages[path] ?? (id ? <AppPage key={id} id={id} /> : <Home />);
+}
+
+function Page() {
+	const { path } = useRoute();
+	const { show } = useStore();
+	// biome-ignore lint/correctness/useExhaustiveDependencies: a new page starts at its top, with nothing over it.
+	useEffect(() => {
+		scrollTo(0, 0);
+		show(null);
+	}, [path]);
+	const step = path.match(/^\/setup(?:\/(\w+))?$/);
+	if (step) return <Setup at={step[1]} />;
+	return (
+		<Shell>
+			<Inside path={path} />
+		</Shell>
+	);
+}
+
 export function App() {
-	const place = usePlace();
-	// It stays here while the person goes back and forth between the pages.
-	const [draft, setDraft] = useState(empty);
-	switch (place.page) {
-		case "plan":
-			return <PlanPage key={address(place)} kind={place.kind} of={place.of} />;
-		case "setup":
-			return (
-				<SetupPage
-					step={place.step}
-					draft={draft}
-					onChange={(change) => setDraft((old) => ({ ...old, ...change }))}
-				/>
-			);
-		case "updates":
-			return <UpdatesPage />;
-		case "job":
-			return <JobPage />;
-		default:
-			return <Home />;
-	}
+	return (
+		<StoreProvider>
+			<Page />
+			<ProblemPanel />
+			<PlanDialog />
+			<TestDialog />
+			<KeyDialog />
+			<Toast />
+		</StoreProvider>
+	);
 }

@@ -401,6 +401,8 @@ func routeLine(s Source, route Route) string {
 	switch {
 	case last.stage != play:
 		return "No media server to test"
+	case route.Health == Warning:
+		return "A film played, with a warning"
 	case s.plays() && checked:
 		return "A film played just now"
 	case s.plays():

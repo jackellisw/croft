@@ -1,0 +1,231 @@
+import { ChevronRight, LoaderCircle, Terminal } from "lucide-react";
+import { Collapsible } from "radix-ui";
+import { type ReactNode, useState } from "react";
+import { ApprovalField, type useApproval } from "@/components/approve";
+import { LogoRow } from "@/components/logo";
+import { Steps } from "@/components/steps";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { asked, type Choices, chosen, type Draft, partsOf } from "@/setup";
+import { list } from "@/words";
+import { No, type Plan } from "@/work";
+import { missing } from "./accounts";
+import { titleOf } from "./steps";
+
+/** Review shows the choices, then everything that Croft would do. Nothing exists before the password. */
+export function Review({
+	found,
+	draft,
+	edit,
+	plan,
+	again,
+	approval,
+}: {
+	found: Choices;
+	draft: Draft;
+	edit: (step: string) => void;
+	plan: Plan | No | undefined;
+	again: () => void;
+	approval: ReturnType<typeof useApproval>;
+}) {
+	const [commands, setCommands] = useState(false);
+	const apps = chosen(found.apps, draft).map(({ id, name }) => ({
+		id,
+		pack: id,
+		name,
+	}));
+	const { skipped } = missing(found, draft);
+	const player = chosen(found.apps, draft).find(
+		(a) => a.job === "media-server",
+	);
+	const rows: [title: string, value: ReactNode, step: string][] = [
+		["Watch with", player?.name, "watch"],
+		["Films from", titleOf(draft.from), "films"],
+		[
+			"Apps",
+			<LogoRow key="apps" apps={apps} className="flex-wrap" />,
+			"extras",
+		],
+		[
+			"Accounts",
+			skipped
+				? `${skipped} skipped, add later`
+				: asked(found, draft).length
+					? "All added"
+					: "None needed yet",
+			"accounts",
+		],
+		["Stored in", draft.folder ?? found.folder, "storage"],
+	];
+	return (
+		<>
+			<Card className="divide-y divide-line">
+				{rows.map(([title, value, step]) => (
+					<div
+						key={title}
+						className="flex min-h-13 items-center gap-4 py-2 pr-2 pl-4"
+					>
+						<span className="w-28 shrink-0 text-soft">{title}</span>
+						<span className="min-w-0 flex-1 break-words font-medium">
+							{value}
+						</span>
+						<Button
+							look="ghost"
+							size="sm"
+							onClick={() => edit(step)}
+							aria-label={`Change ${title.toLowerCase()}`}
+						>
+							Change
+						</Button>
+					</div>
+				))}
+			</Card>
+			{!plan && (
+				<Card className="flex items-center gap-3 p-4 text-soft">
+					<LoaderCircle
+						aria-hidden
+						className="size-5 animate-spin text-accent"
+					/>
+					Working out the steps
+				</Card>
+			)}
+			{plan instanceof No && (
+				<Card role="alert" className="border-warn/60 p-4">
+					<h2 className="font-medium">Croft can't build this yet</h2>
+					<p className="mt-1 break-words text-soft">{plan.message}</p>
+					<Button className="mt-4" onClick={again}>
+						Try again
+					</Button>
+				</Card>
+			)}
+			{plan && !(plan instanceof No) && (
+				<>
+					<Card className="p-4">
+						<div className="mb-4 flex items-center justify-between gap-3">
+							<h2 className="font-medium">What Croft will do</h2>
+							<Button
+								look="ghost"
+								size="sm"
+								onClick={() => setCommands(!commands)}
+								aria-expanded={commands}
+							>
+								<Terminal />
+								{commands ? "Hide commands" : "Show commands"}
+							</Button>
+						</div>
+						<Steps lines={partsOf(plan.steps)} commands={commands} />
+					</Card>
+					<Details plan={plan} />
+					<Card className="p-4">
+						<ApprovalField plan={plan} approval={approval} onAgain={again} />
+						{approval.isNew && (
+							<p className="mt-2 text-soft text-sm">
+								Croft asks for it before every change.
+							</p>
+						)}
+					</Card>
+				</>
+			)}
+		</>
+	);
+}
+
+/** What the steps come down to. Each line opens for the whole of it. */
+function Details({ plan }: { plan: Plan }) {
+	const { review } = plan;
+	if (!review) return null;
+	const open = review.open ?? [];
+	const links = [...(review.links ?? []), ...(review.accounts ?? [])];
+	const access = review.access ?? [];
+	return (
+		<Card className="divide-y divide-line overflow-hidden">
+			<Detail
+				title="Folders"
+				value={`${review.folders.length} places`}
+				lines={review.folders.map((f) => `${f.path} ${f.say}`)}
+			/>
+			<Detail
+				title="Connections"
+				value={links.length ? `${links.length} made for you` : "None"}
+				lines={links}
+			/>
+			<Detail
+				title="Ports"
+				value={
+					review.ports?.length
+						? review.ports.map((p) => p.port).join(", ")
+						: "None"
+				}
+				lines={(review.ports ?? []).map((p) => `${p.app} on port ${p.port}`)}
+			/>
+			<Detail
+				title="Extra access"
+				value={
+					access.length
+						? list(access.map((a) => a.split(" gets ")[0] ?? a))
+						: "None"
+				}
+				lines={access}
+			/>
+			<Detail
+				title="Opens at home"
+				value={open.length ? list(open) : "Nothing"}
+				lines={[
+					"Other devices at home can open these.",
+					"The other apps answer only on this server.",
+					"Croft opens nothing to the internet.",
+				]}
+			/>
+			<Detail
+				title="Compose file"
+				value="Yours to read and edit"
+				lines={[review.compose]}
+			/>
+			<Detail
+				title="To undo"
+				value="Your files stay"
+				lines={[plan.undo, ...plan.back]}
+			/>
+			{plan.why && (
+				<Detail title="Good to know" value="Read this" lines={[plan.why]} />
+			)}
+		</Card>
+	);
+}
+
+function Detail({
+	title,
+	value,
+	lines,
+}: {
+	title: string;
+	value: string;
+	lines: string[];
+}) {
+	return (
+		<Collapsible.Root disabled={!lines.length}>
+			<Collapsible.Trigger className="group flex min-h-13 w-full items-center gap-4 py-2 pr-4 pl-4 text-left transition-colors enabled:hover:bg-raised/50">
+				<span className="w-28 shrink-0 text-soft">{title}</span>
+				<span className="min-w-0 flex-1 break-words font-medium">{value}</span>
+				{lines.length > 0 && (
+					<ChevronRight
+						aria-hidden
+						className="size-4 shrink-0 text-faint transition-transform group-data-[state=open]:rotate-90"
+					/>
+				)}
+			</Collapsible.Trigger>
+			<Collapsible.Content>
+				<ul className="mx-4 mb-4 divide-y divide-line rounded-control border border-line bg-canvas">
+					{lines.map((line) => (
+						<li
+							key={line}
+							className="whitespace-pre-wrap break-words px-3 py-2.5 font-mono text-soft text-xs"
+						>
+							{line}
+						</li>
+					))}
+				</ul>
+			</Collapsible.Content>
+		</Collapsible.Root>
+	);
+}

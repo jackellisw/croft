@@ -194,7 +194,7 @@ checks:
     note: {only: [{at: type, in: [warning]}], say: "{message}"}
     empty: {status: ok, say: Sonarr can use its indexers.}
     topic: accounts
-    short: {broken: Sonarr can't use its search sites, empty: Sonarr can use its search sites, note: Sonarr has trouble with a search site}
+    short: {broken: Sonarr can't use its search sites, empty: Sonarr can use its search sites, note: Sonarr has a failing search site}
     ok: Sonarr has a warning about its indexers.
     broken: "Sonarr says: {message}"
   # Sonarr looks here at the folders its library uses, which can differ from the

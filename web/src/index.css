@@ -1,60 +1,187 @@
 @import "tailwindcss";
-@import "@fontsource-variable/familjen-grotesk";
+@import "@fontsource-variable/inter/wght.css";
 
-/* Colour marks a break and nothing else. The names are the ones shadcn/ui uses. */
-:root {
-	color-scheme: light dark;
-	--background: #edf1f2;
-	--foreground: #1b262d;
-	--muted-foreground: #55636c;
-	--border: #a3b0b7;
-	--accent: #dfe6e8;
-	--destructive: #b0281a;
+/* Surfaces go from canvas (furthest back) to raised (closest). Text goes ink, soft, faint.
+   Green, amber and red only ever mean a status. Everything you can press uses the accent or grey. */
+:root,
+[data-theme="light"] {
+	color-scheme: light;
+	--canvas: oklch(0.985 0.002 262);
+	--side: oklch(0.97 0.003 262);
+	--card: oklch(1 0 0);
+	--raised: oklch(0.935 0.004 262);
+	--tile: oklch(0.962 0.005 262);
+	--tile-edge: oklch(0.2 0.02 262 / 15%);
+	--line: oklch(0.2 0.02 262 / 9%);
+	--line-strong: oklch(0.2 0.02 262 / 17%);
+	--ink: oklch(0.21 0.012 262);
+	--soft: oklch(0.44 0.012 262);
+	--faint: oklch(0.52 0.012 262);
+	--accent: oklch(0.47 0.105 235);
+	--accent-hover: oklch(0.42 0.1 235);
+	--on-accent: oklch(0.99 0 0);
+	--ok: oklch(0.52 0.13 155);
+	--warn: oklch(0.505 0.115 68);
+	--bad: oklch(0.54 0.2 27);
+	--shadow: 0 1px 2px oklch(0.2 0.02 262 / 5%);
+	--float: 0 24px 60px -12px oklch(0.2 0.02 262 / 28%), 0 0 0 1px var(--line);
 }
 
-@media (prefers-color-scheme: dark) {
-	:root {
-		--background: #202b32;
-		--foreground: #e8eef0;
-		--muted-foreground: #a6b4bc;
-		--border: #5d6e78;
-		--accent: #2d3a43;
-		--destructive: #ff9a88;
-	}
+[data-theme="dark"] {
+	color-scheme: dark;
+	--canvas: oklch(0.165 0.005 262);
+	--side: oklch(0.14 0.005 262);
+	--card: oklch(0.197 0.006 262);
+	--raised: oklch(0.24 0.007 262);
+	--tile: oklch(0.955 0.003 262);
+	--tile-edge: oklch(1 0 0 / 10%);
+	--line: oklch(1 0 0 / 7.5%);
+	--line-strong: oklch(1 0 0 / 15%);
+	--ink: oklch(0.96 0.003 262);
+	--soft: oklch(0.75 0.008 262);
+	--faint: oklch(0.65 0.01 262);
+	--accent: oklch(0.83 0.09 233);
+	--accent-hover: oklch(0.88 0.075 233);
+	--on-accent: oklch(0.2 0.035 262);
+	--ok: oklch(0.77 0.145 158);
+	--warn: oklch(0.82 0.135 80);
+	--bad: oklch(0.72 0.175 25);
+	--shadow: inset 0 1px 0 oklch(1 0 0 / 3%);
+	--float: 0 32px 80px -12px oklch(0 0 0 / 75%), 0 0 0 1px var(--line-strong);
 }
 
 @theme inline {
-	--font-sans: "Familjen Grotesk Variable", system-ui, sans-serif;
-	--color-background: var(--background);
-	--color-foreground: var(--foreground);
-	--color-muted-foreground: var(--muted-foreground);
-	--color-border: var(--border);
+	--color-*: initial;
+	--color-transparent: transparent;
+	--color-current: currentColor;
+	--color-canvas: var(--canvas);
+	--color-side: var(--side);
+	--color-card: var(--card);
+	--color-raised: var(--raised);
+	--color-tile: var(--tile);
+	--color-line: var(--line);
+	--color-line-strong: var(--line-strong);
+	--color-ink: var(--ink);
+	--color-soft: var(--soft);
+	--color-faint: var(--faint);
 	--color-accent: var(--accent);
-	--color-destructive: var(--destructive);
+	--color-accent-hover: var(--accent-hover);
+	--color-on-accent: var(--on-accent);
+	--color-ok: var(--ok);
+	--color-warn: var(--warn);
+	--color-bad: var(--bad);
+
+	--font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+	--font-mono: ui-monospace, "SF Mono", "Cascadia Code", Menlo, monospace;
+
+	--text-xs: 0.75rem;
+	--text-xs--line-height: 1rem;
+	--text-xs--letter-spacing: 0;
+	--text-sm: 0.8125rem;
+	--text-sm--line-height: 1.125rem;
+	--text-sm--letter-spacing: 0;
+	--text-base: 0.875rem;
+	--text-base--line-height: 1.25rem;
+	--text-lg: 1rem;
+	--text-lg--line-height: 1.375rem;
+	--text-xl: 1.25rem;
+	--text-xl--line-height: 1.625rem;
+	--text-2xl: 1.625rem;
+	--text-2xl--line-height: 2rem;
+
+	--radius-control: 0.5rem;
+	--radius-card: 0.75rem;
+	--radius-panel: 1rem;
+
+	--shadow-card: var(--shadow);
+	--shadow-float: var(--float);
+
+	--animate-sheet-in: sheet-in 220ms cubic-bezier(0.2, 0.9, 0.3, 1);
+	--animate-sheet-out: sheet-in 140ms ease-in reverse forwards;
+	--animate-rise-in: rise-in 180ms cubic-bezier(0.2, 0.9, 0.3, 1);
+	--animate-rise-out: rise-in 120ms ease-in reverse forwards;
+	--animate-fade-in: fade-in 160ms ease-out;
+	--animate-fade-out: fade-in 120ms ease-in reverse forwards;
 }
 
-/* Below this width the chain runs down the page. chain.tsx uses the same width. */
-@custom-variant narrow (@media (width <= 620px));
+@keyframes sheet-in {
+	from {
+		opacity: 0;
+		transform: translateX(24px);
+	}
+}
+@keyframes rise-in {
+	from {
+		opacity: 0;
+		transform: translateY(12px);
+	}
+}
+@keyframes fade-in {
+	from {
+		opacity: 0;
+	}
+}
 
 @layer base {
 	body {
-		@apply bg-background text-foreground font-sans;
+		@apply bg-canvas font-sans text-base text-ink antialiased;
+		letter-spacing: -0.006em;
+		word-spacing: 0.03em;
+		font-feature-settings: "cv11", "ss03";
 	}
-	b {
-		font-weight: 700;
+	h1,
+	h2,
+	h3 {
+		text-wrap: balance;
+	}
+	button:not(:disabled),
+	[role="radio"],
+	label {
+		cursor: pointer;
 	}
 	:focus-visible {
-		outline: 2px solid var(--foreground);
-		outline-offset: 3px;
-		border-radius: 4px;
+		outline: 2px solid var(--accent);
+		outline-offset: 2px;
 	}
-	code {
-		font:
-			14.5px / 1.6 ui-monospace,
-			"SF Mono",
-			Menlo,
-			monospace;
-		color: var(--foreground);
-		user-select: all; /* One click selects the whole command. */
+	::selection {
+		background: color-mix(in oklab, var(--accent) 35%, transparent);
+	}
+}
+
+/* Makes a title's link or button cover its whole row. Give the row "relative". */
+@utility covers-row {
+	&::after {
+		content: "";
+		position: absolute;
+		inset: 0;
+		border-radius: inherit;
+	}
+	&:focus-visible {
+		outline: none;
+	}
+	&:focus-visible::after {
+		outline: 2px solid var(--accent);
+		outline-offset: -2px;
+	}
+}
+
+/* Space on a streamed folder is not used space, so its bar has stripes. */
+@utility stripes {
+	background-image: repeating-linear-gradient(
+		-45deg,
+		var(--line-strong) 0 2px,
+		transparent 2px 7px
+	);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	*,
+	::before,
+	::after {
+		/* biome-ignore-start lint/complexity/noImportantStyles: a person who asks for less motion gets it everywhere. */
+		animation-duration: 0.01ms !important;
+		animation-iteration-count: 1 !important;
+		transition-duration: 0.01ms !important;
+		/* biome-ignore-end lint/complexity/noImportantStyles: the end of it. */
 	}
 }

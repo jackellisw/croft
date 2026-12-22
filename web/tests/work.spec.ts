@@ -1,219 +1,270 @@
 import { expect, type Page, test } from "@playwright/test";
-import { button, fits, no, pretend, read, strict, title } from "./pretend";
+import type { Event, Picture, Settings, Update } from "@/model";
+import type { Plan } from "@/work";
+import { button, no, pretend, read, strict, title } from "./pretend";
+
+// Plans and what becomes of them: fixes, updates, restarts and undoing.
 
 test.beforeEach(strict);
+
+const broken = read<Picture>("picture-broken");
+const working = read<Picture>("picture-working");
+const plan = read<Plan>("plan");
+const settings = read<Settings>("settings");
+const problem = broken.problems.find((p) => p.action?.kind === "fix");
+const wrong = no(403, "That isn't the Croft password. Nothing has changed.");
+
+const dialog = (page: Page) => page.getByRole("dialog");
+const heading = (page: Page) => dialog(page).getByRole("heading").first();
+const password = (page: Page) => page.getByLabel("Croft password");
+type Asked = Awaited<ReturnType<typeof pretend>>;
+const bodies = (asked: Asked, path: string) =>
+	asked.filter((a) => a.path === path).map((a) => a.body);
+
+const start = async (page: Page, answers: Parameters<typeof pretend>[1]) => {
+	const asked = await pretend(page, {
+		picture: [{ body: broken }],
+		...answers,
+	});
+	await page.goto("/");
+	return asked;
+};
 
 test("a problem is fixed from Home, and only with the password", async ({
 	page,
 }) => {
-	const asked = await pretend(page, {
-		plan: [{ body: read("plan") }],
-		approve: [
-			no(403, "That isn't the Croft password. Nothing has changed."),
-			{ body: read("job-running") },
-		],
+	const asked = await start(page, {
+		picture: [{ body: broken }, { body: working }],
+		approve: [wrong, { body: read("job-running") }],
 		job: [
 			{ body: null },
 			{ body: read("job-running") },
 			{ body: read("job-worked") },
 		],
 	});
-	await page.goto("/");
-	await expect(
-		page.getByText("You see every step before anything changes."),
-	).toBeVisible();
-	await button(page, "Fix this").click();
-
-	await expect(title(page)).toHaveText(
-		"Clear the dead mount, then start rclone again.",
+	await button(page, "Fix it").click();
+	await expect(heading(page)).toHaveText(
+		"Clear the dead mount, then start rclone again",
 	);
-	await expect(page.getByRole("banner")).toContainText(
-		"Nothing has changed yet",
-	);
-	expect(asked.filter((a) => a.path === "plan")).toEqual([
-		{ path: "plan", body: { kind: "fix", of: "rclone/running", reads: true } },
+	expect(bodies(asked, "plan")).toEqual([
+		{ kind: "fix", of: problem?.id, reads: true },
 	]);
-	await expect(page.getByText("docker start rclone")).toBeHidden();
-	await page.getByRole("button", { name: "Exact command" }).nth(1).click();
-	await expect(page.getByText("docker start rclone")).toBeVisible();
-	await expect(page.getByText("reads about 1 MB of a film")).toBeVisible();
-	await expect(page.getByLabel("Croft password")).toHaveCount(0);
+	const command = dialog(page).getByText("docker start rclone");
+	await expect(command).toHaveCount(0);
+	await button(page, "Show commands").click();
+	await expect(command).toBeVisible();
+	await expect(dialog(page)).toContainText("Can't be undone");
+	await expect(dialog(page)).toContainText("Reads about 1 MB");
 
-	await button(page, "Approve this plan").click();
-	const password = page.getByLabel("Croft password");
-	await expect(password).toBeFocused();
-	await page.keyboard.press("Enter");
-	expect(asked.some((a) => a.path === "approve")).toBe(false);
+	const fix = dialog(page).getByRole("button", { name: "Fix it" });
+	await expect(fix).toBeDisabled();
+	await expect(password(page)).toHaveAttribute("type", "password");
+	await password(page).press("Enter");
+	expect(bodies(asked, "approve")).toEqual([]);
 
-	await password.fill("a bad one");
+	await password(page).fill("a bad one");
 	await page.keyboard.press("Enter");
 	await expect(page.getByRole("alert")).toHaveText(
-		"That isn’t the Croft password. Nothing has changed.",
+		"That isn't the Croft password. Nothing has changed.",
 	);
-	await expect(password).toBeFocused();
-	await expect(password).toHaveValue("");
+	await expect(password(page)).toBeFocused();
+	await expect(password(page)).toHaveValue("");
 
-	await password.fill("a good one");
-	await button(page, "Approve and run").click();
-	await expect(title(page)).toHaveText("Fixing it.");
-	await expect(page.getByRole("banner")).toContainText("Step 2 of 3");
-	await expect(title(page)).toHaveText("Fixed.");
-	expect(asked.filter((a) => a.path === "approve").map((a) => a.body)).toEqual([
-		{ plan: read("plan").id, password: "a bad one" },
-		{ plan: read("plan").id, password: "a good one" },
+	await password(page).fill("a good one");
+	await fix.click();
+	await expect(dialog(page)).toContainText("Croft carries on");
+	await expect(heading(page)).toHaveText("Fixed");
+	expect(bodies(asked, "approve")).toEqual([
+		{ plan: plan.id, password: "a bad one" },
+		{ plan: plan.id, password: "a good one" },
 	]);
 	// This fix has no way back.
-	await expect(button(page, "Put it back")).toHaveCount(0);
-	await button(page, "Back to Home").click();
-	await expect(title(page)).toContainText("Streamed films won’t play");
+	await expect(button(page, "Undo")).toHaveCount(0);
+	await button(page, "Done").click();
+	// Croft has looked again by now.
+	await expect(title(page)).toHaveText(working.headline);
+	expect(page.url()).not.toContain("good");
+	const kept = await page.evaluate(() =>
+		JSON.stringify([{ ...localStorage }, { ...sessionStorage }]),
+	);
+	expect(kept).not.toContain("good");
 });
 
 test("a person can leave out the part that reads a film", async ({ page }) => {
-	const asked = await pretend(page, {
-		plan: [
-			{ body: read("plan") },
-			{ body: { ...read("plan"), id: "another", reads: false } },
-		],
+	const asked = await start(page, {
+		plan: [{ body: plan }, { body: { ...plan, id: "another", reads: false } }],
 	});
-	await page.goto("/#/fix/rclone%2Frunning");
-	await button(page, "Don’t read a film").click();
-	await expect(page.getByText("Croft doesn’t read a film")).toBeVisible();
-	expect(asked.at(-1)?.body).toEqual({
+	await button(page, "Fix it").click();
+	const film = page.getByRole("switch", { name: "Test a film at the end" });
+	await expect(film).toBeChecked();
+	await film.click();
+	await expect(film).not.toBeChecked();
+	await expect(dialog(page)).toContainText("won't know whether films play");
+	expect(bodies(asked, "plan").at(-1)).toEqual({
 		kind: "fix",
-		of: "rclone/running",
+		of: problem?.id,
 		reads: false,
 	});
 });
 
 test("a plan that is out of date needs a new look", async ({ page }) => {
-	const asked = await pretend(page, {
-		plan: [{ body: read("plan") }],
+	const asked = await start(page, {
 		approve: [no(409, "your stack changed since Croft made this plan")],
 	});
-	await page.goto("/#/fix/rclone%2Frunning");
-	await button(page, "Approve this plan").click();
-	await page.getByLabel("Croft password").fill("a good one");
+	await button(page, "Fix it").click();
+	await password(page).fill("a good one");
 	await page.keyboard.press("Enter");
 	await expect(page.getByRole("alert")).toHaveText(
 		"Your stack changed since Croft made this plan.",
 	);
 	await button(page, "Make a new plan").click();
-	await expect(button(page, "Approve this plan")).toBeVisible();
-	expect(asked.filter((a) => a.path === "plan")).toHaveLength(2);
+	await expect(page.getByRole("alert")).toHaveCount(0);
+	await expect(password(page)).toBeVisible();
+	expect(bodies(asked, "plan")).toHaveLength(2);
 });
 
 test("Croft says why it can't make a plan", async ({ page }) => {
-	await pretend(page, { plan: [no(409, "nothing to undo")] });
-	await page.goto("/#/undo/");
-	await expect(title(page)).toHaveText("Croft can’t do this.");
-	await expect(page.getByText("Nothing to undo.")).toBeVisible();
-	await expect(button(page, "Approve this plan")).toHaveCount(0);
+	await start(page, { plan: [no(409, "the image of rclone is gone")] });
+	await button(page, "Fix it").click();
+	await expect(heading(page)).toHaveText("Croft can't do this");
+	await expect(dialog(page)).toContainText("The image of rclone is gone.");
+	await expect(password(page)).toHaveCount(0);
 });
 
-test("a step that fails is the break in the line", async ({ page }) => {
-	await pretend(page, { job: [{ body: read("job-back") }] });
-	await page.goto("/#/job");
-	await expect(title(page)).toHaveText("Step 2 of 2 didn’t work.");
-	await expect(
-		page.getByText("Croft put back how it was.", { exact: false }),
-	).toBeVisible();
-	const failed = page.getByRole("listitem").filter({
-		hasText: "Start container rclone",
+test("the first change asks for a new password, and goes on", async ({
+	page,
+}) => {
+	const asked = await start(page, {
+		settings: [{ body: { ...settings, password: false } }, { body: settings }],
+		approve: [{ body: read("job-worked") }],
+	});
+	await button(page, "Fix it").click();
+	const choose = page.getByLabel("Choose a Croft password");
+	const fix = dialog(page).getByRole("button", { name: "Fix it" });
+	await choose.fill("short");
+	await expect(fix).toBeDisabled();
+	await choose.fill("long enough");
+	await fix.click();
+	await expect(heading(page)).toHaveText("Fixed");
+	expect(bodies(asked, "password")).toEqual([
+		{ current: "", next: "long enough" },
+	]);
+	expect(bodies(asked, "approve")).toEqual([
+		{ plan: plan.id, password: "long enough" },
+	]);
+});
+
+test("a step that fails says so, and what Croft put back", async ({ page }) => {
+	await start(page, { approve: [{ body: read("job-back") }] });
+	await button(page, "Fix it").click();
+	await password(page).fill("a good one");
+	await page.keyboard.press("Enter");
+	await expect(heading(page)).toContainText("Step 2 of 2 didn't work");
+	await expect(dialog(page)).toContainText("Croft put back how it was.");
+	const failed = dialog(page).getByRole("listitem").filter({
+		hasText: "Start rclone",
 	});
 	await expect(failed).toContainText("Failed");
-	await expect(button(page, "Put it back")).toHaveCount(0);
+	await expect(button(page, "Undo")).toHaveCount(0);
 });
 
-test("an update that worked can be put back", async ({ page }) => {
-	const asked = await pretend(page, {
-		job: [{ body: { ...read("job-worked"), kind: "update", can_undo: true } }],
-		plan: [{ body: { ...read("plan"), kind: "undo" } }],
+test("a change that has a way back can be undone from Activity", async ({
+	page,
+}) => {
+	const [newest, ...older] = read<Event[]>("activity");
+	const asked = await start(page, {
+		plan: [{ body: { ...plan, kind: "undo" } }],
 	});
-	await page.goto("/#/job");
-	await button(page, "Put it back").click();
-	await expect(button(page, "Approve this plan")).toBeVisible();
-	expect(asked.at(-1)?.body).toEqual({ kind: "undo", of: "", reads: false });
+	await page.goto(`/#/activity?pick=${newest?.id}`);
+	await expect(title(page)).toHaveText("Activity");
+	await expect(button(page, "Undo")).toHaveCount(1);
+	await button(page, "Undo").click();
+	await expect(password(page)).toBeVisible();
+	expect(bodies(asked, "plan")).toEqual([
+		{ kind: "undo", of: "", reads: false },
+	]);
+	await page.keyboard.press("Escape");
+	await page.goto(`/#/activity?pick=${older[0]?.id}`);
+	await expect(
+		page.getByRole("heading", { name: "Restart Jellyfin" }),
+	).toBeVisible();
+	await expect(button(page, "Undo")).toHaveCount(0);
 });
 
 test("updates are offered one app at a time", async ({ page }) => {
-	const asked = await pretend(page, {
-		updates: [{ body: read("updates") }],
+	const updates = read<Update[]>("updates");
+	const asked = await start(page, {
 		plan: [no(500, "the registry didn't answer")],
 	});
-	await page.goto("/");
-	expect(asked.some((a) => a.path === "updates")).toBe(false);
-	await button(page, "Look for updates").click();
-	await expect(title(page)).toHaveText("Two apps have updates.");
-	await expect(page.getByText("Croft can’t update rclone.")).toBeVisible();
-	await expect(
-		page.getByText("Seerr and Sonarr are up to date."),
-	).toBeVisible();
-	await page.getByRole("button", { name: /^Radarr/ }).click();
-	await expect(page.getByText("The registry didn’t answer.")).toBeVisible();
-	expect(asked.at(-1)?.body).toMatchObject({ kind: "update", of: "radarr" });
-	await page.goBack();
-	await expect(title(page)).toHaveText("Two apps have updates.");
+	await page.goto("/#/apps");
+	for (const u of updates)
+		await expect(button(page, `Update ${u.app}`)).toHaveCount(u.newer ? 1 : 0);
+	await button(page, "Update Radarr").click();
+	await expect(dialog(page)).toContainText("The registry didn't answer.");
+	expect(bodies(asked, "plan").at(-1)).toMatchObject({
+		kind: "update",
+		of: "radarr",
+	});
+	await page.keyboard.press("Escape");
+	// An app that Croft can't update says why on its own page.
+	const refused = updates.find((u) => u.why);
+	await page.goto(`/#/apps/${refused?.container}`);
+	await expect(page.getByText(refused?.why ?? "")).toBeVisible();
 });
 
-test("Home leads back to a change that is running", async ({ page }) => {
-	await pretend(page, { job: [{ body: read("job-running") }] });
-	await page.goto("/");
-	await expect(button(page, "Fix this")).toBeVisible();
-	await expect(button(page, "Look for updates")).toHaveCount(0);
-	await page
-		.getByRole("button", { name: "Croft is changing something" })
-		.click();
-	await expect(title(page)).toHaveText("Fixing it.");
+test("an app is restarted from its own page, if that does no harm", async ({
+	page,
+}) => {
+	const asked = await start(page, { picture: [{ body: working }] });
+	await page.goto("/#/apps/radarr");
+	await button(page, "Restart").click();
+	await expect(password(page)).toBeVisible();
+	expect(bodies(asked, "plan")).toEqual([
+		expect.objectContaining({ kind: "restart", of: "radarr" }),
+	]);
+	await page.keyboard.press("Escape");
+	// Radarr would lose its films now, because the mount below it is dead.
+	await start(page, {});
+	await page.goto("/#/apps/radarr");
+	await page.reload();
+	await expect(title(page)).toHaveText("Radarr");
+	await expect(button(page, "Restart")).toHaveCount(0);
 });
 
-const views: {
-	name: string;
-	at: string;
-	answers: Parameters<typeof pretend>[1];
-	before?: (page: Page) => Promise<void>;
-}[] = [
-	{ name: "fixable", at: "/", answers: {} },
-	{ name: "plan", at: "/#/fix/a", answers: { plan: [{ body: read("plan") }] } },
-	{
-		name: "wrong password",
-		at: "/#/fix/a",
-		answers: {
-			plan: [{ body: read("plan") }],
-			approve: [no(403, "That isn't the Croft password. Nothing has changed.")],
-		},
-		before: async (page) => {
-			await button(page, "Approve this plan").click();
-			await page.getByLabel("Croft password").fill("a bad one");
-			await page.keyboard.press("Enter");
-			await expect(page.getByRole("alert")).toBeVisible();
-		},
-	},
-	...["job-running", "job-worked", "job-back"].map((name) => ({
-		name,
-		at: "/#/job",
-		answers: { job: [{ body: read(name) }] },
-	})),
-	{
-		name: "updates",
-		at: "/#/updates",
-		answers: { updates: [{ body: read("updates") }] },
-	},
-];
+test("every page leads back to a change that is running", async ({ page }) => {
+	const asked = await start(page, {
+		job: [
+			{ body: read("job-running") },
+			{ body: read("job-running") },
+			no(500, "the disk is slow"),
+			{ body: read("job-worked") },
+		],
+	});
+	await page.goto("/#/storage");
+	await expect(page.getByText("Croft is changing something")).toBeVisible();
+	await button(page, "See progress").click();
+	await expect(heading(page)).toHaveText("Fixed", { timeout: 8000 });
+	// The page stops asking once the change is done.
+	const count = bodies(asked, "job").length;
+	await page.clock.runFor(10_000);
+	expect(bodies(asked, "job")).toHaveLength(count);
+	await button(page, "Done").click();
+	await expect(page.getByText("Croft is changing something")).toHaveCount(0);
+});
 
-for (const width of [320, 390, 744, 1440]) {
-	for (const colorScheme of ["light", "dark"] as const) {
-		for (const { name, at, answers, before } of views) {
-			test(`${name} at ${width}px in ${colorScheme}`, async ({
-				page,
-			}, info) => {
-				await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
-				await page.setViewportSize({ width, height: 860 });
-				await pretend(page, answers);
-				await page.goto(at);
-				await expect(title(page)).toBeVisible();
-				await before?.(page);
-				await fits(page, info);
-			});
-		}
-	}
-}
+test("the Croft password is changed in Settings", async ({ page }) => {
+	const asked = await start(page, { password: [wrong, { body: null }] });
+	await page.goto("/#/settings");
+	await button(page, "Change the Croft password").click();
+	await page.getByLabel("Current password").fill("a bad one");
+	await page.getByLabel("New password").fill("a longer one");
+	await button(page, "Save password").click();
+	await expect(page.getByRole("alert")).toContainText("Nothing has changed");
+	await page.getByLabel("Current password").fill("a good one");
+	await button(page, "Save password").click();
+	await expect(dialog(page)).toHaveCount(0);
+	expect(bodies(asked, "password").at(-1)).toEqual({
+		current: "a good one",
+		next: "a longer one",
+	});
+});

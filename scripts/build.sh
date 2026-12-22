@@ -37,8 +37,10 @@ mkdir -p "$out"
 			cat "$file"
 		done <<<"$found"
 	done
-	printf '\n## Familjen Grotesk, the typeface\n\n'
-	cat web/node_modules/@fontsource-variable/familjen-grotesk/LICENSE
+	printf '\n## Inter, the typeface\n\n'
+	cat web/node_modules/@fontsource-variable/inter/LICENSE
+	printf '\n## The logos of the apps\n\n'
+	cat NOTICE
 	echo
 	cat web/dist/licences.md
 } >"$out/LICENCES.md"

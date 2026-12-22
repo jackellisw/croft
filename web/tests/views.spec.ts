@@ -1,0 +1,246 @@
+import { expect, type Page, test } from "@playwright/test";
+import type { Plan } from "@/work";
+import {
+	building,
+	button,
+	byHand,
+	chosen,
+	fits,
+	no,
+	pretend,
+	read,
+	strict,
+	title,
+	unchosen,
+	wireGuard,
+} from "./pretend";
+
+// Every page and dialog, at the sizes and in the colours that people use. Each
+// one must fit its screen and pass the accessibility check.
+
+test.beforeEach(strict);
+
+type View = {
+	at: string;
+	answers?: Parameters<typeof pretend>[1];
+	before?: (page: Page) => Promise<void>;
+};
+
+const picture = (name: string) => ({ picture: [{ body: read(name) }] });
+const busy = picture("picture-warning");
+const none = {
+	scope: [{ body: unchosen }, { body: null }, { body: chosen }],
+};
+const planOf = (kind: Plan["kind"], title: string) => ({
+	plan: [{ body: { ...read<Plan>("plan"), kind, title } }],
+});
+const dialog = (page: Page) => page.getByRole("dialog");
+
+/** fix opens the plan for the worst problem, and approves it. */
+async function fix(page: Page, approve = true) {
+	await button(page, "Fix it").click();
+	const password = page.getByLabel("Croft password");
+	if (!approve) return expect(password).toBeVisible();
+	await password.fill("a good one");
+	await page.keyboard.press("Enter");
+}
+
+const next = (page: Page) =>
+	page
+		.locator("footer")
+		.getByRole("button", { name: /Continue|Skip/ })
+		.click();
+
+/** setup goes through the wizard as far as one of its steps. */
+const setup = (steps: number, before?: View["before"]): View => ({
+	at: "/#/setup",
+	answers: {
+		...none,
+		plan: [{ body: read("setup-plan") }],
+		approve: [{ body: building() }],
+		job: [{ body: null }, { body: building() }],
+	},
+	before: async (page) => {
+		if (steps > 1) await next(page);
+		if (steps > 1) await page.getByText("Both", { exact: true }).click();
+		if (steps > 2) await next(page);
+		if (steps > 3) await next(page);
+		if (steps > 4) {
+			await page.getByRole("button", { name: "Add your vpn" }).click();
+			await page.getByLabel("WireGuard file").setInputFiles(wireGuard);
+			await next(page);
+		}
+		if (steps > 5) await next(page);
+		await before?.(page);
+	},
+});
+
+const views: Record<string, View> = {
+	home: { at: "/", answers: busy },
+	broken: { at: "/", answers: picture("picture-broken") },
+	calm: { at: "/", answers: { updates: [{ body: [] }] } },
+	stopped: { at: "/", answers: picture("picture-stopped") },
+	keyless: { at: "/", answers: picture("picture-keyless") },
+	untested: { at: "/", answers: picture("picture-untested") },
+	many: { at: "/", answers: picture("picture-many") },
+	welcome: { at: "/", answers: none },
+	"welcome-stacks": {
+		at: "/",
+		answers: none,
+		before: (page) => button(page, "Look after one I already have").click(),
+	},
+	"no-croft": {
+		at: "/",
+		answers: { picture: [no(500, "Docker didn't answer. Is it running?")] },
+	},
+	apps: { at: "/#/apps", answers: busy },
+	"apps-look": {
+		at: "/#/apps",
+		answers: busy,
+		before: (page) =>
+			page.getByRole("radio", { name: /^Needs a look/ }).click(),
+	},
+	app: { at: "/#/apps/radarr", answers: busy },
+	add: { at: "/#/apps/add", answers: busy },
+	"add-plan": {
+		at: "/#/apps/add",
+		answers: { ...busy, plan: [{ body: read("setup-plan") }] },
+		before: (page) => button(page, "Set up Plex").click(),
+	},
+	"checks-only": {
+		at: "/#/apps/add",
+		answers: busy,
+		before: (page) => button(page, "Decypharr: checks only").click(),
+	},
+	films: { at: "/#/films", answers: busy },
+	"film-stuck": {
+		at: "/#/films?pick=Big+Buck+Bunny+%282008%29",
+		answers: busy,
+	},
+	"film-ready": {
+		at: "/#/films?pick=Sintel+%282010%29",
+		answers: { ...busy, film: [{ body: read("film-ready") }] },
+	},
+	storage: { at: "/#/storage" },
+	activity: { at: "/#/activity" },
+	settings: { at: "/#/settings", answers: busy },
+	password: {
+		at: "/#/settings",
+		answers: busy,
+		before: (page) => button(page, "Change the Croft password").click(),
+	},
+	problem: {
+		at: "/",
+		answers: picture("picture-broken"),
+		before: async (page) => {
+			await button(page, "rclone stopped").click();
+			await button(page, "What Croft saw").click();
+		},
+	},
+	"problem-advice": {
+		at: "/",
+		answers: { picture: [{ body: byHand() }] },
+		before: (page) => button(page, "What to do").click(),
+	},
+	key: {
+		at: "/",
+		answers: picture("picture-keyless"),
+		before: (page) => button(page, "Add key").click(),
+	},
+	test: {
+		at: "/",
+		answers: picture("picture-untested"),
+		before: (page) => button(page, "Test playback").first().click(),
+	},
+	fix: {
+		at: "/",
+		answers: picture("picture-broken"),
+		before: async (page) => {
+			await fix(page, false);
+			await button(page, "Show commands").click();
+		},
+	},
+	"fix-wrong": {
+		at: "/",
+		answers: {
+			...picture("picture-broken"),
+			approve: [no(403, "That isn't the Croft password. Nothing has changed.")],
+		},
+		before: async (page) => {
+			await fix(page);
+			await expect(page.getByRole("alert")).toBeVisible();
+		},
+	},
+	...Object.fromEntries(
+		["job-running", "job-worked", "job-back"].map((name): [string, View] => [
+			name,
+			{
+				at: "/",
+				answers: {
+					...picture("picture-broken"),
+					approve: [{ body: read(name) }],
+					job: [{ body: null }, { body: read(name) }],
+				},
+				before: async (page) => {
+					await fix(page);
+					await expect(dialog(page).getByRole("progressbar")).toBeVisible();
+				},
+			},
+		]),
+	),
+	update: {
+		at: "/#/apps/radarr",
+		answers: { ...busy, ...planOf("update", "Update Radarr.") },
+		before: (page) => button(page, "Update to 7.0.3").click(),
+	},
+	undo: {
+		at: "/#/activity?pick=5",
+		answers: planOf("undo", "Undo the update of Sonarr."),
+		before: (page) => button(page, "Undo").click(),
+	},
+	"setup-1": setup(1),
+	"setup-2": setup(2),
+	"setup-3": setup(3),
+	"setup-4": setup(4, async (page) => {
+		await button(page, "Add your usenet provider").click();
+	}),
+	"setup-5": setup(5),
+	"setup-6": setup(6, async (page) => {
+		await expect(page.getByText("What Croft will do")).toBeVisible();
+	}),
+	"setup-7": setup(6, async (page) => {
+		await page.getByLabel("Croft password").fill("a good one");
+		await button(page, "Set up my server").click();
+		await expect(title(page)).toHaveText("Setting up your server");
+	}),
+	"setup-8": {
+		at: "/#/setup",
+		answers: { job: [{ body: read("setup-ready") }] },
+	},
+};
+
+const phone = { width: 390, height: 844, colorScheme: "dark" } as const;
+const laptop = { width: 1024, height: 768, colorScheme: "dark" } as const;
+const wide = { width: 1440, height: 900, colorScheme: "dark" } as const;
+const light = { width: 1440, height: 900, colorScheme: "light" } as const;
+
+// A dialog, or a page in another state, has the same layout as its page. Two views show enough.
+const inFull =
+	/^(home|welcome|apps|app|add|films|storage|activity|settings|setup-\d)$/;
+const sizesOf = (name: string) =>
+	Object.entries(
+		inFull.test(name) ? { phone, laptop, wide, light } : { phone, light },
+	);
+
+for (const [name, { at, answers = {}, before }] of Object.entries(views))
+	for (const [size, { colorScheme, ...viewport }] of sizesOf(name))
+		test(`${name} ${size}`, async ({ page }, info) => {
+			await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+			await page.setViewportSize(viewport);
+			await pretend(page, answers);
+			await page.goto(at);
+			await expect(page.getByRole("heading").first()).toBeVisible();
+			await page.waitForLoadState("networkidle");
+			await before?.(page);
+			await fits(page, info);
+		});

@@ -1,0 +1,308 @@
+import {
+	CircleCheck,
+	CircleX,
+	Film,
+	LoaderCircle,
+	Terminal,
+	TimerReset,
+	Undo2,
+} from "lucide-react";
+import { type ReactNode, useState } from "react";
+import { usePlan } from "@/lib/plan";
+import { type AppRef, useApp, useNames, useStore } from "@/lib/store";
+import { partsOf } from "@/setup";
+import { headAndRest, list } from "@/words";
+import { type Ask, type Job, type Kind, No, type Step } from "@/work";
+import { ApprovalField, useApproval } from "./approve";
+import { Logo } from "./logo";
+import { Bar, doneOf, linesOf, Steps } from "./steps";
+import { Button } from "./ui/button";
+import { Switch } from "./ui/controls";
+import { Overlay } from "./ui/overlay";
+
+export const undo: Ask = { kind: "undo", of: "", reads: false };
+
+const buttons: Record<Kind, string> = {
+	fix: "Fix it",
+	update: "Update",
+	restart: "Restart",
+	undo: "Undo",
+	setup: "Set up",
+};
+
+export const linesFor = (kind: Kind, steps: Step[]) =>
+	kind === "setup" ? partsOf(steps) : linesOf(steps);
+
+/** PlanDialog shows everything that Croft would do, then how far it is, then how it went. */
+export function PlanDialog() {
+	const { open } = useStore();
+	const wanted =
+		open?.kind === "plan" || open?.kind === "job" ? open : undefined;
+	const [last, setLast] = useState<{
+		wanted: NonNullable<typeof wanted>;
+		turn: number;
+	}>();
+	if (wanted && wanted !== last?.wanted)
+		setLast({ wanted, turn: (last?.turn ?? 0) + 1 });
+	// The last plan stays while the dialog fades out. Every plan starts from the beginning.
+	return (
+		last && (
+			<Plan
+				key={last.turn}
+				ask={last.wanted.kind === "plan" ? last.wanted.ask : undefined}
+				app={last.wanted.kind === "plan" ? last.wanted.app : undefined}
+				open={!!wanted}
+			/>
+		)
+	);
+}
+
+function Plan({ ask, app, open }: { ask?: Ask; app?: AppRef; open: boolean }) {
+	const { show } = useStore();
+	const [approved, setApproved] = useState(!ask);
+	const onClose = () => show(null);
+	return ask && !approved ? (
+		<Asking
+			ask={ask}
+			app={app}
+			open={open}
+			onClose={onClose}
+			onApproved={() => setApproved(true)}
+		/>
+	) : (
+		<Running app={app} open={open} onClose={onClose} />
+	);
+}
+
+function Fact({
+	icon,
+	title,
+	children,
+}: {
+	icon: ReactNode;
+	title: string;
+	children: ReactNode;
+}) {
+	return (
+		<div className="flex gap-3 px-3.5 py-3 [&>svg]:mt-0.5 [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-faint">
+			{icon}
+			<dt className="w-28 shrink-0 text-soft">{title}</dt>
+			<dd className="min-w-0 flex-1 break-words">{children}</dd>
+		</div>
+	);
+}
+
+type Props = { app?: AppRef; open: boolean; onClose: () => void };
+
+function Asking({
+	ask,
+	app,
+	open,
+	onClose,
+	onApproved,
+}: Props & { ask: Ask; onApproved: () => void }) {
+	const nameOf = useApp();
+	const named = useNames();
+	const { plan: made, look, again } = usePlan(ask);
+	const [commands, setCommands] = useState(false);
+	const plan = made instanceof No ? undefined : made;
+	const approval = useApproval(plan, onApproved);
+	const before = app && <Logo app={app} />;
+	if (!made)
+		return (
+			<Overlay
+				place="middle"
+				open={open}
+				onClose={onClose}
+				title="Working out the steps"
+				line="Nothing has changed yet."
+				before={before}
+			>
+				<LoaderCircle
+					aria-hidden
+					className="mx-auto my-6 size-6 animate-spin text-accent"
+				/>
+			</Overlay>
+		);
+	if (made instanceof No)
+		return (
+			<Overlay
+				place="middle"
+				open={open}
+				onClose={onClose}
+				title="Croft can't do this"
+				line="Nothing has changed."
+				before={before}
+				footer={
+					<Button look="primary" onClick={onClose} className="ml-auto">
+						Close
+					</Button>
+				}
+			>
+				<p className="break-words">{made.message}</p>
+			</Overlay>
+		);
+	return (
+		<Overlay
+			place="middle"
+			open={open}
+			onClose={onClose}
+			title={named(made.title.replace(/\.$/, ""))}
+			line={made.why}
+			before={before}
+			footer={
+				<>
+					<Button
+						look="ghost"
+						onClick={() => setCommands(!commands)}
+						aria-expanded={commands}
+					>
+						<Terminal />
+						{commands ? "Hide commands" : "Show commands"}
+					</Button>
+					<Button
+						look="primary"
+						type="submit"
+						form="plan"
+						disabled={!approval.ready}
+						className="ml-auto"
+					>
+						{buttons[made.kind]}
+					</Button>
+				</>
+			}
+		>
+			<Steps lines={linesFor(made.kind, made.steps)} commands={commands} />
+			<form id="plan" onSubmit={approval.submit}>
+				<dl className="my-5 divide-y divide-line rounded-card border border-line text-sm">
+					<Fact icon={<TimerReset />} title="Stops briefly">
+						{made.stops.length
+							? list(made.stops.map((s) => nameOf(s).name))
+							: "Nothing"}
+					</Fact>
+					{made.can_read && (
+						<Fact icon={<Film />} title="Test a film">
+							<span className="flex items-start justify-between gap-3">
+								{made.reads
+									? "Reads about 1 MB, which a paid provider counts"
+									: "Croft won't know whether films play"}
+								<Switch
+									label="Test a film at the end"
+									checked={made.reads}
+									onChange={look}
+								/>
+							</span>
+						</Fact>
+					)}
+					<Fact icon={<Undo2 />} title="To undo">
+						{made.undo}
+						{commands &&
+							made.back.map((command) => (
+								<code
+									key={command}
+									className="mt-1.5 block whitespace-pre-wrap break-all text-soft text-xs"
+								>
+									{command}
+								</code>
+							))}
+					</Fact>
+				</dl>
+				<ApprovalField
+					plan={made}
+					approval={approval}
+					onAgain={() => again(made.reads)}
+				/>
+			</form>
+		</Overlay>
+	);
+}
+
+function Running({ app, open, onClose }: Props) {
+	const { job, lost, show } = useStore();
+	const nameOf = useApp();
+	const named = useNames();
+	if (!job) return null;
+	const { running, worked } = job;
+	const [said, rest] = headAndRest(job.say);
+	// A problem's ID starts with its container.
+	const [container] = job.of.split("/");
+	const about = app ?? (container ? nameOf(container) : undefined);
+	return (
+		<Overlay
+			place="middle"
+			open={open}
+			onClose={onClose}
+			title={running ? named(job.title.replace(/\.$/, "")) : said}
+			line={
+				running
+					? "You can close this. Croft carries on."
+					: rest || (worked ? "Croft checked it just now." : undefined)
+			}
+			before={
+				running ? (
+					about && <Logo app={about} />
+				) : worked ? (
+					<CircleCheck className="mt-1 size-8 shrink-0 text-ok" />
+				) : (
+					<CircleX className="mt-1 size-8 shrink-0 text-bad" />
+				)
+			}
+			footer={
+				running ? undefined : (
+					<>
+						{job.can_undo && (
+							<Button
+								look="ghost"
+								onClick={() => show({ kind: "plan", ask: undo, app: about })}
+							>
+								<Undo2 />
+								Undo
+							</Button>
+						)}
+						<Button look="primary" onClick={onClose} className="ml-auto">
+							Done
+						</Button>
+					</>
+				)
+			}
+		>
+			<Progress job={job} lost={lost} />
+			<Left lines={[...job.finish, ...job.more]} />
+		</Overlay>
+	);
+}
+
+/** Progress follows a job. It is a live region, so a screen reader hears each step. */
+export function Progress({ job, lost }: { job: Job; lost: string }) {
+	const now = job.steps.find((s) => s.state === "now");
+	return (
+		<>
+			<div className="mb-5">
+				<Bar value={doneOf(job.steps)} label={job.title} />
+				<p role="status" className="sr-only">
+					{job.running && now?.say}
+				</p>
+				{job.running && lost && (
+					<p className="mt-3 text-sm text-warn">
+						{lost} This page keeps trying.
+					</p>
+				)}
+			</div>
+			<Steps lines={linesFor(job.kind, job.steps)} live />
+		</>
+	);
+}
+
+/** What else a person should know, or still has to do. */
+export function Left({ lines }: { lines: string[] }) {
+	if (!lines.length) return null;
+	return (
+		<ul className="mt-5 divide-y divide-line rounded-card border border-line text-sm">
+			{lines.map((line) => (
+				<li key={line} className="break-words px-3.5 py-3">
+					{line}
+				</li>
+			))}
+		</ul>
+	);
+}

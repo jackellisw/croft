@@ -1,5 +1,7 @@
 {
 	"$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
-	"files": { "includes": ["**", "!dist", "!test-results", "!tests/*.json"] },
+	"files": {
+		"includes": ["**", "!dist", "!test-results", "!tests/*.json", "!src/icons"]
+	},
 	"css": { "parser": { "tailwindDirectives": true } }
 }

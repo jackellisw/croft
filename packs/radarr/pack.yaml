@@ -201,7 +201,7 @@ checks:
     note: {only: [{at: type, in: [warning]}], say: "{message}"}
     empty: {status: ok, say: Radarr can use its indexers.}
     topic: accounts
-    short: {broken: Radarr can't use its search sites, empty: Radarr can use its search sites, note: Radarr has trouble with a search site}
+    short: {broken: Radarr can't use its search sites, empty: Radarr can use its search sites, note: Radarr has a failing search site}
     ok: Radarr has a warning about its indexers.
     broken: "Radarr says: {message}"
   # Radarr looks here at the folders its library uses, which can differ from the
