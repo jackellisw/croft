@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"os"
+	"os/exec"
+	"strings"
 	"testing"
 
 	"github.com/jackellisw/croft/internal/appkey"
@@ -19,6 +21,16 @@ func TestMain(m *testing.M) {
 	home, err := os.MkdirTemp("", "croft-test-*")
 	if err != nil {
 		panic(err)
+	}
+	// Some tests build Croft. In a new home, Go would compile everything again.
+	for _, name := range []string{"GOCACHE", "GOMODCACHE"} {
+		where, err := exec.Command("go", "env", name).Output() //nolint:gosec,noctx // The names are above.
+		if err != nil {
+			panic(err)
+		}
+		if err := os.Setenv(name, strings.TrimSpace(string(where))); err != nil {
+			panic(err)
+		}
 	}
 	for name, value := range map[string]string{
 		"DOCKER_HOST": "unix://" + home + "/no-docker.sock", "HOME": home, "XDG_CONFIG_HOME": home, "XDG_STATE_HOME": home,

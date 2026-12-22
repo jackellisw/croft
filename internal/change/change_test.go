@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/jackellisw/croft/internal/approval"
+	"github.com/jackellisw/croft/internal/approval/approvaltest"
 	"github.com/jackellisw/croft/internal/change"
 	"github.com/jackellisw/croft/internal/docker"
 	"github.com/jackellisw/croft/internal/engine"
@@ -108,9 +109,7 @@ func (s *stack) apply(t *testing.T, ctx context.Context) (change.Outcome, histor
 	t.Helper()
 	dir := t.TempDir()
 	file := filepath.Join(dir, "password.json")
-	if err := approval.Set(file, "", password); err != nil {
-		t.Fatal(err)
-	}
+	approvaltest.Save(t, file, password)
 	log, err := history.Open(t.Context(), dir)
 	if err != nil {
 		t.Fatal(err)
@@ -209,9 +208,7 @@ func TestApplyRefusesAnOldPlan(t *testing.T) {
 			s.looks = []engine.Report{report(broken("films/answers", restart))}
 			plan := change.Plans(s.looks[0])[0]
 			file := filepath.Join(t.TempDir(), "password.json")
-			if err := approval.Set(file, "", password); err != nil {
-				t.Fatal(err)
-			}
+			approvaltest.Save(t, file, password)
 			yes, err := approval.Give(file, password, plan.ID)
 			if err != nil {
 				t.Fatal(err)
@@ -449,9 +446,7 @@ func TestStartedButStillNoMount(t *testing.T) {
 func TestHistoryFailsAfterAStep(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, "password.json")
-	if err := approval.Set(file, "", password); err != nil {
-		t.Fatal(err)
-	}
+	approvaltest.Save(t, file, password)
 	log, err := history.Open(t.Context(), dir)
 	if err != nil {
 		t.Fatal(err)
@@ -476,9 +471,7 @@ func TestOneFailedLook(t *testing.T) {
 	s := &stack{looks: []engine.Report{problem, problem, report(ok("films/answers"))}}
 	dir := t.TempDir()
 	file := filepath.Join(dir, "password.json")
-	if err := approval.Set(file, "", password); err != nil {
-		t.Fatal(err)
-	}
+	approvaltest.Save(t, file, password)
 	log, err := history.Open(t.Context(), dir)
 	if err != nil {
 		t.Fatal(err)

@@ -20,7 +20,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/jackellisw/croft/internal/approval"
+	"github.com/jackellisw/croft/internal/approval/approvaltest"
 	"github.com/jackellisw/croft/internal/pack"
 	"github.com/jackellisw/croft/packs"
 )
@@ -64,9 +64,7 @@ func session(t *testing.T, line, dockerScript string, running *atomic.Bool) (tty
 	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte(dockerScript), 0o700); err != nil { //nolint:gosec // It has to run.
 		t.Fatal(err)
 	}
-	if err := approval.Set(filepath.Join(dir, "croft", "password.json"), "", "a good one"); err != nil {
-		t.Fatal(err)
-	}
+	approvaltest.Save(t, filepath.Join(dir, "croft", "password.json"), "a good one")
 	tty, err = os.OpenFile("/dev/ptmx", os.O_RDWR, 0)
 	if err != nil {
 		t.Fatal(err)

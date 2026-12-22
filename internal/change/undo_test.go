@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/jackellisw/croft/internal/approval"
+	"github.com/jackellisw/croft/internal/approval/approvaltest"
 	"github.com/jackellisw/croft/internal/change"
 	"github.com/jackellisw/croft/internal/engine"
 	"github.com/jackellisw/croft/internal/history"
@@ -31,9 +32,7 @@ func carry(t *testing.T, ctx context.Context, plan change.Plan, c change.Changer
 	t.Helper()
 	dir := t.TempDir()
 	file := filepath.Join(dir, "password.json")
-	if err := approval.Set(file, "", password); err != nil {
-		t.Fatal(err)
-	}
+	approvaltest.Save(t, file, password)
 	log, err := history.Open(t.Context(), dir)
 	if err != nil {
 		t.Fatal(err)

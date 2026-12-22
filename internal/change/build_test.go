@@ -242,7 +242,7 @@ func TestChangeAStack(t *testing.T) {
 	run := func(t *testing.T, app http.Handler, plan change.Plan, fail error) (change.Outcome, history.Entry) {
 		t.Helper()
 		server := httptest.NewServer(app)
-		t.Cleanup(server.Close)
+		defer server.Close() // The test looks at the app next, so its last answer must be over.
 		s := &stack{looks: []engine.Report{report(), report(ok("keeper/answers"))}, fail: fail, failAt: " up "}
 		s.open = func(context.Context, string) (engine.Door, error) { return engine.Door{URL: server.URL}, nil }
 		s.again = func(context.Context) (change.Plan, error) { return plan, nil }
