@@ -352,6 +352,12 @@ func (s *stack) startDecypharr(t *testing.T) {
 			"fields": fields(object{"host": "decypharr", "port": 8282, "username": "http://radarr:7878", "password": auth.Token, "movieCategory": "radarr"}),
 		}, nil)
 	})
+	// Radarr checks a new client by itself, five seconds later, and keeps the
+	// answer for hours. If the test has just stopped Decypharr then, Radarr goes
+	// on saying that it can't reach it. This makes Radarr do that check now.
+	//
+	// https://github.com/Radarr/Radarr/blob/af772b051ac27a0615c7f8b7f78622b6dc183be0/src/NzbDrone.Core/HealthCheck/HealthCheckService.cs
+	radarr.run(t, "CheckHealth")
 
 	var keys map[string]string
 	data, err := os.ReadFile(s.keys)
