@@ -63,7 +63,7 @@ func TestMountInDataBehindALink(t *testing.T) {
 }
 
 // Croft refuses to update a mount if an app that it knows would lose it. For a
-// container that it doesn't know, such as Plex, it says so in the plan.
+// container that it doesn't know, it says so in the plan.
 func TestUnknownContainerLosesTheMount(t *testing.T) {
 	mount := []object{{"Source": "/srv/mnt", "Destination": "/data", "Propagation": "rshared"}}
 	once := []object{{"Source": "/srv/mnt", "Destination": "/media", "Propagation": "rprivate"}}

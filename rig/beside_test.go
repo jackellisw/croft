@@ -19,11 +19,12 @@ import (
 
 const (
 	emby   = "http://127.0.0.1:18097"
+	plex   = "http://127.0.0.1:18098"
 	bazarr = "http://127.0.0.1:16767/api"
 )
 
-// Two apps run beside the usual stack: a second media server, and one that adds
-// subtitles. A fault in either must not make Croft say that nothing plays.
+// Three apps run beside the usual stack: two more media servers, and one that adds
+// subtitles. A fault in one of them must not make Croft say that nothing plays.
 func TestBeside(t *testing.T) {
 	s := healthy(t)
 	bazarrKey := s.startBeside(t)
@@ -39,6 +40,10 @@ func TestBeside(t *testing.T) {
 		"rig-emby/plays-a-file":                        "Emby can read Disk Film.",
 		"rig-emby/plays-a-file@rig-mount":              "Emby can read Test Film.",
 		"rig-emby/sees-mount@rig-mount":                "Emby sees the same mount as this machine.",
+		"rig-plex/library-folders":                     "Plex can see its library folders.",
+		"rig-plex/plays-a-file":                        "Plex can read Disk Film.",
+		"rig-plex/plays-a-file@rig-mount":              "Plex can read Test Film.",
+		"rig-plex/sees-mount@rig-mount":                "Plex sees the same mount as this machine.",
 		"rig-jellyfin/plays-a-file":                    "Jellyfin can read Disk Film (2021).",
 		"rig-bazarr/reaches-film-manager@rig-radarr":   "Bazarr can reach Radarr.",
 		"rig-bazarr/reaches-series-manager@rig-sonarr": "Bazarr can reach Sonarr.",
@@ -50,6 +55,10 @@ func TestBeside(t *testing.T) {
 	}
 	if got := r.says(); code != 0 || got != "Everything Croft checked is working. That includes reading part of a real film from each source." {
 		t.Errorf("Croft says %q, with exit code %d", got, code)
+	}
+	const filmPlays = "Nothing that Croft checked stops Disk Film (2021) from playing in Plex."
+	if got := s.trace(t, "Disk Film"); got != filmPlays {
+		t.Errorf("croft trace says %q, want %q", got, filmPlays)
 	}
 	if t.Failed() {
 		return
@@ -68,7 +77,7 @@ func TestBeside(t *testing.T) {
 			sabotage: func(t *testing.T) { s.must(t, "mv", s.dir+"/emby/shows", s.dir+"/emby/gone") },
 			repair:   func(t *testing.T) { s.must(t, "mv", s.dir+"/emby/gone", s.dir+"/emby/shows") },
 			problem:  "rig-emby/library-folders", say: "Emby can't see a folder in its Shows library.",
-			says:    "Emby can't see a folder in its Shows library." + still + " in Jellyfin.",
+			says:    "Emby can't see a folder in its Shows library." + still + " in Jellyfin and Plex.",
 			waiting: []string{"rig-emby/plays-a-file", "rig-emby/plays-a-file@rig-mount"},
 		},
 		{
@@ -76,15 +85,31 @@ func TestBeside(t *testing.T) {
 			sabotage: func(t *testing.T) { s.must(t, "docker", "stop", "rig-emby") },
 			repair:   func(t *testing.T) { s.fix(t, "rig-emby/running") },
 			problem:  "rig-emby/running", say: "Emby stopped.",
-			says:    "Films won't play in Emby. Emby stopped." + still + " in Jellyfin.",
+			says:    "Films won't play in Emby. Emby stopped." + still + " in Jellyfin and Plex.",
 			waiting: []string{"rig-emby/plays-a-file", "rig-emby/plays-a-file@rig-mount"},
+		},
+		{
+			name:     "Plex loses a library folder",
+			sabotage: func(t *testing.T) { s.must(t, "mv", s.dir+"/plex/shows", s.dir+"/plex/gone") },
+			repair:   func(t *testing.T) { s.must(t, "mv", s.dir+"/plex/gone", s.dir+"/plex/shows") },
+			problem:  "rig-plex/library-folders", say: "Plex can't see a folder in its Shows library.",
+			says:    "Plex can't see a folder in its Shows library." + still + " in Emby and Jellyfin.",
+			waiting: []string{"rig-plex/plays-a-file", "rig-plex/plays-a-file@rig-mount"},
+		},
+		{
+			name:     "Plex stops, the others don't",
+			sabotage: func(t *testing.T) { s.must(t, "docker", "stop", "rig-plex") },
+			repair:   func(t *testing.T) { s.fix(t, "rig-plex/running") },
+			problem:  "rig-plex/running", say: "Plex stopped.",
+			says:    "Films won't play in Plex. Plex stopped." + still + " in Emby and Jellyfin.",
+			waiting: []string{"rig-plex/plays-a-file", "rig-plex/plays-a-file@rig-mount"},
 		},
 		{
 			name:     "Jellyfin stops, Emby doesn't",
 			sabotage: func(t *testing.T) { s.must(t, "docker", "stop", "rig-jellyfin") },
 			repair:   func(t *testing.T) { s.fix(t, "rig-jellyfin/running") },
 			problem:  "rig-jellyfin/running", say: "Jellyfin stopped.",
-			says:    "Films won't play in Jellyfin. Jellyfin stopped." + still + " in Emby.",
+			says:    "Films won't play in Jellyfin. Jellyfin stopped." + still + " in Emby and Plex.",
 			waiting: []string{"rig-jellyfin/plays-a-file", "rig-seerr/reaches-media-server@rig-jellyfin"},
 		},
 		{
@@ -131,27 +156,45 @@ func TestBeside(t *testing.T) {
 			return // The stack may still be broken, so the next result would mean nothing.
 		}
 	}
+
+	// A Plex that wants a login isn't broken, but Croft can't say that it is fine.
+	s.must(t, "docker", "exec", "rig-plex", "curl", "--fail", "--silent", "--request", "PUT", "http://localhost:32400/:/prefs?allowedNetworks=192.0.2.1")
+	results, r, _ = s.check(t)
+	for id, want := range map[string][2]string{
+		"rig-plex/answers":                {"ok", "Plex answers."},
+		"rig-plex/library-folders":        {"unknown", "Croft needs a key for Plex."},
+		"rig-plex/plays-a-file":           {"unknown", "Croft needs a key for Plex."},
+		"rig-plex/plays-a-file@rig-mount": {"unknown", "Croft needs a key for Plex."},
+	} {
+		if got := results[id]; got.Status != want[0] || got.Say != want[1] {
+			t.Errorf("%s is %s (%s), want %s (%s)", id, got.Status, got.Say, want[0], want[1])
+		}
+	}
+	if want := "No problems found, but Croft couldn't check everything. Downloaded films and streamed films play in Emby and Jellyfin."; r.says() != want {
+		t.Errorf("Croft says %q, want %q", r.says(), want)
+	}
 }
 
-// startBeside starts Emby and Bazarr, sets them up the way a person does, and
-// returns Bazarr's key.
+// startBeside starts Emby, Plex and Bazarr, sets them up the way a person does,
+// and returns Bazarr's key.
 func (s *stack) startBeside(t *testing.T) string {
 	t.Helper()
-	for _, folder := range []string{"config/emby", "config/bazarr", "emby/shows"} {
+	for _, folder := range []string{"config/emby", "config/plex", "config/bazarr", "emby/shows", "plex/shows"} {
 		if err := os.MkdirAll(filepath.Join(s.dir, folder), 0o755); err != nil { //nolint:gosec // The apps run as other users.
 			t.Fatal(err)
 		}
 	}
 	t.Cleanup(func() {
 		if t.Failed() {
-			for _, name := range []string{"rig-emby", "rig-bazarr"} {
+			for _, name := range []string{"rig-emby", "rig-plex", "rig-bazarr"} {
 				out, _ := s.command("docker", "logs", "--tail", "80", name)
 				t.Log(name, out)
 			}
 		}
 	})
-	s.compose(t, "--profile", "beside", "up", "--detach", "--no-deps", "emby", "bazarr")
+	s.compose(t, "--profile", "beside", "up", "--detach", "--no-deps", "emby", "plex", "bazarr")
 	key := s.setUpBazarr(t)
+	setUpPlex(t)
 	if out, err := s.terminal(setUpEmby(t)+"\n", "key", "--keys", s.keys, "rig-emby"); err != nil {
 		t.Fatalf("croft key: %v\n%s", err, out)
 	}
@@ -211,6 +254,34 @@ func setUpEmby(t *testing.T) string {
 	}
 	t.Fatal("Emby didn't create an API key")
 	return ""
+}
+
+// setUpPlex adds the libraries, and waits for the films to appear. There is no
+// account, so Plex looks nothing up, and it needs no key from this machine.
+//
+// Source, read 22 December 2026: https://developer.plex.tv/pms/
+func setUpPlex(t *testing.T) {
+	t.Helper()
+	app := service{url: plex, header: "Accept", login: "application/json"} // Without this, it answers in XML.
+	eventually(t, "Plex to start", func() error { return app.call(t, "GET", "/library/sections/all", nil, nil) })
+	for _, library := range []url.Values{
+		{"name": {"Films"}, "type": {"1"}, "agent": {"tv.plex.agents.movie"}, "scanner": {"Plex Movie"}, "language": {"en-US"}, "location": {"/library/films"}},
+		{"name": {"Shows"}, "type": {"2"}, "agent": {"tv.plex.agents.series"}, "scanner": {"Plex TV Series"}, "language": {"en-US"}, "location": {"/plex/shows"}},
+	} {
+		app.must(t, "POST", "/library/sections?"+library.Encode(), nil, nil)
+	}
+	eventually(t, "Plex to find the films", func() error {
+		var found struct {
+			MediaContainer struct{ Metadata []struct{ Title string } }
+		}
+		if err := app.call(t, "GET", "/library/all?type=1&sort=title", nil, &found); err != nil {
+			return err
+		}
+		if films := found.MediaContainer.Metadata; len(films) != 2 || films[0].Title != "Disk Film" || films[1].Title != "Test Film" {
+			return fmt.Errorf("found %+v", films)
+		}
+		return nil
+	})
 }
 
 // setUpBazarr links Bazarr to Sonarr and Radarr, and returns the key that it made.

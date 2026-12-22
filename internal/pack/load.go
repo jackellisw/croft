@@ -61,6 +61,7 @@ func Parse(data []byte) (Pack, error) {
 var (
 	idPattern     = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 	envPattern    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+	namesOnly     = regexp.MustCompile(`^[^.\[]+(\.[^.\[]+)*$`)
 	digestPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 	keyFormats    = []string{"xml", "ini", "json", "yaml", "sqlite"}
 )
@@ -232,6 +233,7 @@ func (c *checker) call(name string, call Call) {
 	}
 	c.require(call.Body == nil || call.Post != "", "%s: only post can have a body", where)
 	c.require(!call.ReadsMedia || call.Get != "", "%s: only get can read media", where)
+	c.test(where+".none", call.None)
 	c.require(call.Put == "" || call.Effect == Change, "%s: put must have effect change", where)
 	switch call.Effect {
 	case None:
@@ -323,7 +325,7 @@ func (c *checker) test(where string, t *Test) {
 func (c *checker) film() {
 	f := c.pack.Film
 	c.looks("film.call", f.Call)
-	c.require(f.Each != "" && (f.Each == "." || !strings.ContainsAny(f.Each, ".[")), "film.each must be . or one name")
+	c.require(f.Each == "." || namesOnly.MatchString(f.Each), "film.each must be . or a path of names")
 	c.require(f.ID != "" && len(f.Titles) > 0 && f.Year != "", "film: id, titles and year are required")
 	c.require(f.Has != "" && f.Lacks.Say != "", "film: has and lacks.say are required")
 	c.explains("film.lacks", f.Lacks.After)

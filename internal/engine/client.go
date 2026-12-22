@@ -146,14 +146,23 @@ func (c *client) visit(ctx context.Context, call pack.Call, item any, each strin
 	numbers.UseNumber()
 	if err := entries(numbers, each, use); ctx.Err() != nil {
 		return &failure{reason: reason(ctx.Err())}
+	} else if errors.Is(err, errNoList) && call.None != nil {
+		// The answer is short without its list, so it costs little to look again.
+		doc, failed := c.askAbout(ctx, call, item)
+		if failed == nil && test(call.None, doc) != yes {
+			failed = &failure{reason: "There is no list in its answer.", odd: true}
+		}
+		return failed
 	} else if err != nil {
 		return &failure{reason: "Croft can't read the list in its answer.", odd: true}
 	}
 	return nil
 }
 
-// entries reads a list from d. each is the list's name in the answer, or "." if
-// the whole answer is the list.
+var errNoList = errors.New("no list")
+
+// entries reads a list from d. each is the path to the list in the answer, or
+// "." if the whole answer is the list.
 func entries(d *json.Decoder, each string, use func(any)) error {
 	start, err := d.Token()
 	if err != nil {
@@ -176,20 +185,24 @@ func entries(d *json.Decoder, each string, use func(any)) error {
 	if start != json.Delim('{') {
 		return errors.New("not an object")
 	}
+	want, rest, deeper := strings.Cut(each, ".")
+	if !deeper {
+		rest = "."
+	}
 	for d.More() {
 		name, err := d.Token()
 		if err != nil {
 			return err
 		}
-		if name == each {
-			return entries(d, ".", use)
+		if name == want {
+			return entries(d, rest, use)
 		}
 		var other json.RawMessage
 		if err := d.Decode(&other); err != nil {
 			return err
 		}
 	}
-	return errors.New("no list")
+	return errNoList
 }
 
 // open sends a call and returns an answer that is good so far.
@@ -267,6 +280,9 @@ func (c *client) request(ctx context.Context, call pack.Call, item any) (*http.R
 	if err != nil {
 		return nil, errors.New("the address isn't valid")
 	}
+	if !call.Text && !call.ReadsMedia {
+		req.Header.Set("Accept", "application/json") // Some apps answer in XML unless they are asked.
+	}
 	if api := c.app.pack.API; api.Header != "" && !call.Open {
 		if key := c.key(ctx).key; key != "" {
 			req.Header.Set(api.Header, strings.ReplaceAll(api.Value, "{key}", key))
@@ -282,9 +298,8 @@ func fillPath(path string, item any) (string, error) { return fillIn(path, item,
 func fillIn(part string, item any, escape func(string) string) (string, error) {
 	var bad error
 	filled := placeholder.ReplaceAllStringFunc(part, func(match string) string {
-		value, ok := lookup(item, match[1:len(match)-1])
-		text := fmt.Sprint(value)
-		if !ok || text == "" || text == "." || text == ".." {
+		text := first(item, match[1:len(match)-1])
+		if text == "" || text == "." || text == ".." {
 			bad = fmt.Errorf("there is no usable value for %s", match)
 		}
 		return escape(text)

@@ -35,6 +35,8 @@ func TestRead(t *testing.T) {
 	}
 	write(filepath.Join(outside, "secret.json"), `{"key":"stolen"}`, 0o600)
 	write(filepath.Join(root, "a.xml"), "\xef\xbb\xbf<Config>\n  <Other><ApiKey>no</ApiKey></Other>\n  <ApiKey>right</ApiKey>\n</Config>", 0o600)
+	write(filepath.Join(root, "b.xml"), `<?xml version="1.0"?><Settings Other="no"><Part Token="no"/></Settings>`, 0o600)
+	write(filepath.Join(root, "c.xml"), `<?xml version="1.0"?><Settings Other="no" Token="right"/>`, 0o600)
 	write(filepath.Join(root, "a.json"), `{"main":{"apiKey":"right"},"number":5}`, 0o600)
 	write(filepath.Join(root, "a.ini"), "[other]\napi_key = no\n[misc]\n# api_key = no\napi_key = \"right\"\nWebUI\\Key=right\n", 0o600)
 	write(filepath.Join(root, "a.yaml"), "other:\n  apikey: no\nauth:\n  apikey: 1234e5\n  type: null\n  quoted: '0012'\n", 0o600)
@@ -58,6 +60,8 @@ func TestRead(t *testing.T) {
 	}{
 		{"xml", "a.xml", pack.KeySource{Format: "xml", At: "Config/ApiKey"}, "right", appkey.Found},
 		{"xml without the key", "a.xml", pack.KeySource{Format: "xml", At: "Config/Key"}, "", appkey.Missing},
+		{"xml with the key in an attribute", "c.xml", pack.KeySource{Format: "xml", At: "Settings/@Token"}, "right", appkey.Found},
+		{"xml without the attribute", "b.xml", pack.KeySource{Format: "xml", At: "Settings/@Token"}, "", appkey.Missing},
 		{"json", "a.json", pack.KeySource{Format: "json", At: "main.apiKey"}, "right", appkey.Found},
 		{"json without the key", "a.json", pack.KeySource{Format: "json", At: "main.other.key"}, "", appkey.Missing},
 		{"json with a number", "a.json", pack.KeySource{Format: "json", At: "number"}, "", appkey.Missing},

@@ -215,15 +215,15 @@ VERSION_INFORMATION=off
 		t.Errorf("croft undo of the update: %v, and it runs %s\n%s", err, image(), out)
 	}
 
-	// One way to download less, and a second media server. The apps that stay keep their ports.
-	s.setUp(t, home, "seerr, sonarr, radarr, prowlarr, qbittorrent, gluetun, jellyfin, emby", "")
+	// One way to download less, and two more media servers. The apps that stay keep their ports.
+	s.setUp(t, home, "seerr, sonarr, radarr, prowlarr, qbittorrent, gluetun, jellyfin, emby, plex", "")
 	usenet := []string{"sabnzbd/answers", "radarr/reaches-download-client@sabnzbd", "sonarr/reaches-download-client@sabnzbd"}
 	torrents := []string{"radarr/reaches-download-client@qbittorrent", "sonarr/reaches-download-client@qbittorrent", "qbittorrent/through-vpn"}
-	s.expect(t, "SABnzbd to be gone, torrents to work and a second media server", append(torrents, "emby/answers", "jellyfin/answers"), usenet)
+	s.expect(t, "SABnzbd to be gone, torrents to work and two more media servers", append(torrents, "emby/answers", "plex/answers", "jellyfin/answers"), usenet)
 	if out, err := s.terminal(rigCroftPassword+"\n", "undo"); err != nil || !strings.Contains(out, "The stack is as it was.") {
 		t.Errorf("croft undo of a change: %v\n%s", err, out)
 	}
-	s.expect(t, "SABnzbd to be back, and the second server gone", append(usenet, torrents...), []string{"emby/answers"})
+	s.expect(t, "SABnzbd to be back, and the new servers gone", append(usenet, torrents...), []string{"emby/answers", "plex/answers"})
 
 	if out, err := s.terminal(rigCroftPassword+"\n", "undo"); err != nil || !strings.Contains(out, "The apps are gone.") {
 		t.Errorf("croft undo: %v\n%s", err, out)

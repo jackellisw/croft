@@ -236,7 +236,7 @@ services:
       - "${RIG_DIR:?}/downloads:/downloads"
       - /dev/shm/croft-rig:/other
 
-  # Only TestBeside starts these two.
+  # Only TestBeside starts these three.
   emby:
     <<: *rig
     container_name: rig-emby
@@ -249,6 +249,21 @@ services:
       - "${RIG_DIR:?}/library:/library:ro"
       # A test can take this library away without touching Jellyfin's.
       - "${RIG_DIR:?}/emby:/emby:ro"
+      - {type: bind, source: "${RIG_DIR:?}/mnt", target: /data, bind: {propagation: rslave}}
+
+  # Nobody signs in to this Plex. It lets the rig in because the calls come from
+  # its own network.
+  plex:
+    <<: *rig
+    container_name: rig-plex
+    profiles: [beside]
+    image: ghcr.io/linuxserver/plex:1.43.6.11212-fa660d0cd-ls339@sha256:67a0607a3f48c68bc88d6be7973b23cda4ee83abea72b62e9a234c9e14d6b0df
+    environment: {PUID: "${RIG_UID:?}", PGID: "${RIG_UID:?}"}
+    ports: ["127.0.0.1:18098:32400"]
+    volumes:
+      - "${RIG_DIR:?}/config/plex:/config"
+      - "${RIG_DIR:?}/library:/library:ro"
+      - "${RIG_DIR:?}/plex:/plex:ro"
       - {type: bind, source: "${RIG_DIR:?}/mnt", target: /data, bind: {propagation: rslave}}
 
   # Bazarr makes its own key, and Croft has to find it.

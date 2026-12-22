@@ -52,8 +52,13 @@ func list(value any, at string) ([]any, bool) {
 }
 
 // texts returns the text at a path, which can hold one value or a list of them.
+// It goes through each list on the way.
 func texts(value any, at string) ([]string, bool) {
-	found, ok := lookup(value, at)
+	step, rest, deeper := strings.Cut(at, ".")
+	if at == "." {
+		step, deeper = at, false
+	}
+	found, ok := lookup(value, step)
 	if !ok || found == nil {
 		return nil, false
 	}
@@ -63,7 +68,15 @@ func texts(value any, at string) ([]string, bool) {
 	}
 	var all []string
 	for _, item := range items {
-		all = append(all, fmt.Sprint(item))
+		if !deeper {
+			all = append(all, fmt.Sprint(item))
+			continue
+		}
+		more, ok := texts(item, rest)
+		if !ok {
+			return nil, false
+		}
+		all = append(all, more...)
 	}
 	return all, true
 }

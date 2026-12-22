@@ -278,7 +278,7 @@ func (t tracer) list(ctx context.Context, a app, title string, keep func(film) b
 	}
 	var kept []film
 	failed := t.clients[name].visit(ctx, a.pack.Calls[how.Call], map[string]any{"title": title}, how.Each, func(entry any) {
-		f := film{id: first(entry, how.ID), entry: entry}
+		f := film{id: numberIn(entry, *how), entry: entry}
 		if how.About == nil {
 			f = f.named(entry, *how)
 		}
@@ -301,6 +301,16 @@ func (t tracer) noList(a app, failed *failure) *answer {
 		return a.confusing(failed.reason)
 	}
 	return a.silent(failed)
+}
+
+// numberIn returns the film's number in the catalogue that all the apps use, or "".
+func numberIn(entry any, how pack.Film) string {
+	for _, id := range every(entry, how.ID) {
+		if number, ok := strings.CutPrefix(id, how.IDPrefix); ok {
+			return number
+		}
+	}
+	return ""
 }
 
 func (f film) named(entry any, how pack.Film) film {
@@ -338,7 +348,7 @@ func (t tracer) nameFilms(ctx context.Context, a app, wanted film) {
 			t.silent[name] = t.noList(a, failed)
 			return
 		}
-		if f := (film{id: first(entry, how.ID), entry: entry}).named(about, *how); len(f.names) > 0 && f.fits(wanted) {
+		if f := (film{id: numberIn(entry, *how), entry: entry}).named(about, *how); len(f.names) > 0 && f.fits(wanted) {
 			t.found[name] = append(t.found[name], f)
 		}
 	}

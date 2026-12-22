@@ -1,0 +1,122 @@
+# Plex's code isn't public. Sources, read 22 December 2026. The API document has
+# version 1.2.5, which is the one that Plex 1.43.6 gives as its own.
+#   API      https://developer.plex.tv/pms/
+#   Numbers  https://github.com/pkkid/python-plexapi/blob/faa3bdccfc61a9b19824c98553e0b9f5dbb58dd0/plexapi/library.py
+#   Token    https://github.com/linuxserver/docker-plex/blob/cac3823c935a9c12af019a4bcdf1a4b0f12f217d/root/etc/s6-overlay/s6-rc.d/init-plex-claim/run
+#   Folders  https://github.com/plexinc/pms-docker/blob/647a8174ff61fa5a50b01471c0f578c27a80c655/README.md
+#            https://github.com/hotio/plex/blob/42de9278ae67caf7e7543014fa430515be57ef82/linux-amd64.Dockerfile
+#            https://github.com/binhex/arch-plex/blob/4afb8214a0987f284594429c7f5f3da8e489d5e4/run/nobody/start.sh
+#   Backup   https://support.plex.tv/articles/201539237-backing-up-plex-media-server-data/
+#   Paid     https://support.plex.tv/articles/201751006-plex-pass-feature-overview/
+#
+# The rig has no Plex account, so it runs a server that nobody has claimed. Such
+# a server answers its own network without a login, and any other address with
+# 401. That was enough to test the calls below. These need an account, and nobody has tested
+# them with Croft:
+#   - Reading Plex's token from Preferences.xml, and using it.
+#   - Finding a film by its TMDB number. Without an account Plex looked no film
+#     up, so Croft matched them by title and year.
+# Plex Pass pays for hardware transcoding and downloads, and either that or a
+# Remote Watch Pass for films outside the home. Croft reads the file as it is on
+# disk, so it says nothing about those. Nobody has tested them with Croft either.
+format: 1
+id: plex
+name: Plex
+job: media-server
+
+recognise:
+  images: ["*/plex", "plexinc/pms-docker", "binhex/arch-plex", "binhex/arch-plexpass"]
+
+run:
+  image: ghcr.io/linuxserver/plex
+  version: 1.43.6.11212-fa660d0cd-ls339
+  digest: sha256:67a0607a3f48c68bc88d6be7973b23cda4ee83abea72b62e9a234c9e14d6b0df
+  user_env: [PUID, PGID]
+  ports: {web: 32400}
+  folders: {config: /config}
+  # Plex tells a TV where to find it, but in Docker's network it doesn't know this
+  # machine's address. See docs/decisions/0015-plex-and-its-account.md.
+  finish: "Plex needs a free account. Sign in at {page}/web in a browser on this machine, or through an SSH tunnel to it, because a new Plex lets nobody in from another computer. Add {library}/films as a library of films, and {library}/tv as one of shows. In Plex's network settings, add {page} to the custom server access URLs, with this machine's address instead of localhost, so that your TV can find it."
+
+needs:
+  - folder: library
+    access: read
+  - folder: streams
+    access: read
+    optional: true
+
+offers: [plex]
+
+api:
+  port: web
+  header: X-Plex-Token
+  value: "{key}"
+  # Plex writes this when somebody signs in. The other two places are for the
+  # images from hotio and binhex. There is also a .LocalAdminToken, but Plex
+  # ignores it for a call that comes in through Docker's network.
+  key:
+    - {file: /config/Library/Application Support/Plex Media Server/Preferences.xml, format: xml, at: Preferences/@PlexOnlineToken}
+    - {file: /config/Preferences.xml, format: xml, at: Preferences/@PlexOnlineToken}
+    - {file: /config/Plex Media Server/Preferences.xml, format: xml, at: Preferences/@PlexOnlineToken}
+  ask: Find your Plex token, as https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/ explains.
+
+calls:
+  identity: {get: /identity, effect: none, open: true}
+  libraries: {get: /library/sections/all, effect: none, none: {at: MediaContainer.size, is: 0}}
+  # 1 is a film, and 4 is an episode.
+  newest-video:
+    get: /library/all
+    query: {type: "1,4", sort: "addedAt:desc", limit: "20"}
+    effect: none
+    none: {at: MediaContainer.size, is: 0}
+  # Plex can look for a title, but only for one that is spelled as it has it.
+  films:
+    get: /library/all
+    query: {type: "1", includeGuids: "1", excludeElements: "Genre,Role,Director,Writer,Producer,Country,Image,Rating", excludeFields: "summary,tagline"}
+    effect: none
+    none: {at: MediaContainer.size, is: 0}
+  # The last two parts of the path are for a player's cache. Plex finds the file by its number.
+  file: {get: "/library/parts/{Media.Part.id}/0/file", effect: none, reads_media: true}
+
+checks:
+  - id: answers
+    call: identity
+    must: {at: MediaContainer.machineIdentifier, exists: true}
+    ok: Plex answers.
+    broken: Plex isn't answering.
+  - id: library-folders
+    after: [answers]
+    call: libraries
+    each: MediaContainer.Directory
+    paths: Location.path
+    empty: {status: broken, say: Plex has no libraries.}
+    ok: Plex can see its library folders.
+    broken: "Plex can't see a folder in its {title} library."
+  - id: plays-a-file
+    after: [library-folders]
+    call: newest-video
+    each: MediaContainer.Metadata
+    read: file
+    file: Media.Part.file
+    empty: {status: skipped, say: Plex has no films or episodes yet.}
+    ok: "Plex can read {title}."
+    broken: "Plex can't read {title}."
+
+film:
+  call: films
+  each: MediaContainer.Metadata
+  id: Guid.id
+  id_prefix: tmdb://
+  titles: [title, originalTitle]
+  year: year
+  file: Media.Part.file
+  has: "Plex has {film}."
+  lacks: {say: "Plex doesn't list {film}.", after: [library-folders]}
+
+backup:
+  include: [/config]
+  skip:
+    - /config/Library/Application Support/Plex Media Server/Cache
+    - /config/Library/Application Support/Plex Media Server/Crash Reports
+    - /config/Library/Application Support/Plex Media Server/Logs
+    - /config/Library/Application Support/Plex Media Server/Updates

@@ -136,10 +136,12 @@ func openInRoot(root, file string) (*os.File, error) {
 	return f, nil
 }
 
-// fromXML returns the text of the element at a path such as "Config/ApiKey".
+// fromXML returns the text of the element at a path such as "Config/ApiKey", or
+// of the attribute at one such as "Config/@ApiKey".
 func fromXML(data []byte, at string) (string, error) {
 	var path []string
 	var text strings.Builder
+	at, attribute, inTag := strings.Cut(at, "/@")
 	decoder := xml.NewDecoder(bytes.NewReader(data))
 	for {
 		token, err := decoder.Token()
@@ -153,6 +155,15 @@ func fromXML(data []byte, at string) (string, error) {
 		switch t := token.(type) {
 		case xml.StartElement:
 			path = append(path, t.Name.Local)
+			if !inTag || strings.Join(path, "/") != at {
+				continue
+			}
+			for _, a := range t.Attr {
+				if a.Name.Local == attribute {
+					return strings.TrimSpace(a.Value), nil
+				}
+			}
+			return "", nil
 		case xml.CharData:
 			if here {
 				text.Write(t)

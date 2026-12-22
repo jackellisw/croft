@@ -125,11 +125,11 @@ func (p planner) plays(ctx context.Context, a app, c *client, k pack.Check, plac
 	items = items[:min(len(items), newest)]
 	unsure := 0
 	for _, item := range items {
-		file, ok := lookup(item, k.File)
-		if !ok {
+		file := first(item, k.File)
+		if file == "" {
 			return *confused(a, k)
 		}
-		switch p.placeOf(ctx, a, fmt.Sprint(file)) {
+		switch p.placeOf(ctx, a, file) {
 		case place:
 			return p.readable(ctx, a, c, k, item)
 		case "":
@@ -170,14 +170,14 @@ func (p planner) linksLead(ctx context.Context, a app, c *client, k pack.Check) 
 	var evidence []string
 	lost := 0
 	for _, item := range items {
-		file, ok := lookup(item, k.File)
-		if !ok {
+		file := first(item, k.File)
+		if file == "" {
 			return none
 		}
-		if _, target := p.follow(ctx, a, fmt.Sprint(file)); target != "" {
+		if _, target := p.follow(ctx, a, file); target != "" {
 			lost++
 			if evidence == nil {
-				evidence = []string{a.leadsNowhere(fmt.Sprint(file), target)}
+				evidence = []string{a.leadsNowhere(file, target)}
 			}
 		}
 	}

@@ -46,7 +46,8 @@ func (p planner) items(ctx context.Context, a app, c *client, k pack.Check) ([]a
 	items := []any{doc}
 	if k.Each != "" {
 		var ok bool
-		if items, ok = list(doc, k.Each); !ok {
+		items, ok = list(doc, k.Each)
+		if none := a.pack.Calls[k.Call].None; !ok && (none == nil || test(none, doc) != yes) {
 			return nil, confused(a, k)
 		}
 	}

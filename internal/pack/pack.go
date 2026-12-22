@@ -203,6 +203,7 @@ type API struct {
 }
 
 // A KeySource is one place to read the app's key, or its port. Exactly one of File and Env is set.
+// In XML, "/@Name" at the end of At is an attribute.
 type KeySource struct {
 	File   string            `yaml:"file"`
 	Format string            `yaml:"format"`
@@ -242,6 +243,9 @@ type Call struct {
 	Open bool `yaml:"open"`
 	// Text marks an answer that is plain text instead of JSON.
 	Text bool `yaml:"text"`
+	// None is what the answer looks like when there is nothing to list, for an
+	// app that then leaves the list out.
+	None *Test `yaml:"none"`
 	// ReadsMedia marks a call that may fetch data from a paid provider.
 	ReadsMedia bool `yaml:"reads_media"`
 }
@@ -352,6 +356,9 @@ type Film struct {
 	Each string `yaml:"each"`
 	// ID finds the film's number in the catalogue that all the apps use.
 	ID string `yaml:"id"`
+	// IDPrefix is what stands before that number, for an app that lists the
+	// numbers of several catalogues together.
+	IDPrefix string `yaml:"id_prefix"`
 	// Titles and Year find what the film is called. Year can also be a date.
 	Titles []string `yaml:"titles"`
 	Year   string   `yaml:"year"`
