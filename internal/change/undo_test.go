@@ -304,10 +304,10 @@ func TestUndoWithAnOldProblem(t *testing.T) {
 	old := broken("films/has-sources")
 	old.Container = "films"
 	now := report(ok("films/running"), old)
-	s := &stack{looks: []engine.Report{now}, settle: 3 * time.Second, down: 20 * time.Millisecond, again: func(context.Context) (change.Plan, error) { return undo, nil }}
+	s := &stack{looks: []engine.Report{now}, settle: 20 * time.Second, down: 20 * time.Millisecond, again: func(context.Context) (change.Plan, error) { return undo, nil }}
 	started := time.Now()
-	out, _, err := s.apply(t, t.Context())
-	if took := time.Since(started); err != nil || took > 2*time.Second || len(out.Next) != 1 {
+	out, _, err := s.apply(t, t.Context()) // Checking the password takes seconds with -race.
+	if took := time.Since(started); err != nil || took > 10*time.Second || len(out.Next) != 1 {
 		t.Errorf("after %s, Croft says %q with %d other problems: %v", took, out.Say, len(out.Next), err)
 	}
 }
