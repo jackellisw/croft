@@ -7,15 +7,19 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/jackellisw/croft/internal/docker"
 	"github.com/jackellisw/croft/internal/mounts"
 	"github.com/jackellisw/croft/internal/pack"
 )
 
 // A planner turns the apps into questions.
 type planner struct {
-	cfg   Config
-	apps  []app
-	table []mounts.Entry
+	cfg        Config
+	containers []docker.Container
+	apps       []app
+	table      []mounts.Entry
+	// clients holds one client for each app, by container name.
+	clients map[string]*client
 }
 
 // questions lists what to find out. Anything a question depends on comes before it.
@@ -34,11 +38,12 @@ func (p planner) questions() []question {
 		}
 	}
 	for _, a := range p.apps {
-		c := newClient(a, func(ctx context.Context) (string, []string) { return p.findKey(ctx, a) })
+		c := p.newClient(a)
+		p.clients[a.container.Name] = c
 		for _, k := range a.pack.Checks {
 			after := []string{a.id("running")}
 			for _, id := range k.After {
-				after = append(after, a.id(id))
+				after = append(after, p.idsFor(a, id)...)
 			}
 			switch {
 			case k.Read != "":
@@ -54,7 +59,25 @@ func (p planner) questions() []question {
 			})
 		}
 	}
+	for _, a := range p.apps {
+		for _, l := range a.pack.Links {
+			list = append(list, p.reaches(a, l)...)
+		}
+	}
 	return list
+}
+
+// idsFor returns the questions behind a name in a check's after list. A link has several.
+func (p planner) idsFor(a app, name string) []string {
+	ids := []string{a.id(name)}
+	for _, l := range a.pack.Links {
+		if l.ReachID() == name {
+			for _, b := range p.peers(a, l) {
+				ids = append(ids, a.id(name)+"@"+b.container.Name)
+			}
+		}
+	}
+	return ids
 }
 
 func (a app) id(check string) string { return a.container.Name + "/" + check }

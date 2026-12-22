@@ -171,7 +171,7 @@ type Check struct {
 	Refresh string   `yaml:"refresh"`
 	// Each finds the list to look at. "." is the whole answer.
 	Each string `yaml:"each"`
-	Only *Test  `yaml:"only"`
+	Only []Test `yaml:"only"`
 	// Enough is "one" when a single passing item is enough.
 	Enough string `yaml:"enough"`
 	Must   *Test  `yaml:"must"`
@@ -190,7 +190,7 @@ type Check struct {
 
 // A Note is a sentence for each item that Only picks out.
 type Note struct {
-	Only Test   `yaml:"only"`
+	Only []Test `yaml:"only"`
 	Say  string `yaml:"say"`
 }
 
@@ -210,16 +210,25 @@ type Empty struct {
 	Say    string `yaml:"say"`
 }
 
-// A Link says how to read the connections the app already has.
+// A Link says how to read the connections the app already has. It has either
+// Host and Port, or URL.
 type Link struct {
-	Job  string `yaml:"job"`
+	Job  Job    `yaml:"job"`
 	Call string `yaml:"call"`
 	Each string `yaml:"each"`
-	Only *Test  `yaml:"only"`
+	Only []Test `yaml:"only"`
 	Name string `yaml:"name"`
 	Host string `yaml:"host"`
 	Port string `yaml:"port"`
+	URL  string `yaml:"url"`
+	// Key finds the key that the app holds for the other one.
+	Key string `yaml:"key"`
+	// Elsewhere is true when an entry can rightly lead away from this machine.
+	Elsewhere bool `yaml:"elsewhere"`
 }
+
+// ReachID is the name of the result that a link gives.
+func (l Link) ReachID() string { return "reaches-" + string(l.Job) }
 
 // Connect says how to link the app to another app that offers a given API.
 type Connect struct {

@@ -111,7 +111,7 @@ checks:
     each: .
     # A warning can be as small as "an update is available", so it isn't a break.
     must: {at: type, not_in: [error]}
-    note: {only: {at: type, in: [warning]}, say: "{message}"}
+    note: {only: [{at: type, in: [warning]}], say: "{message}"}
     empty: {status: ok, say: Sonarr reports no problems.}
     ok: Sonarr reports no problems.
     broken: "Sonarr says: {message}"
@@ -120,7 +120,7 @@ links:
   - job: download-client
     call: download-clients
     each: .
-    only: {at: enable, is: true}
+    only: [{at: enable, is: true}]
     name: name
     host: "fields[name=host].value"
     port: "fields[name=port].value"

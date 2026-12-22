@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -31,16 +30,19 @@ const (
 type client struct {
 	app  app
 	http http.Client
+	// address says where the app's API is.
+	address func() (string, error)
 
-	// The key is found once, the first time a call needs it.
-	find  func(context.Context) (string, []string)
+	// The key is found once, the first time something needs it.
+	find  func(context.Context) foundKey
 	once  sync.Once
-	key   string
-	noKey []string // why there is no key
+	found foundKey
 }
 
-func newClient(a app, find func(context.Context) (string, []string)) *client {
-	return &client{app: a, find: find, http: http.Client{
+func (p planner) newClient(a app) *client {
+	find := func(ctx context.Context) foundKey { return p.findKey(ctx, a) }
+	address := func() (string, error) { return p.address(a) }
+	return &client{app: a, address: address, find: find, http: http.Client{
 		// A new transport, without a proxy: the app is on this machine.
 		Transport: readonly.Transport{Base: &http.Transport{MaxIdleConnsPerHost: 2, IdleConnTimeout: time.Second}},
 		// Following a redirect could send the key somewhere else.
@@ -61,8 +63,8 @@ type failure struct {
 func (f *failure) unclear(c *client) (answer, bool) {
 	name, evidence := c.app.name, []string{f.reason}
 	switch {
-	case f.refused && c.key == "":
-		return answer{status: pack.Unknown, say: "Croft needs a key for " + name + ".", evidence: append(evidence, c.noKey...), fix: c.addKey()}, true
+	case f.refused && c.found.key == "":
+		return answer{status: pack.Unknown, say: "Croft needs a key for " + name + ".", evidence: append(evidence, c.found.why...), fix: c.addKey()}, true
 	case f.refused:
 		return answer{status: pack.Unknown, say: name + " didn't accept Croft's key.", evidence: evidence, fix: c.addKey()}, true
 	case f.unsent:
@@ -70,6 +72,11 @@ func (f *failure) unclear(c *client) (answer, bool) {
 	default:
 		return answer{}, false
 	}
+}
+
+func (c *client) key(ctx context.Context) foundKey {
+	c.once.Do(func() { c.found = c.find(ctx) })
+	return c.found
 }
 
 func (c *client) addKey() *Fix {
@@ -136,7 +143,7 @@ func (c *client) request(ctx context.Context, call pack.Call, item any) (*http.R
 	if call.Get == "" || call.Effect != pack.None {
 		return nil, readonly.ErrNotGet
 	}
-	host, err := c.app.host()
+	host, err := c.address()
 	if err != nil {
 		return nil, err
 	}
@@ -156,23 +163,10 @@ func (c *client) request(ctx context.Context, call pack.Call, item any) (*http.R
 	if err != nil {
 		return nil, errors.New("the address isn't valid")
 	}
-	c.once.Do(func() { c.key, c.noKey = c.find(ctx) })
-	if c.key != "" {
-		req.Header.Set(c.app.pack.API.Header, strings.ReplaceAll(c.app.pack.API.Value, "{key}", c.key))
+	if key := c.key(ctx).key; key != "" {
+		req.Header.Set(c.app.pack.API.Header, strings.ReplaceAll(c.app.pack.API.Value, "{key}", key))
 	}
 	return req, nil
-}
-
-func (a app) host() (string, error) {
-	port := strconv.Itoa(a.pack.Run.Ports[a.pack.API.Port])
-	switch {
-	case a.container.HostNetwork:
-		return net.JoinHostPort("127.0.0.1", port), nil
-	case len(a.container.Addresses) > 0:
-		return net.JoinHostPort(a.container.Addresses[0], port), nil
-	default:
-		return "", errors.New("the container has no network address")
-	}
 }
 
 // fillPath puts values from item into a request path, without letting them change its shape.

@@ -162,7 +162,7 @@ func build(r engine.Report, k kind) Source {
 			}
 			step.Apps = append(step.Apps, a.Name)
 			for _, res := range r.Results {
-				if res.Container == a.Container && (res.Place == "" || (res.Place != engine.Disk) == k.mounted) {
+				if res.Container == a.Container && (res.Place == "" || (res.Place != engine.Disk) == k.mounted) && !aboutOther(r, res, k) {
 					results = append(results, res)
 				}
 			}
@@ -186,6 +186,13 @@ func build(r engine.Report, k kind) Source {
 		s.Summary = fmt.Sprintf("Working, with %d warnings", notes)
 	}
 	return s
+}
+
+// aboutOther reports whether a result is about an app that belongs to another source.
+func aboutOther(r engine.Report, res engine.Result, k kind) bool {
+	return slices.ContainsFunc(r.Apps, func(a engine.App) bool {
+		return a.Container == res.Peer && a.Source != "" && a.Source != k.source
+	})
 }
 
 func summary(s Step) string {

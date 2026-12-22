@@ -6,11 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -60,12 +62,25 @@ type Container struct {
 	Args   []string
 	State  State
 	Mounts []Mount
-	// Addresses are the container's own addresses on its Docker networks.
-	Addresses []string
+	// Networks are the Docker networks the container is on, sorted by name.
+	Networks []Network
 	// HostNetwork is true when the container shares the machine's network.
 	HostNetwork bool
+	// NetworkOf is the ID or name of the container whose network this one uses, if any.
+	NetworkOf string
+	// Published maps a port on this machine to the port inside the container.
+	Published map[int]int
 	// Env holds only the variables that Containers was asked to keep.
 	Env map[string]string
+}
+
+// A Network is a container's place on one Docker network.
+type Network struct {
+	Name string
+	// Address is empty while the container is stopped.
+	Address string
+	// Names are what other containers on the network can call this one.
+	Names []string
 }
 
 // State says whether a container is running.
@@ -133,7 +148,12 @@ type inspect struct {
 	Mounts     []Mount
 
 	NetworkSettings struct {
-		Networks map[string]struct{ IPAddress string }
+		Networks map[string]struct {
+			IPAddress string
+			Aliases   []string
+			DNSNames  []string
+		}
+		Ports map[string][]struct{ HostPort string }
 	}
 }
 
@@ -147,9 +167,27 @@ func (i inspect) container(env []string) Container {
 		Mounts:      i.Mounts,
 		HostNetwork: i.HostConfig.NetworkMode == "host",
 	}
-	for _, n := range i.NetworkSettings.Networks {
-		if n.IPAddress != "" {
-			c.Addresses = append(c.Addresses, n.IPAddress)
+	if owner, ok := strings.CutPrefix(i.HostConfig.NetworkMode, "container:"); ok {
+		c.NetworkOf = owner
+	}
+	for _, name := range slices.Sorted(maps.Keys(i.NetworkSettings.Networks)) {
+		n := i.NetworkSettings.Networks[name]
+		network := Network{Name: name, Address: n.IPAddress}
+		if name != "bridge" { // Docker's first network has no names.
+			network.Names = slices.Compact(slices.Sorted(slices.Values(slices.Concat([]string{c.Name}, n.Aliases, n.DNSNames))))
+		}
+		c.Networks = append(c.Networks, network)
+	}
+	for port, bindings := range i.NetworkSettings.Ports {
+		number, _, _ := strings.Cut(port, "/")
+		inside, err := strconv.Atoi(number)
+		for _, b := range bindings {
+			if outside, bad := strconv.Atoi(b.HostPort); err == nil && bad == nil && strings.HasSuffix(port, "/tcp") {
+				if c.Published == nil {
+					c.Published = map[int]int{}
+				}
+				c.Published[outside] = inside
+			}
 		}
 	}
 	for _, variable := range i.Config.Env {

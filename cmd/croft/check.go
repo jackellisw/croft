@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net"
 	"os"
 	"slices"
 	"strings"
@@ -83,6 +84,14 @@ func look(ctx context.Context, keysFile string, readMedia bool) (engine.Report, 
 		Keys:       keys,
 		ReadMedia:  readMedia,
 		HostMounts: mounts.Host,
+		Addresses:  addresses(),
+		Dial: func(ctx context.Context, address string) error {
+			connection, err := (&net.Dialer{Timeout: probeTimeout}).DialContext(ctx, "tcp", address)
+			if err != nil {
+				return err
+			}
+			return connection.Close()
+		},
 		Probe: func(ctx context.Context, path string) mounts.State {
 			return mounts.Probe(ctx, path, probeTimeout)
 		},
@@ -93,6 +102,22 @@ func look(ctx context.Context, keysFile string, readMedia bool) (engine.Report, 
 			return appkey.Read(ctx, root, file, source, probeTimeout)
 		},
 	})
+}
+
+// addresses returns this machine's own addresses. Without them, Croft can't
+// follow a link that uses one, and says so.
+func addresses() []net.IP {
+	found, err := net.InterfaceAddrs()
+	if err != nil {
+		return nil
+	}
+	var ips []net.IP
+	for _, a := range found {
+		if n, ok := a.(*net.IPNet); ok {
+			ips = append(ips, n.IP)
+		}
+	}
+	return ips
 }
 
 // loadKeys reads the API keys, by container name. With no file named, it uses

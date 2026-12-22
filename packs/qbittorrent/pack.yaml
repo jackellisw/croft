@@ -66,7 +66,7 @@ checks:
     after: [connected]
     call: torrents
     each: .
-    only: {at: state, in: [downloading, forcedDL, metaDL, forcedMetaDL, stalledDL]}
+    only: [{at: state, in: [downloading, forcedDL, metaDL, forcedMetaDL, stalledDL]}]
     enough: one
     must: {at: state, not_in: [stalledDL]}
     empty: {status: skipped, say: Nothing is downloading.}

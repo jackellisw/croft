@@ -107,8 +107,10 @@ func (c *checker) run() {
 	for i, l := range p.Links {
 		where := fmt.Sprintf("links[%d]", i)
 		c.uses(where, l.Call, None)
-		c.require(l.Job != "" && l.Each != "" && l.Host != "" && l.Port != "", "%s: job, each, host and port are required", where)
-		c.test(where+".only", l.Only)
+		c.require(slices.Contains(Jobs, l.Job), "%s: job %q must be one of %v", where, l.Job, Jobs)
+		c.require(l.Name != "", "%s: name is missing", where)
+		c.require((l.Host == "") == (l.Port == "") && (l.Host == "") != (l.URL == ""), "%s: set host and port, or url", where)
+		c.tests(where+".only", l.Only)
 	}
 	for _, api := range slices.Sorted(maps.Keys(p.Connect)) {
 		c.uses("connect."+api+".call", p.Connect[api].Call, Change)
@@ -188,13 +190,16 @@ func (c *checker) call(name string, call Call) {
 
 func (c *checker) checks() {
 	c.require(len(c.pack.Checks) > 0 || len(c.pack.Provides) > 0, "a pack needs checks, or a folder it provides")
-	var seen []string
+	var seen, reaches []string
+	for _, l := range c.pack.Links {
+		reaches = append(reaches, l.ReachID())
+	}
 	for _, k := range c.pack.Checks {
 		where := "checks." + k.ID
 		c.require(idPattern.MatchString(k.ID), "%s: id must be lowercase words joined by hyphens", where)
-		c.require(!slices.Contains(seen, k.ID), "%s: id is used twice", where)
+		c.require(!slices.Contains(seen, k.ID) && !strings.HasPrefix(k.ID, "reaches-"), "%s: id is taken", where)
 		for _, earlier := range k.After {
-			c.require(slices.Contains(seen, earlier), "%s: after %q must name an earlier check", where, earlier)
+			c.require(slices.Contains(seen, earlier) || slices.Contains(reaches, earlier) && len(seen) > 0, "%s: after %q must name an earlier check, or a link", where, earlier)
 		}
 		seen = append(seen, k.ID)
 
@@ -210,9 +215,10 @@ func (c *checker) checks() {
 		}
 		c.require(kinds == 1, "%s: set one of must, paths and read", where)
 		c.test(where+".must", k.Must)
-		c.test(where+".only", k.Only)
+		c.tests(where+".only", k.Only)
 		if k.Note != nil {
-			c.test(where+".note.only", &k.Note.Only)
+			c.require(len(k.Note.Only) > 0, "%s: note.only is missing", where)
+			c.tests(where+".note.only", k.Note.Only)
 			c.require(k.Must != nil && k.Note.Say != "", "%s: a note needs must and a sentence", where)
 		}
 		if k.Read != "" {
@@ -223,13 +229,19 @@ func (c *checker) checks() {
 		c.require(k.Read == "" || k.Each != "", "%s: read needs each", where)
 		c.require(!c.pack.Calls[k.Call].ReadsMedia, "%s: use read for a call that reads media", where)
 		c.require((k.Each == "") == (k.Empty == nil), "%s: each and empty go together", where)
-		c.require(k.Each != "" || (k.Only == nil && k.Enough == ""), "%s: only and enough need each", where)
+		c.require(k.Each != "" || (len(k.Only) == 0 && k.Enough == ""), "%s: only and enough need each", where)
 		c.require(k.Enough == "" || k.Enough == "one", "%s: enough must be one", where)
 		if k.Empty != nil {
 			known := slices.Contains([]Status{OK, Broken, Unknown, Skipped}, k.Empty.Status)
 			c.require(known && k.Empty.Say != "", "%s: empty needs a status and a sentence", where)
 		}
 		c.require(k.OK != "" && k.Broken != "", "%s: ok and broken sentences are required", where)
+	}
+}
+
+func (c *checker) tests(where string, tests []Test) {
+	for i := range tests {
+		c.test(fmt.Sprintf("%s[%d]", where, i), &tests[i])
 	}
 }
 

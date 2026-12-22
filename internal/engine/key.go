@@ -9,16 +9,26 @@ import (
 	"github.com/jackellisw/croft/internal/pack"
 )
 
-// findKey returns the key for a's API, or why there is none. A key that the
-// user gave Croft comes first, then the places the pack lists.
-func (p planner) findKey(ctx context.Context, a app) (key string, why []string) {
+// A foundKey is the key for one app's API, or why there is none.
+type foundKey struct {
+	key string
+	// own means the key is the one in the app's own settings. An app can accept
+	// other keys too, so only this one can show that a third app holds a wrong key.
+	own bool
+	why []string
+}
+
+// findKey looks for the key for a's API. A key that the user gave Croft comes
+// first, then the places the pack lists.
+func (p planner) findKey(ctx context.Context, a app) foundKey {
 	if key := p.cfg.Keys[a.container.Name]; key != "" {
-		return key, nil
+		return foundKey{key: key}
 	}
+	var why []string
 	for _, source := range a.pack.API.Key {
 		if source.Env != "" {
 			if key := a.container.Env[source.Env]; key != "" {
-				return key, nil
+				return foundKey{key: key, own: true}
 			}
 			continue
 		}
@@ -30,7 +40,7 @@ func (p planner) findKey(ctx context.Context, a app) (key string, why []string) 
 		key, state := p.cfg.ReadKey(ctx, root, file, source)
 		switch state {
 		case appkey.Found:
-			return key, nil
+			return foundKey{key: key, own: true}
 		case appkey.Denied:
 			why = append(why, "Croft isn't allowed to read "+path.Join(root, file)+".")
 		case appkey.Missing:
@@ -39,7 +49,7 @@ func (p planner) findKey(ctx context.Context, a app) (key string, why []string) 
 			why = append(why, "Croft couldn't read "+path.Join(root, file)+".")
 		}
 	}
-	return "", why
+	return foundKey{why: why}
 }
 
 // settings finds a file from inside the container on this machine. It returns

@@ -7,6 +7,7 @@ package engine
 
 import (
 	"context"
+	"net"
 	"slices"
 	"sync"
 	"time"
@@ -35,6 +36,10 @@ type Config struct {
 	Probe func(ctx context.Context, path string) mounts.State
 	// FirstLink finds the first link on the way to a path, without following it.
 	FirstLink func(ctx context.Context, path string) (mounts.Link, mounts.State)
+	// Addresses are this machine's own addresses.
+	Addresses []net.IP
+	// Dial reports whether something accepts a connection. It sends nothing.
+	Dial func(ctx context.Context, address string) error
 	// ReadKey reads an API key from an app's own settings.
 	ReadKey func(ctx context.Context, root, file string, source pack.KeySource) (string, appkey.State)
 }
@@ -62,6 +67,8 @@ type Result struct {
 	Played bool `json:"played,omitempty"`
 	// Notes are things to know about an app that works.
 	Notes []string `json:"notes,omitempty"`
+	// Peer names the other container, in a result about whether two apps connect.
+	Peer string `json:"peer,omitempty"`
 	// Place says where the files in a check live: Disk, or the name of
 	// the container that provides the mount. Checks about no place have none.
 	Place  string `json:"place,omitempty"`
@@ -114,7 +121,7 @@ func Check(ctx context.Context, cfg Config) (Report, error) {
 		return Report{}, err
 	}
 	apps, unknown := recognise(containers, cfg.Packs)
-	p := planner{cfg: cfg, apps: apps, table: table}
+	p := planner{cfg: cfg, containers: containers, apps: apps, table: table, clients: map[string]*client{}}
 	report := Report{Apps: []App{}, Results: ask(ctx, p.questions()), NotChecked: unknown}
 	if err := ctx.Err(); err != nil {
 		return Report{}, err // The calls it cut short would look like faults.
@@ -131,8 +138,13 @@ type question struct {
 	id, app   string
 	container string
 	place     string
+	peer      string
 	after     []string
 	ask       func(context.Context) answer
+	// first names earlier questions whose answers this one needs. Unlike the
+	// ones in after, a fault there doesn't block it. The answer decides.
+	first   []string
+	askWith func(ctx context.Context, earlier func(id string) Result) answer
 }
 
 type answer struct {
@@ -145,6 +157,8 @@ type answer struct {
 	down     bool
 	played   bool
 	notes    []string
+	// blockedBy is the ID of the fault, if the answer is Blocked.
+	blockedBy string
 	// moot means the question turned out not to apply, so the report leaves it out.
 	moot bool
 }
@@ -170,6 +184,14 @@ func ask(ctx context.Context, questions []question) []Result {
 					cause = causeOf(results[earlier])
 				}
 			}
+			for _, id := range q.first {
+				<-done[index[id]]
+			}
+			if q.askWith != nil {
+				q.ask = func(ctx context.Context) answer {
+					return q.askWith(ctx, func(id string) Result { return results[index[id]] })
+				}
+			}
 			results[i] = answerOne(ctx, q, cause)
 		})
 	}
@@ -190,7 +212,7 @@ func causeOf(r Result) string {
 }
 
 func answerOne(ctx context.Context, q question, cause string) Result {
-	r := Result{ID: q.id, Container: q.container, App: q.app, Place: q.place}
+	r := Result{ID: q.id, Container: q.container, App: q.app, Place: q.place, Peer: q.peer}
 	if cause != "" {
 		r.Status, r.BlockedBy = Blocked, cause
 		r.Say = "Croft can't check this until another problem is fixed."
@@ -201,7 +223,7 @@ func answerOne(ctx context.Context, q question, cause string) Result {
 	r.Status, r.Say, r.Evidence = a.status, a.say, a.evidence
 	r.Stopped, r.Fix, r.NeedsYes = a.stopped, a.fix, a.needsYes
 	r.Down, r.Played, r.Notes = a.down, a.played, a.notes
-	r.moot = a.moot
+	r.moot, r.BlockedBy = a.moot, a.blockedBy
 	r.TookMS = time.Since(start).Milliseconds()
 	return r
 }

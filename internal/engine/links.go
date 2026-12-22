@@ -1,0 +1,209 @@
+package engine
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"net/url"
+	"strconv"
+	"strings"
+
+	"github.com/jackellisw/croft/internal/pack"
+)
+
+// reaches asks whether a can use the apps it is set up to use. There is one
+// question for each app that does the job, and one for addresses that lead to
+// none of them.
+//
+// Croft works this out from both apps' settings and Docker's networks. It
+// never asks a to test the connection, because some apps punish a failed test.
+func (p planner) reaches(a app, l pack.Link) []question {
+	id := a.id(l.ReachID())
+	after := []string{a.id("running")}
+	if len(a.pack.Checks) > 0 {
+		after = append(after, a.id(a.pack.Checks[0].ID))
+	}
+	peers := p.peers(a, l)
+	list := []question{{
+		id: id, app: a.name, container: a.container.Name, after: after,
+		ask: func(ctx context.Context) answer { return p.strays(ctx, a, l, peers) },
+	}}
+	for _, b := range peers {
+		first := []string{b.id("running")}
+		if len(b.pack.Checks) > 0 {
+			first = append(first, b.id(b.pack.Checks[0].ID))
+		}
+		list = append(list, question{
+			id: id + "@" + b.container.Name, app: a.name, container: a.container.Name, peer: b.container.Name, after: after, first: first,
+			askWith: func(ctx context.Context, earlier func(string) Result) answer {
+				for _, id := range first {
+					if cause := causeOf(earlier(id)); cause != "" {
+						return p.blockedPeer(ctx, a, l, b, cause)
+					}
+				}
+				return p.reach(ctx, a, l, b)
+			},
+		})
+	}
+	return list
+}
+
+// peers returns the apps that a link of a's could lead to.
+func (p planner) peers(a app, l pack.Link) []app {
+	var found []app
+	for _, b := range p.apps {
+		if b.pack.Job == l.Job && b.pack.API != nil && b.container.ID != a.container.ID {
+			found = append(found, b)
+		}
+	}
+	return found
+}
+
+// A connection is one entry in an app's settings that names another app.
+type connection struct {
+	name, host string
+	port       int
+	key        string
+}
+
+func (c connection) String() string {
+	return clean(c.name) + " at " + clean(net.JoinHostPort(c.host, strconv.Itoa(c.port)))
+}
+
+// connections reads the entries that a holds for a link.
+func (p planner) connections(ctx context.Context, a app, l pack.Link) ([]connection, *answer) {
+	k := pack.Check{ID: l.ReachID(), After: []string{"answers"}, Call: l.Call, Each: l.Each, Only: l.Only, Empty: &pack.Empty{Status: pack.Skipped}}
+	items, early := p.items(ctx, a, p.clients[a.container.Name], k)
+	if early != nil {
+		early.moot = early.status == pack.Skipped
+		return nil, early
+	}
+	var found []connection
+	for _, item := range items {
+		text := func(at string) string {
+			value, ok := lookup(item, at)
+			if at == "" || !ok || value == nil {
+				return ""
+			}
+			return fmt.Sprint(value)
+		}
+		c := connection{name: text(l.Name), host: text(l.Host), key: text(l.Key)}
+		ok := true
+		if l.URL != "" {
+			c.host, c.port, ok = splitURL(text(l.URL))
+		} else {
+			c.port, _ = strconv.Atoi(text(l.Port))
+		}
+		if c.host == "" && text(l.URL) == "" {
+			continue // The app has a place for this connection, but nobody filled it in.
+		}
+		if !ok || c.port == 0 {
+			return nil, confused(a, k)
+		}
+		found = append(found, c)
+	}
+	return found, nil
+}
+
+// reach checks every entry in a's settings that leads to b.
+func (p planner) reach(ctx context.Context, a app, l pack.Link, b app) answer {
+	all, early := p.connections(ctx, a, l)
+	if early != nil {
+		return answer{status: pack.Skipped, moot: true} // The question about strays says why.
+	}
+	found := answer{status: pack.Skipped, moot: true}
+	for _, c := range all {
+		r := p.route(a.container, c.host, c.port)
+		if !p.leadsTo(r, b) {
+			continue
+		}
+		evidence := []string{fmt.Sprintf("%s has %s. Croft worked this out from their settings.", a.name, c)}
+		switch {
+		case r.apart:
+			return answer{status: pack.Broken, say: a.name + " can't reach " + b.name + ".",
+				evidence: append(evidence, fmt.Sprintf("Containers %s and %s aren't on the same Docker network.", a.container.Name, b.container.Name))}
+		case r.port != b.port() && !p.listens(ctx, b, r.port):
+			return answer{status: pack.Broken, say: fmt.Sprintf("%s looks for %s on the wrong port.", a.name, b.name),
+				evidence: append(evidence, fmt.Sprintf("Nothing answers on port %d. %s normally uses %d.", r.port, b.name, b.port()))}
+		}
+		if own := p.clients[b.container.Name].key(ctx); own.own && c.key != "" && !masked(c.key) && c.key != own.key {
+			return answer{status: pack.Broken, say: fmt.Sprintf("%s's key for %s is wrong.", a.name, b.name), evidence: evidence,
+				fix: &Fix{Say: fmt.Sprintf("Copy the API key from %s's settings into %s's settings for %s.", b.name, a.name, clean(c.name))}}
+		}
+		found = answer{status: pack.OK, say: a.name + " can reach " + b.name + ".", evidence: evidence}
+	}
+	return found
+}
+
+// blockedPeer is the answer when b has a fault of its own. It matters to a only if a uses b.
+func (p planner) blockedPeer(ctx context.Context, a app, l pack.Link, b app, cause string) answer {
+	all, early := p.connections(ctx, a, l)
+	if early == nil {
+		for _, c := range all {
+			if p.leadsTo(p.route(a.container, c.host, c.port), b) {
+				return answer{status: Blocked, say: "Croft can't check this until another problem is fixed.", blockedBy: cause}
+			}
+		}
+	}
+	return answer{status: pack.Skipped, moot: true}
+}
+
+// strays looks at the entries that lead to none of the apps Croft knows.
+func (p planner) strays(ctx context.Context, a app, l pack.Link, peers []app) answer {
+	all, early := p.connections(ctx, a, l)
+	if early != nil {
+		return *early
+	}
+	unsure := answer{status: pack.Skipped, moot: true}
+	for _, c := range all {
+		r := p.route(a.container, c.host, c.port)
+		known := false
+		for _, b := range peers {
+			known = known || p.leadsTo(r, b)
+		}
+		switch {
+		case known:
+		case r.apart:
+			return answer{status: pack.Broken, say: fmt.Sprintf("%s can't reach %s.", a.name, clean(c.name)),
+				evidence: []string{fmt.Sprintf("%s has %s. Containers %s and %s aren't on the same Docker network.", a.name, c, a.container.Name, r.to.Name)}}
+		case r.to != nil && r.to.ID == p.home(a.container).ID && !p.listens(ctx, a, r.port):
+			return answer{status: pack.Broken, say: fmt.Sprintf("%s looks for %s inside its own container.", a.name, clean(c.name)),
+				evidence: []string{fmt.Sprintf("%s has %s. From inside a container, that address leads back to the same container, and nothing there answers on port %d.", a.name, c, r.port)},
+				fix:      &Fix{Say: fmt.Sprintf("In %s's settings for %s, change %s to the name of the container that runs it.", a.name, clean(c.name), clean(c.host))}}
+		case !l.Elsewhere:
+			why := "No container on this machine has that address."
+			if r.to != nil {
+				why = fmt.Sprintf("That address leads to container %s, which Croft doesn't know as a %s.", r.to.Name, strings.ReplaceAll(string(l.Job), "-", " "))
+			}
+			unsure = answer{status: pack.Unknown, say: fmt.Sprintf("Croft can't tell whether %s can reach %s.", a.name, clean(c.name)),
+				evidence: []string{fmt.Sprintf("%s has %s. %s", a.name, c, why)}}
+		}
+	}
+	return unsure
+}
+
+// listens reports whether anything accepts a connection on a port of b's.
+func (p planner) listens(ctx context.Context, b app, port int) bool {
+	address, err := p.address(b)
+	if err != nil {
+		return true // Croft can't look, so it doesn't claim a fault.
+	}
+	host, _, _ := net.SplitHostPort(address)
+	return p.cfg.Dial(ctx, net.JoinHostPort(host, strconv.Itoa(port))) == nil
+}
+
+// masked reports whether an app hid the key instead of returning it.
+func masked(key string) bool { return strings.Trim(key, "*•") == "" }
+
+// splitURL returns the host and port that an address such as "http://films:80/x" names.
+func splitURL(address string) (host string, port int, ok bool) {
+	u, err := url.Parse(address)
+	if err != nil || u.Hostname() == "" {
+		return "", 0, false
+	}
+	port, err = strconv.Atoi(u.Port())
+	if err != nil {
+		port = map[string]int{"http": 80, "https": 443}[u.Scheme]
+	}
+	return u.Hostname(), port, port != 0
+}

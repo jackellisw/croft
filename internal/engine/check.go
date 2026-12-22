@@ -37,10 +37,10 @@ func (p planner) items(ctx context.Context, a app, c *client, k pack.Check) ([]a
 			return nil, confused(a, k)
 		}
 	}
-	if k.Only != nil {
+	if len(k.Only) > 0 {
 		var kept []any
 		for _, item := range items {
-			switch test(k.Only, item) {
+			switch all(k.Only, item) {
 			case missing:
 				return nil, confused(a, k)
 			case yes:
@@ -85,7 +85,7 @@ func judge(a app, k pack.Check, items []any) answer {
 	found := answer{status: pack.OK, say: fill(k.OK, items[0])}
 	if k.Note != nil {
 		for _, item := range items {
-			if test(&k.Note.Only, item) == yes {
+			if all(k.Note.Only, item) == yes {
 				found.notes = append(found.notes, fill(k.Note.Say, item))
 			}
 		}
@@ -165,6 +165,16 @@ const (
 	yes
 	no
 )
+
+// all applies the tests in turn, and stops at the first that doesn't pass.
+func all(tests []pack.Test, item any) verdict {
+	for i := range tests {
+		if v := test(&tests[i], item); v != yes {
+			return v
+		}
+	}
+	return yes
+}
 
 func test(t *pack.Test, item any) verdict {
 	value, found := lookup(item, t.At)

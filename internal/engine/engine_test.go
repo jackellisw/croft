@@ -523,7 +523,7 @@ func TestNotes(t *testing.T) {
     call: folders
     each: .
     must: {at: type, not_in: [error]}
-    note: {only: {at: type, is: warning}, say: "{name}"}
+    note: {only: [{at: type, is: warning}], say: "{name}"}
     empty: {status: ok, say: Nothing.}
     ok: Player reports no errors.
     broken: "Player says {name}."

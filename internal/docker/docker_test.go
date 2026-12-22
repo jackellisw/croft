@@ -26,7 +26,8 @@ func TestContainers(t *testing.T) {
 			"Config":{"Image":"example.org/films:1","Env":["PASSWORD=hunter2","WANTED=a=b"]},
 			"HostConfig":{"NetworkMode":"media_default"},
 			"Mounts":[{"Type":"bind","Source":"/srv","Destination":"/data","Propagation":"rshared"}],
-			"NetworkSettings":{"Networks":{"media_default":{"IPAddress":"172.18.0.2"}}}}`))
+			"NetworkSettings":{"Networks":{"media_default":{"IPAddress":"172.18.0.2","Aliases":["movies"],"DNSNames":["films","movies","abc"]},"bridge":{"IPAddress":"172.17.0.2"}},
+			"Ports":{"80/tcp":[{"HostIp":"0.0.0.0","HostPort":"8080"},{"HostIp":"::","HostPort":"8080"}],"53/udp":[{"HostPort":"53"}],"90/tcp":null}}}`))
 	})
 	got, err := docker.New(serve(t, mux)).Containers(t.Context(), "WANTED")
 	if err != nil {
@@ -34,10 +35,14 @@ func TestContainers(t *testing.T) {
 	}
 	want := []docker.Container{{
 		ID: "abc", Name: "films", Image: "example.org/films:1",
-		Args:      []string{"mount", "films:"},
-		State:     docker.State{ExitCode: 137, FinishedAt: time.Date(2026, 12, 21, 21, 14, 3, 5e8, time.UTC)},
-		Mounts:    []docker.Mount{{Source: "/srv", Destination: "/data", Propagation: "rshared"}},
-		Addresses: []string{"172.18.0.2"},
+		Args:   []string{"mount", "films:"},
+		State:  docker.State{ExitCode: 137, FinishedAt: time.Date(2026, 12, 21, 21, 14, 3, 5e8, time.UTC)},
+		Mounts: []docker.Mount{{Source: "/srv", Destination: "/data", Propagation: "rshared"}},
+		Networks: []docker.Network{
+			{Name: "bridge", Address: "172.17.0.2"},
+			{Name: "media_default", Address: "172.18.0.2", Names: []string{"abc", "films", "movies"}},
+		},
+		Published: map[int]int{8080: 80},
 		Env:       map[string]string{"WANTED": "a=b"},
 	}}
 	if !reflect.DeepEqual(got, want) {
