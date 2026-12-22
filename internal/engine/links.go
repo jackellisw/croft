@@ -229,7 +229,7 @@ func (p planner) strays(ctx context.Context, a app, l pack.Link, peers []app) an
 			return answer{status: pack.Broken, say: fmt.Sprintf("%s looks for %s inside its own container.", a.name, clean(c.name)), fix: fix,
 				evidence: []string{fmt.Sprintf("%s has %s. From inside a container, that address leads back to the same container, and nothing there answers on port %d.", a.name, c, r.port)}}
 		case !l.Elsewhere:
-			why := "No container on this machine has that address."
+			why := "No container in this stack has that address."
 			if r.to != nil {
 				why = fmt.Sprintf("That address leads to container %s, which Croft doesn't know as a %s.", r.to.Name, strings.ReplaceAll(string(l.Job), "-", " "))
 			}

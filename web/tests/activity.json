@@ -138,32 +138,32 @@
 				"done": true
 			},
 			{
-				"say": "Download the image for jellyfin. Nothing uses it yet",
+				"say": "Download the image for croft-jellyfin. Nothing uses it yet",
 				"command": "docker pull --quiet ghcr.io/linuxserver/jellyfin:12.4ubu2604-ls64@sha256:56ebae1f05cf14eee21da9321bc7e00f68c3522ac47091adb38b6104182710b9",
 				"done": true
 			},
 			{
-				"say": "Download the image for seerr. Nothing uses it yet",
+				"say": "Download the image for croft-seerr. Nothing uses it yet",
 				"command": "docker pull --quiet ghcr.io/seerr-team/seerr:v3.5.2@sha256:aadee014b40e28cf9aa4928bc9d1183a6eb08f8c44d543cddc9efdcb16549be2",
 				"done": true
 			},
 			{
-				"say": "Download the image for radarr. Nothing uses it yet",
+				"say": "Download the image for croft-radarr. Nothing uses it yet",
 				"command": "docker pull --quiet ghcr.io/linuxserver/radarr:7.0.3.10918-ls331@sha256:07d984c203ea7f124d7382cf8155b3a84737f2d7877447259c9d20b69702d994",
 				"done": true
 			},
 			{
-				"say": "Download the image for prowlarr. Nothing uses it yet",
+				"say": "Download the image for croft-prowlarr. Nothing uses it yet",
 				"command": "docker pull --quiet ghcr.io/linuxserver/prowlarr:3.1.0.5799-ls173@sha256:1aa1afd6c10534389d0659d61108d9a5a983dff0e7e03e39c93b53a64c2df0e0",
 				"done": true
 			},
 			{
-				"say": "Download the image for sabnzbd. Nothing uses it yet",
+				"say": "Download the image for croft-sabnzbd. Nothing uses it yet",
 				"command": "docker pull --quiet ghcr.io/linuxserver/sabnzbd:5.2.0-ls288@sha256:21977cca8cc4a4ff31b0c0ae1469bc31d2c3b4265f9a9ad74186e40c8efde850",
 				"done": true
 			},
 			{
-				"say": "Write the first settings for sabnzbd, unless it has some",
+				"say": "Write the first settings for croft-sabnzbd, unless it has some",
 				"command": "/srv/media/settings/sabnzbd/config/sabnzbd.ini\n     | [misc]\n     | api_key = {random 32}\n     | nzb_key = {random 32}\n     | port = 8080\n     | host_whitelist = sabnzbd, localhost\n     | download_dir = /data/downloads/usenet/incomplete\n     | complete_dir = /data/downloads/usenet/complete\n     | [categories]\n     | [[*]]\n     | order = 0\n     | pp = 3\n     | script = None\n     | priority = 0\n     | [[movies]]\n     | order = 1\n     | [[tv]]\n     | order = 2",
 				"done": true
 			},
@@ -174,7 +174,7 @@
 			},
 			{
 				"say": "Write /srv/media/compose.yaml",
-				"command": "/srv/media/compose.yaml\n     | # Croft wrote this file. To change it, change croft.yaml and run croft setup again.\n     | name: croft\n     | services:\n     |   jellyfin:\n     |     image: ghcr.io/linuxserver/jellyfin:12.4ubu2604-ls64@sha256:56ebae1f05cf14eee21da9321bc7e00f68c3522ac47091adb38b6104182710b9\n     |     container_name: jellyfin\n     |     restart: unless-stopped\n     |     environment:\n     |       PGID: \"1000\"\n     |       PUID: \"1000\"\n     |       TZ: Europe/London\n     |     ports:\n     |       - \"8096:8096\"\n     |     volumes:\n     |       - /srv/media/settings/jellyfin/config:/config\n     |       - /srv/media/data/library:/data/library:ro\n     |   seerr:\n     |     image: ghcr.io/seerr-team/seerr:v3.5.2@sha256:aadee014b40e28cf9aa4928bc9d1183a6eb08f8c44d543cddc9efdcb16549be2\n     |     container_name: seerr\n     |     restart: unless-stopped\n     |     user: \"1000:1000\"\n     |     environment:\n     |       TZ: Europe/London\n     |     ports:\n     |       - \"5055:5055\"\n     |     volumes:\n     |       - /srv/media/settings/seerr/config:/app/config\n     |   radarr:\n     |     image: ghcr.io/linuxserver/radarr:7.0.3.10918-ls331@sha256:07d984c203ea7f124d7382cf8155b3a84737f2d7877447259c9d20b69702d994\n     |     container_name: radarr\n     |     restart: unless-stopped\n     |     environment:\n     |       PGID: \"1000\"\n     |       PUID: \"1000\"\n     |       TZ: Europe/London\n     |     ports:\n     |       - \"127.0.0.1:7878:7878\"\n     |     volumes:\n     |       - /srv/media/settings/radarr/config:/config\n     |       - /srv/media/data:/data\n     |   prowlarr:\n     |     image: ghcr.io/linuxserver/prowlarr:3.1.0.5799-ls173@sha256:1aa1afd6c10534389d0659d61108d9a5a983dff0e7e03e39c93b53a64c2df0e0\n     |     container_name: prowlarr\n     |     restart: unless-stopped\n     |     environment:\n     |       PGID: \"1000\"\n     |       PUID: \"1000\"\n     |       TZ: Europe/London\n     |     ports:\n     |       - \"127.0.0.1:9696:9696\"\n     |     volumes:\n     |       - /srv/media/settings/prowlarr/config:/config\n     |   sabnzbd:\n     |     image: ghcr.io/linuxserver/sabnzbd:5.2.0-ls288@sha256:21977cca8cc4a4ff31b0c0ae1469bc31d2c3b4265f9a9ad74186e40c8efde850\n     |     container_name: sabnzbd\n     |     restart: unless-stopped\n     |     environment:\n     |       PGID: \"1000\"\n     |       PUID: \"1000\"\n     |       TZ: Europe/London\n     |     ports:\n     |       - \"127.0.0.1:8080:8080\"\n     |     volumes:\n     |       - /srv/media/settings/sabnzbd/config:/config\n     |       - /srv/media/data/downloads:/data/downloads\n     | x-croft:\n     |   format: 1\n     |   folder: /srv/media\n     |   user: 1000:1000\n     |   timezone: Europe/London\n     |   apps:\n     |     - jellyfin\n     |     - seerr\n     |     - radarr\n     |     - prowlarr\n     |     - sabnzbd\n     |   ports:\n     |     jellyfin/web: 8096\n     |     prowlarr/web: 9696\n     |     radarr/web: 7878\n     |     sabnzbd/web: 8080\n     |     seerr/web: 5055\n     | # Croft checks with this that it wrote the file: 39a013b20a6a31893e83b5252b46b85745b6832ef6b7428d049b53165d8da96e",
+				"command": "/srv/media/compose.yaml\n     | # Croft wrote this file. To change it, change croft.yaml and run croft setup again.\n     | name: croft\n     | services:\n     |   jellyfin:\n     |     image: ghcr.io/linuxserver/jellyfin:12.4ubu2604-ls64@sha256:56ebae1f05cf14eee21da9321bc7e00f68c3522ac47091adb38b6104182710b9\n     |     container_name: croft-jellyfin\n     |     restart: unless-stopped\n     |     environment:\n     |       PGID: \"1000\"\n     |       PUID: \"1000\"\n     |       TZ: Europe/London\n     |     ports:\n     |       - \"8096:8096\"\n     |     volumes:\n     |       - /srv/media/settings/jellyfin/config:/config\n     |       - /srv/media/data/library:/data/library:ro\n     |   seerr:\n     |     image: ghcr.io/seerr-team/seerr:v3.5.2@sha256:aadee014b40e28cf9aa4928bc9d1183a6eb08f8c44d543cddc9efdcb16549be2\n     |     container_name: croft-seerr\n     |     restart: unless-stopped\n     |     user: \"1000:1000\"\n     |     environment:\n     |       TZ: Europe/London\n     |     ports:\n     |       - \"5055:5055\"\n     |     volumes:\n     |       - /srv/media/settings/seerr/config:/app/config\n     |   radarr:\n     |     image: ghcr.io/linuxserver/radarr:7.0.3.10918-ls331@sha256:07d984c203ea7f124d7382cf8155b3a84737f2d7877447259c9d20b69702d994\n     |     container_name: croft-radarr\n     |     restart: unless-stopped\n     |     environment:\n     |       PGID: \"1000\"\n     |       PUID: \"1000\"\n     |       TZ: Europe/London\n     |     ports:\n     |       - \"127.0.0.1:7878:7878\"\n     |     volumes:\n     |       - /srv/media/settings/radarr/config:/config\n     |       - /srv/media/data:/data\n     |   prowlarr:\n     |     image: ghcr.io/linuxserver/prowlarr:3.1.0.5799-ls173@sha256:1aa1afd6c10534389d0659d61108d9a5a983dff0e7e03e39c93b53a64c2df0e0\n     |     container_name: croft-prowlarr\n     |     restart: unless-stopped\n     |     environment:\n     |       PGID: \"1000\"\n     |       PUID: \"1000\"\n     |       TZ: Europe/London\n     |     ports:\n     |       - \"127.0.0.1:9696:9696\"\n     |     volumes:\n     |       - /srv/media/settings/prowlarr/config:/config\n     |   sabnzbd:\n     |     image: ghcr.io/linuxserver/sabnzbd:5.2.0-ls288@sha256:21977cca8cc4a4ff31b0c0ae1469bc31d2c3b4265f9a9ad74186e40c8efde850\n     |     container_name: croft-sabnzbd\n     |     restart: unless-stopped\n     |     environment:\n     |       PGID: \"1000\"\n     |       PUID: \"1000\"\n     |       TZ: Europe/London\n     |     ports:\n     |       - \"127.0.0.1:8080:8080\"\n     |     volumes:\n     |       - /srv/media/settings/sabnzbd/config:/config\n     |       - /srv/media/data/downloads:/data/downloads\n     | x-croft:\n     |   format: 1\n     |   folder: /srv/media\n     |   user: 1000:1000\n     |   timezone: Europe/London\n     |   apps:\n     |     - jellyfin\n     |     - seerr\n     |     - radarr\n     |     - prowlarr\n     |     - sabnzbd\n     |   ports:\n     |     jellyfin/web: 8096\n     |     prowlarr/web: 9696\n     |     radarr/web: 7878\n     |     sabnzbd/web: 8080\n     |     seerr/web: 5055\n     | # Croft checks with this that it wrote the file: ab820dfdb8399a736cde37f1a20fffe41f6d654420acd3616a9610fd1e39ead8",
 				"done": true
 			},
 			{
@@ -184,17 +184,17 @@
 			},
 			{
 				"say": "Add its library folder to Radarr, once it answers",
-				"command": "POST /api/v3/rootfolder to container radarr, with {\"path\":\"/data/library/films\"}.",
+				"command": "POST /api/v3/rootfolder to container croft-radarr, with {\"path\":\"/data/library/films\"}.",
 				"done": true
 			},
 			{
 				"say": "Add SABnzbd to Radarr, once both answer",
-				"command": "POST /api/v3/downloadclient to container radarr, with {\"configContract\":\"SabnzbdSettings\",\"enable\":true,\"fields\":[{\"name\":\"host\",\"value\":\"sabnzbd\"},{\"name\":\"port\",\"value\":8080},{\"name\":\"apiKey\",\"value\":\"{peer.key}\"},{\"name\":\"movieCategory\",\"value\":\"movies\"}],\"implementation\":\"Sabnzbd\",\"name\":\"SABnzbd\",\"priority\":1,\"protocol\":\"usenet\"}. Croft fills in the key from the settings of container sabnzbd.",
+				"command": "POST /api/v3/downloadclient to container croft-radarr, with {\"configContract\":\"SabnzbdSettings\",\"enable\":true,\"fields\":[{\"name\":\"host\",\"value\":\"sabnzbd\"},{\"name\":\"port\",\"value\":8080},{\"name\":\"apiKey\",\"value\":\"{peer.key}\"},{\"name\":\"movieCategory\",\"value\":\"movies\"}],\"implementation\":\"Sabnzbd\",\"name\":\"SABnzbd\",\"priority\":1,\"protocol\":\"usenet\"}. Croft fills in the key from the settings of container croft-sabnzbd.",
 				"done": true
 			},
 			{
 				"say": "Add Radarr to Prowlarr, once both answer",
-				"command": "POST /api/v1/applications to container prowlarr, with {\"configContract\":\"RadarrSettings\",\"fields\":[{\"name\":\"prowlarrUrl\",\"value\":\"http://prowlarr:9696\"},{\"name\":\"baseUrl\",\"value\":\"http://radarr:7878\"},{\"name\":\"apiKey\",\"value\":\"{peer.key}\"}],\"implementation\":\"Radarr\",\"name\":\"Radarr\",\"syncLevel\":\"fullSync\"}. Croft fills in the key from the settings of container radarr.",
+				"command": "POST /api/v1/applications to container croft-prowlarr, with {\"configContract\":\"RadarrSettings\",\"fields\":[{\"name\":\"prowlarrUrl\",\"value\":\"http://prowlarr:9696\"},{\"name\":\"baseUrl\",\"value\":\"http://radarr:7878\"},{\"name\":\"apiKey\",\"value\":\"{peer.key}\"}],\"implementation\":\"Radarr\",\"name\":\"Radarr\",\"syncLevel\":\"fullSync\"}. Croft fills in the key from the settings of container croft-radarr.",
 				"done": true
 			}
 		]

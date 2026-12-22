@@ -86,6 +86,8 @@ backup: {include: [/config]}
 
 // A stack is a healthy pair of apps. Each test breaks one part of it.
 type stack struct {
+	// scope is the stack that Croft looks after. Without one, that is everything.
+	scope      docker.Scope
 	logs       string // what every container wrote
 	containers []map[string]any
 	// answers holds the player's answer for each path, with or without its query.
@@ -185,7 +187,7 @@ func (s *stack) config(t *testing.T, packs ...pack.Pack) engine.Config {
 	return engine.Config{
 		Space:      lotsOfRoom,
 		Packs:      packs,
-		Docker:     docker.New(s.serveDocker(t)),
+		Docker:     docker.New(s.serveDocker(t)).Only(s.scope),
 		Keys:       map[string]string{"films": s.key},
 		ReadMedia:  s.media,
 		HostMounts: func() ([]mounts.Entry, error) { return s.table, nil },

@@ -57,10 +57,14 @@ type Stack struct {
 	// list is the croft.yaml to write, if the user has none.
 	list string
 	// These are set if Croft read the stack back from its Compose file. An app
-	// that is there keeps its image, and its ports on this machine.
+	// that is there keeps its image, its container's name, and its ports on this
+	// machine.
 	text    string
 	images  map[string]string
+	names   map[string]string
 	outside map[string]int
+	// busy holds the ports on this machine that the stack can't have.
+	busy map[int]bool
 }
 
 // plainFolder keeps out what has a meaning in a Compose file, such as ":" and "$".

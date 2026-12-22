@@ -49,7 +49,8 @@ func Written(file []byte, packs []pack.Pack) (Stack, error) {
 	var all struct {
 		Croft    written `yaml:"x-croft"`
 		Services map[string]struct {
-			Image string `yaml:"image"`
+			Image     string `yaml:"image"`
+			Container string `yaml:"container_name"`
 		} `yaml:"services"`
 	}
 	if err := yaml.Load(file, &all); err != nil {
@@ -59,9 +60,9 @@ func Written(file []byte, packs []pack.Pack) (Stack, error) {
 	if err != nil {
 		return Stack{}, err
 	}
-	s.text, s.outside, s.images = string(file), all.Croft.Ports, map[string]string{}
+	s.text, s.outside, s.images, s.names = string(file), all.Croft.Ports, map[string]string{}, map[string]string{}
 	for id, service := range all.Services {
-		s.images[id] = service.Image
+		s.images[id], s.names[id] = service.Image, service.Container
 	}
 	return s, nil
 }
@@ -78,30 +79,56 @@ type Work struct {
 	Costs string
 	// Finish lists what is left for the user to do.
 	Finish []string
+	// Ports says where each app answers on this machine.
+	Ports []Port
 }
 
 // Now is what Croft found on this machine.
 type Now struct {
-	// Containers says for each container whether it runs.
+	// Containers says for each container of this stack whether it runs.
 	Containers map[string]bool
+	// Names are the names of all other containers, and Ports the ports on this
+	// machine that something else has.
+	Names map[string]bool
+	Ports map[int]bool
 	// Used reports whether there is something in a folder.
 	Used func(folder string) bool
 	// Read returns what is in a file, and nil if there is none.
 	Read func(file string) ([]byte, error)
 }
 
+// runs reports whether any container of the stack is there. If the apps never
+// started, or an undo took them away, only the file is left.
+func (s *Stack) runs(now Now) bool {
+	return s != nil && slices.ContainsFunc(s.Containers(), func(name string) bool { _, there := now.Containers[name]; return there })
+}
+
+// Settle gives the stack its names, versions and ports on this machine. old is
+// what the Compose file says now, if Croft wrote one.
+func (s *Stack) Settle(old *Stack, now Now) {
+	s.busy = now.Ports
+	if old == nil {
+		return
+	}
+	// An app that is there keeps its version, its name and its ports. Another
+	// version needs a copy of its settings first, and that is what an update does.
+	s.images, s.names, s.outside = old.images, maps.Clone(old.names), maps.Clone(old.outside)
+	if !old.runs(now) { // Something else may have taken these in the meantime.
+		maps.DeleteFunc(s.names, func(_, name string) bool { return now.Names[name] })
+		maps.DeleteFunc(s.outside, func(_ string, port int) bool { return now.Ports[port] })
+	}
+}
+
 // Work plans the way to s. old is what the Compose file says now, if Croft wrote one.
 func (s Stack) Work(old *Stack, now Now) (Work, error) {
 	was := ""
+	s.Settle(old, now)
 	if old != nil {
 		if old.UID != s.UID || old.GID != s.GID {
 			return Work{}, fmt.Errorf("the files in %s belong to user %d:%d. Croft can't give them to another one", s.Folder, old.UID, old.GID)
 		}
-		// An app that is there keeps its version and its ports. Another version
-		// needs a copy of its settings first, and that is what an update does.
-		s.images, s.outside, was = old.images, old.outside, old.text
-		if !slices.ContainsFunc(old.Containers(), func(name string) bool { _, there := now.Containers[name]; return there }) {
-			old = nil // The apps never started, or an undo took them away. Only the file is left.
+		if was = old.text; !old.runs(now) {
+			old = nil
 		}
 	}
 	file, err := s.Compose()
@@ -113,7 +140,7 @@ func (s Stack) Work(old *Stack, now Now) (Work, error) {
 	if err != nil {
 		return Work{}, err
 	}
-	w := Work{Title: "Build a new stack in " + s.Folder + ".", Done: "Your apps are running."}
+	w := Work{Title: "Build a new stack in " + s.Folder + ".", Done: "Your apps are running.", Ports: s.Ports()}
 	var before []engine.Step
 	if old != nil {
 		if before, err = old.entries(); err != nil {
@@ -134,7 +161,7 @@ func (s Stack) Work(old *Stack, now Now) (Work, error) {
 		return Work{}, err
 	}
 	for _, p := range added {
-		do(engine.Step{Do: engine.Pull, Container: p.ID, Image: s.image(p)})
+		do(engine.Step{Do: engine.Pull, Container: s.container(p), Image: s.image(p)})
 	}
 	for _, p := range s.Apps {
 		if err := errors.Join(s.typedFiles(p, now, do), s.firstFiles(p, do)); err != nil {
@@ -238,7 +265,7 @@ func (s Stack) firstFiles(p pack.Pack, do func(engine.Step)) error {
 		if err != nil {
 			return fmt.Errorf("%s: %w", p.Name, err)
 		}
-		do(engine.Step{Do: engine.WriteFile, Container: p.ID, File: &engine.File{
+		do(engine.Step{Do: engine.WriteFile, Container: s.container(p), File: &engine.File{
 			Path: s.onMachine(p, f.Path), Text: fmt.Sprint(filled), UID: s.UID, GID: s.GID, Settings: true,
 		}})
 	}
@@ -328,12 +355,14 @@ func (s Stack) has(id string) bool {
 
 // leaves reports whether a container is only in one of the two stacks. What it
 // has in it comes and goes with it.
-func leaves(container string, a, b Stack) bool { return !a.has(container) || !b.has(container) }
+func leaves(container string, a, b Stack) bool {
+	return !slices.Contains(a.Containers(), container) || !slices.Contains(b.Containers(), container)
+}
 
 // gone returns the entries that are in before and not in after, from apps that stay.
 func gone(before, after []engine.Step, s Stack) []engine.Step {
 	return slices.DeleteFunc(slices.Clone(before), func(step engine.Step) bool {
-		return !s.has(step.Container) || step.Entry.Delete == "" || same(after, step)
+		return !slices.Contains(s.Containers(), step.Container) || step.Entry.Delete == "" || same(after, step)
 	})
 }
 

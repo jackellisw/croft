@@ -29,13 +29,13 @@ func recognise(containers []docker.Container, packs []pack.Pack) (apps []app, un
 	unknown = []string{}
 	count := map[string]int{}
 	for _, c := range containers {
-		i := slices.IndexFunc(packs, func(p pack.Pack) bool { return matches(p.Recognise, c) })
-		if i < 0 {
+		known, ok := Known(c, packs)
+		if !ok {
 			unknown = append(unknown, c.Name)
 			continue
 		}
-		apps = append(apps, app{container: c, pack: packs[i], name: packs[i].Name})
-		count[packs[i].ID]++
+		apps = append(apps, app{container: c, pack: known, name: known.Name})
+		count[known.ID]++
 	}
 	for i, a := range apps {
 		if count[a.pack.ID] > 1 {
@@ -45,6 +45,15 @@ func recognise(containers []docker.Container, packs []pack.Pack) (apps []app, un
 	slices.SortFunc(apps, func(a, b app) int { return strings.Compare(a.container.Name, b.container.Name) })
 	slices.Sort(unknown)
 	return apps, unknown
+}
+
+// Known reports whether a pack knows the app in a container.
+func Known(c docker.Container, packs []pack.Pack) (pack.Pack, bool) {
+	i := slices.IndexFunc(packs, func(p pack.Pack) bool { return matches(p.Recognise, c) })
+	if i < 0 {
+		return pack.Pack{}, false
+	}
+	return packs[i], true
 }
 
 func matches(r pack.Recognise, c docker.Container) bool {

@@ -146,11 +146,15 @@ func (p planner) restartAll(c docker.Container, fault func(id string) string, ea
 			return nil, no
 		}
 	}
+	for _, other := range p.outside {
+		if other.State.Running && usesNetwork(other, c) {
+			return nil, Refusal("container " + other.Name + ", which isn't in this stack, uses its network")
+		}
+	}
 	steps := []Step{a.step(Restart)}
 	earlier = append(earlier, c.ID)
 	for _, other := range p.containers {
-		uses := other.NetworkOf != "" && (other.NetworkOf == c.ID || other.NetworkOf == c.Name)
-		if !uses || !other.State.Running || slices.Contains(earlier, other.ID) {
+		if !usesNetwork(other, c) || !other.State.Running || slices.Contains(earlier, other.ID) {
 			continue
 		}
 		more, no := p.restartAll(other, fault, earlier)
@@ -184,7 +188,7 @@ func (p planner) keepsFromStarting(a app, fault func(id string) string) Refusal 
 		return ""
 	}
 	// Croft can't tell when the mount is back, so it can't restart these after it.
-	for _, o := range p.containers {
+	for _, o := range slices.Concat(p.containers, p.outside) {
 		other, known := p.appIn(o)
 		if !known {
 			other = app{container: o, name: "container " + o.Name}

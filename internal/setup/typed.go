@@ -77,6 +77,18 @@ func checkWireGuard(text string) error {
 	return nil
 }
 
+// Handed returns what the user typed, with each file by the container that it is for.
+func (s Stack) Handed(typed map[string]string) map[string]string {
+	handed := map[string]string{}
+	for name, text := range typed {
+		if i := slices.IndexFunc(s.Apps, func(p pack.Pack) bool { return p.ID == name }); i >= 0 {
+			name = s.container(s.Apps[i])
+		}
+		handed[name] = text
+	}
+	return handed
+}
+
 func (s Stack) takes(p pack.Pack) bool { return slices.Contains(s.typed, p.ID) }
 
 // typedFiles writes what the user typed for an app, and the variables that go with it.
@@ -98,8 +110,8 @@ func (s Stack) typedFiles(p pack.Pack, now Now, do func(engine.Step)) error {
 	if err != nil {
 		return err
 	}
-	do(engine.Step{Do: engine.WriteFile, Container: p.ID, File: &engine.File{Path: details, Text: text, UID: s.UID, GID: s.GID, Settings: true}})
-	do(engine.Step{Do: engine.WriteFile, Container: p.ID, File: &engine.File{
+	do(engine.Step{Do: engine.WriteFile, Container: s.container(p), File: &engine.File{Path: details, Text: text, UID: s.UID, GID: s.GID, Settings: true}})
+	do(engine.Step{Do: engine.WriteFile, Container: s.container(p), File: &engine.File{
 		Path: file, Typed: p.Run.Takes.File, Over: there != nil, UID: s.UID, GID: s.GID, Settings: true,
 	}})
 	return nil

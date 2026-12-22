@@ -3,6 +3,7 @@ package api_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -67,6 +68,26 @@ func TestHandler(t *testing.T) {
 				t.Error("another website may read this")
 			}
 		})
+	}
+}
+
+// Before a person has chosen a stack, there is nothing that Croft may check.
+func TestHandlerRefusesACheck(t *testing.T) {
+	no := fmt.Errorf("no: %w", api.Refusal("Choose a stack first."))
+	handler := api.Handler(func(context.Context, bool) (overview.Overview, error) {
+		return overview.Overview{}, no
+	}, func(context.Context, bool) (overview.Picture, error) {
+		return overview.Picture{}, no
+	}, nil, shelf{no}, fstest.MapFS{})
+	for _, call := range []string{"POST /api/check", "POST /api/picture", "GET /api/storage", "GET /api/films", "POST /api/film", "GET /api/settings"} {
+		method, path, _ := strings.Cut(call, " ")
+		r := httptest.NewRequestWithContext(t.Context(), method, path, strings.NewReader(`{}`))
+		r.Host = "127.0.0.1:4747"
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), `"Choose a stack first."`) {
+			t.Errorf("%s: got %d %q", call, w.Code, w.Body)
+		}
 	}
 }
 

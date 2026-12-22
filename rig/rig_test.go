@@ -70,6 +70,9 @@ type stack struct {
 	database string
 	vpn      vpn
 	tracker  *tracker
+	// scope is the stack that Croft looks after, for a script. If it is empty, Croft
+	// finds the one that it built.
+	scope string
 	// patience is how long a check may take, if that isn't the usual 10 seconds.
 	patience time.Duration
 }
@@ -78,7 +81,7 @@ type stack struct {
 func newStack(t *testing.T, folders ...string) *stack {
 	t.Helper()
 	dir := t.TempDir()
-	s := &stack{dir: dir, croft: filepath.Join(dir, "croft"), keys: filepath.Join(dir, "keys.json"), propagation: "rslave"}
+	s := &stack{dir: dir, croft: filepath.Join(dir, "croft"), keys: filepath.Join(dir, "keys.json"), propagation: "rslave", scope: "croft-rig"}
 	for _, folder := range append(folders, "media", "library/films/Disk Film (2021)") {
 		if err := os.MkdirAll(filepath.Join(dir, folder), 0o755); err != nil { //nolint:gosec // The apps run as other users.
 			t.Fatal(err)
@@ -238,7 +241,7 @@ func (s *stack) command(name string, args ...string) (string, error) {
 func (s *stack) env() []string {
 	return append(os.Environ(), "RIG_DIR="+s.dir, "RIG_UID="+strconv.Itoa(os.Getuid()), "RIG_KEY="+rigKey, "RIG_PROPAGATION="+s.propagation, "RIG_RADARR="+s.radarr, "RIG_RADARR_NAME="+s.radarrName, "RIG_DATABASE="+s.database,
 		"RIG_VPN_PRIVATE="+s.vpn.clientPrivate, "RIG_VPN_PUBLIC="+s.vpn.serverPublic,
-		"XDG_CONFIG_HOME="+s.dir+"/home", "XDG_STATE_HOME="+s.dir+"/home")
+		"XDG_CONFIG_HOME="+s.dir+"/home", "XDG_STATE_HOME="+s.dir+"/home", "CROFT_STACK="+s.scope)
 }
 
 // A result is one entry of "croft check --json".
@@ -276,7 +279,7 @@ func (s *stack) check(t *testing.T) (map[string]result, report, int) {
 	t.Helper()
 	var out, errOut bytes.Buffer
 	cmd := exec.CommandContext(t.Context(), s.croft, "check", "--json", "--read-media", "--keys", s.keys) //nolint:gosec // The test built this program.
-	cmd.Stdout, cmd.Stderr = &out, &errOut
+	cmd.Env, cmd.Stdout, cmd.Stderr = s.env(), &out, &errOut
 	start := time.Now()
 	err := cmd.Run()
 	took := time.Since(start)

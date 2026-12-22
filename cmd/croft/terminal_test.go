@@ -81,7 +81,7 @@ func session(t *testing.T, line, dockerScript string, running *atomic.Bool) (tty
 		t.Fatal(err)
 	}
 	cmd := exec.Command("/bin/sh", "-c", line) //nolint:gosec,noctx // The test chooses the line.
-	cmd.Env = []string{"PATH=" + dir + ":/usr/bin:/bin", "HOME=" + dir, "XDG_CONFIG_HOME=" + dir, "XDG_STATE_HOME=" + dir, "DIR=" + dir, "DOCKER_HOST=unix://" + dir + "/d.sock"}
+	cmd.Env = []string{"PATH=" + dir + ":/usr/bin:/bin", "HOME=" + dir, "XDG_CONFIG_HOME=" + dir, "XDG_STATE_HOME=" + dir, "DIR=" + dir, "DOCKER_HOST=unix://" + dir + "/d.sock", "CROFT_STACK=all containers"}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = end, end, end
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
 	if err := cmd.Start(); err != nil {

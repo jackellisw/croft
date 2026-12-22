@@ -18,7 +18,6 @@ import (
 
 	"github.com/jackellisw/croft/internal/appkey"
 	"github.com/jackellisw/croft/internal/change"
-	"github.com/jackellisw/croft/internal/docker"
 	"github.com/jackellisw/croft/internal/engine"
 	"github.com/jackellisw/croft/internal/mounts"
 	"github.com/jackellisw/croft/internal/overview"
@@ -102,6 +101,7 @@ func recheck(ctx context.Context, keysFile string, errOut io.Writer) error {
 	return nil
 }
 
+// look checks the stack that Croft looks after.
 func look(ctx context.Context, keysFile string, readMedia bool) (engine.Report, error) {
 	cfg, err := configure(keysFile, readMedia)
 	if err != nil {
@@ -110,7 +110,7 @@ func look(ctx context.Context, keysFile string, readMedia bool) (engine.Report, 
 	return engine.Check(ctx, cfg)
 }
 
-// configure connects the engine to this machine.
+// configure connects the engine to this machine, and to one stack on it.
 func configure(keysFile string, readMedia bool) (engine.Config, error) {
 	known, err := pack.Load(packs.FS)
 	if err != nil {
@@ -120,13 +120,13 @@ func configure(keysFile string, readMedia bool) (engine.Config, error) {
 	if err != nil {
 		return engine.Config{}, err
 	}
-	socket, err := docker.SocketFromEnv()
+	client, err := here(known)
 	if err != nil {
 		return engine.Config{}, err
 	}
 	return engine.Config{
 		Packs:           known,
-		Docker:          docker.New(socket),
+		Docker:          client,
 		Keys:            keys,
 		ReadMedia:       readMedia,
 		HostMounts:      mounts.Host,

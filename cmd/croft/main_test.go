@@ -39,6 +39,9 @@ func TestMain(m *testing.M) {
 			panic(err)
 		}
 	}
+	if err := os.Unsetenv(stackEnv); err != nil { // Each test chooses for itself.
+		panic(err)
+	}
 	code := m.Run()
 	_ = os.RemoveAll(home)
 	os.Exit(code)

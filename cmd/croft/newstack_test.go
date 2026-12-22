@@ -50,7 +50,7 @@ func TestPlanNew(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := work.Review
-	if len(r.Apps) != 3 || len(r.Open) != 1 || len(r.Access) == 0 || len(work.Finish) != 2 || !strings.Contains(r.Compose, "services:") || work.Typed[vpn] == "" {
+	if len(r.Apps) != 3 || len(r.Open) != 1 || len(r.Access) == 0 || len(work.Finish) != 2 || !strings.Contains(r.Compose, "services:") || work.Typed["croft-"+vpn] == "" {
 		t.Errorf("got %+v, and left to do: %q", r, work.Finish)
 	}
 	if again, err := work.Again(t.Context()); err != nil || again.ID != work.Plan.ID {

@@ -17,8 +17,10 @@ import (
 type planner struct {
 	cfg        Config
 	containers []docker.Container
-	apps       []app
-	table      []mounts.Entry
+	// outside has the containers that Croft doesn't look after. A change must not hurt them.
+	outside []docker.Container
+	apps    []app
+	table   []mounts.Entry
 	// clients holds one client for each app, by container name.
 	clients map[string]*client
 }

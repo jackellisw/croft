@@ -95,9 +95,7 @@ func (p planner) editShare(ctx context.Context, a app, m docker.Mount, change fu
 	if c.Compose == nil || p.cfg.ComposeFile == nil {
 		return nil
 	}
-	if slices.ContainsFunc(p.containers, func(o docker.Container) bool {
-		return o.NetworkOf != "" && (o.NetworkOf == c.ID || o.NetworkOf == c.Name)
-	}) {
+	if slices.ContainsFunc(slices.Concat(p.containers, p.outside), func(o docker.Container) bool { return usesNetwork(o, c) }) {
 		return nil // It would lose its network.
 	}
 	if id, err := p.cfg.Docker.ImageID(ctx, c.Image); err != nil || id != c.ImageID {

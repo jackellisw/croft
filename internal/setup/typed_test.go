@@ -78,7 +78,7 @@ func TestTake(t *testing.T) {
 				if strings.Contains(step.Say()+step.Command(), secret) {
 					t.Errorf("the plan holds the key: %+v", step)
 				}
-				if step.Do == engine.WriteFile && step.Container == "tunnel" {
+				if step.Do == engine.WriteFile && step.Container == "croft-tunnel" {
 					files = append(files, *step.File)
 				}
 			}

@@ -99,6 +99,9 @@ func (p planner) address(ctx context.Context, a app) (string, error) {
 	if home.HostNetwork {
 		return net.JoinHostPort("127.0.0.1", port), nil
 	}
+	if home.NetworkApart {
+		return "", errors.New("it uses the network of a container that isn't in this stack")
+	}
 	if a.inward {
 		return "", errors.New("its settings let it answer only calls from its own container")
 	}
@@ -236,4 +239,9 @@ func (p planner) thisMachine(ip net.IP) bool {
 // container's network is found by its port.
 func (p planner) leadsTo(r route, a app) bool {
 	return r.to != nil && a.pack.API != nil && p.home(a.container).ID == r.to.ID && (r.port == a.port || a.container.ID == r.to.ID)
+}
+
+// usesNetwork reports whether o is in the network of c, and loses it when c goes.
+func usesNetwork(o, c docker.Container) bool {
+	return o.NetworkOf != "" && (o.NetworkOf == c.ID || o.NetworkOf == c.Name)
 }

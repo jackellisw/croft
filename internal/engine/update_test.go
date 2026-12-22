@@ -37,7 +37,8 @@ type composed struct {
 	// names are the images on this machine that aren't sha256:old, by name.
 	names map[string]string
 	// read answers for a value in an app's settings. Without it, there is none.
-	read func(pack.KeySource) (string, appkey.State)
+	read  func(pack.KeySource) (string, appkey.State)
+	scope docker.Scope
 }
 
 // images answers what each container's image name stands for.
@@ -104,7 +105,7 @@ func (s composed) config(t *testing.T) engine.Config {
 	t.Cleanup(server.Close)
 	return engine.Config{
 		Packs:      []pack.Pack{parse(t, providerPack), parse(t, strings.ReplaceAll(playerPack, "PORT", "80")+inDatabase), parse(t, tablesPack)},
-		Docker:     docker.New(socket),
+		Docker:     docker.New(socket).Only(s.scope),
 		HostMounts: func() ([]mounts.Entry, error) { return s.table, nil },
 		ReadKey: func(_ context.Context, _, _ string, source pack.KeySource) (string, appkey.State) {
 			if s.read == nil {
@@ -366,6 +367,12 @@ func TestPlanUpdateRefuses(t *testing.T) {
 		{"its data is inside the container", func(s *composed) { s.containers[0]["Mounts"] = nil }, "films", "inside its container"},
 		{"something is mounted in its data", func(s *composed) { s.table = []mounts.Entry{{Path: "/srv/films/library", Type: "nfs"}} }, "films", "mounted at /srv/films/library"},
 		{"another stack uses its network", func(s *composed) { s.containers = append(s.containers, other) }, "films", "isn't in the same Compose file"},
+		{"a stack that Croft doesn't look after uses its network", func(s *composed) {
+			s.scope.Project = "media"
+			s.containers[0]["Labels"] = s.containers[0]["Config"].(object)["Labels"]
+			s.containers = append(s.containers, other)
+		}, "films", "isn't in the same Compose file"},
+		{"it is in a stack that Croft doesn't look after", func(s *composed) { s.scope.Project = "mine" }, "films", "doesn't know"},
 		{"another app would lose its mount", func(s *composed) {
 			s.containers = []object{service("source", "test/provider:1", object{"Args": []string{"mount"}, "Mounts": mount}), films(object{"Mounts": seesOnce})}
 		}, "source", "Player would lose the mount"},

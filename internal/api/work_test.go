@@ -15,6 +15,7 @@ type clerk struct {
 	fails error
 	asked api.Ask
 	given [2]string
+	chose string
 }
 
 func (c *clerk) Plan(_ context.Context, ask api.Ask) (api.Plan, error) {
@@ -35,6 +36,15 @@ func (c *clerk) SaveKey(_ context.Context, container, key string) error {
 	return c.fails
 }
 func (c *clerk) Job() *api.Job { return nil }
+func (c *clerk) Scope(context.Context) (api.Scope, error) {
+	return api.Scope{Chosen: c.chose, Stacks: []api.Stack{{Name: "media", Apps: 2, Folder: "/srv/media"}}}, nil
+}
+func (c *clerk) Choose(_ context.Context, name string) error {
+	if c.fails == nil {
+		c.chose = name
+	}
+	return c.fails
+}
 func (c *clerk) Choices(context.Context) (api.Choices, error) {
 	return api.Choices{Folder: "/srv/media"}, c.fails
 }
@@ -95,6 +105,10 @@ func TestWork(t *testing.T) {
 		{name: "what a new stack can have", method: "GET", path: "/api/setup", status: 200, want: `"folder":"/srv/media"`},
 		{name: "a new stack", method: "POST", path: "/api/plan", body: `{"kind":"setup","setup":{"folder":"/srv/media","apps":["films"],"typed":{"tunnel":"` + strings.Repeat("x", 9000) + `"}}}`, status: 200, want: `"id":"1f2e"`},
 		{name: "a file that is far too big", method: "POST", path: "/api/plan", body: `{"kind":"` + strings.Repeat("x", 70000) + `"}`, status: 400},
+		{name: "which stack", method: "GET", path: "/api/scope", status: 200, want: `{"chosen":"","built":false,"stacks":[{"name":"media","apps":2,"folder":"/srv/media"}]}`},
+		{name: "a choice", method: "POST", path: "/api/scope", body: `{"name":"media"}`, status: 200, want: `{"chosen":"media",`},
+		{name: "a choice that isn't there", method: "POST", path: "/api/scope", body: `{"name":"x"}`, fails: api.Refusal("There is no such stack."), status: 409, want: "There is no such stack."},
+		{name: "a choice from another website", method: "POST", path: "/api/scope", body: `{"name":"media"}`, site: "cross-site", status: 403},
 		{name: "no job", method: "GET", path: "/api/job", status: 200, want: "null"},
 	}
 	for _, tt := range tests {

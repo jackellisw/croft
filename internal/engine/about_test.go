@@ -155,6 +155,37 @@ func TestRestartVPN(t *testing.T) {
 	}
 }
 
+// Croft looks after one stack, but a restart can also hurt a container of another one.
+func TestRestartBesideAnotherStack(t *testing.T) {
+	in := func(project string, containers ...map[string]any) {
+		for _, c := range containers {
+			c["Labels"] = map[string]any{"com.docker.compose.project": project}
+		}
+	}
+	s := sharing()
+	stranger := onNetwork("stranger", "media")
+	stranger["HostConfig"], stranger["NetworkSettings"] = map[string]any{"NetworkMode": "container:tunnel"}, nil
+	in("mine", s.tunnel, s.sharer)
+	in("other", stranger)
+	s.extra, s.scope.Project = []map[string]any{stranger}, "mine"
+	r := s.check(t)
+	if names, no := restarts(t, r, "tunnel"); len(names) > 0 || !strings.Contains(no, "container stranger, which isn't in this stack, uses its network") {
+		t.Errorf("a restart of the VPN restarts %q (%q)", names, no)
+	}
+	if names, no := restarts(t, r, "sharer"); no != "" || !slices.Equal(names, []string{"sharer"}) {
+		t.Errorf("a restart of the app restarts %q (%q)", names, no)
+	}
+
+	m := healthy()
+	in("mine", m.containers...)
+	theatre := container("theatre", "example.org/unknown", nil, "rprivate")
+	in("other", theatre)
+	m.containers, m.scope.Project = append(m.containers, theatre), "mine"
+	if names, no := restarts(t, m.check(t), "source"); len(names) > 0 || !strings.Contains(no, "container theatre would lose the streamed films") {
+		t.Errorf("a restart of the mount restarts %q (%q)", names, no)
+	}
+}
+
 func TestTopicsAndNotes(t *testing.T) {
 	s := healthy()
 	s.checks = `  - id: news

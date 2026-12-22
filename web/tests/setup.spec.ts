@@ -90,12 +90,13 @@ test("a new stack goes from Home to running apps", async ({ page }) => {
 			},
 		},
 	});
+	await expect(page.getByText("Jellyfin on port 8096")).toBeVisible();
 	await expect(page.getByText("name: croft")).toBeHidden();
 	await button(page, "See the Compose file").click();
 	await expect(page.getByText("name: croft")).toBeVisible();
 	await button(page, "See every step").click();
 	await expect(
-		page.getByText("Put your WireGuard file in the settings of gluetun"),
+		page.getByText("Put your WireGuard file in the settings of croft-gluetun"),
 	).toBeVisible();
 
 	await button(page, "Approve this plan").click();

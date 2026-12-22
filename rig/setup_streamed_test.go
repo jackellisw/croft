@@ -68,25 +68,25 @@ func TestSetupStreamed(t *testing.T) {
 	if target, err := os.Readlink(links[0]); err != nil || !strings.HasPrefix(target, streamed+"/.ids/") {
 		t.Errorf("the film in the library is a link to %q, %v", target, err)
 	}
-	keys, err := json.Marshal(map[string]string{"jellyfin": setUpJellyfin(t, "http://127.0.0.1:8096", "/data/library/films", 1)})
+	keys, err := json.Marshal(map[string]string{"croft-jellyfin": setUpJellyfin(t, "http://127.0.0.1:8096", "/data/library/films", 1)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	s.write(t, "home/croft/keys.json", string(keys))
 
 	const (
-		client = "radarr/reaches-download-client@infinidysk-v2"
-		plays  = "jellyfin/plays-a-file@infinidysk-v2"
+		client = "croft-radarr/reaches-download-client@croft-infinidysk-v2"
+		plays  = "croft-jellyfin/plays-a-file@croft-infinidysk-v2"
 	)
-	works := []string{"infinidysk-v2/mount", "infinidysk-v2/providers", "radarr/sees-mount@infinidysk-v2", "jellyfin/sees-mount@infinidysk-v2", plays}
-	s.expect(t, "the film to play", append([]string{client, "radarr/download-clients", "radarr/root-folders"}, works...), nil)
+	works := []string{"croft-infinidysk-v2/mount", "croft-infinidysk-v2/providers", "croft-radarr/sees-mount@croft-infinidysk-v2", "croft-jellyfin/sees-mount@croft-infinidysk-v2", plays}
+	s.expect(t, "the film to play", append([]string{client, "croft-radarr/download-clients", "croft-radarr/root-folders"}, works...), nil)
 	if t.Failed() {
 		return // The rest would mean nothing.
 	}
 
 	// It leaves a dead mount behind. The apps that run must get the new one.
-	s.must(t, "docker", "kill", "infinidysk-v2")
-	s.must(t, "docker", "start", "infinidysk-v2")
+	s.must(t, "docker", "kill", "croft-infinidysk-v2")
+	s.must(t, "docker", "start", "croft-infinidysk-v2")
 	s.expect(t, "the film to play after InfiniDysk was killed", works, nil)
 
 	// First nothing new goes there, and the film still plays.
@@ -94,7 +94,7 @@ func TestSetupStreamed(t *testing.T) {
 	if want := "Films that come through InfiniDysk 2.x still play until you take InfiniDysk 2.x out of apps."; !strings.Contains(out, want) {
 		t.Errorf("croft setup doesn't say %q", want)
 	}
-	s.expect(t, "the film to play without new downloads", append([]string{client, "radarr/reaches-download-client@sabnzbd"}, works...), nil)
+	s.expect(t, "the film to play without new downloads", append([]string{client, "croft-radarr/reaches-download-client@croft-sabnzbd"}, works...), nil)
 	if !held(t, home, "radarr", "InfiniDysk 2.x") {
 		t.Error("Radarr would still send InfiniDysk new downloads")
 	}
@@ -113,8 +113,8 @@ func TestSetupStreamed(t *testing.T) {
 	if out, err := s.command("findmnt", home+streamed); err == nil {
 		t.Errorf("the mount is still there: %s", out)
 	}
-	if results, _, _ := s.check(t); results["infinidysk-v2/running"].ID != "" || results["jellyfin/links"].Status != "broken" {
-		t.Errorf("without InfiniDysk: %+v and %+v", results["infinidysk-v2/running"], results["jellyfin/links"])
+	if results, _, _ := s.check(t); results["croft-infinidysk-v2/running"].ID != "" || results["croft-jellyfin/links"].Status != "broken" {
+		t.Errorf("without InfiniDysk: %+v and %+v", results["croft-infinidysk-v2/running"], results["croft-jellyfin/links"])
 	}
 	if _, err := os.Lstat(links[0]); err != nil {
 		t.Errorf("Croft touched the library: %v", err)
@@ -132,7 +132,7 @@ func TestSetupStreamed(t *testing.T) {
 		held        bool
 	}{
 		{"the film to play again", append([]string{client}, works...), nil, true},
-		{"new downloads to go to InfiniDysk again", append([]string{client}, works...), []string{"sabnzbd/running"}, false},
+		{"new downloads to go to InfiniDysk again", append([]string{client}, works...), []string{"croft-sabnzbd/running"}, false},
 	} {
 		if out, err := s.terminal(rigCroftPassword+"\n", "undo"); err != nil || !strings.Contains(out, "The stack is as it was.") {
 			t.Fatalf("croft undo: %v\n%s", err, out)

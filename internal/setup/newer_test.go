@@ -22,11 +22,11 @@ func TestNewer(t *testing.T) {
 		}
 	}
 
-	if _, err := old.Newer("keeper", known); !errors.Is(err, engine.UpToDate) {
+	if _, err := old.Newer("croft-keeper", known); !errors.Is(err, engine.UpToDate) {
 		t.Errorf("nothing is newer: %v", err)
 	}
 	set("keeper", "1.10-ls3", "1")
-	next, err := old.Newer("keeper", known)
+	next, err := old.Newer("croft-keeper", known)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,15 +49,15 @@ func TestNewer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := stack.Newer("keeper", known); !errors.Is(err, engine.UpToDate) {
+	if _, err := stack.Newer("croft-keeper", known); !errors.Is(err, engine.UpToDate) {
 		t.Errorf("after the update: %v", err)
 	}
 	set("keeper", "1.9-ls9", "2")
 	var no engine.Refusal
-	if _, err := stack.Newer("keeper", known); !errors.As(err, &no) || !strings.Contains(err.Error(), "newer than this Croft knows") {
+	if _, err := stack.Newer("croft-keeper", known); !errors.As(err, &no) || !strings.Contains(err.Error(), "newer than this Croft knows") {
 		t.Errorf("an older Croft: %v", err)
 	}
-	if _, err := stack.Newer("player", known); !errors.As(err, &no) {
+	if _, err := stack.Newer("croft-player", known); !errors.As(err, &no) {
 		t.Errorf("an app that isn't in the stack: %v", err)
 	}
 }

@@ -49,5 +49,8 @@ func Review(stack setup.Stack) (*api.Review, error) {
 	for _, f := range sum.Folders {
 		r.Folders = append(r.Folders, api.Place(f))
 	}
+	for _, p := range sum.Ports {
+		r.Ports = append(r.Ports, api.Port(p))
+	}
 	return r, nil
 }

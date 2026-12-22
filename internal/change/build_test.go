@@ -564,6 +564,14 @@ func TestUndoStopsAtALostCopy(t *testing.T) {
 // Somebody removes an app, and adds it again with a newer Croft. The app then
 // changes its settings for good, so its old version can't come back.
 func TestUndoStopsAtANewerVersion(t *testing.T) {
+	// The file names an app, and the history of an update its container.
+	for _, container := range []string{"keeper", "croft-keeper"} {
+		t.Run(container, func(t *testing.T) { undoStopsAtANewerVersion(t, container) })
+	}
+}
+
+func undoStopsAtANewerVersion(t *testing.T, container string) {
+	t.Helper()
 	entry := func(id int64, p change.Plan) history.Entry {
 		data, err := json.Marshal(p)
 		if err != nil {
@@ -574,7 +582,7 @@ func TestUndoStopsAtANewerVersion(t *testing.T) {
 	file := func(version string) string {
 		text := "services:\n  other:\n    image: example.org/other:1\n"
 		if version != "" {
-			text += "  keeper:\n    image: example.org/keeper:" + version + "\n"
+			text += "  keeper:\n    image: example.org/keeper:" + version + "\n    container_name: " + container + "\n"
 		}
 		return text
 	}
@@ -588,7 +596,7 @@ func TestUndoStopsAtANewerVersion(t *testing.T) {
 		})
 	}
 	update := change.Update(engine.Update{
-		Container: "keeper", App: "Keeper", Steps: []engine.Step{{Do: engine.ComposeUp}}, Back: []engine.Return{{Step: engine.Step{Do: engine.ComposeUp}, From: 1}},
+		Container: container, App: "Keeper", Steps: []engine.Step{{Do: engine.ComposeUp}}, Back: []engine.Return{{Step: engine.Step{Do: engine.ComposeUp}, From: 1}},
 	}, false)
 	undoes := func(id int64, app string) change.Plan { return change.Plan{Undoes: id, App: app, New: app == ""} }
 	tests := []struct {
@@ -600,7 +608,7 @@ func TestUndoStopsAtANewerVersion(t *testing.T) {
 		{"removed, and added again as it was", []change.Plan{from("1", ""), from("", "1"), undoes(2, "")}, 1},
 		{"removed, and added again with a newer version", []change.Plan{from("1", ""), from("", "2"), undoes(2, "")}, 0},
 		{"the newer version is the one that comes back", []change.Plan{from("2", ""), from("", "2"), undoes(2, "")}, 1},
-		{"the undo of an update put the old data back", []change.Plan{from("", "1"), update, from("2", ""), undoes(3, ""), undoes(2, "keeper")}, 1},
+		{"the undo of an update put the old data back", []change.Plan{from("", "1"), update, from("2", ""), undoes(3, ""), undoes(2, container)}, 1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

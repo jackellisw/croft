@@ -13,12 +13,17 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 
 	"golang.org/x/term"
 
+	"github.com/jackellisw/croft/internal/api"
+	"github.com/jackellisw/croft/internal/docker"
 	"github.com/jackellisw/croft/internal/engine"
+	"github.com/jackellisw/croft/internal/pack"
+	"github.com/jackellisw/croft/packs"
 )
 
 // saveKey asks for an app's API key and keeps it in Croft's own keys file.
@@ -36,6 +41,9 @@ func saveKey(args []string, in *os.File, out, errOut io.Writer) int {
 	}
 	name := flags.Arg(0)
 	if err := func() error {
+		if err := inStack(name); err != nil {
+			return err
+		}
 		keys, err := savedKeys(*file)
 		if err != nil {
 			return err
@@ -70,6 +78,27 @@ func savedKeys(file string) (map[string]string, error) {
 		keys = map[string]string{}
 	}
 	return keys, nil
+}
+
+// inStack makes sure that a container is in the stack that Croft looks after.
+// If Docker doesn't run, Croft keeps the key for later.
+func inStack(container string) error {
+	known, err := pack.Load(packs.FS)
+	if err != nil {
+		return err
+	}
+	client, err := here(known)
+	if err != nil {
+		return err
+	}
+	containers, err := client.Containers(context.Background())
+	if _, no := errors.AsType[api.Refusal](err); no {
+		return err
+	}
+	if err == nil && !slices.ContainsFunc(containers, func(c docker.Container) bool { return c.Name == container }) {
+		return fmt.Errorf("there is no container called %s in the stack that Croft looks after. To see which one that is, run: croft use", container)
+	}
+	return nil
 }
 
 // These are the names that Docker allows.

@@ -8,7 +8,7 @@ Croft is at an early stage, and there is no release to download. [How a release 
 
 ## What it knows
 
-Sonarr, Radarr, Prowlarr, Bazarr, Seerr, SABnzbd, InfiniDysk 1.x and 2.x, Decypharr, qBittorrent, Gluetun, Jellyfin, Emby, Plex, Tautulli, Traefik, PostgreSQL, Byparr and rclone are tested against the real apps on every change. For usenet, the test runs its own small provider, so no real provider has been tested yet. For Decypharr, the test plays the part of Real-Debrid, so no real debrid service has been tested either. Plex is tested without an account, so nothing that needs one has been tested, in Tautulli either. Croft only checks Decypharr, Tautulli, Traefik, PostgreSQL and Byparr. It can't set them up or update them. It sees that Byparr answers, not that it gets past a challenge. Croft lists every other container as not checked.
+Sonarr, Radarr, Prowlarr, Bazarr, Seerr, SABnzbd, InfiniDysk 1.x and 2.x, Decypharr, qBittorrent, Gluetun, Jellyfin, Emby, Plex, Tautulli, Traefik, PostgreSQL, Byparr and rclone are tested against the real apps on every change. For usenet, the test runs its own small provider, so no real provider has been tested yet. For Decypharr, the test plays the part of Real-Debrid, so no real debrid service has been tested either. Plex is tested without an account, so nothing that needs one has been tested, in Tautulli either. Croft only checks Decypharr, Tautulli, Traefik, PostgreSQL and Byparr. It can't set them up or update them. It sees that Byparr answers, not that it gets past a challenge. Croft lists every other container in the stack as not checked.
 
 ## Try it
 
@@ -21,6 +21,7 @@ go build -o croft ./cmd/croft
 
 | Command | What it does |
 |---|---|
+| `./croft use` | Lists the stacks on this machine. `croft use PROJECT` chooses the one that Croft looks after, and `croft use --all` chooses all containers |
 | `./croft check` | Checks the stack and prints what it found |
 | `./croft check --read-media` | Also reads about 1 MB of a real film from each source. Your provider can charge for that |
 | `./croft check --fresh` | First asks Sonarr, Radarr and Prowlarr to check themselves again. What they say about themselves can be up to six hours old. They may send their own notifications. If Prowlarr uses a challenge solver, it also makes that open a website |
@@ -35,6 +36,10 @@ go build -o croft ./cmd/croft
 | `./croft serve` | Shows the check on a page at `http://localhost:4747`. On that page you can also fix a problem, update an app, set up a new stack, and take back what you just did |
 | `./croft key CONTAINER` | Saves an API key that Croft couldn't find by itself |
 | `./croft mcp` | Lets an AI agent look at the stack |
+
+Croft looks after one stack, and never looks into another. If it built one, that is the one. Otherwise it asks you to choose before it looks into any app. In a script, set `CROFT_STACK` to the name of the Compose project, or to `all containers`.
+
+A new stack can stand beside one that you have. Its containers are called `croft-radarr` and so on, and each app gets a port that nothing else uses. The plan shows the ports. Give the new stack a folder that the other one doesn't use. [Decision 25](docs/decisions/0025-croft-looks-after-one-stack.md) says more.
 
 To try another media server, add `emby` to the `apps` in `croft.yaml` and run `croft setup` again. It gets the same library and its own port, and the first server stays as it is. Accounts and watch history don't move with it.
 

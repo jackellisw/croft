@@ -25,11 +25,11 @@ func findChoices(ctx context.Context, keysFile string) (api.Choices, error) {
 	if err != nil {
 		return api.Choices{}, err
 	}
-	containers, err := cfg.Docker.Containers(ctx)
+	containers, err := cfg.Docker.Everything(ctx)
 	if err != nil {
 		return api.Choices{}, err
 	}
-	found := api.Choices{Folder: usualFolder()}
+	found := api.Choices{Folder: usualFolder(containers)}
 	found.Room = room(found.Folder)
 	switch i := slices.IndexFunc(containers, func(c docker.Container) bool { return c.Compose != nil && c.Compose.Project == setup.Project }); {
 	case i >= 0:
@@ -44,7 +44,7 @@ func findChoices(ctx context.Context, keysFile string) (api.Choices, error) {
 
 // planNew plans the stack that a person put together on the page.
 func planNew(ctx context.Context, keysFile string, wanted api.Wanted) (desk.Work, error) {
-	work := desk.Work{Typed: wanted.Typed}
+	var work desk.Work
 	work.Again = func(ctx context.Context) (change.Plan, error) {
 		cfg, err := configure(keysFile, false)
 		if err != nil {
@@ -59,11 +59,11 @@ func planNew(ctx context.Context, keysFile string, wanted api.Wanted) (desk.Work
 		if err := stack.Take(wanted.Typed); err != nil {
 			return change.Plan{}, no(err)
 		}
-		plan, finish, err := planStack(ctx, cfg, stack)
+		plan, finish, err := planStack(ctx, cfg, &stack)
 		if err != nil {
 			return change.Plan{}, no(err)
 		}
-		work.Finish = finish
+		work.Finish, work.Typed = finish, stack.Handed(wanted.Typed)
 		work.Review, err = desk.Review(stack)
 		return plan, err
 	}
@@ -89,7 +89,7 @@ func no(err error) error {
 // nearest is the folder itself, or the first one above it that is there.
 func nearest(folder string) string {
 	for {
-		if _, err := os.Stat(folder); err == nil || !errors.Is(err, os.ErrNotExist) || folder == "/" {
+		if _, err := os.Stat(folder); err == nil || !errors.Is(err, os.ErrNotExist) || folder == "/" { //nolint:gosec // The person chose this folder, and Croft only asks whether it is there.
 			return folder
 		}
 		folder = filepath.Dir(folder)
@@ -106,13 +106,18 @@ func canMake(folder string) error {
 	return nil
 }
 
-func usualFolder() string {
-	const usual = "/srv/media"
-	home, err := os.UserHomeDir()
-	if canMake(usual) == nil || err != nil {
-		return usual
+// usualFolder suggests a folder that no other stack uses.
+func usualFolder(containers []docker.Container) string {
+	folders := []string{"/srv/media", "/srv/croft"}
+	if home, err := os.UserHomeDir(); err == nil {
+		folders = append(folders, filepath.Join(home, "media"), filepath.Join(home, "croft"))
 	}
-	return filepath.Join(home, "media")
+	for _, folder := range folders {
+		if keepsApart(containers, folder) == nil && canMake(folder) == nil {
+			return folder
+		}
+	}
+	return folders[0]
 }
 
 // room says how much space is free where the folder is, or would be.
@@ -141,24 +146,38 @@ func timezone() string {
 }
 
 // planStack plans the way from what is in the stack's folder to the stack. It
-// also returns what is left for the user to do.
-func planStack(ctx context.Context, cfg engine.Config, stack setup.Stack) (change.Plan, []string, error) {
+// gives the stack its names and ports, and also returns what is left for the
+// user to do.
+func planStack(ctx context.Context, cfg engine.Config, stack *setup.Stack) (change.Plan, []string, error) {
+	containers, err := cfg.Docker.Everything(ctx)
+	if err != nil {
+		return change.Plan{}, nil, err
+	}
+	if err := keepsApart(containers, stack.Folder); err != nil {
+		return change.Plan{}, nil, err
+	}
 	built, err := readBuilt(stack.File())
 	if err != nil {
 		return change.Plan{}, nil, err
 	}
-	if err := canBuild(ctx, cfg, stack, built); err != nil {
+	now, err := machine(containers, cfg.Packs, stack.Folder)
+	if err != nil {
 		return change.Plan{}, nil, err
 	}
-	now, err := machine(ctx, cfg)
-	if err != nil {
+	stack.Settle(built, now)
+	if err := canBuild(ctx, cfg, *stack, built); err != nil {
 		return change.Plan{}, nil, err
 	}
 	work, err := stack.Work(built, now)
 	if err != nil {
 		return change.Plan{}, nil, err
 	}
+	var ports []string
+	for _, p := range work.Ports {
+		ports = append(ports, fmt.Sprintf("%-16s http://localhost:%d", p.App, p.Port))
+	}
 	return change.Build(change.Plan{
+		Ports: ports,
 		Title: work.Title, Say: work.Say, Steps: work.Steps, Back: work.Back, Undo: work.Undo, Done: work.Done, Undone: work.Undone, Costs: work.Costs,
 	}), work.Finish, nil
 }

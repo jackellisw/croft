@@ -24,19 +24,23 @@ type Compose struct {
 	Hash string `json:"-"`
 }
 
+const (
+	composeLabel = "com.docker.compose."
+	projectLabel = composeLabel + "project"
+)
+
 func madeBy(labels map[string]string) *Compose {
-	const label = "com.docker.compose."
 	list := func(name string) []string {
-		if labels[label+name] == "" {
+		if labels[composeLabel+name] == "" {
 			return nil
 		}
-		return strings.Split(labels[label+name], ",")
+		return strings.Split(labels[composeLabel+name], ",")
 	}
 	c := Compose{
-		Project: labels[label+"project"], Service: labels[label+"service"], Dir: labels[label+"project.working_dir"],
-		Files: list("project.config_files"), EnvFiles: list("project.environment_file"), Hash: labels[label+"config-hash"],
+		Project: labels[projectLabel], Service: labels[composeLabel+"service"], Dir: labels[composeLabel+"project.working_dir"],
+		Files: list("project.config_files"), EnvFiles: list("project.environment_file"), Hash: labels[composeLabel+"config-hash"],
 	}
-	if c.Project == "" || c.Service == "" || c.Dir == "" || c.Files == nil || labels[label+"oneoff"] == "True" {
+	if c.Project == "" || c.Service == "" || c.Dir == "" || c.Files == nil || labels[composeLabel+"oneoff"] == "True" {
 		return nil
 	}
 	return &c

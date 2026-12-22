@@ -14,6 +14,11 @@ import (
 // Project is the name of the stack in Docker Compose.
 const Project = "croft"
 
+// prefix starts the name of each container. The usual names are often taken, by
+// a stack that somebody made by hand. The apps still find each other by their
+// short names, because those count only inside the stack's own network.
+const prefix = Project + "-"
+
 // File is where the Compose file goes.
 func (s Stack) File() string { return s.Folder + "/compose.yaml" }
 
@@ -21,9 +26,18 @@ func (s Stack) File() string { return s.Folder + "/compose.yaml" }
 func (s Stack) Containers() []string {
 	var names []string
 	for _, p := range s.Apps {
-		names = append(names, p.ID)
+		names = append(names, s.container(p))
 	}
 	return names
+}
+
+// container names the container of an app. A stack from before the names had a
+// prefix keeps the ones that it has.
+func (s Stack) container(p pack.Pack) string {
+	if has := s.names[p.ID]; has != "" {
+		return has
+	}
+	return prefix + p.ID
 }
 
 // A Detail is a file that the user has to write before the apps can start.
@@ -143,7 +157,7 @@ func (s Stack) entries() ([]engine.Step, error) {
 			if err != nil {
 				return nil, err
 			}
-			steps = append(steps, engine.Step{Do: engine.Add, Container: p.ID, Entry: &e})
+			steps = append(steps, engine.Step{Do: engine.Add, Container: s.container(p), Entry: &e})
 		}
 	}
 	for _, p := range s.Apps {
@@ -169,7 +183,7 @@ func (s Stack) entries() ([]engine.Step, error) {
 				save := p.Calls[l.Save.Call]
 				e.Put, e.PutQuery, e.Without = save.Put, save.Query, l.Save.Without
 			}
-			step := engine.Step{Do: engine.Add, Container: p.ID, Entry: &e}
+			step := engine.Step{Do: engine.Add, Container: s.container(p), Entry: &e}
 			if slices.Contains(s.paused, peer.ID) {
 				tag, err := s.entry(p, l.Hold.Call, "", l.Hold.What, l.Hold.List, l.Hold.Each, l.Hold.Same, nil)
 				if err != nil {
@@ -200,7 +214,7 @@ func (s Stack) entry(p pack.Pack, call, undo, what, list, each string, same []pa
 		e.Same = append(e.Same, t)
 	}
 	if peer != nil {
-		e.KeyOf = peer.ID
+		e.KeyOf = s.container(*peer)
 	}
 	return e, nil
 }

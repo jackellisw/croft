@@ -44,7 +44,7 @@ func TestKeyFromThePage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const container = `{"Id":"films","Name":"/films","State":{"Running":true},"Config":{"Image":"test/locked"},"NetworkSettings":{"Networks":{"media":{"IPAddress":"127.0.0.1"}}}}`
+	const container = `{"ID":"films","Name":"/films","State":{"Running":true},"Config":{"Image":"test/locked"},"NetworkSettings":{"Networks":{"media":{"IPAddress":"127.0.0.1"}}}}`
 	cfg := engine.Config{Packs: []pack.Pack{locked}, Docker: serveContainers(t, container), HostMounts: func() ([]mounts.Entry, error) { return nil, nil }}
 
 	file := filepath.Join(t.TempDir(), "croft", "keys.json")

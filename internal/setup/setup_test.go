@@ -322,7 +322,7 @@ func TestSteps(t *testing.T) {
 	}
 	// The sharer answers in the tunnel's network, on the port that the loader left free.
 	e := steps[10].Entry
-	if string(e.Body) != `{"fields":[{"value":"http://tunnel/?key={peer.key}"}],"name":"Sharer","port":8081}` || e.KeyOf != "sharer" || e.Address() != "/clients?force=1" || steps[10].Container != "keeper" {
+	if string(e.Body) != `{"fields":[{"value":"http://tunnel/?key={peer.key}"}],"name":"Sharer","port":8081}` || e.KeyOf != "croft-sharer" || e.Address() != "/clients?force=1" || steps[10].Container != "croft-keeper" {
 		t.Errorf("the download client: %+v with %s", e, e.Body)
 	}
 	if sent, err := e.Request(`a"b`); err != nil || !strings.Contains(string(sent), `key=a\"b`) {
@@ -355,7 +355,7 @@ func told(steps []engine.Step) string {
 		case s.Entry != nil:
 			list = append(list, string(s.Do)+" "+s.Entry.What)
 		case s.File != nil && s.File.Settings:
-			list = append(list, "settings "+s.Container)
+			list = append(list, "settings "+strings.TrimPrefix(s.Container, "croft-"))
 		case s.Image != "":
 			list = append(list, "pull "+strings.TrimPrefix(s.Image[:strings.Index(s.Image, "@")], "example.org/"))
 		default:
@@ -595,12 +595,12 @@ func TestWorkOnThisMachine(t *testing.T) {
 	})
 	t.Run("an app that has to learn something is stopped", func(t *testing.T) {
 		now := running(&old)
-		now.Containers["keeper"] = false
+		now.Containers["croft-keeper"] = false
 		s, err := setup.Read([]byte(after), known)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := s.Work(&old, now); err == nil || !strings.Contains(err.Error(), "container keeper isn't running") {
+		if _, err := s.Work(&old, now); err == nil || !strings.Contains(err.Error(), "container croft-keeper isn't running") {
 			t.Errorf("got %v", err)
 		}
 	})

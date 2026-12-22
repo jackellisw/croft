@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
-	"log"
 	"net"
 	"net/http"
 	"slices"
@@ -58,12 +57,7 @@ func looking[T any](one *sync.Mutex, look Look[T]) http.HandlerFunc {
 			reply(w, http.StatusServiceUnavailable, map[string]string{"error": "Croft is stopping."})
 			return
 		}
-		if err != nil {
-			log.Print("check failed: ", err)
-			reply(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-			return
-		}
-		reply(w, http.StatusOK, found)
+		answer(w, found, err)
 	}
 }
 

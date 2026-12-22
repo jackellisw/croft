@@ -73,6 +73,11 @@ func PlanUpdate(ctx context.Context, cfg Config, hash ComposeHash, newer Newer, 
 	if err != nil {
 		return Update{}, err
 	}
+	// A change can touch what isn't in the stack, such as a container that uses this one's network.
+	all, err := cfg.Docker.Everything(ctx)
+	if err != nil {
+		return Update{}, err
+	}
 	apps, _ := recognise(containers, cfg.Packs)
 	i := slices.IndexFunc(apps, func(a app) bool { return a.container.Name == container })
 	if i < 0 {
@@ -95,7 +100,7 @@ func PlanUpdate(ctx context.Context, cfg Config, hash ComposeHash, newer Newer, 
 	if unsure {
 		u.Breaking = append(u.Breaking, "Croft can't read all of "+a.name+"'s settings, so it can't tell whether its data is in a database. If it is, Croft can't bring that data back.")
 	}
-	together, err := withSharedNetwork(containers, c)
+	together, err := withSharedNetwork(all, c)
 	if err != nil {
 		return Update{}, err
 	}
@@ -111,7 +116,7 @@ func PlanUpdate(ctx context.Context, cfg Config, hash ComposeHash, newer Newer, 
 		u.Affects = append(u.Affects, each.Name)
 	}
 	if a.provides() {
-		for _, o := range containers {
+		for _, o := range all {
 			stranger := app{container: o}
 			if o.State.Running && !slices.ContainsFunc(apps, func(known app) bool { return known.container.ID == o.ID }) && !stranger.follows(a) {
 				u.Breaking = append(u.Breaking, fmt.Sprintf("Croft doesn't know the app in container %s. It loses the mount until you restart it, because it only sees a mount that was there first.", o.Name))
@@ -157,7 +162,7 @@ func PlanUpdate(ctx context.Context, cfg Config, hash ComposeHash, newer Newer, 
 	}
 	u.plan(a, pinned, data, services, copies, old)
 	if pinned == nil {
-		err = u.sharedName(ctx, cfg, containers, c)
+		err = u.sharedName(ctx, cfg, all, c)
 	}
 	return u, err
 }
@@ -402,7 +407,11 @@ func CanUndo(ctx context.Context, cfg Config, hash ComposeHash, container, newes
 		}
 	}
 	if c.Compose != nil {
-		together, err := withSharedNetwork(containers, c)
+		all, err := cfg.Docker.Everything(ctx)
+		if err != nil {
+			return err
+		}
+		together, err := withSharedNetwork(all, c)
 		if err != nil {
 			return err
 		}

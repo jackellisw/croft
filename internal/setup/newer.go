@@ -14,11 +14,11 @@ import (
 // Newer finds the image to update an app in s to, and writes the Compose file
 // that names it. Nothing else in the file changes, so no other app starts again.
 func (s Stack) Newer(container string, packs []pack.Pack) (engine.Pinned, error) {
-	i := slices.IndexFunc(packs, func(p pack.Pack) bool { return p.ID == container && p.Run != nil })
-	if i < 0 || s.images[container] == "" {
+	i := slices.IndexFunc(packs, func(p pack.Pack) bool { return s.has(p.ID) && s.container(p) == container && p.Run != nil })
+	if i < 0 || s.images[packs[i].ID] == "" {
 		return engine.Pinned{}, engine.Refusal("Croft didn't build container " + container)
 	}
-	has, next := s.images[container], Stack{}.image(packs[i])
+	has, next := s.images[packs[i].ID], Stack{}.image(packs[i])
 	if has == next {
 		return engine.Pinned{}, engine.UpToDate
 	}

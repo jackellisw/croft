@@ -18,6 +18,10 @@ type Desk interface {
 	Updates(ctx context.Context) ([]Update, error)
 	// Choices lists what a new stack can be made of.
 	Choices(ctx context.Context) (Choices, error)
+	// Scope lists the stacks on this machine, and says which one Croft looks
+	// after. Choose picks another.
+	Scope(ctx context.Context) (Scope, error)
+	Choose(ctx context.Context, name string) error
 	// Approve checks the password and starts the plan with this ID.
 	Approve(plan, password string) error
 	// Job is the plan that is running, or the last one that ran. It is nil if
@@ -136,6 +140,7 @@ var ErrWrongPassword = errors.New("wrong password")
 // work adds the calls about changes.
 func work(mux *http.ServeMux, desk Desk) {
 	choices(mux, desk)
+	scope(mux, desk)
 	mux.HandleFunc("POST /api/plan", func(w http.ResponseWriter, r *http.Request) {
 		var ask Ask
 		if read(w, r, &ask) {

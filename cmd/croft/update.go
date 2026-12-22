@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"time"
 
@@ -221,10 +222,35 @@ func planUndo(ctx context.Context, keysFile string) (func(context.Context) (chan
 		if plan.New {
 			return plan, canTakeBack(ctx, cfg, plan)
 		}
+		if err := isOurs(ctx, cfg, plan); err != nil {
+			return change.Plan{}, err
+		}
 		if plan.App == "" {
 			// A setting and a file are compared again just before they change.
 			return plan, engine.CanMakeAgain(ctx, cfg, docker.Hash, plan.Steps)
 		}
 		return plan, engine.CanUndo(ctx, cfg, docker.Hash, plan.App, plan.Newest, plan.Affects)
 	}, nil
+}
+
+// isOurs makes sure that a plan stays inside the stack that Croft looks after.
+// The change that it takes back can be from before a person chose another one.
+func isOurs(ctx context.Context, cfg engine.Config, plan change.Plan) error {
+	ours, err := cfg.Docker.Containers(ctx)
+	if err != nil {
+		return err
+	}
+	all, err := cfg.Docker.Everything(ctx)
+	if err != nil {
+		return err
+	}
+	in := func(list []docker.Container, name string) bool {
+		return slices.ContainsFunc(list, func(c docker.Container) bool { return c.Name == name })
+	}
+	for _, step := range plan.Steps {
+		if in(all, step.Container) && !in(ours, step.Container) {
+			return engine.Refusal("The last change was in container " + step.Container + ", and Croft doesn't look after that one now. To see which stack it looks after, run: croft use")
+		}
+	}
+	return nil
 }

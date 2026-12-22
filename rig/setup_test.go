@@ -11,8 +11,12 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/jackellisw/croft/internal/pack"
+	"github.com/jackellisw/croft/packs"
 )
 
 // olderProwlarr is a real release, read from ghcr.io on 22 December 2026.
@@ -214,15 +218,15 @@ VERSION_INFORMATION=off
 		t.Fatalf("croft setup: %v", err)
 	}
 	linked := []string{
-		"radarr/reaches-download-client@sabnzbd", "radarr/reaches-download-client@qbittorrent", "radarr/hardlinks@qbittorrent", "radarr/root-folders",
-		"sonarr/reaches-download-client@sabnzbd", "sonarr/reaches-download-client@qbittorrent", "sonarr/hardlinks@qbittorrent", "sonarr/root-folders",
-		"prowlarr/reaches-film-manager@radarr", "prowlarr/reaches-series-manager@sonarr",
-		"qbittorrent/through-vpn", "qbittorrent/answers", "gluetun/connected", "sabnzbd/answers", "jellyfin/answers", "seerr/answers",
+		"croft-radarr/reaches-download-client@croft-sabnzbd", "croft-radarr/reaches-download-client@croft-qbittorrent", "croft-radarr/hardlinks@croft-qbittorrent", "croft-radarr/root-folders",
+		"croft-sonarr/reaches-download-client@croft-sabnzbd", "croft-sonarr/reaches-download-client@croft-qbittorrent", "croft-sonarr/hardlinks@croft-qbittorrent", "croft-sonarr/root-folders",
+		"croft-prowlarr/reaches-film-manager@croft-radarr", "croft-prowlarr/reaches-series-manager@croft-sonarr",
+		"croft-qbittorrent/through-vpn", "croft-qbittorrent/answers", "croft-gluetun/connected", "croft-sabnzbd/answers", "croft-jellyfin/answers", "croft-seerr/answers",
 	}
 	s.expect(t, "every link to work", linked, nil)
 	// Croft says that Radarr can link what qBittorrent saves. The kernel has to agree.
-	s.must(t, "docker", "exec", "--user", fmt.Sprint(os.Getuid()), "qbittorrent", "touch", "/data/downloads/torrents/probe")
-	s.must(t, "docker", "exec", "--user", fmt.Sprint(os.Getuid()), "radarr", "ln", "/data/downloads/torrents/probe", "/data/library/films/probe")
+	s.must(t, "docker", "exec", "--user", fmt.Sprint(os.Getuid()), "croft-qbittorrent", "touch", "/data/downloads/torrents/probe")
+	s.must(t, "docker", "exec", "--user", fmt.Sprint(os.Getuid()), "croft-radarr", "ln", "/data/downloads/torrents/probe", "/data/library/films/probe")
 
 	// A second time, there is nothing left to do.
 	if out, err := s.terminal(rigCroftPassword+"\n", "setup", s.dir+"/croft.yaml"); err != nil {
@@ -231,22 +235,22 @@ VERSION_INFORMATION=off
 
 	s.must(t, "go", "build", "-o", s.croft, "../cmd/croft")
 	image := func() string {
-		out, err := s.command("docker", "inspect", "--format", "{{.Config.Image}}", "prowlarr")
+		out, err := s.command("docker", "inspect", "--format", "{{.Config.Image}}", "croft-prowlarr")
 		if err != nil {
 			t.Fatalf("%v\n%s", err, out)
 		}
 		return strings.TrimSpace(out)
 	}
 	before := image()
-	if out, err := s.terminal(rigCroftPassword+"\n", "update", "prowlarr"); err != nil || image() == before {
-		t.Errorf("croft update prowlarr: %v, and it runs %s\n%s", err, image(), out)
+	if out, err := s.terminal(rigCroftPassword+"\n", "update", "croft-prowlarr"); err != nil || image() == before {
+		t.Errorf("croft update croft-prowlarr: %v, and it runs %s\n%s", err, image(), out)
 	}
 	if out, err := s.terminal(rigCroftPassword+"\n", "undo"); err != nil || image() != before {
 		t.Errorf("croft undo of the update: %v, and it runs %s\n%s", err, image(), out)
 	}
 
-	usenet := []string{"sabnzbd/answers", "radarr/reaches-download-client@sabnzbd", "sonarr/reaches-download-client@sabnzbd"}
-	torrents := []string{"radarr/reaches-download-client@qbittorrent", "sonarr/reaches-download-client@qbittorrent", "qbittorrent/through-vpn"}
+	usenet := []string{"croft-sabnzbd/answers", "croft-radarr/reaches-download-client@croft-sabnzbd", "croft-sonarr/reaches-download-client@croft-sabnzbd"}
+	torrents := []string{"croft-radarr/reaches-download-client@croft-qbittorrent", "croft-sonarr/reaches-download-client@croft-qbittorrent", "croft-qbittorrent/through-vpn"}
 	s.setUp(t, home, "seerr, sonarr, radarr, prowlarr, sabnzbd, qbittorrent, gluetun, jellyfin", "no_new_downloads: [sabnzbd]")
 	for _, app := range []string{"radarr", "sonarr"} {
 		if held(t, home, app, "SABnzbd") != true {
@@ -256,11 +260,11 @@ VERSION_INFORMATION=off
 	s.expect(t, "SABnzbd to get nothing new, and still be followed", append(usenet, torrents...), nil)
 	// One way to download less, and two more media servers. The apps that stay keep their ports.
 	s.setUp(t, home, "seerr, sonarr, radarr, prowlarr, qbittorrent, gluetun, jellyfin, emby, plex", "")
-	s.expect(t, "SABnzbd to be gone, torrents to work and two more media servers", append(torrents, "emby/answers", "plex/answers", "jellyfin/answers"), usenet)
+	s.expect(t, "SABnzbd to be gone, torrents to work and two more media servers", append(torrents, "croft-emby/answers", "croft-plex/answers", "croft-jellyfin/answers"), usenet)
 	if out, err := s.terminal(rigCroftPassword+"\n", "undo"); err != nil || !strings.Contains(out, "The stack is as it was.") {
 		t.Errorf("croft undo of a change: %v\n%s", err, out)
 	}
-	s.expect(t, "SABnzbd to be back, and the new servers gone", append(usenet, torrents...), []string{"emby/answers", "plex/answers"})
+	s.expect(t, "SABnzbd to be back, and the new servers gone", append(usenet, torrents...), []string{"croft-emby/answers", "croft-plex/answers"})
 	for _, app := range []string{"radarr", "sonarr"} {
 		if held(t, home, app, "SABnzbd") != true {
 			t.Errorf("SABnzbd is back: %s has the wrong tags for SABnzbd", app)
@@ -295,12 +299,93 @@ VERSION_INFORMATION=off
 	}
 	s.write(t, "media/gluetun.env", regexp.MustCompile(`(?m)^WIREGUARD_.*\n`).ReplaceAllString(string(details), ""))
 	s.setUp(t, home, "radarr, prowlarr, qbittorrent, gluetun, jellyfin", "")
-	s.expect(t, "the VPN to connect with the provider's file", []string{"gluetun/connected", "qbittorrent/through-vpn"}, nil)
+	s.expect(t, "the VPN to connect with the provider's file", []string{"croft-gluetun/connected", "croft-qbittorrent/through-vpn"}, nil)
 	if out, err := s.terminal(rigCroftPassword+"\n", "undo"); err != nil {
 		t.Errorf("croft undo: %v\n%s", err, out)
 	}
 	s.allGone(t)
 	s.setsUpOnThePage(t)
+}
+
+// Somebody has made a stack by hand, with the usual names and ports. Croft
+// builds a new one beside it, and leaves the other one alone.
+func TestSetupBesideAnotherStack(t *testing.T) {
+	s, home := building(t, "other")
+	s.vpn = vpn{"none", "none"} // The rig's own Compose file wants a value, but nothing here uses the VPN.
+	s.must(t, "go", "build", "-o", s.croft, "../cmd/croft")
+	s.setPassword(t)
+
+	known, err := pack.Load(packs.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	others := []string{"radarr", "prowlarr", "jellyfin"}
+	t.Cleanup(func() {
+		if out, err := s.command("docker", append([]string{"rm", "--force", "--volumes"}, others...)...); err != nil {
+			t.Errorf("can't remove the other stack: %v\n%s", err, out)
+		}
+	})
+	// They only have to be there, so none of them runs its app. Jellyfin is stopped, and still wants its port.
+	for name, port := range map[string]string{"radarr": "7878", "prowlarr": "9696", "jellyfin": "8096"} {
+		app := known[slices.IndexFunc(known, func(p pack.Pack) bool { return p.ID == name })].Run
+		do := []string{"run", "--detach"}
+		if name == "jellyfin" {
+			do = []string{"create"}
+		}
+		s.must(t, "docker", append(do, "--name", name, "--label", "croft.rig=true", "--publish", port+":"+port, "--volume", s.dir+"/other:/data",
+			"--entrypoint", "sleep", app.Image+":"+app.Version+"@"+app.Digest, "infinity")...)
+	}
+	state := func() string {
+		t.Helper()
+		out, err := s.command("docker", append([]string{"inspect", "--format", "{{.Name}} {{.Id}} {{.State.Status}} {{.State.StartedAt}} {{.RestartCount}}"}, others...)...)
+		if err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		return out
+	}
+	before := state()
+	asks := func(when string) {
+		t.Helper()
+		if out, err := s.command(s.croft, "check"); err == nil || !strings.Contains(out, "croft use --all") {
+			t.Errorf("%s, croft check looked without asking: %v\n%s", when, err, out)
+		}
+	}
+	asks("before")
+
+	s.want(t, s.dir+"/other/new", "radarr, prowlarr, sabnzbd, jellyfin", "")
+	if out, err := s.terminal(rigCroftPassword+"\n", "setup", s.dir+"/croft.yaml"); err == nil || !strings.Contains(out, "uses "+s.dir+"/other") {
+		t.Errorf("Croft would build inside the other stack's folder: %v\n%s", err, out)
+	}
+	out := s.setUp(t, home, "radarr, prowlarr, sabnzbd, jellyfin", "")
+	for _, want := range []string{"http://localhost:7879", "http://localhost:9697", "http://localhost:8097"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the plan doesn't say %s", want)
+		}
+	}
+	s.expect(t, "the new stack to work", []string{
+		"croft-radarr/reaches-download-client@croft-sabnzbd", "croft-prowlarr/reaches-film-manager@croft-radarr", "croft-jellyfin/answers",
+	}, nil)
+	results, r, _ := s.check(t)
+	for id := range results {
+		if !strings.HasPrefix(id, "croft-") {
+			t.Errorf("Croft looked at the other stack: %s", id)
+		}
+	}
+	if len(r.NotChecked) > 0 {
+		t.Errorf("Croft names containers of the other stack: %q", r.NotChecked)
+	}
+	if now := state(); now != before {
+		t.Errorf("building a stack changed the other one from\n%sto\n%s", before, now)
+	}
+
+	if out, err := s.terminal(rigCroftPassword+"\n", "undo"); err != nil || !strings.Contains(out, "The apps are gone.") {
+		t.Errorf("croft undo: %v\n%s", err, out)
+	}
+	s.allGone(t)
+	if now := state(); now != before {
+		t.Errorf("croft undo changed the other stack from\n%sto\n%s", before, now)
+	}
+	asks("afterwards")
 }
 
 // hasAccounts signs in to InfiniDysk with the login from the page, and looks for the provider.
@@ -388,7 +473,7 @@ func (s *stack) setsUpOnThePage(t *testing.T) {
 		t.Errorf("an app refused an account: %s", text)
 	}
 	s.expect(t, "the stack from the page to work", []string{
-		"radarr/reaches-download-client@sabnzbd", "prowlarr/reaches-film-manager@radarr", "prowlarr/has-indexers", "jellyfin/answers",
+		"croft-radarr/reaches-download-client@croft-sabnzbd", "croft-prowlarr/reaches-film-manager@croft-radarr", "croft-prowlarr/has-indexers", "croft-jellyfin/answers",
 	}, nil)
 	hasAccounts(t, host)
 	if code, text := p.ask(t, "GET", "/api/setup", "", ""); code != 200 || !strings.Contains(text, "Croft built a stack in "+folder+" already.") {

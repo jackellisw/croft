@@ -484,6 +484,10 @@ function ReviewPlan({ found, draft }: Props) {
 		);
 	const { review } = plan;
 	const open = review.open ?? [];
+	const withPort = (app: string) => {
+		const at = review.ports?.find((p) => p.app === app);
+		return at ? `${app} on port ${at.port}` : app;
+	};
 	return (
 		<Frame
 			at={asking ? 4 : 3}
@@ -501,7 +505,7 @@ function ReviewPlan({ found, draft }: Props) {
 						<Fact
 							name={`${review.apps.length} app${review.apps.length === 1 ? "" : "s"}`}
 						>
-							{review.apps.join(", ")}
+							{review.apps.map(withPort).join(", ")}
 						</Fact>
 						<Fact name="Folders">
 							{review.folders.map((f) => (

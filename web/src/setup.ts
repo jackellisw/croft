@@ -45,6 +45,8 @@ export type Review = {
 	accounts: string[] | null;
 	access: string[] | null;
 	open: string[] | null;
+	/** ports says where an app answers on this machine. */
+	ports: { app: string; port: number }[] | null;
 };
 
 /** A Way is one thing that a stack does, and the app for it. */

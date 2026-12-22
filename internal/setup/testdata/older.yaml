@@ -1,0 +1,106 @@
+# Croft wrote this file. To change it, change croft.yaml and run croft setup again.
+name: croft
+services:
+  player:
+    image: example.org/player:1@sha256:0000000000000000000000000000000000000000000000000000000000000000
+    container_name: player
+    restart: unless-stopped
+    user: "1000:1001"
+    environment:
+      TZ: Europe/London
+    ports:
+      - "8096:8096"
+    volumes:
+      - /srv/media/settings/player/cache:/cache
+      - /srv/media/settings/player/config:/config
+      - /srv/media/data/library:/data/library:ro
+      - /srv/media/data/streams:/data/streams:ro,rslave
+  keeper:
+    image: example.org/keeper:1@sha256:0000000000000000000000000000000000000000000000000000000000000000
+    container_name: keeper
+    restart: unless-stopped
+    environment:
+      PGID: "1001"
+      PUID: "1000"
+      TZ: Europe/London
+    ports:
+      - "127.0.0.1:7000:7000"
+    volumes:
+      - /srv/media/settings/keeper/config:/config
+      - /srv/media/data:/data:rslave
+  loader:
+    image: example.org/loader:1@sha256:0000000000000000000000000000000000000000000000000000000000000000
+    container_name: loader
+    restart: unless-stopped
+    environment:
+      PGID: "1001"
+      PUID: "1000"
+      TZ: Europe/London
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - /srv/media/settings/loader/config:/config
+      - /srv/media/data/downloads:/data/downloads
+  sharer:
+    image: example.org/sharer:1@sha256:0000000000000000000000000000000000000000000000000000000000000000
+    container_name: sharer
+    restart: unless-stopped
+    network_mode: service:tunnel
+    depends_on:
+      tunnel:
+        condition: service_healthy
+        restart: true
+    environment:
+      PGID: "1001"
+      PUID: "1000"
+      TZ: Europe/London
+      WEB_PORT: "8081"
+    volumes:
+      - /srv/media/settings/sharer/config:/config
+      - /srv/media/data/downloads:/data/downloads
+  # Tunnel changes the network.
+  tunnel:
+    image: example.org/tunnel:1@sha256:0000000000000000000000000000000000000000000000000000000000000000
+    container_name: tunnel
+    restart: unless-stopped
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun
+    env_file:
+      - /srv/media/tunnel.env
+    environment:
+      TZ: Europe/London
+    ports:
+      - "127.0.0.1:8081:8081"
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - /srv/media/settings/tunnel/config:/tunnel
+  mounter:
+    image: example.org/mounter:1@sha256:0000000000000000000000000000000000000000000000000000000000000000
+    container_name: mounter
+    restart: unless-stopped
+    environment:
+      TZ: Europe/London
+    volumes:
+      - /srv/media/settings/mounter/config:/config
+      - /srv/media/data/streams:/data/streams:rshared
+x-croft:
+  format: 1
+  folder: /srv/media
+  user: 1000:1001
+  timezone: Europe/London
+  apps:
+    - player
+    - keeper
+    - loader
+    - sharer
+    - tunnel
+    - mounter
+  ports:
+    keeper/web: 7000
+    loader/web: 8080
+    player/web: 8096
+    sharer/web: 8081
+    tunnel/web: 8000
+# Croft checks with this that it wrote the file: 4602bf383e5b92500c9e035f1742df42129386ebddf44f51d2b39d63ff982e22

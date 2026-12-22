@@ -21,8 +21,9 @@ func TestRestartFromThePage(t *testing.T) {
 	player := known[slices.IndexFunc(known, func(p pack.Pack) bool { return p.Job == pack.MediaServer && p.Run != nil && p.Run.Image != "" })]
 	// It has no network, so Croft has nothing to ask it.
 	films := func(running bool) string {
-		return fmt.Sprintf(`{"Id":"films","Name":"/films","State":{"Running":%v},"Config":{"Image":%q},"HostConfig":{"NetworkMode":"none"}}`, running, player.Run.Image)
+		return fmt.Sprintf(`{"ID":"films","Name":"/films","State":{"Running":%v},"Config":{"Image":%q},"HostConfig":{"NetworkMode":"none"}}`, running, player.Run.Image)
 	}
+	t.Setenv(stackEnv, everything)
 	t.Setenv("DOCKER_HOST", "unix://"+serveSocket(t, films(true)))
 	work, err := makeWork(t.Context(), "", api.Ask{Kind: api.KindRestart, Of: "films", Reads: true})
 	if err != nil {

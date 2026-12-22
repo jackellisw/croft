@@ -115,8 +115,8 @@ func (s Stack) Compose() ([]byte, error) {
 // A port is where an app answers, in its container and on this machine.
 type port struct{ inside, outside int }
 
-// ports gives every app its ports, by app and name. If two apps want the same
-// one on this machine, the second gets the next that is free. An app that is
+// ports gives every app its ports, by app and name. If something else has the
+// usual one on this machine, the app gets the next that is free. An app that is
 // there already keeps the ones it has.
 func (s Stack) ports() map[string]port {
 	ports, taken := map[string]port{}, map[int]bool{}
@@ -131,7 +131,7 @@ func (s Stack) ports() map[string]port {
 			if has := s.outside[p.ID+"/"+name]; has != 0 {
 				at.outside = has
 			} else {
-				for taken[at.outside] {
+				for taken[at.outside] || s.busy[at.outside] {
 					at.outside++
 				}
 				taken[at.outside] = true
@@ -157,7 +157,7 @@ func (s Stack) service(p pack.Pack) (service, error) {
 	r := p.Run
 	made := service{
 		Image:         s.image(p),
-		ContainerName: p.ID,
+		ContainerName: s.container(p),
 		Restart:       "unless-stopped",
 		Environment:   map[string]string{"TZ": s.Timezone},
 	}

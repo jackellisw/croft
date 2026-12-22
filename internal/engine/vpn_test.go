@@ -66,6 +66,7 @@ type shared struct {
 	apart          bool   // calls to the app's own address get no answer at all
 	tunnel, sharer map[string]any
 	extra          []map[string]any
+	scope          docker.Scope
 }
 
 func sharing() *shared {
@@ -108,7 +109,7 @@ func (s *shared) check(t *testing.T) engine.Report {
 	d := &stack{containers: append([]map[string]any{s.sharer, s.tunnel}, s.extra...)}
 	report, err := engine.Check(t.Context(), engine.Config{
 		Packs:      []pack.Pack{parse(t, tunnelPack), parse(t, strings.ReplaceAll(sharerPack, "PORT", appPort))},
-		Docker:     docker.New(d.serveDocker(t)),
+		Docker:     docker.New(d.serveDocker(t)).Only(s.scope),
 		HostMounts: func() ([]mounts.Entry, error) { return nil, nil },
 		Dial: func(ctx context.Context, address string) error {
 			if s.apart && strings.HasSuffix(address, ":"+appPort) {
@@ -202,6 +203,17 @@ func TestVPN(t *testing.T) {
 				s.extra = []map[string]any{onNetwork("stranger", "media")}
 			},
 			"ok The VPN is up.", "ok Sharer uses the network of container stranger.", "skipped Sharer doesn't go through a VPN that Croft knows.", "ok It moves.",
+		},
+		{
+			"a container in a stack that Croft doesn't look after", func(s *shared) {
+				s.sharer["HostConfig"] = map[string]any{"NetworkMode": "container:" + replaced}
+				s.sharer["Labels"] = map[string]any{"com.docker.compose.project": "mine"}
+				s.tunnel["Labels"] = s.sharer["Labels"]
+				s.extra = []map[string]any{onNetwork("stranger", "media")}
+				s.extra[0]["Id"] = replaced
+				s.scope.Project = "mine"
+			},
+			"ok The VPN is up.", "", "skipped Sharer doesn't go through a VPN that Croft knows.", "unknown Croft can't reach Sharer to ask.",
 		},
 		{
 			"a stopped container that Croft doesn't know", func(s *shared) {

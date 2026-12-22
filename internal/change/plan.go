@@ -3,6 +3,7 @@
 package change
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -53,6 +54,8 @@ type Plan struct {
 	New    bool   `json:"new,omitempty"`
 	Done   string `json:"done,omitempty"`
 	Undone string `json:"undone,omitempty"`
+	// Ports says where each app of a new stack answers on this machine.
+	Ports []string `json:"ports,omitempty"`
 	// Costs is what the user loses by taking this plan back, if anything.
 	Costs string `json:"costs,omitempty"`
 	// Stays is the step after which a failure leaves everything as it is,
@@ -281,7 +284,7 @@ func (v versions) newer(back []engine.Step) string {
 	return ""
 }
 
-// images returns the image of each app in the Compose file that these steps write.
+// images returns the image of each container in the Compose file that these steps write.
 func images(steps []engine.Step) map[string]string {
 	found := map[string]string{}
 	for _, s := range steps {
@@ -290,14 +293,15 @@ func images(steps []engine.Step) map[string]string {
 		}
 		var file struct {
 			Services map[string]struct {
-				Image string `yaml:"image"`
+				Image     string `yaml:"image"`
+				Container string `yaml:"container_name"`
 			} `yaml:"services"`
 		}
 		if yaml.Load([]byte(s.File.Text), &file) != nil {
 			continue // Croft reads the file again before it undoes anything, and refuses then.
 		}
 		for app, service := range file.Services {
-			found[app] = service.Image
+			found[cmp.Or(service.Container, app)] = service.Image
 		}
 	}
 	return found

@@ -191,7 +191,7 @@ func (s Stack) typedAccounts() ([]engine.Step, error) {
 					}
 					e.Try = &engine.Try{Post: p.Calls[a.Try.Call].Post, Body: body, Wrong: a.Try.Wrong}
 				}
-				steps = append(steps, engine.Step{Do: engine.Add, Container: p.ID, Entry: &e})
+				steps = append(steps, engine.Step{Do: engine.Add, Container: s.container(p), Entry: &e})
 			}
 		}
 	}

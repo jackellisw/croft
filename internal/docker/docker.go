@@ -28,6 +28,7 @@ const defaultSocket = "/var/run/docker.sock"
 type Client struct {
 	http   http.Client
 	socket string
+	scope  func(context.Context) (Scope, error)
 }
 
 // New returns a client for the daemon at socket, a path to a Unix socket.
@@ -76,6 +77,8 @@ type Container struct {
 	HostNetwork bool
 	// NetworkOf is the ID or name of the container whose network this one uses, if any.
 	NetworkOf string
+	// NetworkApart is true when that container is there, but outside the client's scope.
+	NetworkApart bool
 	// Published lists the ports the container shares with this machine. It
 	// stays the same while the container is stopped.
 	Published []Port
@@ -157,11 +160,38 @@ type Mount struct {
 	RW bool
 }
 
-// Containers returns every container, including the stopped ones. The
-// environment often holds passwords, so it keeps only the variables in env.
+// Containers returns every container in the client's scope, including the
+// stopped ones. The environment often holds passwords, so it keeps only the
+// variables in env.
 func (c *Client) Containers(ctx context.Context, env ...string) ([]Container, error) {
-	var list []struct{ ID string }
-	if err := c.get(ctx, "/containers/json?all=1", &list); err != nil {
+	scope, err := c.Scope(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return c.containers(ctx, scope, env)
+}
+
+// Everything returns every container on this machine, whatever the scope is. It
+// is for finding names, ports and folders that are free, and for warning about
+// a container that a change would touch. It is no reason to look into one.
+func (c *Client) Everything(ctx context.Context) ([]Container, error) {
+	return c.containers(ctx, Scope{}, nil)
+}
+
+// Outside returns the containers that aren't in the client's scope. Like
+// Everything, it is only for not hurting them.
+func (c *Client) Outside(ctx context.Context) ([]Container, error) {
+	scope, err := c.Scope(ctx)
+	if err != nil || scope == (Scope{}) {
+		return nil, err
+	}
+	scope.outside = true
+	return c.containers(ctx, scope, nil)
+}
+
+func (c *Client) containers(ctx context.Context, scope Scope, env []string) ([]Container, error) {
+	list, err := c.list(ctx)
+	if err != nil {
 		return nil, err
 	}
 	var networks []struct{ Name, Driver string }
@@ -173,11 +203,18 @@ func (c *Client) Containers(ctx context.Context, env ...string) ([]Container, er
 	}
 	containers := make([]Container, 0, len(list))
 	for _, item := range list {
+		if !scope.has(item) {
+			continue
+		}
 		var raw inspect
 		if err := c.get(ctx, "/containers/"+url.PathEscape(item.ID)+"/json", &raw); err != nil {
 			return nil, err
 		}
-		containers = append(containers, raw.container(env, drivers))
+		found := raw.container(env, drivers)
+		found.NetworkApart = slices.ContainsFunc(list, func(other listed) bool {
+			return !scope.has(other) && found.NetworkOf != "" && (other.ID == found.NetworkOf || slices.Contains(other.Names, "/"+found.NetworkOf))
+		})
+		containers = append(containers, found)
 	}
 	return containers, nil
 }

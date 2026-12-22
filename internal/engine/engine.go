@@ -150,6 +150,9 @@ func Check(ctx context.Context, cfg Config) (Report, error) {
 	if err != nil {
 		return Report{}, err
 	}
+	if p.outside, err = cfg.Docker.Outside(ctx); err != nil {
+		return Report{}, err
+	}
 	report := Report{Apps: []App{}, Results: ask(ctx, p.questions()), NotChecked: unknown}
 	if err := ctx.Err(); err != nil {
 		return Report{}, err // The calls it cut short would look like faults.

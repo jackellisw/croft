@@ -38,9 +38,10 @@ var fullID = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // borrows reports whether a uses the network of a container that Croft can
 // find, or of one that has certainly gone. A name that nothing has proves
-// nothing, because people can rename a container while it runs.
+// nothing, because people can rename a container while it runs. One in another
+// stack hasn't gone, and Croft doesn't look at it.
 func (p planner) borrows(a app) bool {
-	return a.container.NetworkOf != "" && (p.home(a.container).ID != a.container.ID || fullID.MatchString(a.container.NetworkOf))
+	return a.container.NetworkOf != "" && !a.container.NetworkApart && (p.home(a.container).ID != a.container.ID || fullID.MatchString(a.container.NetworkOf))
 }
 
 func (p planner) hasNetwork(ctx context.Context, a app, home docker.Container) answer {

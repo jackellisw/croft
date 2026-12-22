@@ -39,7 +39,7 @@ type Work struct {
 	Title, Why string
 	// CanRead means that reading part of a film would tell more.
 	CanRead bool
-	// Typed holds the files that the person handed over, by app. Review and
+	// Typed holds the files that the person handed over, by container. Review and
 	// Finish are for a new stack.
 	Typed  map[string]string
 	Review *api.Review
@@ -54,6 +54,9 @@ type Desk struct {
 	List func(context.Context) ([]api.Update, error)
 	// Offer lists what a new stack can be made of.
 	Offer func(context.Context) (api.Choices, error)
+	// Stacks lists the stacks on this machine, and Use picks the one to look after.
+	Stacks func(context.Context) (api.Scope, error)
+	Use    func(ctx context.Context, name string) error
 	// Apply carries out a plan, and tells how far it is.
 	Apply func(ctx context.Context, id string, work Work, yes *approval.Approval, reach func(change.Point)) (change.Outcome, error)
 	// Keep tries a key on the app in a container, and saves it if the app takes it.
@@ -157,6 +160,17 @@ func (d *Desk) Updates(ctx context.Context) ([]api.Update, error) {
 func (d *Desk) Choices(ctx context.Context) (api.Choices, error) {
 	found, err := d.Offer(ctx)
 	return found, refusal(err)
+}
+
+// Scope says which stack Croft looks after, and which others there are.
+func (d *Desk) Scope(ctx context.Context) (api.Scope, error) {
+	found, err := d.Stacks(ctx)
+	return found, refusal(err)
+}
+
+// Choose picks the stack that Croft looks after.
+func (d *Desk) Choose(ctx context.Context, name string) error {
+	return refusal(d.Use(ctx, name))
 }
 
 // Job returns a copy, because the plan goes on.

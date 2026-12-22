@@ -3,7 +3,7 @@ name: croft
 services:
   player:
     image: example.org/player:1@sha256:0000000000000000000000000000000000000000000000000000000000000000
-    container_name: player
+    container_name: croft-player
     restart: unless-stopped
     user: "1000:1001"
     environment:
@@ -17,7 +17,7 @@ services:
       - /srv/media/data/streams:/data/streams:ro,rslave
   keeper:
     image: example.org/keeper:1@sha256:0000000000000000000000000000000000000000000000000000000000000000
-    container_name: keeper
+    container_name: croft-keeper
     restart: unless-stopped
     environment:
       PGID: "1001"
@@ -30,7 +30,7 @@ services:
       - /srv/media/data:/data:rslave
   loader:
     image: example.org/loader:1@sha256:0000000000000000000000000000000000000000000000000000000000000000
-    container_name: loader
+    container_name: croft-loader
     restart: unless-stopped
     environment:
       PGID: "1001"
@@ -43,7 +43,7 @@ services:
       - /srv/media/data/downloads:/data/downloads
   sharer:
     image: example.org/sharer:1@sha256:0000000000000000000000000000000000000000000000000000000000000000
-    container_name: sharer
+    container_name: croft-sharer
     restart: unless-stopped
     network_mode: service:tunnel
     depends_on:
@@ -61,7 +61,7 @@ services:
   # Tunnel changes the network.
   tunnel:
     image: example.org/tunnel:1@sha256:0000000000000000000000000000000000000000000000000000000000000000
-    container_name: tunnel
+    container_name: croft-tunnel
     restart: unless-stopped
     cap_add:
       - NET_ADMIN
@@ -78,7 +78,7 @@ services:
       - /srv/media/settings/tunnel/config:/tunnel
   mounter:
     image: example.org/mounter:1@sha256:0000000000000000000000000000000000000000000000000000000000000000
-    container_name: mounter
+    container_name: croft-mounter
     restart: unless-stopped
     environment:
       TZ: Europe/London
@@ -103,4 +103,4 @@ x-croft:
     player/web: 8096
     sharer/web: 8081
     tunnel/web: 8000
-# Croft checks with this that it wrote the file: 4602bf383e5b92500c9e035f1742df42129386ebddf44f51d2b39d63ff982e22
+# Croft checks with this that it wrote the file: 758fa5486674f73d3fc7d25ecea9af1b0aab3b86907afd2d2e188f1bae32861c

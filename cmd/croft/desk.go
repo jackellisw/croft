@@ -29,9 +29,10 @@ func newDesk(ctx context.Context, keysFile string) (*desk.Desk, error) {
 			}
 			return findUpdates(ctx, cfg)
 		},
-		Offer: func(ctx context.Context) (api.Choices, error) { return findChoices(ctx, keysFile) },
-		Apply: func(ctx context.Context, id string, work desk.Work, yes *approval.Approval, reach func(change.Point)) (change.Outcome, error) {
-			return apply(ctx, keysFile, id, work.Again, yes, work.Typed, func(string) {}, reach)
+		Offer:  func(ctx context.Context) (api.Choices, error) { return findChoices(ctx, keysFile) },
+		Stacks: findScope, Use: useStack,
+		Apply: func(ctx context.Context, _ string, work desk.Work, yes *approval.Approval, reach func(change.Point)) (change.Outcome, error) {
+			return apply(ctx, keysFile, work.Plan, work.Again, yes, work.Typed, func(string) {}, reach)
 		},
 		Keep: func(ctx context.Context, container, key string) error {
 			cfg, err := configure(keysFile, false)

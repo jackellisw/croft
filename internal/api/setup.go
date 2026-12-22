@@ -75,6 +75,14 @@ type Review struct {
 	Accounts []string `json:"accounts"`
 	Access   []string `json:"access"`
 	Open     []string `json:"open"`
+	// Ports says where each app answers on this machine.
+	Ports []Port `json:"ports"`
+}
+
+// A Port is where an app answers on this machine.
+type Port struct {
+	App  string `json:"app"`
+	Port int    `json:"port"`
 }
 
 // A Place is a folder, and what it is for.

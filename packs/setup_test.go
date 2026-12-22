@@ -95,7 +95,7 @@ func TestTrySecondServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	work, err := read("emby, jellyfin").Work(&old, setup.Now{Containers: map[string]bool{"jellyfin": true}, Used: func(string) bool { return false }})
+	work, err := read("emby, jellyfin").Work(&old, setup.Now{Containers: map[string]bool{"croft-jellyfin": true}, Used: func(string) bool { return false }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,8 +149,8 @@ apps: [seerr, sonarr, radarr, prowlarr, infinidysk-v2, jellyfin]
 	}
 	clients := map[string]string{}
 	for _, step := range work.Steps {
-		if step.Do == engine.Add && step.Entry.KeyOf == "infinidysk-v2" {
-			clients[step.Container] = string(step.Entry.Body)
+		if step.Do == engine.Add && step.Entry.KeyOf == "croft-infinidysk-v2" {
+			clients[strings.TrimPrefix(step.Container, "croft-")] = string(step.Entry.Body)
 		}
 	}
 	for app, category := range map[string]string{"radarr": `{"name":"movieCategory","value":"movies"}`, "sonarr": `{"name":"tvCategory","value":"tv"}`} {
@@ -207,7 +207,7 @@ func TestNoNewDownloads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	now := setup.Now{Containers: map[string]bool{"sonarr": true, "radarr": true, "prowlarr": true, "sabnzbd": true, "qbittorrent": true}, Used: func(string) bool { return false }}
+	now := setup.Now{Containers: map[string]bool{"croft-sonarr": true, "croft-radarr": true, "croft-prowlarr": true, "croft-sabnzbd": true, "croft-qbittorrent": true}, Used: func(string) bool { return false }}
 	work, err := read("no_new_downloads: [sabnzbd]\n").Work(&old, now)
 	if err != nil {
 		t.Fatal(err)
@@ -225,7 +225,7 @@ func TestNoNewDownloads(t *testing.T) {
 			t.Errorf("%s gets %+v", step.Container, tag)
 		}
 	}
-	if !slices.Equal(held, []string{"sonarr", "radarr"}) {
+	if !slices.Equal(held, []string{"croft-sonarr", "croft-radarr"}) {
 		t.Errorf("Croft tells only %q", held)
 	}
 }

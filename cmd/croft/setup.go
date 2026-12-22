@@ -7,7 +7,9 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/jackellisw/croft/internal/change"
@@ -93,7 +95,7 @@ func setUp(ctx context.Context, args []string, in *os.File, out, errOut io.Write
 		if err != nil {
 			return change.Plan{}, err
 		}
-		plan, left, err := planStack(ctx, cfg, stack)
+		plan, left, err := planStack(ctx, cfg, &stack)
 		finish = left
 		return plan, err
 	}
@@ -116,13 +118,19 @@ func setUp(ctx context.Context, args []string, in *os.File, out, errOut io.Write
 	return 0
 }
 
-// machine finds out what the plan for a stack depends on.
-func machine(ctx context.Context, cfg engine.Config) (setup.Now, error) {
-	containers, err := cfg.Docker.Containers(ctx)
+// ours reports whether a container belongs to the stack in a folder that Croft built.
+func ours(c docker.Container, folder string) bool {
+	return c.Compose != nil && c.Compose.Project == setup.Project && c.Compose.Dir == folder
+}
+
+// machine finds out what the plan for a stack depends on. Of other stacks, it
+// takes only the names and the ports.
+func machine(containers []docker.Container, known []pack.Pack, folder string) (setup.Now, error) {
+	ports, err := listening()
 	if err != nil {
 		return setup.Now{}, err
 	}
-	now := setup.Now{Containers: map[string]bool{}, Used: func(folder string) bool {
+	now := setup.Now{Containers: map[string]bool{}, Names: map[string]bool{}, Ports: ports, Used: func(folder string) bool {
 		inside, err := os.ReadDir(folder)
 		return len(inside) > 0 || err != nil && !errors.Is(err, os.ErrNotExist)
 	}, Read: func(file string) ([]byte, error) {
@@ -133,9 +141,92 @@ func machine(ctx context.Context, cfg engine.Config) (setup.Now, error) {
 		return append([]byte{}, text...), err
 	}}
 	for _, c := range containers {
-		now.Containers[c.Name] = c.State.Running && !c.State.Paused
+		if ours(c, folder) {
+			now.Containers[c.Name] = c.State.Running && !c.State.Paused
+			continue
+		}
+		now.Names[c.Name] = true
+		for _, p := range c.Published {
+			now.Ports[p.Outside] = true
+		}
+		// This one has no ports of its own to list, and while it is stopped, nothing listens on them.
+		if p, ok := engine.Known(c, known); ok && c.HostNetwork && p.Run != nil {
+			for _, port := range p.Run.Ports {
+				now.Ports[port] = true
+			}
+		}
 	}
 	return now, nil
+}
+
+// listening returns the ports that something on this machine listens on. The
+// format is in https://www.kernel.org/doc/html/latest/networking/proc_net_tcp.html.
+func listening() (map[int]bool, error) {
+	const listens = "0A"
+	ports := map[int]bool{}
+	for _, file := range []string{"/proc/net/tcp", "/proc/net/tcp6"} {
+		text, err := os.ReadFile(file) //nolint:gosec // The names are above.
+		if errors.Is(err, os.ErrNotExist) {
+			continue // This machine has no IPv6.
+		}
+		if err != nil {
+			return nil, fmt.Errorf("croft can't tell which ports are free: %w", err)
+		}
+		for line := range strings.Lines(string(text)) {
+			fields := strings.Fields(line)
+			if len(fields) < 4 || fields[3] != listens {
+				continue
+			}
+			_, port, _ := strings.Cut(fields[1], ":")
+			if n, err := strconv.ParseUint(port, 16, 16); err == nil {
+				ports[int(n)] = true
+			}
+		}
+	}
+	return ports, nil
+}
+
+// keepsApart makes sure that a new stack gets a folder that no other stack uses.
+// Once the stack is there, a container that shares its folder came later, such
+// as one that makes backups.
+func keepsApart(containers []docker.Container, folder string) error {
+	if slices.ContainsFunc(containers, func(c docker.Container) bool { return ours(c, folder) }) {
+		return nil
+	}
+	// A name that leads elsewhere would hide that two folders are the same.
+	places := []string{folder}
+	if err := clash(containers, places); err != nil {
+		return err // Croft doesn't even look at a folder that belongs to another stack.
+	}
+	at := nearest(folder)
+	real, err := filepath.EvalSymlinks(at)
+	if err != nil {
+		return err
+	}
+	return clash(containers, append(places, filepath.Join(real, strings.TrimPrefix(folder, at))))
+}
+
+func clash(containers []docker.Container, places []string) error {
+	for _, c := range containers {
+		for _, folder := range places {
+			if c.Compose != nil && filepath.Clean(c.Compose.Dir) == folder {
+				return fmt.Errorf("croft can't use %s, because the Compose file of container %s is there. Choose another folder", places[0], c.Name)
+			}
+			for _, m := range c.Mounts {
+				// A tool that watches the whole machine shares "/", and every folder is inside that.
+				if m.Name != "" || m.Source == "" || m.Source == "/" || !within(folder, m.Source) && !within(m.Source, folder) {
+					continue
+				}
+				return fmt.Errorf("croft can't use %s, because container %s uses %s. Choose another folder", places[0], c.Name, m.Source)
+			}
+		}
+	}
+	return nil
+}
+
+func within(path, folder string) bool {
+	between, err := filepath.Rel(folder, path)
+	return err == nil && between != ".." && !strings.HasPrefix(between, "../")
 }
 
 // canBuild makes sure that the stack gets in nobody's way. built is the one that is there now, if any.
@@ -166,7 +257,7 @@ func canBuild(ctx context.Context, cfg engine.Config, stack setup.Stack, built *
 			errs = append(errs, fmt.Errorf("croft can't use %s: %w", d.File, err))
 		}
 	}
-	containers, err := cfg.Docker.Containers(ctx)
+	containers, err := cfg.Docker.Everything(ctx)
 	if err != nil {
 		return err
 	}
@@ -179,8 +270,8 @@ func canBuild(ctx context.Context, cfg engine.Config, stack setup.Stack, built *
 		if !slices.Contains(mine, c.Name) {
 			continue
 		}
-		switch ours := c.Compose != nil && c.Compose.Project == setup.Project && c.Compose.Dir == stack.Folder; {
-		case !ours:
+		switch {
+		case !ours(c, stack.Folder):
 			there = append(there, c.Name)
 		case built == nil:
 			orphans = append(orphans, c.Name)
@@ -213,7 +304,7 @@ func noStrangers(containers []docker.Container, known []string) error {
 // canTakeBack makes sure that a plan which takes back what croft setup did can
 // finish. plan.Ready has compared the Compose file.
 func canTakeBack(ctx context.Context, cfg engine.Config, plan change.Plan) error {
-	containers, err := cfg.Docker.Containers(ctx)
+	containers, err := cfg.Docker.Everything(ctx)
 	if err != nil {
 		return err
 	}
@@ -224,7 +315,9 @@ func canTakeBack(ctx context.Context, cfg engine.Config, plan change.Plan) error
 	var known []string
 	for _, step := range plan.Steps {
 		if slices.Contains([]engine.Action{engine.Remove, engine.Move, engine.Hold, engine.Release}, step.Do) &&
-			!slices.ContainsFunc(containers, func(c docker.Container) bool { return c.Name == step.Container && c.State.Running }) {
+			!slices.ContainsFunc(containers, func(c docker.Container) bool {
+				return c.Name == step.Container && c.State.Running && c.Compose != nil && c.Compose.Project == setup.Project
+			}) {
 			return engine.Refusal(fmt.Sprintf("Container %s isn't running, and Croft has to change its settings for %s. Start it first", step.Container, step.Entry.What))
 		}
 		if step.File == nil || step.File.Settings {

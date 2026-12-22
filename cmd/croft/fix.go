@@ -21,6 +21,7 @@ import (
 	"github.com/jackellisw/croft/internal/docker"
 	"github.com/jackellisw/croft/internal/engine"
 	"github.com/jackellisw/croft/internal/history"
+	"github.com/jackellisw/croft/internal/setup"
 )
 
 // stops are the signals that ask Croft to stop. It gets SIGHUP when its
@@ -80,7 +81,7 @@ func carryOut(ctx context.Context, plan change.Plan, again func(context.Context)
 		if err != nil {
 			return change.Outcome{}, err
 		}
-		return apply(ctx, keysFile, plan.ID, again, yes, nil, func(step string) { _, _ = fmt.Fprintln(out, step) }, nil)
+		return apply(ctx, keysFile, plan, again, yes, nil, func(step string) { _, _ = fmt.Fprintln(out, step) }, nil)
 	}()
 	if err != nil {
 		_, _ = fmt.Fprintf(errOut, "Croft didn't change anything: %v.\n", err)
@@ -94,7 +95,7 @@ func carryOut(ctx context.Context, plan change.Plan, again func(context.Context)
 }
 
 // apply carries out an approved plan on this machine.
-func apply(ctx context.Context, keysFile, id string, again func(context.Context) (change.Plan, error), yes *approval.Approval, typed map[string]string, tell func(string), reach func(change.Point)) (change.Outcome, error) {
+func apply(ctx context.Context, keysFile string, plan change.Plan, again func(context.Context) (change.Plan, error), yes *approval.Approval, typed map[string]string, tell func(string), reach func(change.Point)) (change.Outcome, error) {
 	log, err := openHistory(ctx)
 	if err != nil {
 		return change.Outcome{}, err
@@ -108,10 +109,20 @@ func apply(ctx context.Context, keysFile, id string, again func(context.Context)
 	if err != nil {
 		return change.Outcome{}, err
 	}
+	connect, err := staysIn(ctx, keysFile, plan)
+	if err != nil {
+		return change.Outcome{}, err
+	}
 	return change.Changer{
-		Look: func(ctx context.Context, reads bool) (engine.Report, error) { return look(ctx, keysFile, reads) },
+		Look: func(ctx context.Context, reads bool) (engine.Report, error) {
+			cfg, err := connect(reads)
+			if err != nil {
+				return engine.Report{}, err
+			}
+			return engine.Check(ctx, cfg)
+		},
 		Open: func(ctx context.Context, container string) (engine.Door, error) {
-			cfg, err := configure(keysFile, false)
+			cfg, err := connect(false)
 			if err != nil {
 				return engine.Door{}, err
 			}
@@ -119,7 +130,31 @@ func apply(ctx context.Context, keysFile, id string, again func(context.Context)
 		},
 		Docker: change.CLI(socket), Log: log, Files: filepath.Join(dir, "files"), Settle: 3 * time.Minute, Pause: 2 * time.Second, Down: 30 * time.Second,
 		Tell: tell, Reach: reach, Typed: typed,
-	}.Apply(ctx, id, again, yes)
+	}.Apply(ctx, plan.ID, again, yes)
+}
+
+// staysIn returns a configure that stays with the stack that a plan is for. The
+// first containers of a stack come while the plan runs, and the last ones go. In
+// between, Croft must not turn to another stack.
+func staysIn(ctx context.Context, keysFile string, plan change.Plan) (func(readMedia bool) (engine.Config, error), error) {
+	scope := scopeOf(setup.Project)
+	if !plan.New {
+		cfg, err := configure(keysFile, false)
+		if err != nil {
+			return nil, err
+		}
+		if scope, err = cfg.Docker.Scope(ctx); err != nil {
+			return nil, err
+		}
+	}
+	return func(readMedia bool) (engine.Config, error) {
+		cfg, err := configure(keysFile, readMedia)
+		if err != nil {
+			return engine.Config{}, err
+		}
+		cfg.Docker = cfg.Docker.Only(scope)
+		return cfg, nil
+	}, nil
 }
 
 // choose picks the plan for one problem. If it can't, it says why.
@@ -169,6 +204,12 @@ func describePlan(p change.Plan) string {
 	}
 	if len(p.Affects) > 0 {
 		line("\nThis stops %s for a while.", strings.Join(p.Affects, " and "))
+	}
+	if len(p.Ports) > 0 {
+		line("\nThis is where the apps answer on this machine:")
+		for _, port := range p.Ports {
+			line("   %s", port)
+		}
 	}
 	if p.Say != "" && (p.App != "" || p.New) {
 		line("\n%s", p.Say)

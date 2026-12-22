@@ -2,6 +2,7 @@ package setup
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -59,6 +60,26 @@ type Summary struct {
 	Access []string
 	// Open names the apps that other devices at home can reach.
 	Open []string
+	// Ports says where each app answers on this machine.
+	Ports []Port
+}
+
+// A Port is where an app answers on this machine.
+type Port struct {
+	App  string
+	Port int
+}
+
+// Ports lists the port of each app. It is the usual one, unless that is taken.
+func (s Stack) Ports() []Port {
+	var list []Port
+	ports := s.ports()
+	for _, p := range s.Apps {
+		for _, name := range slices.Sorted(maps.Keys(p.Run.Ports)) {
+			list = append(list, Port{p.Name, ports[p.ID+"/"+name].outside})
+		}
+	}
+	return list
 }
 
 // A Place is a folder, and what it is for.
@@ -66,7 +87,7 @@ type Place struct{ Path, Say string }
 
 // Summary describes the stack for a person who is about to approve it.
 func (s Stack) Summary() (Summary, error) {
-	var sum Summary
+	sum := Summary{Ports: s.Ports()}
 	for _, p := range s.Apps {
 		sum.Apps = append(sum.Apps, p.Name)
 		if m := p.Run.Permissions; m != nil {
