@@ -4,7 +4,7 @@
 
 Croft looks after the apps in a home media stack. It shows whether a request can get all the way to playback. When something breaks, it names the cause.
 
-Croft is at an early stage, and there is no release to download. It can look at a stack and fix a few problems. The branch `milestone-1` holds a version that can only look. Read [the plan](docs/plan.md) and [the decisions](docs/decisions/) to see where it's going.
+Croft is at an early stage, and there is no release to download. It can look at a stack, fix some problems, update apps, and build a new stack. The branch `milestone-1` holds a version that can only look. Read [the plan](docs/plan.md) and [the decisions](docs/decisions/) to see where it's going.
 
 ## What it knows
 
@@ -34,6 +34,8 @@ go build -o croft ./cmd/croft
 | `./croft serve` | Shows the same on a page at `http://localhost:4747` |
 | `./croft key CONTAINER` | Saves an API key that Croft couldn't find by itself |
 | `./croft mcp` | Lets an AI agent look at the stack |
+
+To try another media server, add `emby` to the `apps` in `croft.yaml` and run `croft setup` again. It gets the same library and its own port, and the first server stays as it is. Accounts and watch history don't move with it.
 
 Croft asks for your password before every change, and shows the exact commands first. Don't give the password to an AI agent. It can't stop a program that already runs as you. Such a program could change Croft's files, or use Docker without Croft.
 

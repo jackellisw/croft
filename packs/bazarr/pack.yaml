@@ -19,6 +19,7 @@ run:
   user_env: [PUID, PGID]
   ports: {web: 6767}
   folders: {config: /config}
+  finish: "Open Bazarr at {page} to connect it to Sonarr and Radarr, and to choose where your subtitles come from."
 
 needs:
   - job: series-manager

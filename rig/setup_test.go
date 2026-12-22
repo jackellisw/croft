@@ -160,7 +160,7 @@ VERSION_INFORMATION=off
 		t.Errorf("croft undo of the update: %v, and it runs %s\n%s", err, image(), out)
 	}
 
-	// Another way to download, and one less. The app that stays keeps its port.
+	// One way to download less, and a second media server. The apps that stay keep their ports.
 	change := func(apps string) string {
 		t.Helper()
 		text, err := os.ReadFile(s.dir + "/croft.yaml")
@@ -175,7 +175,7 @@ VERSION_INFORMATION=off
 		}
 		return out
 	}
-	t.Log(change("seerr, sonarr, radarr, prowlarr, qbittorrent, gluetun, jellyfin"))
+	t.Log(change("seerr, sonarr, radarr, prowlarr, qbittorrent, gluetun, jellyfin, emby"))
 	expect := func(what string, there, gone []string) {
 		t.Helper()
 		eventually(t, what, func() error {
@@ -196,11 +196,11 @@ VERSION_INFORMATION=off
 	}
 	usenet := []string{"sabnzbd/answers", "radarr/reaches-download-client@sabnzbd", "sonarr/reaches-download-client@sabnzbd"}
 	torrents := []string{"radarr/reaches-download-client@qbittorrent", "sonarr/reaches-download-client@qbittorrent", "qbittorrent/through-vpn"}
-	expect("SABnzbd to be gone, and torrents to work", torrents, usenet)
+	expect("SABnzbd to be gone, torrents to work and a second media server", append(torrents, "emby/answers", "jellyfin/answers"), usenet)
 	if out, err := s.terminal(rigCroftPassword+"\n", "undo"); err != nil || !strings.Contains(out, "The stack is as it was.") {
 		t.Errorf("croft undo of a change: %v\n%s", err, out)
 	}
-	expect("SABnzbd to be back", append(usenet, torrents...), nil)
+	expect("SABnzbd to be back, and the second server gone", append(usenet, torrents...), []string{"emby/answers"})
 
 	if out, err := s.terminal(rigCroftPassword+"\n", "undo"); err != nil || !strings.Contains(out, "The apps are gone.") {
 		t.Errorf("croft undo: %v\n%s", err, out)

@@ -71,3 +71,57 @@ apps: [seerr, sonarr, radarr, prowlarr, sabnzbd, qbittorrent, gluetun, jellyfin]
 		t.Errorf("notes: %q", notes)
 	}
 }
+
+// Somebody has a stack, and wants to try a second media server beside the first.
+func TestTrySecondServer(t *testing.T) {
+	all, err := pack.Load(packs.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func(apps string) setup.Stack {
+		t.Helper()
+		s, err := setup.Read([]byte("format: 1\nfolder: /srv/media\nuser: \"1000:1000\"\ntimezone: Europe/London\napps: ["+apps+"]\n"), all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	text, err := read("jellyfin").Compose()
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, err := setup.Written(text, all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	work, err := read("emby, jellyfin").Work(&old, setup.Now{Containers: map[string]bool{"jellyfin": true}, Used: func(string) bool { return false }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file struct {
+		Services map[string]struct {
+			Ports   []string `yaml:"ports"`
+			Volumes []string `yaml:"volumes"`
+		} `yaml:"services"`
+	}
+	for _, step := range work.Steps {
+		if step.File != nil {
+			if err := yaml.Load([]byte(step.File.Text), &file); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	// Both use port 8096. The one that people use already keeps it.
+	first, second := file.Services["jellyfin"], file.Services["emby"]
+	if !slices.Equal(first.Ports, []string{"8096:8096"}) || !slices.Equal(second.Ports, []string{"8097:8096"}) {
+		t.Errorf("Jellyfin has %q, and Emby %q", first.Ports, second.Ports)
+	}
+	for _, server := range file.Services {
+		if !slices.Contains(server.Volumes, "/srv/media/data/library:/data/library:ro") {
+			t.Errorf("a server has %q", server.Volumes)
+		}
+	}
+	if len(work.Finish) != 1 || !strings.Contains(work.Finish[0], "Open Emby at http://localhost:8097 ") {
+		t.Errorf("left to do: %q", work.Finish)
+	}
+}
