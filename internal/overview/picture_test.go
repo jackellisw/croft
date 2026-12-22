@@ -391,7 +391,8 @@ func TestVPNInThePicture(t *testing.T) {
 
 func TestFactsInThePicture(t *testing.T) {
 	r := pictured()
-	r.Apps[0].About = engine.About{Pack: "it", What: "Finds TV", Group: pack.Find, Port: 80, Version: "1.2", Folders: []engine.Shared{{Path: "/srv", What: "TV"}}, NoRestart: "It stopped"}
+	r.Apps[0].Pack, r.Apps[0].Version = "it", "1.2"
+	r.Apps[0].About = engine.About{What: "Finds TV", Group: pack.Find, Port: 80, Folders: []engine.Shared{{Path: "/srv", What: "TV"}}, NoRestart: "It stopped"}
 	got := paint(r)
 	if a := got.Apps[0]; a.Pack != "it" || a.What != "Finds TV" || a.Group != pack.Find || a.Port != 80 || a.Version != "1.2" || len(a.Folders) != 1 || a.CanRestart {
 		t.Errorf("got %+v", a)

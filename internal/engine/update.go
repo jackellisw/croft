@@ -21,7 +21,9 @@ type Update struct {
 	Container, App string
 	// Newest is the digest of the new image.
 	Newest string
-	Steps  []Step
+	// To is the version of that image, if anything names it.
+	To    string
+	Steps []Step
 	// Back puts the old image and the old data back.
 	Back []Return
 	// Copies are the folders that hold the old data afterwards.
@@ -130,6 +132,7 @@ func PlanUpdate(ctx context.Context, cfg Config, hash ComposeHash, newer Newer, 
 		}
 		pinned = &found
 		_, u.Newest, _ = strings.Cut(found.Image, "@")
+		u.To = newVersion(ctx, cfg, a, found.Image, u.Newest)
 	} else {
 		digest, have, err := cfg.Docker.Newest(ctx, c.Image, c.ImageID)
 		if err != nil {
@@ -139,6 +142,7 @@ func PlanUpdate(ctx context.Context, cfg Config, hash ComposeHash, newer Newer, 
 			return Update{}, UpToDate
 		}
 		u.Newest = digest
+		u.To = newVersion(ctx, cfg, a, c.Image, digest)
 	}
 	table, err := cfg.HostMounts()
 	if err != nil {
@@ -162,10 +166,7 @@ func PlanUpdate(ctx context.Context, cfg Config, hash ComposeHash, newer Newer, 
 // needs changes before there is a whole copy of its data.
 func (u *Update) plan(a app, pinned *Pinned, data []Folder, services []string, copies string, old []string) {
 	c := a.container
-	tagless := c.Image
-	if i := strings.LastIndex(tagless, ":"); i > strings.LastIndex(tagless, "/") {
-		tagless = tagless[:i]
-	}
+	tagless, _ := splitTag(c.Image)
 	newest := tagless + "@" + u.Newest
 	// Compose has to find the new image under the name in its file, and the old one after an undo.
 	name, unname := Step{Do: Tag, Image: newest, Ref: c.Image}, Step{Do: Tag, Image: c.ImageID, Ref: c.Image}

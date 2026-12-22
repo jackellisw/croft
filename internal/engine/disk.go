@@ -164,9 +164,9 @@ func (p planner) measure(ctx context.Context, d disk) answer {
 		return answer{status: pack.Unknown, say: fmt.Sprintf("Croft can't tell how much room is left on the disk at %s.", at), short: "Croft can't measure the disk at " + at, evidence: []string{fmt.Sprintf("%s is %s.", at, state)}}
 	}
 	left := fmt.Sprintf("%s of %s", amount(space.Free), amount(space.Total))
-	if space.Free >= min(tight, space.Total/100) && !space.NoMoreFiles {
+	if !full(space) {
 		roomy := answer{status: pack.OK, say: fmt.Sprintf("The disk at %s has %s free.", at, left), short: amount(space.Free) + " free on the disk at " + at}
-		if space.Free < low && space.Free < space.Total/10 && d.users[0].downloads() {
+		if scarce(space) && d.users[0].downloads() {
 			roomy.remark = "That isn't much. One large film can take 50 GB."
 		}
 		return roomy
@@ -179,17 +179,21 @@ func (p planner) measure(ctx context.Context, d disk) answer {
 	if last := len(names) - 1; last > 0 {
 		saves = strings.Join(names[:last], ", ") + " and " + names[last] + " save files on it."
 	}
-	full := answer{
+	fault := answer{
 		status: pack.Broken, down: d.users[0].downloads(), fullDisk: d.Path, say: fmt.Sprintf("The disk at %s is full.", at),
 		evidence: []string{fmt.Sprintf("It has %s free.", left), saves},
 		fix:      &Fix{Say: "Delete something you don't need from it, or move files to another disk. Croft never chooses what to delete."},
 	}
 	if space.NoMoreFiles {
-		full.evidence[0] = fmt.Sprintf("It has %s free, but it can't hold any more files, however small.", left)
-		full.fix.Say = "Delete files you don't need from it. Many small ones help more than one large one. Croft never chooses what to delete."
+		fault.evidence[0] = fmt.Sprintf("It has %s free, but it can't hold any more files, however small.", left)
+		fault.fix.Say = "Delete files you don't need from it. Many small ones help more than one large one. Croft never chooses what to delete."
 	}
-	return full
+	return fault
 }
+
+func full(s mounts.Space) bool { return s.Free < min(tight, s.Total/100) || s.NoMoreFiles }
+
+func scarce(s mounts.Space) bool { return s.Free < low && s.Free < s.Total/10 }
 
 // amount writes a number of bytes the way that people do.
 func amount(bytes uint64) string {

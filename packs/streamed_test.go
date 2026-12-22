@@ -107,12 +107,13 @@ func TestInfiniDyskUpdateStaysOnItsVersion(t *testing.T) {
 		"com.docker.compose.project.working_dir": "/srv", "com.docker.compose.project.config_files": "/srv/compose.yaml",
 	}
 	answers := map[string]any{
-		"/networks":                                   []m{},
-		"/containers/json":                            []m{c},
-		"/containers/id-films/json":                   c,
-		"/images/" + streamer1 + ":latest/json":       m{"Id": "sha256:old"},
-		"/images/sha256:old/json":                     m{"RepoDigests": []string{streamer1 + "@sha256:first"}},
-		"/distribution/" + streamer1 + ":latest/json": m{"Descriptor": m{"digest": "sha256:second"}},
+		"/networks":                                    []m{},
+		"/containers/json":                             []m{c},
+		"/containers/id-films/json":                    c,
+		"/images/" + streamer1 + ":latest/json":        m{"Id": "sha256:old"},
+		"/images/" + streamer1 + "@sha256:second/json": m{"Id": "sha256:new"},
+		"/images/sha256:old/json":                      m{"RepoDigests": []string{streamer1 + "@sha256:first"}},
+		"/distribution/" + streamer1 + ":latest/json":  m{"Descriptor": m{"digest": "sha256:second"}},
 	}
 	socket := filepath.Join(t.TempDir(), "d.sock")
 	l, err := (&net.ListenConfig{}).Listen(t.Context(), "unix", socket)

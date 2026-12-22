@@ -47,3 +47,39 @@ func TestHistory(t *testing.T) {
 		t.Errorf("the one that worked: %+v", e)
 	}
 }
+
+// The page shows the history while a change runs, and the change has the log then.
+func TestReadDuringAChange(t *testing.T) {
+	dir := t.TempDir()
+	if entries, changing, err := history.Read(t.Context(), dir); err != nil || changing || len(entries) > 0 {
+		t.Errorf("with no history yet: %+v, %t, %v", entries, changing, err)
+	}
+	log, err := history.Open(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := log.Begin(t.Context(), "Start films", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := log.Did(t.Context(), id, 1); err != nil {
+		t.Fatal(err)
+	}
+	if entries, changing, err := history.Read(t.Context(), dir); err != nil || !changing || len(entries) != 1 || entries[0].Step != 1 {
+		t.Errorf("during the change: %+v, %t, %v", entries, changing, err)
+	}
+	// Croft goes away without an end.
+	if err := log.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if entries, changing, err := history.Read(t.Context(), dir); err != nil || changing || entries[0].Result != history.Running {
+		t.Errorf("after Croft was cut off: %+v, %t, %v", entries, changing, err)
+	}
+	// Reading leaves the log free.
+	if log, err = history.Open(t.Context(), dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := log.Close(); err != nil {
+		t.Fatal(err)
+	}
+}

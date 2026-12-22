@@ -3,30 +3,40 @@
 		"container": "radarr",
 		"app": "Radarr",
 		"newer": true,
+		"from": "7.0.2.10733-ls330",
+		"to": "7.0.3.10918-ls331",
 		"why": ""
 	},
 	{
 		"container": "jellyfin",
 		"app": "Jellyfin",
 		"newer": true,
+		"from": "12.3ubu2604-ls62",
+		"to": "",
 		"why": ""
 	},
 	{
 		"container": "seerr",
 		"app": "Seerr",
 		"newer": false,
+		"from": "v3.5.2",
+		"to": "",
 		"why": ""
 	},
 	{
 		"container": "sonarr",
 		"app": "Sonarr",
 		"newer": false,
+		"from": "4.0.20.3014-ls10",
+		"to": "",
 		"why": ""
 	},
 	{
 		"container": "rclone",
 		"app": "rclone",
 		"newer": false,
+		"from": "v1.72.0",
+		"to": "",
 		"why": "Croft can't update rclone. rclone is fixed to one exact image in your Compose file. Change it there to update."
 	}
 ]

@@ -3,6 +3,7 @@
 package rig
 
 import (
+	"encoding/json"
 	"errors"
 	"os/exec"
 	"strings"
@@ -74,9 +75,7 @@ func TestUpdate(t *testing.T) {
 
 	// The same, there and back, on the page.
 	p := s.opens(t)
-	if code, text := p.ask(t, "POST", "/api/updates", p.address, `{}`); code != 200 || !strings.Contains(text, `{"container":"rig-radarr","app":"Radarr","newer":true,"why":""}`) {
-		t.Errorf("the page's updates: %d %s", code, text)
-	}
+	p.offers(t, "rig-radarr")
 	p.does(t, "update", "rig-radarr")
 	if got := s.image(t); got != updated {
 		t.Errorf("Radarr runs %s after the page's update, want %s", got, updated)
@@ -86,6 +85,26 @@ func TestUpdate(t *testing.T) {
 		t.Errorf("Radarr runs %s after the page's undo, want %s", got, old)
 	}
 	s.works(t, "after the page's undo")
+}
+
+// offers fails the test if the page doesn't offer to update a container, and say what runs now.
+// The rig's new version has the same number as the old one, so nothing names it.
+func (p page) offers(t *testing.T, container string) {
+	t.Helper()
+	code, text := p.ask(t, "POST", "/api/updates", p.address, `{}`)
+	var updates []struct {
+		Container, From, To, Why string
+		Newer                    bool
+	}
+	if err := json.Unmarshal([]byte(text), &updates); err != nil || code != 200 {
+		t.Fatalf("the page's updates: %d %s", code, text)
+	}
+	for _, u := range updates {
+		if u.Container == container && u.Newer && u.From != "" && u.To == "" && u.Why == "" {
+			return
+		}
+	}
+	t.Errorf("the page doesn't offer to update %s: %s", container, text)
 }
 
 // release puts a new version of Radarr behind the tag, and leaves the old one on this machine.

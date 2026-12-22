@@ -254,7 +254,7 @@ func TestApplyStoppedHalfway(t *testing.T) {
 // use this package. See docs/decisions/0007-one-place-for-changes.md.
 func TestLookingCannotChange(t *testing.T) {
 	const module = "github.com/jackellisw/croft/"
-	for _, looks := range []string{"internal/engine", "internal/docker", "internal/overview", "internal/api", "internal/agent", "internal/mounts", "internal/appkey"} {
+	for _, looks := range []string{"internal/engine", "internal/docker", "internal/overview", "internal/api", "internal/pages", "internal/agent", "internal/mounts", "internal/appkey"} {
 		out, err := exec.CommandContext(t.Context(), "go", "list", "-deps", module+looks).Output() //nolint:gosec // The list is above.
 		if err != nil {
 			t.Fatal(err)

@@ -116,9 +116,44 @@ func (l *Log) End(ctx context.Context, id int64, result Result, say string) erro
 	return err
 }
 
+// Read returns every change, with the newest first, also while a Croft makes one.
+// changing says whether one does. If not, a change that is still Running was cut off.
+func Read(ctx context.Context, dir string) (entries []Entry, changing bool, err error) {
+	file := filepath.Join(dir, "history.db")
+	if _, err := os.Stat(file); errors.Is(err, os.ErrNotExist) {
+		return nil, false, nil
+	}
+	db, err := sql.Open("sqlite", "file:"+file+"?mode=ro&_pragma=busy_timeout(2000)")
+	if err != nil {
+		return nil, false, err
+	}
+	defer func() { _ = db.Close() }()
+	if entries, err = list(ctx, db); err != nil || len(entries) == 0 || entries[0].Result != Running {
+		return entries, false, err
+	}
+	// Croft tries the lock only now, because it could get in the way of a change that begins.
+	lock, err := os.Open(filepath.Join(dir, "lock")) //nolint:gosec // Croft chose this folder.
+	if err != nil {
+		return nil, false, err
+	}
+	defer func() { _ = lock.Close() }()
+	err = syscall.Flock(int(lock.Fd()), syscall.LOCK_SH|syscall.LOCK_NB) //nolint:gosec // A file number fits.
+	if err == nil {
+		// It may have ended since Croft read the list.
+		entries, err = list(ctx, db)
+		return entries, false, err
+	}
+	if errors.Is(err, syscall.EWOULDBLOCK) {
+		return entries, true, nil
+	}
+	return nil, false, err
+}
+
 // Entries returns every change, with the newest first.
-func (l *Log) Entries(ctx context.Context) ([]Entry, error) {
-	rows, err := l.db.QueryContext(ctx, "SELECT id, title, plan, started, finished, result, step, say FROM changes ORDER BY id DESC")
+func (l *Log) Entries(ctx context.Context) ([]Entry, error) { return list(ctx, l.db) }
+
+func list(ctx context.Context, db *sql.DB) ([]Entry, error) {
+	rows, err := db.QueryContext(ctx, "SELECT id, title, plan, started, finished, result, step, say FROM changes ORDER BY id DESC")
 	if err != nil {
 		return nil, err
 	}

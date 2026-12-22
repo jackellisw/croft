@@ -1,0 +1,49 @@
+{
+	"disks": [
+		{
+			"path": "/srv/media",
+			"used": 8700000000000,
+			"free": 5600000000000
+		}
+	],
+	"folders": [
+		{
+			"path": "/srv/media/data/library",
+			"name": "Library",
+			"disk": "/srv/media",
+			"health": "ok",
+			"line": "Films and TV you keep",
+			"apps": [
+				"bazarr",
+				"jellyfin",
+				"radarr",
+				"sonarr"
+			]
+		},
+		{
+			"path": "/srv/media/data/downloads",
+			"name": "Downloads",
+			"disk": "/srv/media",
+			"health": "ok",
+			"line": "Where new files arrive",
+			"apps": [
+				"radarr",
+				"sabnzbd",
+				"sonarr"
+			]
+		},
+		{
+			"path": "/srv/media/data/streams/usenet",
+			"name": "Streamed films",
+			"disk": "",
+			"health": "ok",
+			"line": "Uses no space on your disk",
+			"apps": [
+				"rclone",
+				"jellyfin",
+				"radarr",
+				"sonarr"
+			]
+		}
+	]
+}

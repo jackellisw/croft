@@ -155,8 +155,9 @@ func TestPlans(t *testing.T) {
 		}
 	}
 	compare(t, "updates", []api.Update{
-		{Container: "radarr", App: "Radarr", Newer: true}, {Container: "jellyfin", App: "Jellyfin", Newer: true}, {Container: "seerr", App: "Seerr"},
-		{Container: "sonarr", App: "Sonarr"}, {Container: "rclone", App: "rclone", Why: "Croft can't update rclone. rclone is fixed to one exact image in your Compose file. Change it there to update."},
+		{Container: "radarr", App: "Radarr", Newer: true, From: "7.0.2.10733-ls330", To: "7.0.3.10918-ls331"}, {Container: "jellyfin", App: "Jellyfin", Newer: true, From: "12.3ubu2604-ls62"},
+		{Container: "seerr", App: "Seerr", From: "v3.5.2"}, {Container: "sonarr", App: "Sonarr", From: "4.0.20.3014-ls10"},
+		{Container: "rclone", App: "rclone", From: "v1.72.0", Why: "Croft can't update rclone. rclone is fixed to one exact image in your Compose file. Change it there to update."},
 	})
 }
 

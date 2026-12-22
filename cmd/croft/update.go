@@ -155,12 +155,12 @@ func findUpdates(ctx context.Context, cfg engine.Config) ([]api.Update, error) {
 	}
 	list := []api.Update{}
 	for _, a := range report.Apps {
-		u := api.Update{Container: a.Container, App: a.Name}
-		_, err := planUpdate(ctx, cfg, a.Container)
+		u := api.Update{Container: a.Container, App: a.Name, From: a.Version}
+		next, err := planUpdate(ctx, cfg, a.Container)
 		var no engine.Refusal
 		switch {
 		case err == nil:
-			u.Newer = true
+			u.Newer, u.To = true, next.To
 		case errors.Is(err, engine.UpToDate):
 		case errors.As(err, &no):
 			u.Why = fmt.Sprintf("Croft can't update %s. %v.", a.Name, no)

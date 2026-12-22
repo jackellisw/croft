@@ -110,12 +110,16 @@ type Fix struct {
 
 // An App is one container that Croft recognised.
 type App struct {
-	Container string      `json:"container"`
-	Name      string      `json:"name"`
-	Job       pack.Job    `json:"job"`
-	Source    pack.Source `json:"source,omitempty"`
+	Container string `json:"container"`
+	// Pack is the ID of the pack that recognised it.
+	Pack   string      `json:"pack"`
+	Name   string      `json:"name"`
+	Job    pack.Job    `json:"job"`
+	Source pack.Source `json:"source,omitempty"`
 	// NetworkOf names the container whose network this one uses, if any.
 	NetworkOf string `json:"network_of,omitempty"`
+	// Version is empty if nothing names it.
+	Version string `json:"version,omitempty"`
 	// DataIn names the container with the database that this app uses, if any.
 	DataIn string `json:"data_in,omitempty"`
 	About
@@ -160,7 +164,7 @@ func Check(ctx context.Context, cfg Config) (Report, error) {
 		return causeOf(report.Results[i])
 	}
 	for _, a := range p.apps {
-		shown := App{Container: a.container.Name, Name: a.name, Job: a.pack.Job, Source: a.pack.Source}
+		shown := a.shown()
 		if home := p.home(a.container); home.ID != a.container.ID {
 			shown.NetworkOf = home.Name
 		}
@@ -173,8 +177,36 @@ func Check(ctx context.Context, cfg Config) (Report, error) {
 	return report, nil
 }
 
-// newPlanner finds out what is in the stack. unknown names the containers that no pack recognises.
+// Apps lists the apps in the stack without checking them.
+func Apps(ctx context.Context, cfg Config) ([]App, error) {
+	containers, err := cfg.Docker.Containers(ctx, variables(cfg.Packs)...)
+	if err != nil {
+		return nil, err
+	}
+	found, _ := recognise(containers, cfg.Packs)
+	list := []App{}
+	for _, a := range found {
+		list = append(list, a.shown())
+	}
+	return list, nil
+}
+
+func (a app) shown() App {
+	return App{Container: a.container.Name, Pack: a.pack.ID, Name: a.name, Job: a.pack.Job, Source: a.pack.Source, Version: a.version()}
+}
+
+// newPlanner finds out what is in the stack, and how to reach it. unknown names
+// the containers that no pack recognises.
 func newPlanner(ctx context.Context, cfg Config) (p planner, unknown []string, err error) {
+	p, unknown, err = inStack(ctx, cfg)
+	if err == nil {
+		p.findPorts(ctx)
+	}
+	return p, unknown, err
+}
+
+// inStack finds out what is in the stack. It calls no app.
+func inStack(ctx context.Context, cfg Config) (p planner, unknown []string, err error) {
 	containers, err := cfg.Docker.Containers(ctx, variables(cfg.Packs)...)
 	if err != nil {
 		return planner{}, nil, err
@@ -184,9 +216,7 @@ func newPlanner(ctx context.Context, cfg Config) (p planner, unknown []string, e
 		return planner{}, nil, err
 	}
 	apps, unknown := recognise(containers, cfg.Packs)
-	p = planner{cfg: cfg, containers: containers, apps: apps, table: table, clients: map[string]*client{}}
-	p.findPorts(ctx)
-	return p, unknown, nil
+	return planner{cfg: cfg, containers: containers, apps: apps, table: table, clients: map[string]*client{}}, unknown, nil
 }
 
 // A question is one thing to find out. Following its after and first lists must

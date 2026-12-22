@@ -45,7 +45,7 @@ func TestHandler(t *testing.T) {
 			}, func(_ context.Context, readMedia bool) (overview.Picture, error) {
 				checks += map[bool]string{false: "picture", true: "picture with media"}[readMedia]
 				return overview.Picture{Headline: "Everything works"}, nil
-			}, nil, page)
+			}, nil, nil, page)
 			r := httptest.NewRequestWithContext(t.Context(), tt.method, tt.path, strings.NewReader(tt.body))
 			r.Host = "localhost:4747"
 			for name, value := range tt.header {
@@ -75,7 +75,7 @@ func TestHandlerReportsAFailedCheck(t *testing.T) {
 		return overview.Overview{}, errors.New("can't reach Docker")
 	}, func(context.Context, bool) (overview.Picture, error) {
 		return overview.Picture{}, errors.New("can't reach Docker")
-	}, nil, fstest.MapFS{})
+	}, nil, nil, fstest.MapFS{})
 	for _, path := range []string{"/api/check", "/api/picture"} {
 		r := httptest.NewRequestWithContext(t.Context(), "POST", path, strings.NewReader(`{}`))
 		r.Host = "127.0.0.1:4747"

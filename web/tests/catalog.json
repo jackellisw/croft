@@ -1,0 +1,173 @@
+[
+	{
+		"pack": "emby",
+		"name": "Emby",
+		"what": "Watch films and TV",
+		"group": "Watch",
+		"installed": false,
+		"support": "sets up",
+		"usual": false
+	},
+	{
+		"pack": "jellyfin",
+		"name": "Jellyfin",
+		"what": "Watch films and TV",
+		"group": "Watch",
+		"installed": true,
+		"support": "sets up",
+		"usual": true
+	},
+	{
+		"pack": "plex",
+		"name": "Plex",
+		"what": "Watch films and TV",
+		"group": "Watch",
+		"installed": false,
+		"support": "sets up",
+		"usual": false
+	},
+	{
+		"pack": "seerr",
+		"name": "Seerr",
+		"what": "Ask for films and TV",
+		"group": "Request",
+		"installed": true,
+		"support": "sets up",
+		"usual": false
+	},
+	{
+		"pack": "prowlarr",
+		"name": "Prowlarr",
+		"what": "Searches your sites",
+		"group": "Find",
+		"installed": true,
+		"support": "sets up",
+		"usual": false
+	},
+	{
+		"pack": "radarr",
+		"name": "Radarr",
+		"what": "Finds and sorts films",
+		"group": "Find",
+		"installed": true,
+		"support": "sets up",
+		"usual": false
+	},
+	{
+		"pack": "sonarr",
+		"name": "Sonarr",
+		"what": "Finds and sorts TV",
+		"group": "Find",
+		"installed": true,
+		"support": "sets up",
+		"usual": false
+	},
+	{
+		"pack": "qbittorrent",
+		"name": "qBittorrent",
+		"what": "Downloads torrents",
+		"group": "Download",
+		"installed": false,
+		"support": "sets up",
+		"usual": true
+	},
+	{
+		"pack": "sabnzbd",
+		"name": "SABnzbd",
+		"what": "Downloads from usenet",
+		"group": "Download",
+		"installed": true,
+		"support": "sets up",
+		"usual": false
+	},
+	{
+		"pack": "decypharr",
+		"name": "Decypharr",
+		"what": "Streams from a debrid service",
+		"group": "Stream",
+		"installed": false,
+		"support": "checks only",
+		"usual": false
+	},
+	{
+		"pack": "infinidysk-v1",
+		"name": "InfiniDysk 1.x",
+		"what": "Streams from usenet",
+		"group": "Stream",
+		"installed": true,
+		"support": "sets up",
+		"usual": false
+	},
+	{
+		"pack": "infinidysk-v2",
+		"name": "InfiniDysk 2.x",
+		"what": "Streams from usenet",
+		"group": "Stream",
+		"installed": false,
+		"support": "sets up",
+		"usual": true
+	},
+	{
+		"pack": "rclone",
+		"name": "rclone",
+		"what": "Makes streamed films look like files",
+		"group": "Stream",
+		"installed": true,
+		"support": "checks only",
+		"usual": false
+	},
+	{
+		"pack": "gluetun",
+		"name": "Gluetun",
+		"what": "VPN for torrents",
+		"group": "Network",
+		"installed": false,
+		"support": "sets up",
+		"usual": true
+	},
+	{
+		"pack": "traefik",
+		"name": "Traefik",
+		"what": "Gives apps web addresses",
+		"group": "Network",
+		"installed": false,
+		"support": "checks only",
+		"usual": false
+	},
+	{
+		"pack": "bazarr",
+		"name": "Bazarr",
+		"what": "Finds subtitles",
+		"group": "Extras",
+		"installed": true,
+		"support": "sets up",
+		"usual": false
+	},
+	{
+		"pack": "byparr",
+		"name": "Byparr",
+		"what": "Gets past site checks",
+		"group": "Extras",
+		"installed": false,
+		"support": "checks only",
+		"usual": false
+	},
+	{
+		"pack": "postgresql",
+		"name": "PostgreSQL",
+		"what": "Stores data for other apps",
+		"group": "Extras",
+		"installed": false,
+		"support": "checks only",
+		"usual": false
+	},
+	{
+		"pack": "tautulli",
+		"name": "Tautulli",
+		"what": "Plex statistics",
+		"group": "Extras",
+		"installed": false,
+		"support": "checks only",
+		"usual": false
+	}
+]

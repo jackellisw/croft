@@ -2,7 +2,6 @@ package engine
 
 import (
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -14,12 +13,10 @@ import (
 // About is what a person sees of an app beside its checks. Croft gets it from
 // Docker and the pack, and never looks inside a folder for it.
 type About struct {
-	Pack  string     `json:"pack"`
 	What  string     `json:"what"`
 	Group pack.Group `json:"group"`
 	// Port is where its page is on this machine. It is 0 without one.
 	Port    int      `json:"port,omitempty"`
-	Version string   `json:"version,omitempty"`
 	Folders []Shared `json:"folders,omitempty"`
 	// Restart are the steps that restart the app, and every container that
 	// would lose its network by that. Without any, NoRestart says why.
@@ -37,8 +34,8 @@ type Shared struct {
 // about describes an app. fault returns the cause behind the result with an ID, or "".
 func (p planner) about(a app, fault func(id string) string) About {
 	about := About{
-		Pack: a.pack.ID, What: a.pack.What, Group: a.pack.Group(),
-		Port: p.page(a), Version: a.version(), Folders: p.folderNames(a),
+		What: a.pack.What, Group: a.pack.Group(),
+		Port: p.page(a), Folders: p.folderNames(a),
 	}
 	about.Restart, about.NoRestart = p.restartAll(a.container, fault, nil)
 	return about
@@ -71,32 +68,6 @@ func (p planner) page(a app) int {
 		}
 	}
 	return found
-}
-
-// These find a version at the start of a tag, such as "v3.5.2" or
-// "version-7.0.3.10918". A tag that is only one number says less than the
-// image's label does.
-var (
-	version  = regexp.MustCompile(`^(?:version-)?v?(\d+(?:\.\d+)+(?:-(?:alpha|beta|rc)[.\d]*)?)`)
-	oneLevel = regexp.MustCompile(`^v?(\d+)(?:-|$)`)
-)
-
-// version returns the version that a runs, or "" if nothing says so.
-func (a app) version() string {
-	image, _, _ := strings.Cut(a.container.Image, "@")
-	tag := ""
-	if i := strings.LastIndex(image, ":"); i > strings.LastIndex(image, "/") {
-		tag = image[i+1:]
-	}
-	for _, text := range []string{tag, a.container.Env[a.pack.Recognise.VersionEnv], a.container.Version} {
-		if found := version.FindStringSubmatch(text); found != nil {
-			return found[1]
-		}
-	}
-	if found := oneLevel.FindStringSubmatch(tag); found != nil {
-		return found[1]
-	}
-	return ""
 }
 
 // system lists folders of the machine itself. An app that has a file from there,

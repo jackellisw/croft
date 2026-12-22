@@ -149,8 +149,8 @@ func richStack(t *testing.T, all []pack.Pack) engine.Report {
 		{"bazarr", "bazarr", "1.5.4", []engine.Shared{{Path: media + "library", What: "Library"}}, []string{"radarr", "sonarr"}, false},
 	} {
 		p := packOf(t, all, a.pack)
-		app := engine.App{Container: a.container, Name: p.Name, Job: p.Job, Source: p.Source, About: engine.About{
-			Pack: p.ID, What: p.What, Group: p.Group(), Version: a.version, Restart: []engine.Step{{Do: engine.Restart, Container: a.container}},
+		app := engine.App{Container: a.container, Pack: p.ID, Version: a.version, Name: p.Name, Job: p.Job, Source: p.Source, About: engine.About{
+			What: p.What, Group: p.Group(), Restart: []engine.Step{{Do: engine.Restart, Container: a.container}},
 			Folders: append(slices.Clone(a.folders), engine.Shared{Path: media + "settings/" + a.container, What: "Settings"}),
 		}}
 		if p.Run != nil {

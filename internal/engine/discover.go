@@ -92,19 +92,23 @@ func (p planner) mountsOf(a app) []mounts.Entry {
 			unclaimed = append(unclaimed, e)
 		}
 	}
-	if len(named) > 0 || a.saysWhere() {
+	if len(named) > 0 || len(a.saysWhere()) > 0 {
 		return named
 	}
 	return unclaimed
 }
 
-// saysWhere reports whether the app's command names a place in a folder that it
-// shares. Then a mount anywhere else belongs to another program.
-func (a app) saysWhere() bool {
-	return slices.ContainsFunc(a.container.Args, func(arg string) bool {
+// saysWhere returns the places in the folders it shares that the app's command
+// names. Then a mount anywhere else belongs to another program.
+func (a app) saysWhere() []string {
+	var places []string
+	for _, arg := range a.container.Args {
 		host, ok := a.hostPath(arg)
-		return ok && strings.HasPrefix(arg, "/") && slices.ContainsFunc(a.sharedFolders(), func(f string) bool { return within(host, f) })
-	})
+		if ok && strings.HasPrefix(arg, "/") && slices.ContainsFunc(a.sharedFolders(), func(f string) bool { return within(host, f) }) {
+			places = append(places, host)
+		}
+	}
+	return places
 }
 
 // names reports whether the app's command mentions the place where e is mounted.

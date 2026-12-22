@@ -123,6 +123,18 @@ func (c *Client) ImageID(ctx context.Context, image string) (string, error) {
 	return found.ID, err
 }
 
+// Version returns what an image on this machine says about its version. It is
+// empty if the image isn't here, or doesn't say.
+func (c *Client) Version(ctx context.Context, image string) string {
+	var found struct {
+		Config struct{ Labels map[string]string }
+	}
+	if err := c.get(ctx, "/images/"+(&url.URL{Path: image}).EscapedPath()+"/json", &found); err != nil {
+		return ""
+	}
+	return versionIn(found.Config.Labels)
+}
+
 // Has reports whether the image with this ID came from image's repository with this digest.
 func (c *Client) Has(ctx context.Context, id, image, digest string) (bool, error) {
 	var mine struct{ RepoDigests []string }

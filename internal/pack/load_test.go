@@ -156,6 +156,7 @@ func TestParseRejects(t *testing.T) {
 		{"a database without its usual port", "connect:\n", "links: [{job: database, settings: {host: [{env: HOST}]}}]\nconnect:\n", "needs host and usual_port"},
 		{"a login for a database outside the app's folders", "connect:\n", "links: [{job: database, settings: {host: [{env: HOST}], usual_port: 1, hidden: [{file: /etc/shadow, format: json, at: key}]}}]\nconnect:\n", "not inside run.folders"},
 		{"a database that is found twice", "connect:\n", "links: [{job: database, call: items, settings: {host: [{env: HOST}], usual_port: 1}}]\nconnect:\n", "settings take the place of call"},
+		{"too much about what the app is for", "what: Watch films and TV", "what: Watch films and TV on every screen you have", "at most 6 words"},
 		{"a check with a name that the engine uses", "- id: tunnel", "- id: network", "id is taken"},
 		{"too much about what the app is for", "what: Watch films and TV", "what: Watch films and TV on every screen you have", "at most 6 words"},
 		{"a short sentence that isn't", "ok: Items are fine, ", "ok: All of the items that it has are fine today, ", "at most 8 words"},

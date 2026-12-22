@@ -37,7 +37,7 @@ format: 1
 id: player
 name: Player
 job: media-server
-recognise: {images: ["*/player"]}
+recognise: {images: ["*/player"], version_env: PLAYER_VERSION}
 run:
   image: example.org/test/player
   version: "1"

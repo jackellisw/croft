@@ -114,6 +114,9 @@ type Update struct {
 	Container string `json:"container"`
 	App       string `json:"app"`
 	Newer     bool   `json:"newer"`
+	// From is the version that runs, and To the newer one. They are empty if nothing names them.
+	From string `json:"from"`
+	To   string `json:"to"`
 	// Why says why Croft can't update it. It is empty if there is just nothing newer.
 	Why string `json:"why"`
 }

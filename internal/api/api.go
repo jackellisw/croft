@@ -20,10 +20,11 @@ import (
 type Look[T any] func(ctx context.Context, readMedia bool) (T, error)
 
 // Handler serves page and answers its calls. Without a desk, it can only look.
+// Without pages, it answers only the calls about checks and changes.
 //
 // It is for this machine only. Any website open in the user's browser can also
 // reach this machine, so Handler refuses requests that come from one.
-func Handler(check Look[overview.Overview], picture Look[overview.Picture], desk Desk, page fs.FS) http.Handler {
+func Handler(check Look[overview.Overview], picture Look[overview.Picture], desk Desk, pages Pages, page fs.FS) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET /", http.FileServerFS(page))
 	var one sync.Mutex // Two checks at once would only slow each other down.
@@ -31,6 +32,9 @@ func Handler(check Look[overview.Overview], picture Look[overview.Picture], desk
 	mux.HandleFunc("POST /api/picture", looking(&one, picture))
 	if desk != nil {
 		work(mux, desk)
+	}
+	if pages != nil {
+		shelf(mux, pages)
 	}
 	return onlyThisMachine(http.NewCrossOriginProtection().Handler(mux))
 }

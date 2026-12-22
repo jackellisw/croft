@@ -122,6 +122,27 @@ func TestNewest(t *testing.T) {
 }
 
 // Compose repeats a line that it can't read, and the line can hold a password.
+func TestVersion(t *testing.T) {
+	const label = "org.opencontainers.image."
+	mux := http.NewServeMux()
+	for path, labels := range map[string]string{
+		"/images/example.org/films@sha256:1f/json": `{"` + label + `version":"1.2"}`,
+		// The image says nothing itself. These are from the Linux under it.
+		"/images/example.org/shows:1/json": `{"` + label + `ref.name":"ubuntu","` + label + `version":"24.04"}`,
+		"/images/example.org/plain:1/json": `null`,
+	} {
+		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte(`{"Config":{"Labels":` + labels + `}}`))
+		})
+	}
+	client := docker.New(serve(t, mux))
+	for image, want := range map[string]string{"example.org/films@sha256:1f": "1.2", "example.org/shows:1": "", "example.org/plain:1": "", "example.org/not-here:1": ""} {
+		if got := client.Version(t.Context(), image); got != want {
+			t.Errorf("%s has version %q, want %q", image, got, want)
+		}
+	}
+}
+
 func TestTailHidesWhatComposeRepeats(t *testing.T) {
 	for _, said := range []string{
 		`failed to read /srv/vpn.env: line 2: unexpected character "/" in variable name "secret/word"`,

@@ -1,0 +1,202 @@
+[
+	{
+		"id": 5,
+		"title": "Update Sonarr",
+		"app": "sonarr",
+		"pack": "sonarr",
+		"started": "2026-12-21T20:42:00Z",
+		"result": "worked",
+		"say": "Updated.",
+		"can_undo": true,
+		"steps": [
+			{
+				"say": "Download the image for sonarr. Nothing uses it yet",
+				"command": "docker pull --quiet lscr.io/linuxserver/sonarr@sha256:3d4c",
+				"done": true
+			},
+			{
+				"say": "Measure /srv/media/settings/sonarr, and stop here if there is no room for a copy",
+				"command": "docker run --rm --pull never --network none --user 0 --cap-drop ALL --cap-add DAC_READ_SEARCH --mount type=bind,source=/srv/media/settings/sonarr,target=/croft,readonly --entrypoint du sha256:1f2e -x -s -k /croft",
+				"done": true
+			},
+			{
+				"say": "Stop sonarr",
+				"command": "docker compose --project-name media --project-directory /srv/media --file /srv/media/compose.yaml stop sonarr",
+				"done": true
+			},
+			{
+				"say": "Copy everything in /srv/media/settings/sonarr to /home/sam/.local/state/croft/copies/sonarr/1/1",
+				"command": "docker run --rm --pull never --network none --user 0 --cap-drop ALL --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER --cap-add FSETID --mount type=bind,source=/srv/media/settings/sonarr,target=/croft/from,readonly --mount type=bind,source=/home/sam/.local/state/croft/copies/sonarr/1/1,target=/croft/to --entrypoint cp sha256:1f2e -a /croft/from/. /croft/to/",
+				"done": true
+			},
+			{
+				"say": "Let the name lscr.io/linuxserver/sonarr:latest stand for this image",
+				"command": "docker tag lscr.io/linuxserver/sonarr@sha256:3d4c lscr.io/linuxserver/sonarr:latest",
+				"done": true
+			},
+			{
+				"say": "Start sonarr from the image, with the settings in your Compose file",
+				"command": "docker compose --project-name media --project-directory /srv/media --file /srv/media/compose.yaml up --detach --no-deps --no-build --pull never sonarr",
+				"done": true
+			}
+		]
+	},
+	{
+		"id": 4,
+		"title": "Restart container jellyfin",
+		"app": "jellyfin",
+		"pack": "jellyfin",
+		"started": "2026-12-21T08:15:00Z",
+		"result": "worked",
+		"say": "Fixed.",
+		"can_undo": false,
+		"steps": [
+			{
+				"say": "Restart container jellyfin",
+				"command": "docker restart jellyfin",
+				"done": true
+			}
+		]
+	},
+	{
+		"id": 3,
+		"title": "Update Bazarr",
+		"app": "bazarr",
+		"pack": "bazarr",
+		"started": "2026-12-20T21:03:00Z",
+		"result": "undone",
+		"say": "Afterwards, something that worked was broken. Bazarr isn't answering. Croft put back how it was.",
+		"can_undo": false,
+		"steps": [
+			{
+				"say": "Download the image for bazarr. Nothing uses it yet",
+				"command": "docker pull --quiet lscr.io/linuxserver/bazarr@sha256:3d4c",
+				"done": true
+			},
+			{
+				"say": "Measure /srv/media/settings/bazarr, and stop here if there is no room for a copy",
+				"command": "docker run --rm --pull never --network none --user 0 --cap-drop ALL --cap-add DAC_READ_SEARCH --mount type=bind,source=/srv/media/settings/bazarr,target=/croft,readonly --entrypoint du sha256:1f2e -x -s -k /croft",
+				"done": true
+			},
+			{
+				"say": "Stop bazarr",
+				"command": "docker compose --project-name media --project-directory /srv/media --file /srv/media/compose.yaml stop bazarr",
+				"done": true
+			},
+			{
+				"say": "Copy everything in /srv/media/settings/bazarr to /home/sam/.local/state/croft/copies/bazarr/1/1",
+				"command": "docker run --rm --pull never --network none --user 0 --cap-drop ALL --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER --cap-add FSETID --mount type=bind,source=/srv/media/settings/bazarr,target=/croft/from,readonly --mount type=bind,source=/home/sam/.local/state/croft/copies/bazarr/1/1,target=/croft/to --entrypoint cp sha256:1f2e -a /croft/from/. /croft/to/",
+				"done": true
+			},
+			{
+				"say": "Let the name lscr.io/linuxserver/bazarr:latest stand for this image",
+				"command": "docker tag lscr.io/linuxserver/bazarr@sha256:3d4c lscr.io/linuxserver/bazarr:latest",
+				"done": true
+			},
+			{
+				"say": "Start bazarr from the image, with the settings in your Compose file",
+				"command": "docker compose --project-name media --project-directory /srv/media --file /srv/media/compose.yaml up --detach --no-deps --no-build --pull never bazarr",
+				"done": true
+			}
+		]
+	},
+	{
+		"id": 2,
+		"title": "Clear the dead mount, then start rclone again",
+		"app": "rclone",
+		"pack": "rclone",
+		"started": "2026-12-20T10:20:00Z",
+		"result": "failed",
+		"say": "Step 2 of 2 didn't work. docker said \"no such image\".",
+		"can_undo": false,
+		"steps": [
+			{
+				"say": "Clear the mount at /mnt/usenet. This uses a throwaway container that can see /mnt and may change its mounts",
+				"command": "docker run --rm --pull never --network none --user 0 --cap-drop ALL --cap-add SYS_ADMIN --cap-add DAC_READ_SEARCH --mount type=bind,source=/mnt,target=/croft,bind-propagation=rshared --entrypoint umount sha256:1f2e -l /croft/usenet",
+				"done": true
+			},
+			{
+				"say": "Start container rclone",
+				"command": "docker start rclone",
+				"done": false
+			}
+		]
+	},
+	{
+		"id": 1,
+		"title": "Build a new stack in /srv/media",
+		"app": "",
+		"pack": "",
+		"started": "2026-12-19T18:05:00Z",
+		"result": "worked",
+		"say": "Your apps are running.",
+		"can_undo": false,
+		"steps": [
+			{
+				"say": "Make the folders that aren't there yet in /srv/media",
+				"command": "/srv/media/data/library\n   /srv/media/settings/jellyfin/config\n   /srv/media/settings/seerr/config\n   /srv/media/data/downloads\n   /srv/media/data/library/films\n   /srv/media/settings/radarr/config\n   /srv/media/settings/prowlarr/config\n   /srv/media/data/downloads/usenet/incomplete\n   /srv/media/data/downloads/usenet/complete\n   /srv/media/settings/sabnzbd/config",
+				"done": true
+			},
+			{
+				"say": "Download the image for jellyfin. Nothing uses it yet",
+				"command": "docker pull --quiet ghcr.io/linuxserver/jellyfin:12.4ubu2604-ls64@sha256:56ebae1f05cf14eee21da9321bc7e00f68c3522ac47091adb38b6104182710b9",
+				"done": true
+			},
+			{
+				"say": "Download the image for seerr. Nothing uses it yet",
+				"command": "docker pull --quiet ghcr.io/seerr-team/seerr:v3.5.2@sha256:aadee014b40e28cf9aa4928bc9d1183a6eb08f8c44d543cddc9efdcb16549be2",
+				"done": true
+			},
+			{
+				"say": "Download the image for radarr. Nothing uses it yet",
+				"command": "docker pull --quiet ghcr.io/linuxserver/radarr:7.0.3.10918-ls331@sha256:07d984c203ea7f124d7382cf8155b3a84737f2d7877447259c9d20b69702d994",
+				"done": true
+			},
+			{
+				"say": "Download the image for prowlarr. Nothing uses it yet",
+				"command": "docker pull --quiet ghcr.io/linuxserver/prowlarr:3.1.0.5799-ls173@sha256:1aa1afd6c10534389d0659d61108d9a5a983dff0e7e03e39c93b53a64c2df0e0",
+				"done": true
+			},
+			{
+				"say": "Download the image for sabnzbd. Nothing uses it yet",
+				"command": "docker pull --quiet ghcr.io/linuxserver/sabnzbd:5.2.0-ls288@sha256:21977cca8cc4a4ff31b0c0ae1469bc31d2c3b4265f9a9ad74186e40c8efde850",
+				"done": true
+			},
+			{
+				"say": "Write the first settings for sabnzbd, unless it has some",
+				"command": "/srv/media/settings/sabnzbd/config/sabnzbd.ini\n     | [misc]\n     | api_key = {random 32}\n     | nzb_key = {random 32}\n     | port = 8080\n     | host_whitelist = sabnzbd, localhost\n     | download_dir = /data/downloads/usenet/incomplete\n     | complete_dir = /data/downloads/usenet/complete\n     | [categories]\n     | [[*]]\n     | order = 0\n     | pp = 3\n     | script = None\n     | priority = 0\n     | [[movies]]\n     | order = 1\n     | [[tv]]\n     | order = 2",
+				"done": true
+			},
+			{
+				"say": "Write /srv/media/croft.yaml",
+				"command": "/srv/media/croft.yaml\n     | # What Croft built this stack from. To change the stack, edit this file and run\n     | # croft setup with it.\n     | format: 1\n     | folder: /srv/media\n     | user: 1000:1000\n     | timezone: Europe/London\n     | apps:\n     | - jellyfin\n     | - seerr\n     | - radarr\n     | - prowlarr\n     | - sabnzbd\n     | # Croft checks with this that it wrote the file: 4ce9a09935966cbf02db540e39cf76ddb0e08c8e8b1476d29e886b53b87852d8",
+				"done": true
+			},
+			{
+				"say": "Write /srv/media/compose.yaml",
+				"command": "/srv/media/compose.yaml\n     | # Croft wrote this file. To change it, change croft.yaml and run croft setup again.\n     | name: croft\n     | services:\n     |   jellyfin:\n     |     image: ghcr.io/linuxserver/jellyfin:12.4ubu2604-ls64@sha256:56ebae1f05cf14eee21da9321bc7e00f68c3522ac47091adb38b6104182710b9\n     |     container_name: jellyfin\n     |     restart: unless-stopped\n     |     environment:\n     |       PGID: \"1000\"\n     |       PUID: \"1000\"\n     |       TZ: Europe/London\n     |     ports:\n     |       - \"8096:8096\"\n     |     volumes:\n     |       - /srv/media/settings/jellyfin/config:/config\n     |       - /srv/media/data/library:/data/library:ro\n     |   seerr:\n     |     image: ghcr.io/seerr-team/seerr:v3.5.2@sha256:aadee014b40e28cf9aa4928bc9d1183a6eb08f8c44d543cddc9efdcb16549be2\n     |     container_name: seerr\n     |     restart: unless-stopped\n     |     user: \"1000:1000\"\n     |     environment:\n     |       TZ: Europe/London\n     |     ports:\n     |       - \"5055:5055\"\n     |     volumes:\n     |       - /srv/media/settings/seerr/config:/app/config\n     |   radarr:\n     |     image: ghcr.io/linuxserver/radarr:7.0.3.10918-ls331@sha256:07d984c203ea7f124d7382cf8155b3a84737f2d7877447259c9d20b69702d994\n     |     container_name: radarr\n     |     restart: unless-stopped\n     |     environment:\n     |       PGID: \"1000\"\n     |       PUID: \"1000\"\n     |       TZ: Europe/London\n     |     ports:\n     |       - \"127.0.0.1:7878:7878\"\n     |     volumes:\n     |       - /srv/media/settings/radarr/config:/config\n     |       - /srv/media/data:/data\n     |   prowlarr:\n     |     image: ghcr.io/linuxserver/prowlarr:3.1.0.5799-ls173@sha256:1aa1afd6c10534389d0659d61108d9a5a983dff0e7e03e39c93b53a64c2df0e0\n     |     container_name: prowlarr\n     |     restart: unless-stopped\n     |     environment:\n     |       PGID: \"1000\"\n     |       PUID: \"1000\"\n     |       TZ: Europe/London\n     |     ports:\n     |       - \"127.0.0.1:9696:9696\"\n     |     volumes:\n     |       - /srv/media/settings/prowlarr/config:/config\n     |   sabnzbd:\n     |     image: ghcr.io/linuxserver/sabnzbd:5.2.0-ls288@sha256:21977cca8cc4a4ff31b0c0ae1469bc31d2c3b4265f9a9ad74186e40c8efde850\n     |     container_name: sabnzbd\n     |     restart: unless-stopped\n     |     environment:\n     |       PGID: \"1000\"\n     |       PUID: \"1000\"\n     |       TZ: Europe/London\n     |     ports:\n     |       - \"127.0.0.1:8080:8080\"\n     |     volumes:\n     |       - /srv/media/settings/sabnzbd/config:/config\n     |       - /srv/media/data/downloads:/data/downloads\n     | x-croft:\n     |   format: 1\n     |   folder: /srv/media\n     |   user: 1000:1000\n     |   timezone: Europe/London\n     |   apps:\n     |     - jellyfin\n     |     - seerr\n     |     - radarr\n     |     - prowlarr\n     |     - sabnzbd\n     |   ports:\n     |     jellyfin/web: 8096\n     |     prowlarr/web: 9696\n     |     radarr/web: 7878\n     |     sabnzbd/web: 8080\n     |     seerr/web: 5055\n     | # Croft checks with this that it wrote the file: 39a013b20a6a31893e83b5252b46b85745b6832ef6b7428d049b53165d8da96e",
+				"done": true
+			},
+			{
+				"say": "Start all the apps in the Compose file, and remove the containers of any others that it had",
+				"command": "docker compose --project-name croft --project-directory /srv/media --file /srv/media/compose.yaml up --detach --no-build --pull missing --remove-orphans",
+				"done": true
+			},
+			{
+				"say": "Add its library folder to Radarr, once it answers",
+				"command": "POST /api/v3/rootfolder to container radarr, with {\"path\":\"/data/library/films\"}.",
+				"done": true
+			},
+			{
+				"say": "Add SABnzbd to Radarr, once both answer",
+				"command": "POST /api/v3/downloadclient to container radarr, with {\"configContract\":\"SabnzbdSettings\",\"enable\":true,\"fields\":[{\"name\":\"host\",\"value\":\"sabnzbd\"},{\"name\":\"port\",\"value\":8080},{\"name\":\"apiKey\",\"value\":\"{peer.key}\"},{\"name\":\"movieCategory\",\"value\":\"movies\"}],\"implementation\":\"Sabnzbd\",\"name\":\"SABnzbd\",\"priority\":1,\"protocol\":\"usenet\"}. Croft fills in the key from the settings of container sabnzbd.",
+				"done": true
+			},
+			{
+				"say": "Add Radarr to Prowlarr, once both answer",
+				"command": "POST /api/v1/applications to container prowlarr, with {\"configContract\":\"RadarrSettings\",\"fields\":[{\"name\":\"prowlarrUrl\",\"value\":\"http://prowlarr:9696\"},{\"name\":\"baseUrl\",\"value\":\"http://radarr:7878\"},{\"name\":\"apiKey\",\"value\":\"{peer.key}\"}],\"implementation\":\"Radarr\",\"name\":\"Radarr\",\"syncLevel\":\"fullSync\"}. Croft fills in the key from the settings of container radarr.",
+				"done": true
+			}
+		]
+	}
+]

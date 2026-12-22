@@ -95,6 +95,9 @@ const (
 	Extras   Group = "Extras"
 )
 
+// Groups lists them in the order people see them.
+var Groups = []Group{Watch, Request, Find, Download, Stream, Network, Extras}
+
 // Group returns the group of the app. It follows from the app's job.
 func (p Pack) Group() Group {
 	switch p.Job {

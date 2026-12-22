@@ -57,7 +57,7 @@ func serve(ctx context.Context, args []string, out, errOut io.Writer) int {
 		Handler: api.Handler(
 			showing(*keysFile, func(r engine.Report) overview.Overview { return overview.Build(r, time.Now()) }),
 			showing(*keysFile, func(r engine.Report) overview.Picture { return overview.Paint(r, serverName(), time.Now()) }),
-			work, page,
+			work, newPages(*keysFile), page,
 		),
 		ReadHeaderTimeout: 5 * time.Second,
 		// Stopping Croft also stops a check that is under way.

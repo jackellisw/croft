@@ -60,6 +60,9 @@ func TestServe(t *testing.T) {
 			t.Errorf("%s without Docker: %d %q, want 500 and the reason", path, status, body)
 		}
 	}
+	if status, body := get("GET", "/api/activity"); status != 200 || body != "[]\n" {
+		t.Errorf("the history before the first change: %d %q, want an empty list", status, body)
+	}
 	stop()
 	if code := <-done; code != 0 {
 		t.Errorf("exit code %d after a normal stop, want 0", code)

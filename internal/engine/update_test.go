@@ -28,8 +28,10 @@ type composed struct {
 	// hashes are what the Compose file would give now, by service.
 	hashes map[string]string
 	newest string
-	table  []mounts.Entry
-	old    []string
+	// label is the version in the labels of the newest image.
+	label string
+	table []mounts.Entry
+	old   []string
 	// pinned is the newer image for a Compose file that names one exact image.
 	pinned *engine.Pinned
 	// names are the images on this machine that aren't sha256:old, by name.
@@ -74,7 +76,8 @@ func settings(source string) []object {
 	return []object{{"Type": "bind", "Source": source, "Destination": "/config", "Propagation": "rprivate"}}
 }
 
-func (s composed) plan(t *testing.T, container string) (engine.Update, error) {
+// config describes the stack to the engine.
+func (s composed) config(t *testing.T) engine.Config {
 	t.Helper()
 	mux := http.NewServeMux()
 	answer := func(path string, body any) {
@@ -86,7 +89,10 @@ func (s composed) plan(t *testing.T, container string) (engine.Update, error) {
 	}
 	s.images(answer)
 	answer("/images/sha256:old/json", object{"RepoDigests": []string{"example.org/test/player@sha256:first"}})
-	answer("/distribution/example.org/test/player:latest/json", object{"Descriptor": object{"digest": s.newest}})
+	answer("/images/example.org/test/player@"+s.newest+"/json", object{"Config": object{"Labels": object{"org.opencontainers.image.version": s.label}}})
+	for _, tag := range []string{"latest", "2", "1.9.0"} {
+		answer("/distribution/example.org/test/player:"+tag+"/json", object{"Descriptor": object{"digest": s.newest}})
+	}
 	socket := filepath.Join(t.TempDir(), "docker.sock")
 	l, err := (&net.ListenConfig{}).Listen(t.Context(), "unix", socket)
 	if err != nil {
@@ -96,6 +102,21 @@ func (s composed) plan(t *testing.T, container string) (engine.Update, error) {
 	server.Listener = l
 	server.Start()
 	t.Cleanup(server.Close)
+	return engine.Config{
+		Packs:      []pack.Pack{parse(t, providerPack), parse(t, strings.ReplaceAll(playerPack, "PORT", "80")+inDatabase), parse(t, tablesPack)},
+		Docker:     docker.New(socket),
+		HostMounts: func() ([]mounts.Entry, error) { return s.table, nil },
+		ReadKey: func(_ context.Context, _, _ string, source pack.KeySource) (string, appkey.State) {
+			if s.read == nil {
+				return "", appkey.Missing
+			}
+			return s.read(source)
+		},
+	}
+}
+
+func (s composed) plan(t *testing.T, container string) (engine.Update, error) {
+	t.Helper()
 	hash := func(_ context.Context, c docker.Compose) (string, error) {
 		if h := s.hashes[c.Service]; h != "" {
 			return h, nil
@@ -108,17 +129,7 @@ func (s composed) plan(t *testing.T, container string) (engine.Update, error) {
 		}
 		return *s.pinned, nil
 	}
-	return engine.PlanUpdate(t.Context(), engine.Config{
-		Packs:      []pack.Pack{parse(t, providerPack), parse(t, strings.ReplaceAll(playerPack, "PORT", "80")+inDatabase), parse(t, tablesPack)},
-		Docker:     docker.New(socket),
-		HostMounts: func() ([]mounts.Entry, error) { return s.table, nil },
-		ReadKey: func(_ context.Context, _, _ string, source pack.KeySource) (string, appkey.State) {
-			if s.read == nil {
-				return "", appkey.Missing
-			}
-			return s.read(source)
-		},
-	}, hash, newer, container, "/state/copies/films/2", s.old)
+	return engine.PlanUpdate(t.Context(), s.config(t), hash, newer, container, "/state/copies/films/2", s.old)
 }
 
 const player = "example.org/test/player:latest"
@@ -240,6 +251,57 @@ func TestPlanUpdateInTheFile(t *testing.T) {
 	}
 	if u.Newest != "sha256:second" {
 		t.Errorf("newest is %q", u.Newest)
+	}
+}
+
+// A version is there only if something names it.
+func TestVersions(t *testing.T) {
+	const next = "sha256:second"
+	in := func(labels object, env ...string) object {
+		films := service("films", player, object{"Mounts": settings("/srv/films")})
+		config := films["Config"].(object)
+		config["Env"] = env
+		for name, value := range labels {
+			config["Labels"].(object)[name] = value
+		}
+		return films
+	}
+	const label = "org.opencontainers.image.version"
+	below := in(object{label: "24.04"})
+	below["Config"].(object)["Image"] = "example.org/test/player:1.9.0"
+	moving := in(object{label: "2.0.1"})
+	moving["Config"].(object)["Image"] = "example.org/test/player:2"
+	fixed := in(nil)
+	fixed["Config"].(object)["Image"] = "example.org/test/player:1.9.0@sha256:first"
+	tests := []struct {
+		name     string
+		stack    composed
+		from, to string
+	}{
+		{"nothing names one", composed{containers: []object{in(nil)}}, "", ""},
+		{"the image's label", composed{containers: []object{in(object{label: "2.0.1-ls5"})}, label: "2.0.2-ls6"}, "2.0.1", "2.0.2"},
+		{"another image with the same version", composed{containers: []object{in(object{label: "2.0.1"})}, label: "2.0.1"}, "2.0.1", ""},
+		{"a tag that moves on", composed{containers: []object{moving}}, "2.0.1", ""},
+		{"a label from the image underneath", composed{containers: []object{below}, label: ""}, "1.9.0", ""},
+		{"a label that isn't a version", composed{containers: []object{in(object{label: "latest"})}, label: "a <b>"}, "", ""},
+		{"the app's own variable", composed{containers: []object{in(nil, "PLAYER_VERSION=1.8")}}, "1.8", ""},
+		{"the tags of exact images", composed{containers: []object{fixed}, pinned: &engine.Pinned{Image: "example.org/test/player:2@" + next}}, "1.9.0", "2"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.stack.newest = next
+			u, err := tt.stack.plan(t, "films")
+			if err != nil {
+				t.Fatal(err)
+			}
+			apps, err := engine.Apps(t.Context(), tt.stack.config(t))
+			if err != nil || len(apps) != 1 {
+				t.Fatal(apps, err)
+			}
+			if from := apps[0].Version; from != tt.from || u.To != tt.to {
+				t.Errorf("got %q to %q, want %q to %q", from, u.To, tt.from, tt.to)
+			}
+		})
 	}
 }
 

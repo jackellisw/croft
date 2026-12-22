@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -62,6 +63,8 @@ type Container struct {
 	Image string
 	// ImageID is the exact image it was made from, even if Image has moved on.
 	ImageID string
+	// Version is what the image says about itself. It is empty if it says nothing.
+	Version string
 	Args    []string
 	State   State
 	// Restarts counts how often Docker restarted it since a person last did.
@@ -85,8 +88,6 @@ type Container struct {
 	User string
 	// Compose is nil if Docker Compose didn't make the container.
 	Compose *Compose
-	// Version is what the image says about itself. It is often empty.
-	Version string
 	// ExtraGroups is true when the container's user was given more groups.
 	ExtraGroups bool
 }
@@ -243,6 +244,7 @@ func (i inspect) container(env []string, drivers map[string]string) Container {
 		Name:        strings.TrimPrefix(i.Name, "/"),
 		Image:       i.Config.Image,
 		ImageID:     i.Image,
+		Version:     versionIn(i.Config.Labels),
 		Args:        i.Args,
 		State:       i.State,
 		Restarts:    i.RestartCount,
@@ -251,8 +253,6 @@ func (i inspect) container(env []string, drivers map[string]string) Container {
 		User:        i.Config.User,
 		ExtraGroups: len(i.HostConfig.GroupAdd) > 0,
 		Compose:     madeBy(i.Config.Labels),
-		// https://github.com/opencontainers/image-spec/blob/v1.1.1/annotations.md
-		Version: i.Config.Labels["org.opencontainers.image.version"],
 	}
 	if owner, ok := strings.CutPrefix(i.HostConfig.NetworkMode, "container:"); ok {
 		c.NetworkOf = owner
@@ -287,6 +287,22 @@ func (i inspect) container(env []string, drivers map[string]string) Container {
 	}
 	return c
 }
+
+// versionIn reads the version from an image's labels.
+// https://github.com/opencontainers/image-spec/blob/v1.1.1/annotations.md
+//
+// An image passes its labels on to the ones that are built from it. So a label
+// can be about the Linux underneath, and Ubuntu's is the usual one.
+func versionIn(labels map[string]string) string {
+	const label = "org.opencontainers.image."
+	version := labels[label+"version"]
+	if labels[label+"ref.name"] == "ubuntu" && ubuntu.MatchString(version) {
+		return ""
+	}
+	return version
+}
+
+var ubuntu = regexp.MustCompile(`^[0-9]{2}\.[0-9]{2}$`)
 
 // published lists the ports that lead into a container. Docker says which are
 // in use only while the container runs, so a stopped one gives what was asked for.
