@@ -64,10 +64,15 @@ func For(problem engine.Result) (Plan, bool) {
 		Problem: problem.ID, Title: problem.Say, Say: problem.Fix.Say, Steps: problem.Fix.Steps,
 		Undo: "There is nothing to undo. This changes no files and no settings.",
 	}
-	if slices.ContainsFunc(p.Steps, func(s engine.Step) bool { return s.Do == engine.Set }) {
+	if slices.ContainsFunc(p.Steps, func(s engine.Step) bool { return s.Do == engine.Set || s.Do == engine.EditFile }) {
 		p.Undo = "Croft can't undo this, because it doesn't keep the old key. That key doesn't work anyway."
 		if back, ok := engine.Undo(p.Steps); ok {
 			p.Back, p.Undo = back, "To go back, run: croft undo"
+		}
+	}
+	for _, s := range p.Steps {
+		if s.Do == engine.ComposeUp {
+			p.Affects = append(p.Affects, s.Container)
 		}
 	}
 	return sign(p), true
@@ -129,7 +134,7 @@ func TakeBack(entries []history.Entry, now time.Time) (Plan, error) {
 		if p.App == "" {
 			return sign(Plan{
 				Title: fmt.Sprintf("Undo what Croft did at %s.", e.Started.Local().Format("15:04 on 2 January")), Steps: back,
-				Undo: "This puts back the old setting, so the old problem comes back too: " + p.Title, Undoes: e.ID, Returns: p.Problem,
+				Undo: "This puts back the old setting, so the old problem comes back too: " + p.Title, Undoes: e.ID, Returns: p.Problem, Affects: p.Affects,
 			}), nil
 		}
 		undo := Plan{Title: title, Steps: back, Undo: lost, App: p.App, Affects: p.Affects, Undoes: e.ID}

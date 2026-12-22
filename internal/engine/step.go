@@ -62,6 +62,8 @@ type Step struct {
 	Services []string        `json:"services,omitempty"`
 	// Setting is what to change, for Set.
 	Setting *Setting `json:"setting,omitempty"`
+	// Edit is what to change, for EditFile.
+	Edit *Edit `json:"edit,omitempty"`
 }
 
 // A Folder is on this machine, or in one of Docker's volumes. One of the two is set.
@@ -115,6 +117,8 @@ func (s Step) Say() string {
 		return "Empty " + s.To.String() + ", so that the copy in " + s.From.String() + " can go back."
 	case Set:
 		return s.Setting.say()
+	case EditFile:
+		return s.Edit.say()
 	case Forget:
 		return "Delete the copy in " + s.To.String() + ", which is from before the last update. There is a newer one now."
 	default:
@@ -177,8 +181,11 @@ func (s Step) throwaway(permissions, mounts []string, program string, args ...st
 
 var plainWord = regexp.MustCompile(`^[A-Za-z0-9@%+=:,./_-]+$`)
 
-// Command is the step as you would type it. A setting is a request to the app instead.
+// Command is the step as you would type it. A setting is a request to the app instead, and an edit is the old and the new line.
 func (s Step) Command() string {
+	if s.Do == EditFile {
+		return s.Edit.command()
+	}
 	if s.Do == Set {
 		return fmt.Sprintf("PUT %s to container %s. This sends the whole entry back, with only the %s changed.", s.Setting.path(), s.Container, s.Setting.Field)
 	}

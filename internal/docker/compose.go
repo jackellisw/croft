@@ -100,6 +100,13 @@ func (c *Client) Newest(ctx context.Context, image, id string) (digest string, h
 	return digest, have, err
 }
 
+// ImageID returns the ID of the image that a name stands for on this machine.
+func (c *Client) ImageID(ctx context.Context, image string) (string, error) {
+	var found struct{ ID string }
+	err := c.get(ctx, "/images/"+(&url.URL{Path: image}).EscapedPath()+"/json", &found)
+	return found.ID, err
+}
+
 // Has reports whether the image with this ID came from image's repository with this digest.
 func (c *Client) Has(ctx context.Context, id, image, digest string) (bool, error) {
 	var mine struct{ RepoDigests []string }

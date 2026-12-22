@@ -106,6 +106,8 @@ type stack struct {
 	// inside is the mount table that the player's container sees.
 	inside []mounts.Entry
 	owner  mounts.Owner
+	// compose is the Compose file, and imageID what Docker has for every image name.
+	compose, imageID string
 	// stop ends the check when the player gets its first call.
 	stop func()
 
@@ -175,6 +177,7 @@ func (s *stack) checkWith(t *testing.T, ctx context.Context) (engine.Report, err
 			return mounts.Missing
 		},
 		ContainerMounts: func(int) ([]mounts.Entry, error) { return s.inside, nil },
+		ComposeFile:     func(string) ([]byte, error) { return []byte(s.compose), nil },
 		SameUsers:       func(int) bool { return true },
 		Owner:           func(context.Context, string) (mounts.Owner, mounts.State) { return s.owner, mounts.Live },
 		ReadKey: func(_ context.Context, root, file string, _ pack.KeySource) (string, appkey.State) {
@@ -255,6 +258,9 @@ func (s *stack) serveDocker(t *testing.T) string {
 			_, _ = io.WriteString(w, s.logs)
 		})
 	}
+	mux.HandleFunc("GET /images/", func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]string{"Id": s.imageID})
+	})
 	socket := filepath.Join(t.TempDir(), "docker.sock")
 	l, err := (&net.ListenConfig{}).Listen(t.Context(), "unix", socket)
 	if err != nil {

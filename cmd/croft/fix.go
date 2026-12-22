@@ -77,6 +77,10 @@ func carryOut(ctx context.Context, plan change.Plan, again func(context.Context)
 			return change.Outcome{}, err
 		}
 		defer func() { _ = log.Close() }()
+		dir, err := stateDir()
+		if err != nil {
+			return change.Outcome{}, err
+		}
 		socket, err := docker.SocketFromEnv()
 		if err != nil {
 			return change.Outcome{}, err
@@ -90,7 +94,7 @@ func carryOut(ctx context.Context, plan change.Plan, again func(context.Context)
 				}
 				return engine.Open(ctx, cfg, container)
 			},
-			Docker: change.CLI(socket), Log: log, Settle: 3 * time.Minute, Pause: 2 * time.Second, Down: 30 * time.Second,
+			Docker: change.CLI(socket), Log: log, Files: filepath.Join(dir, "files"), Settle: 3 * time.Minute, Pause: 2 * time.Second, Down: 30 * time.Second,
 			Tell: func(step string) { _, _ = fmt.Fprintln(out, step) },
 		}.Apply(ctx, plan.ID, again, yes)
 	}()

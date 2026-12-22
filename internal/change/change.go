@@ -32,6 +32,8 @@ type Changer struct {
 	// Open finds the way in to the app in a container.
 	Open func(ctx context.Context, container string) (engine.Door, error)
 	Log  *history.Log
+	// Files is where the originals of edited files go.
+	Files string
 	// Tell hears about each step as it starts.
 	Tell func(string)
 	// Settle is how long the apps get to start working again. Pause is the
@@ -146,6 +148,9 @@ func (c Changer) do(ctx context.Context, step engine.Step) error {
 		ctx, cancel := context.WithTimeout(ctx, settingTime)
 		defer cancel()
 		return c.set(ctx, step)
+	}
+	if step.Do == engine.EditFile {
+		return c.edit(ctx, step)
 	}
 	limit := 5 * time.Minute
 	switch step.Do {

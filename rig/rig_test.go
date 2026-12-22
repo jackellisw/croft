@@ -143,7 +143,7 @@ func (s *stack) terminal(typed string, args ...string) (string, error) {
 
 func (s *stack) write(t *testing.T, file, text string) {
 	t.Helper()
-	if err := os.WriteFile(filepath.Join(s.dir, file), []byte(text), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(s.dir, file), []byte(text), 0o600); err != nil { //nolint:gosec // Only the tests choose the name.
 		t.Fatal(err)
 	}
 }

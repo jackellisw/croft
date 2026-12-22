@@ -181,12 +181,18 @@ func (p planner) changing(a app, l pack.Link, c connection, change Setting) *Fix
 // Undo returns the steps that take steps back. ok is false if one of them can't be.
 func Undo(steps []Step) (back []Return, ok bool) {
 	for i, step := range steps {
-		if step.Do != Set || step.Setting.KeyOf != "" {
+		switch {
+		case step.Do == Set && step.Setting.KeyOf == "":
+			other := step.Setting.back()
+			step.Setting = &other
+		case step.Do == EditFile:
+			other := step.Edit.back()
+			step.Edit = &other
+		case step.Do == ComposeUp: // With the old file, this makes the old container.
+		default:
 			return nil, false
 		}
-		other := step.Setting.back()
-		step.Setting = &other
-		back = append([]Return{{Step: step, From: i + 1}}, back...)
+		back = append(back, Return{Step: step, From: i + 1})
 	}
 	return back, len(back) > 0
 }

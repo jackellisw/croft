@@ -34,6 +34,9 @@ type stack struct {
 	reads  int
 	// again makes the plan. Without it, the plan is for the first problem.
 	again func(context.Context) (change.Plan, error)
+	// run takes the place of docker, and files is where the originals of edited files go.
+	run   func(context.Context, ...string) (string, error)
+	files string
 	open  func(context.Context, string) (engine.Door, error)
 	// during is called while a step runs.
 	during func()
@@ -52,6 +55,9 @@ func (s *stack) look(_ context.Context, reads bool) (engine.Report, error) {
 }
 
 func (s *stack) docker(ctx context.Context, args ...string) (string, error) {
+	if s.run != nil {
+		return s.run(ctx, args...)
+	}
 	if s.during != nil {
 		s.during()
 	}
@@ -124,7 +130,8 @@ func (s *stack) apply(t *testing.T, ctx context.Context) (change.Outcome, histor
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := change.Changer{Look: s.look, Docker: s.docker, Open: s.open, Log: log, Tell: func(string) {}, Settle: 50 * time.Millisecond, Pause: time.Millisecond, Down: time.Hour}
+	s.files = filepath.Join(dir, "files")
+	c := change.Changer{Look: s.look, Docker: s.docker, Open: s.open, Files: s.files, Log: log, Tell: func(string) {}, Settle: 50 * time.Millisecond, Pause: time.Millisecond, Down: time.Hour}
 	out, failed := c.Apply(ctx, plan.ID, again, yes)
 	entries, err := log.Entries(t.Context())
 	if err != nil {

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -152,6 +153,44 @@ func TestFaults(t *testing.T) {
 					return nil
 				})
 				s.propagation = "rslave"
+				s.compose(t, "up", "--detach", "--no-deps", "jellyfin")
+			},
+			want:    map[string]string{"rig-jellyfin/sees-mount@rig-mount": "Jellyfin can't see the mount, although this machine can."},
+			waiting: []string{"rig-jellyfin/plays-a-file@rig-mount"},
+		},
+		{
+			// The same fault, in a file that Croft can correct. Then it stays away.
+			name: "3: Jellyfin's Compose file has no rslave",
+			sabotage: func(t *testing.T) {
+				text, err := os.ReadFile("compose.yaml")
+				if err != nil {
+					t.Fatal(err)
+				}
+				plain := strings.NewReplacer(":${RIG_PROPAGATION:?}", "", "${RIG_DIR:?}", s.dir).Replace(string(text))
+				s.write(t, "compose.yaml", plain)
+				s.compose(t, "stop", "mount")
+				s.must(t, "docker", "compose", "--file", s.dir+"/compose.yaml", "up", "--detach", "--no-deps", "jellyfin")
+				s.compose(t, "start", "mount")
+				eventually(t, "Jellyfin to start", func() error {
+					results, _, _ := s.check(t)
+					if got := results["rig-jellyfin/library-folders"]; got.Status != "ok" {
+						return errors.New(got.Say)
+					}
+					return nil
+				})
+			},
+			repair: func(t *testing.T) {
+				s.fix(t, "rig-jellyfin/sees-mount@rig-mount")
+				if text, err := os.ReadFile(s.dir + "/compose.yaml"); err != nil || !strings.Contains(string(text), s.dir+"/mnt:/data:rslave") {
+					t.Errorf("%v, or the Compose file has no :rslave", err)
+				}
+				s.compose(t, "restart", "mount")
+				eventually(t, "the mount to come back without restarting Jellyfin", func() error {
+					if _, r, code := s.check(t); code != 0 {
+						return errors.New(r.says())
+					}
+					return nil
+				})
 				s.compose(t, "up", "--detach", "--no-deps", "jellyfin")
 			},
 			want:    map[string]string{"rig-jellyfin/sees-mount@rig-mount": "Jellyfin can't see the mount, although this machine can."},

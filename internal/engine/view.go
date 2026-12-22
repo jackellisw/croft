@@ -65,6 +65,9 @@ func (p planner) compareMounts(ctx context.Context, a, provider app) answer {
 		}
 		if !strings.Contains(m.Propagation, "slave") && !strings.Contains(m.Propagation, "shared") {
 			found.fix.Say = fmt.Sprintf("Restart it, so that it picks up the mount. This will happen again until you add :rslave after %s in your Compose file.", clean(m.Destination))
+			if steps := p.editShare(ctx, a, m.Mount, followMounts); steps != nil {
+				found.fix.Steps = steps
+			}
 		}
 		switch p.needs(ctx, a, provider) {
 		case no:
@@ -152,7 +155,7 @@ func (p planner) cannotWrite(ctx context.Context, a app, inside string) *answer 
 	fault := answer{status: pack.Broken, say: fmt.Sprintf("%s isn't allowed to save files in %s.", a.name, clean(inside))}
 	if !m.RW {
 		fault.evidence = []string{fmt.Sprintf("Container %s shares %s as read-only.", a.container.Name, clean(m.Destination))}
-		fault.fix = &Fix{Say: "Remove :ro from that folder in your Compose file, and start the container again."}
+		fault.fix = &Fix{Say: "Remove :ro from that folder in your Compose file, and start the container again.", Steps: p.editShare(ctx, a, m, allowWriting)}
 		return &fault
 	}
 	user, group, ok := a.user()

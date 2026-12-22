@@ -46,6 +46,9 @@ type Config struct {
 	Addresses []net.IP
 	// Dial reports whether something accepts a connection. It sends nothing.
 	Dial func(ctx context.Context, address string) error
+	// ComposeFile reads one of the user's Compose files. Croft only asks for it
+	// when a problem might be fixed there.
+	ComposeFile func(path string) ([]byte, error)
 	// ReadKey reads an API key from an app's own settings.
 	ReadKey func(ctx context.Context, root, file string, source pack.KeySource) (string, appkey.State)
 }

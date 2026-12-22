@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"net"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -111,6 +112,12 @@ func configure(keysFile string, readMedia bool) (engine.Config, error) {
 		},
 		FirstLink: func(ctx context.Context, path string) (mounts.Link, mounts.State) {
 			return mounts.FirstLink(ctx, path, probeTimeout)
+		},
+		ComposeFile: func(path string) ([]byte, error) {
+			if state := mounts.Probe(context.Background(), filepath.Dir(path), probeTimeout); state != mounts.Live {
+				return nil, fmt.Errorf("the folder is %s", state)
+			}
+			return os.ReadFile(path) //nolint:gosec // Docker says that this is one of the user's Compose files.
 		},
 		ReadKey: func(ctx context.Context, root, file string, source pack.KeySource) (string, appkey.State) {
 			return appkey.Read(ctx, root, file, source, probeTimeout)
