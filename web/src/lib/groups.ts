@@ -6,6 +6,8 @@ export const groups: Group[] = [
 	"Find",
 	"Download",
 	"Stream",
+	"Music",
+	"Books",
 	"Network",
 	"Extras",
 ];

@@ -54,6 +54,10 @@ const (
 	MediaServer    Job = "media-server"
 	// The rest are beside the chain. Films arrive and play without them, unless
 	// an app in the chain keeps its data in the database.
+	MusicManager Job = "music-manager"
+	MusicServer  Job = "music-server"
+	BookManager  Job = "book-manager"
+	BookServer   Job = "book-server"
 	Subtitles    Job = "subtitles"
 	Statistics   Job = "statistics"
 	ReverseProxy Job = "reverse-proxy"
@@ -63,7 +67,7 @@ const (
 )
 
 // Jobs lists every job, from request to playback.
-var Jobs = []Job{RequestManager, SeriesManager, FilmManager, IndexerManager, DownloadClient, VPN, StreamMount, MediaServer, Subtitles, Statistics, ReverseProxy, Database, ChallengeSolver}
+var Jobs = []Job{RequestManager, SeriesManager, FilmManager, IndexerManager, DownloadClient, VPN, StreamMount, MediaServer, MusicManager, MusicServer, BookManager, BookServer, Subtitles, Statistics, ReverseProxy, Database, ChallengeSolver}
 
 // A Source is how films arrive. Only a download client has one.
 type Source string
@@ -92,12 +96,14 @@ const (
 	Find     Group = "Find"
 	Download Group = "Download"
 	Stream   Group = "Stream"
+	Music    Group = "Music"
+	Books    Group = "Books"
 	Network  Group = "Network"
 	Extras   Group = "Extras"
 )
 
 // Groups lists them in the order people see them.
-var Groups = []Group{Watch, Request, Find, Download, Stream, Network, Extras}
+var Groups = []Group{Watch, Request, Find, Download, Stream, Music, Books, Network, Extras}
 
 // Group returns the group of the app. It follows from the app's job.
 func (p Pack) Group() Group {
@@ -115,6 +121,10 @@ func (p Pack) Group() Group {
 		return Download
 	case StreamMount:
 		return Stream
+	case MusicManager, MusicServer:
+		return Music
+	case BookManager, BookServer:
+		return Books
 	case VPN, ReverseProxy:
 		return Network
 	default:

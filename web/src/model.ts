@@ -6,7 +6,15 @@
 export type Health = "ok" | "warning" | "broken" | "unknown";
 
 export type Group =
-	"Watch" | "Request" | "Find" | "Download" | "Stream" | "Network" | "Extras";
+	| "Watch"
+	| "Request"
+	| "Find"
+	| "Download"
+	| "Stream"
+	| "Music"
+	| "Books"
+	| "Network"
+	| "Extras";
 
 /** What a check is about. */
 export type Topic =

@@ -51,16 +51,17 @@ jobs:
           tar -xzf dist/croft-linux-amd64.tar.gz -C "$RUNNER_TEMP"
           test "$("$RUNNER_TEMP/croft" version)" = ci
 
-  # The second job runs every test that the first one leaves out, so a new test
-  # can't be forgotten.
+  # The last job runs every test that the others leave out, so a new test can't be
+  # forgotten.
   rig:
     name: rig (${{ matrix.which }})
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {which: faults and updates, choose: -run, profiles: registry}
-          - {which: everything else, choose: -skip, profiles: "usenet,debrid,beside"}
+          - {which: faults and updates, run: "^(TestFaults|TestNothingBroken|TestUpdate)$", profiles: registry}
+          - {which: music and books, run: "^Test(Music|Books)", profiles: "music,books"}
+          - {which: everything else, skip: "^(TestFaults$|TestNothingBroken$|TestUpdate$|TestMusic|TestBooks)", profiles: "usenet,debrid,beside"}
     runs-on: ubuntu-24.04
     timeout-minutes: 32
     steps:
@@ -80,7 +81,7 @@ jobs:
       # The apps fill the disk, and Jellyfin doesn't start on a full one. Nothing
       # here builds for Android.
       - name: Make room for the apps
-        if: matrix.choose == '-skip'
+        if: matrix.which != 'faults and updates'
         run: |
           sudo rm -rf /usr/local/lib/android
           df -h /
@@ -114,5 +115,6 @@ jobs:
       - name: Break a real stack and check that Croft names the cause
         env:
           CROFT_RIG: "1"
-          CHOOSE: ${{ matrix.choose }}
-        run: go test -tags rig -count=1 -v -timeout 28m "$CHOOSE" '^(TestFaults|TestNothingBroken|TestUpdate)$' ./rig
+          RUN: ${{ matrix.run }}
+          SKIP: ${{ matrix.skip }}
+        run: go test -tags rig -count=1 -v -timeout 28m -run "$RUN" -skip "$SKIP" ./rig
