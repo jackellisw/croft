@@ -33,7 +33,7 @@ type Detail struct{ File, Say string }
 func (s Stack) Details() []Detail {
 	var list []Detail
 	for _, p := range s.Apps {
-		if p.Run.Details != "" {
+		if p.Run.Details != "" && !s.takes(p) {
 			file := s.detailsFile(p)
 			list = append(list, Detail{file, fmt.Sprintf("%s Put them in %s, one NAME=value on each line. Put a value that has a $ or # in it in single quotes.", p.Run.Details, file)})
 		}
@@ -79,6 +79,9 @@ func (s Stack) folders() []string {
 		}
 		for _, name := range slices.Sorted(maps.Keys(p.Run.Folders)) {
 			add(s.settings(p, name))
+		}
+		for _, folder := range s.typedFolder(p) {
+			add(folder)
 		}
 		for _, f := range p.Run.Files {
 			folder := s.onMachine(p, f.Path)

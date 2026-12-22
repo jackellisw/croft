@@ -55,6 +55,11 @@ type File struct {
 	GID int    `json:"gid"`
 	// Settings means that an app owns the file. If it is there, Croft leaves it as it is.
 	Settings bool `json:"settings,omitempty"`
+	// Typed names a file that the user handed over. Croft writes that and not
+	// Text, so a plan doesn't hold what is in it. Over means that there is
+	// another one, which goes away.
+	Typed string `json:"typed,omitempty"`
+	Over  bool   `json:"over,omitempty"`
 }
 
 // change shows the whole new text, and the lines that go away.

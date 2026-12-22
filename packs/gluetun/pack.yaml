@@ -23,6 +23,17 @@ run:
     devices: [/dev/net/tun]
     why: Gluetun needs NET_ADMIN and /dev/net/tun to send its own container's traffic through the VPN.
   details: Gluetun needs the settings from your VPN provider. Its guide lists them for each provider at https://github.com/qdm12/gluetun-wiki.
+  # The user can hand over the file from their provider instead. Gluetun reads it from this place:
+  #   https://github.com/passteque/gluetun/blob/3d1e20c5551e9cae1f9d938dc7b7214a6987f27e/internal/configuration/sources/files/wireguard.go
+  # It wants an IP address as the server, and no name:
+  #   https://github.com/qdm12/gluetun-wiki/blob/main/setup/providers/custom.md
+  takes:
+    name: Your VPN
+    say: On your VPN's website, download a WireGuard file. It ends in .conf and holds everything Croft needs.
+    file: WireGuard file
+    format: wireguard
+    path: /gluetun/wireguard/wg0.conf
+    env: {VPN_SERVICE_PROVIDER: custom, VPN_TYPE: wireguard}
 
 # This release answers the call below without a key, unless its owner has set up
 # roles. The guide says that a later release will always want one.

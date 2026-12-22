@@ -193,6 +193,14 @@ func (c *checker) runSection() {
 	for i, f := range r.Files {
 		c.require(c.inFolders(f.Path) && f.Text != "", "run.files[%d] needs a path inside run.folders, and a text", i)
 	}
+	if t := r.Takes; t != nil {
+		c.require(r.Details != "" && t.Name != "" && t.Say != "" && t.File != "", "run.takes needs name, say and file, and run.details for people who write the details themselves")
+		c.require(t.Format == "wireguard", "run.takes: format must be wireguard")
+		c.require(c.inFolders(t.Path), "run.takes: path must be inside run.folders")
+		for _, name := range slices.Sorted(maps.Keys(t.Env)) {
+			c.require(envPattern.MatchString(name) && !strings.ContainsAny(t.Env[name], "$#'\"\\\n"), "run.takes.env: Croft can't set %q", name)
+		}
+	}
 	c.require(r.Finish == "" || c.pack.API != nil, "run.finish needs an api section, which says which port has the page")
 	c.require(r.PortEnv == "" || c.pack.API != nil, "run.port_env needs an api section, which says which port it moves")
 	c.require(!r.AnyUser || len(r.UserEnv) == 0, "run: set user_env or any_user, not both")

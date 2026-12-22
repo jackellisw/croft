@@ -103,6 +103,8 @@ type Run struct {
 	// Details asks for what only the user knows, such as the login for a VPN.
 	// The user puts it in a file of variables.
 	Details string `yaml:"details"`
+	// Takes is a file that the user can hand over on the page instead.
+	Takes *Takes `yaml:"takes"`
 	// Makes lists folders inside the shared folders that the app expects.
 	Makes []string `yaml:"makes"`
 	// Files are the first settings of a new app.
@@ -124,6 +126,20 @@ func (p Pack) Starts() bool { return p.Run != nil && p.Run.Image != "" }
 type File struct {
 	Path string `yaml:"path"`
 	Text string `yaml:"text"`
+}
+
+// Takes is a file that holds everything in Details, such as the one that a VPN
+// provider offers. Croft checks it, and writes it where the app looks for it.
+type Takes struct {
+	// Name is what the user knows it by, Say where to get it, and File what to call the file.
+	Name string `yaml:"name"`
+	Say  string `yaml:"say"`
+	File string `yaml:"file"`
+	// Format is the kind of file. There is only "wireguard".
+	Format string `yaml:"format"`
+	// Path is where the app reads it, and Env the variables that go with it.
+	Path string            `yaml:"path"`
+	Env  map[string]string `yaml:"env"`
 }
 
 // Permissions let a container do more than usual. Why tells the user the reason.

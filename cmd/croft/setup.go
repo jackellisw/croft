@@ -141,6 +141,12 @@ func machine(ctx context.Context, cfg engine.Config) (setup.Now, error) {
 	now := setup.Now{Containers: map[string]bool{}, Used: func(folder string) bool {
 		inside, err := os.ReadDir(folder)
 		return len(inside) > 0 || err != nil && !errors.Is(err, os.ErrNotExist)
+	}, Read: func(file string) ([]byte, error) {
+		text, err := os.ReadFile(file) //nolint:gosec // It is in the folder that the user names.
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return append([]byte{}, text...), err
 	}}
 	for _, c := range containers {
 		now.Containers[c.Name] = c.State.Running && !c.State.Paused

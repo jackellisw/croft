@@ -81,6 +81,8 @@ type Now struct {
 	Containers map[string]bool
 	// Used reports whether there is something in a folder.
 	Used func(folder string) bool
+	// Read returns what is in a file, and nil if there is none.
+	Read func(file string) ([]byte, error)
 }
 
 // Work plans the way to s. old is what the Compose file says now, if Croft wrote one.
@@ -130,7 +132,7 @@ func (s Stack) Work(old *Stack, now Now) (Work, error) {
 		do(engine.Step{Do: engine.Pull, Image: s.image(p)})
 	}
 	for _, p := range s.Apps {
-		if err := s.firstFiles(p, do); err != nil {
+		if err := errors.Join(s.typedFiles(p, now, do), s.firstFiles(p, do)); err != nil {
 			return Work{}, err
 		}
 	}

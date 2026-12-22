@@ -39,6 +39,9 @@ type Changer struct {
 	Tell func(string)
 	// Reach hears how far a plan is, for a page that draws it. It can be nil.
 	Reach func(Point)
+	// Typed holds the files that the person handed over, by container. They can
+	// hold keys, so they are only here and in the app's own settings.
+	Typed map[string]string
 	// Settle is how long the apps get to start working again. Pause is the
 	// time between looks. Down is how long an app may stay down before Croft
 	// stops waiting for it.
@@ -241,6 +244,9 @@ func (c Changer) do(ctx context.Context, step engine.Step) error {
 	case engine.MakeFolders:
 		return makeFolders(*step.Folders)
 	case engine.WriteFile:
+		if step.File.Typed != "" {
+			return writeTyped(*step.File, c.Typed[step.Container])
+		}
 		return writeFile(*step.File)
 	case engine.Add, engine.Remove, engine.Move, engine.Hold, engine.Release:
 		ctx, cancel := context.WithTimeout(ctx, c.Settle)

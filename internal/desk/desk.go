@@ -119,6 +119,11 @@ func effect(p change.Plan, s engine.Step) string {
 		return "Changes nothing"
 	case engine.Unmount, engine.Empty, engine.Forget:
 		return "Can't be undone"
+	case engine.WriteFile:
+		if s.File.Over {
+			return "Can't be undone"
+		}
+		return ""
 	case engine.ComposeStop, engine.ComposeUp:
 		return "Stops for a while"
 	case engine.Set, engine.EditFile:

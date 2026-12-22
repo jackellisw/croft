@@ -42,6 +42,8 @@ type stack struct {
 	open  func(context.Context, string) (engine.Door, error)
 	// settle and down are how long Croft waits, if the test cares.
 	settle, down time.Duration
+	// typed is what a person handed over.
+	typed map[string]string
 	// during is called while a step runs.
 	during func()
 }
@@ -133,7 +135,7 @@ func (s *stack) apply(t *testing.T, ctx context.Context) (change.Outcome, histor
 		t.Fatal(err)
 	}
 	s.files = filepath.Join(dir, "files")
-	c := change.Changer{Look: s.look, Docker: s.docker, Open: s.open, Files: s.files, Log: log, Tell: func(string) {}, Settle: cmp.Or(s.settle, 50*time.Millisecond), Pause: time.Millisecond, Down: cmp.Or(s.down, time.Hour)}
+	c := change.Changer{Typed: s.typed, Look: s.look, Docker: s.docker, Open: s.open, Files: s.files, Log: log, Tell: func(string) {}, Settle: cmp.Or(s.settle, 50*time.Millisecond), Pause: time.Millisecond, Down: cmp.Or(s.down, time.Hour)}
 	out, failed := c.Apply(ctx, plan.ID, again, yes)
 	entries, err := log.Entries(t.Context())
 	if err != nil {

@@ -126,6 +126,12 @@ func (s Step) Say() string {
 	case MakeFolders:
 		return "Make the folders that aren't there yet in " + s.Folders.In + "."
 	case WriteFile:
+		if s.File.Typed != "" && s.File.Over {
+			return "Put your " + s.File.Typed + " in the settings of " + s.Container + ". It takes the place of the one that is there, and Croft keeps no copy of that."
+		}
+		if s.File.Typed != "" {
+			return "Put your " + s.File.Typed + " in the settings of " + s.Container + "."
+		}
 		if s.File.Settings {
 			return "Write the first settings for " + s.Container + ", unless it has some."
 		}
@@ -227,6 +233,9 @@ func (s Step) Command() string {
 	case MakeFolders:
 		return strings.Join(s.Folders.Paths, "\n   ")
 	case WriteFile:
+		if s.File.Typed != "" {
+			return s.File.Path + "\n     | (your " + s.File.Typed + ", which Croft doesn't show because it holds a key)"
+		}
 		if s.File.Old != "" {
 			return s.File.Path + "\n     " + strings.Join(s.File.change(), "\n     ")
 		}

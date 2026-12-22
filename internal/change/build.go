@@ -72,7 +72,7 @@ func writeFile(f engine.File) error {
 		case string(now) != f.Old:
 			return unchanged{fmt.Errorf("someone changed %s in the meantime", f.Path)}
 		}
-		return replace(f)
+		return replace(f, 0o644)
 	}
 	mode := os.FileMode(0o644)
 	text := f.Text
@@ -104,15 +104,33 @@ func writeFile(f engine.File) error {
 	return err
 }
 
+// writeTyped writes a file that the user handed over. Only its owner can read it.
+func writeTyped(f engine.File, text string) error {
+	if text == "" {
+		return unchanged{fmt.Errorf("croft doesn't have your %s any more", f.Typed)}
+	}
+	there, err := os.ReadFile(f.Path)
+	switch {
+	case err == nil && string(there) == text:
+		return nil
+	case err == nil && !f.Over:
+		return unchanged{fmt.Errorf("there is another file at %s now", f.Path)}
+	case err != nil && !errors.Is(err, os.ErrNotExist):
+		return unchanged{err}
+	}
+	f.Text = text
+	return replace(f, 0o600)
+}
+
 // replace puts a new file in the place of one that Croft wrote. If it can't
 // write all of it, for example because the disk is full, the old one stays.
-func replace(f engine.File) error {
+func replace(f engine.File, mode os.FileMode) error {
 	next, err := os.CreateTemp(filepath.Dir(f.Path), ".croft-*")
 	if err != nil {
 		return unchanged{err}
 	}
 	if _, err = next.WriteString(f.Text); err == nil {
-		err = errors.Join(next.Chmod(0o644), next.Chown(f.UID, f.GID), next.Sync())
+		err = errors.Join(next.Chmod(mode), next.Chown(f.UID, f.GID), next.Sync())
 	}
 	if err = errors.Join(err, next.Close()); err == nil {
 		err = os.Rename(next.Name(), f.Path)
