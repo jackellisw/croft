@@ -112,7 +112,7 @@ type world struct {
 	boxes []m
 }
 
-func (w world) look(t *testing.T) map[string]engine.Result {
+func (w world) config(t *testing.T) engine.Config {
 	t.Helper()
 	all, err := pack.Load(packs.FS)
 	if err != nil {
@@ -147,7 +147,7 @@ func (w world) look(t *testing.T) map[string]engine.Result {
 	daemon.Listener = l
 	daemon.Start()
 	t.Cleanup(daemon.Close)
-	report, err := engine.Check(t.Context(), engine.Config{
+	return engine.Config{
 		Space: lotsOfRoom,
 		Packs: all, Docker: docker.New(socket), Keys: w.keys,
 		HostMounts: func() ([]mounts.Entry, error) { return nil, nil },
@@ -165,7 +165,12 @@ func (w world) look(t *testing.T) map[string]engine.Result {
 			}
 			return "", appkey.Missing
 		},
-	})
+	}
+}
+
+func (w world) look(t *testing.T) map[string]engine.Result {
+	t.Helper()
+	report, err := engine.Check(t.Context(), w.config(t))
 	if err != nil {
 		t.Fatal(err)
 	}

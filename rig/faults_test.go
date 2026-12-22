@@ -120,6 +120,9 @@ func TestFaults(t *testing.T) {
 	torrents := []string{"rig-qbittorrent/through-vpn", "rig-qbittorrent/connected", "rig-qbittorrent/moving"}
 	small := smallDisk(s.dir)
 	film := s.dir + "/library/films/Test Film (2020)/Test Film (2020).mkv"
+	if !t.Run("nothing is broken, and a film goes from request to playback", s.followFilm) {
+		return
+	}
 	faults := []struct {
 		name             string
 		sabotage, repair func(*testing.T)
@@ -127,6 +130,8 @@ func TestFaults(t *testing.T) {
 		want map[string]string
 		// waiting names checks that must point at the first problem.
 		waiting []string
+		// trace is what Croft says about the film on the mount, for a fault that matters to it.
+		trace string
 		// sources is what the Home screen says about each source, for a fault that breaks only some.
 		sources map[string]string
 	}{
@@ -205,6 +210,7 @@ func TestFaults(t *testing.T) {
 			repair:   func(t *testing.T) { s.fix(t, "rig-mount/mount") },
 			want:     map[string]string{"rig-mount/mount": "The mount isn't responding."},
 			waiting:  []string{"rig-jellyfin/plays-a-file@rig-mount"},
+			trace:    "The mount isn't responding, so Jellyfin can't open Test Film (2020).",
 		},
 		{
 			name:     "5: Radarr stops",
@@ -212,6 +218,7 @@ func TestFaults(t *testing.T) {
 			repair:   func(t *testing.T) { s.fix(t, "rig-radarr/running") },
 			want:     map[string]string{"rig-radarr/running": "Radarr stopped."},
 			waiting:  []string{"rig-seerr/reaches-film-manager@rig-radarr", "rig-prowlarr/reaches-film-manager@rig-radarr"},
+			trace:    testFilmPlays, // It is in Jellyfin already.
 		},
 		{
 			name: "6: Seerr has a wrong key for Radarr",
@@ -271,6 +278,7 @@ func TestFaults(t *testing.T) {
 			repair:   func(t *testing.T) { s.must(t, "ln", "-sfn", "/data/remote/film.mkv", film) },
 			want:     map[string]string{"rig-jellyfin/links": "Jellyfin's library has links to files that it can't see."},
 			waiting:  []string{"rig-jellyfin/plays-a-file@rig-mount"},
+			trace:    "Jellyfin can't open Test Film (2020), because its file is a link that leads nowhere.",
 		},
 		{
 			name: "11: the VPN is switched off",
@@ -381,6 +389,11 @@ func TestFaults(t *testing.T) {
 			}
 			if code != 1 {
 				t.Errorf("exit code %d, want 1", code)
+			}
+			if f.trace != "" {
+				if got := s.trace(t, "test film"); got != f.trace {
+					t.Errorf("croft trace says %q, want %q", got, f.trace)
+				}
 			}
 			f.repair(t)
 			// An app that is still starting is "unknown", and would spoil the next fault.

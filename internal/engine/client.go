@@ -24,6 +24,7 @@ const (
 	callTimeout = 5 * time.Second
 	readTimeout = 20 * time.Second
 	maxAnswer   = 8 << 20
+	maxList     = 256 << 20
 	// sample is how much of a file to read at each of two places.
 	sample = 512 << 10
 )
@@ -103,23 +104,18 @@ func (c *client) addKey() *Fix {
 
 // ask sends a call and decodes the answer.
 func (c *client) ask(ctx context.Context, call pack.Call) (any, *failure) {
+	return c.askAbout(ctx, call, nil)
+}
+
+// askAbout is ask for a call with placeholders, which it fills from item.
+func (c *client) askAbout(ctx context.Context, call pack.Call, item any) (any, *failure) {
 	ctx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
-	res, failed := c.send(ctx, call, nil, "")
+	res, failed := c.open(ctx, call, item)
 	if failed != nil {
 		return nil, failed
 	}
 	defer func() { _ = res.Body.Close() }()
-	if res.StatusCode != http.StatusOK {
-		failed := badStatus(res)
-		if failed.refused {
-			c.denied.Store(true)
-		}
-		return nil, failed
-	}
-	if !call.Open && c.key(ctx).key != "" {
-		c.proved.Store(true)
-	}
 	body, err := io.ReadAll(io.LimitReader(res.Body, maxAnswer))
 	if err != nil {
 		return nil, &failure{reason: reason(err)}
@@ -134,6 +130,86 @@ func (c *client) ask(ctx context.Context, call pack.Call) (any, *failure) {
 		return nil, &failure{reason: "Its answer isn't JSON."}
 	}
 	return doc, nil
+}
+
+// visit sends a call and hands over the entries of a list in the answer, one at
+// a time. The list of every film can be far too long to hold in memory.
+func (c *client) visit(ctx context.Context, call pack.Call, item any, each string, use func(any)) *failure {
+	ctx, cancel := context.WithTimeout(ctx, readTimeout)
+	defer cancel()
+	res, failed := c.open(ctx, call, item)
+	if failed != nil {
+		return failed
+	}
+	defer func() { _ = res.Body.Close() }()
+	numbers := json.NewDecoder(io.LimitReader(res.Body, maxList))
+	numbers.UseNumber()
+	if err := entries(numbers, each, use); ctx.Err() != nil {
+		return &failure{reason: reason(ctx.Err())}
+	} else if err != nil {
+		return &failure{reason: "Croft can't read the list in its answer.", odd: true}
+	}
+	return nil
+}
+
+// entries reads a list from d. each is the list's name in the answer, or "." if
+// the whole answer is the list.
+func entries(d *json.Decoder, each string, use func(any)) error {
+	start, err := d.Token()
+	if err != nil {
+		return err
+	}
+	if each == "." {
+		if start != json.Delim('[') {
+			return errors.New("not a list")
+		}
+		for d.More() {
+			var entry any
+			if err := d.Decode(&entry); err != nil {
+				return err
+			}
+			use(entry)
+		}
+		_, err := d.Token() // Without the end, the list was cut off.
+		return err
+	}
+	if start != json.Delim('{') {
+		return errors.New("not an object")
+	}
+	for d.More() {
+		name, err := d.Token()
+		if err != nil {
+			return err
+		}
+		if name == each {
+			return entries(d, ".", use)
+		}
+		var other json.RawMessage
+		if err := d.Decode(&other); err != nil {
+			return err
+		}
+	}
+	return errors.New("no list")
+}
+
+// open sends a call and returns an answer that is good so far.
+func (c *client) open(ctx context.Context, call pack.Call, item any) (*http.Response, *failure) {
+	res, failed := c.send(ctx, call, item, "")
+	if failed != nil {
+		return nil, failed
+	}
+	if res.StatusCode != http.StatusOK {
+		_ = res.Body.Close()
+		failed := badStatus(res)
+		if failed.refused {
+			c.denied.Store(true)
+		}
+		return nil, failed
+	}
+	if !call.Open && c.key(ctx).key != "" {
+		c.proved.Store(true)
+	}
+	return res, nil
 }
 
 func badStatus(res *http.Response) *failure {
@@ -177,7 +253,11 @@ func (c *client) request(ctx context.Context, call pack.Call, item any) (*http.R
 	}
 	query := url.Values{}
 	for name, value := range call.Query {
-		query.Set(name, value)
+		filled, err := fillIn(value, item, func(text string) string { return text }) // Encode escapes it.
+		if err != nil {
+			return nil, err
+		}
+		query.Set(name, filled)
 	}
 	address := "http://" + host + target
 	if len(query) > 0 {
@@ -196,15 +276,18 @@ func (c *client) request(ctx context.Context, call pack.Call, item any) (*http.R
 }
 
 // fillPath puts values from item into a request path, without letting them change its shape.
-func fillPath(path string, item any) (string, error) {
+func fillPath(path string, item any) (string, error) { return fillIn(path, item, url.PathEscape) }
+
+// fillIn puts values from item into a part of a request. escape keeps them from changing its shape.
+func fillIn(part string, item any, escape func(string) string) (string, error) {
 	var bad error
-	filled := placeholder.ReplaceAllStringFunc(path, func(match string) string {
+	filled := placeholder.ReplaceAllStringFunc(part, func(match string) string {
 		value, ok := lookup(item, match[1:len(match)-1])
 		text := fmt.Sprint(value)
 		if !ok || text == "" || text == "." || text == ".." {
 			bad = fmt.Errorf("there is no usable value for %s", match)
 		}
-		return url.PathEscape(text)
+		return escape(text)
 	})
 	return filled, bad
 }

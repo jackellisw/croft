@@ -35,10 +35,20 @@ func logs(_ context.Context, container string, lines int) ([]string, error) {
 	return []string{fmt.Sprintf("the last %d lines", lines)}, nil
 }
 
+func trace(_ context.Context, title string) (engine.Journey, error) {
+	if title == "film" {
+		return engine.Journey{Status: pack.Unknown, Say: "Which one?", Choices: []string{"A Film (1999)", "A Film (2001)"}}, nil
+	}
+	return engine.Journey{
+		Film: title, Status: engine.Stopped, Say: "The mount died.", Cause: &report.Results[0],
+		Steps: []engine.Result{{App: "Player", Status: engine.Blocked, Say: "Wait.", Fix: &engine.Fix{Say: "Do this.", Command: "now"}}},
+	}, nil
+}
+
 func connect(t *testing.T, look agent.Look) *mcp.ClientSession {
 	t.Helper()
 	here, there := mcp.NewInMemoryTransports()
-	server, err := agent.New(look, logs, "test").Connect(t.Context(), there, nil)
+	server, err := agent.New(look, logs, trace, "test").Connect(t.Context(), there, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,6 +120,13 @@ func TestTools(t *testing.T) {
 			t.Errorf("read_logs %v: %s", args, text)
 		}
 	}
+	found, text := call(t, client, "trace_title", map[string]any{"title": "A Film"})
+	if step := found["steps"].([]any)[0].(map[string]any); found["say"] != "The mount died." || found["problem"] != "source/running" || step["status"] != "blocked" || step["fix"] != "Do this. now" {
+		t.Errorf("trace_title: %s", text)
+	}
+	if several, text := call(t, client, "trace_title", map[string]any{"title": "film"}); len(several["choices"].([]any)) != 2 || several["problem"] != nil {
+		t.Errorf("trace_title with several films: %s", text)
+	}
 	if _, text := call(t, client, "explain_problem", map[string]any{"id": "nope"}); !strings.Contains(text, "get_health") {
 		t.Errorf("an unknown problem: %s", text)
 	}
@@ -130,7 +147,7 @@ func TestEveryToolOnlyLooks(t *testing.T) {
 		}
 	}
 	slices.Sort(names)
-	if want := []string{"explain_problem", "get_health", "list_apps", "read_logs"}; !slices.Equal(names, want) {
+	if want := []string{"explain_problem", "get_health", "list_apps", "read_logs", "trace_title"}; !slices.Equal(names, want) {
 		t.Errorf("tools %v, want %v", names, want)
 	}
 }

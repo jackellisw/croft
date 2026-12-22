@@ -4,6 +4,9 @@
 #   Key    https://github.com/seerr-team/seerr/blob/18a90b4ed962cc56abc9087e305da5c18a3c7275/server/lib/settings/index.ts
 #   Login  https://github.com/seerr-team/seerr/blob/18a90b4ed962cc56abc9087e305da5c18a3c7275/server/middleware/auth.ts
 #   Calls  https://github.com/seerr-team/seerr/tree/18a90b4ed962cc56abc9087e305da5c18a3c7275/server/routes
+#   Films  https://github.com/seerr-team/seerr/blob/18a90b4ed962cc56abc9087e305da5c18a3c7275/server/routes/request.ts
+#          https://github.com/seerr-team/seerr/blob/18a90b4ed962cc56abc9087e305da5c18a3c7275/server/routes/movie.ts
+#   Status https://github.com/seerr-team/seerr/blob/18a90b4ed962cc56abc9087e305da5c18a3c7275/server/constants/media.ts
 format: 1
 id: seerr
 name: Seerr
@@ -49,6 +52,10 @@ calls:
   radarr: {get: /api/v1/settings/radarr, effect: none}
   sonarr: {get: /api/v1/settings/sonarr, effect: none}
   jellyfin: {get: /api/v1/settings/jellyfin, effect: none}
+  # Seerr also asks Radarr and Sonarr for the names of their quality profiles.
+  film-requests: {get: /api/v1/request, query: {mediaType: movie, sort: added, take: "1000"}, effect: none}
+  # Seerr gets the title from TMDB, as it does when a person opens its list of requests.
+  film: {get: "/api/v1/movie/{media.tmdbId}", effect: none}
   save-radarr: {put: "/api/v1/settings/radarr/{id}", effect: change, why: Changes how Seerr connects to Radarr.}
   save-sonarr: {put: "/api/v1/settings/sonarr/{id}", effect: change, why: Changes how Seerr connects to Sonarr.}
 
@@ -87,6 +94,20 @@ links:
     name: name
     host: ip # It can hold a name too.
     port: port
+
+film:
+  call: film-requests
+  each: results
+  id: media.tmdbId
+  about: {call: film, only: [{at: status, not_in: [5]}]} # 5 means that the film has arrived.
+  titles: [title, originalTitle]
+  year: releaseDate
+  has: "Seerr passed on the request for {film}."
+  lacks: {say: "Nobody asked Seerr for {film}."}
+  stops:
+    - {only: [{at: status, is: 1}], say: "The request for {film} is waiting for somebody to approve it in Seerr."}
+    - {only: [{at: status, is: 3}], say: "Somebody declined the request for {film} in Seerr."}
+    - {only: [{at: status, is: 4}], say: "Seerr couldn't pass on the request for {film}.", after: [reaches-film-manager]}
 
 backup:
   include: [/app/config]

@@ -41,7 +41,7 @@ func (p planner) items(ctx context.Context, a app, c *client, k pack.Check) ([]a
 		if len(k.After) == 0 {
 			return nil, &answer{status: pack.Broken, down: true, say: fill(k.Broken, nil), evidence: []string{failed.reason}, fix: a.readLogs()}
 		}
-		return nil, &answer{status: pack.Unknown, say: "Croft didn't get an answer from " + a.name + ".", evidence: []string{failed.reason}}
+		return nil, a.silent(failed)
 	}
 	items := []any{doc}
 	if k.Each != "" {
@@ -66,6 +66,10 @@ func (p planner) items(ctx context.Context, a app, c *client, k pack.Check) ([]a
 		return nil, &answer{status: k.Empty.Status, say: k.Empty.Say}
 	}
 	return items, nil
+}
+
+func (a app) silent(failed *failure) *answer {
+	return &answer{status: pack.Unknown, say: "Croft didn't get an answer from " + a.name + ".", evidence: []string{failed.reason}}
 }
 
 // starting reports whether the app is new enough that no answer means nothing
@@ -211,7 +215,11 @@ func (p planner) mountHolding(ctx context.Context, a app, host string) string {
 }
 
 func confused(a app, k pack.Check) *answer {
-	return &answer{status: pack.Unknown, say: "Croft doesn't understand an answer from " + a.name + ".", evidence: []string{"The " + k.ID + " check needs a value that wasn't there."}}
+	return a.confusing("The " + k.ID + " check needs a value that wasn't there.")
+}
+
+func (a app) confusing(why string) *answer {
+	return &answer{status: pack.Unknown, say: "Croft doesn't understand an answer from " + a.name + ".", evidence: []string{why}}
 }
 
 type verdict int

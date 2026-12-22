@@ -160,16 +160,7 @@ func (s *stack) share(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(s.dir, "library/torrents/rig.bin"), data, 0o644); err != nil { //nolint:gosec // The apps run as other users.
 		t.Fatal(err)
 	}
-	form := &bytes.Buffer{}
-	parts := multipart.NewWriter(form)
-	file, err := parts.CreateFormFile("torrents", "rig.torrent")
-	if err == nil {
-		_, err = file.Write(torrentOf("rig.bin", data))
-	}
-	if err := errors.Join(err, parts.WriteField("savepath", "/library/torrents"), parts.Close()); err != nil {
-		t.Fatal(err)
-	}
-	s.post(t, "/torrents/add", parts.FormDataContentType(), form)
+	s.addTorrent(t, "rig.bin", data, "")
 	eventually(t, "qBittorrent to share its torrent through the VPN", func() error {
 		var all []struct{ Name, State string }
 		if err := qbittorrent.call(t, "GET", "/torrents/info", nil, &all); err != nil {
@@ -196,6 +187,20 @@ func (s *stack) share(t *testing.T) {
 			"fields": fields(object{"host": "gluetun", "port": 18080, "apiKey": qbittorrentKey, "movieCategory": "movies"}),
 		}, nil)
 	})
+}
+
+func (s *stack) addTorrent(t *testing.T, name string, data []byte, category string) {
+	t.Helper()
+	form := &bytes.Buffer{}
+	parts := multipart.NewWriter(form)
+	file, err := parts.CreateFormFile("torrents", "rig.torrent")
+	if err == nil {
+		_, err = file.Write(torrentOf(name, data))
+	}
+	if err := errors.Join(err, parts.WriteField("savepath", "/library/torrents"), parts.WriteField("category", category), parts.Close()); err != nil {
+		t.Fatal(err)
+	}
+	s.post(t, "/torrents/add", parts.FormDataContentType(), form)
 }
 
 // torrentOf describes one file, for one private tracker.

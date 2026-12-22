@@ -3,6 +3,7 @@
 #   Folders  https://github.com/jellyfin/jellyfin/blob/v12.4/Jellyfin.Api/Controllers/LibraryStructureController.cs
 #   Files    https://github.com/jellyfin/jellyfin/blob/v12.4/Jellyfin.Api/Helpers/FileStreamResponseHelpers.cs
 #   12.0     https://github.com/jellyfin/jellyfin/releases/tag/v12.0
+#   Search   https://github.com/jellyfin/jellyfin/blob/v12.4/Jellyfin.Api/Controllers/ItemsController.cs
 format: 1
 id: jellyfin
 name: Jellyfin
@@ -44,6 +45,11 @@ calls:
     get: /Items
     query: {IncludeItemTypes: "Movie,Episode", Recursive: "true", IsMissing: "false", SortBy: DateCreated, SortOrder: Descending, Limit: "20", Fields: Path}
     effect: none
+  # This looks for the title in Jellyfin's own database.
+  films:
+    get: /Items
+    query: {searchTerm: "{title}", IncludeItemTypes: Movie, Recursive: "true", Limit: "50", Fields: "Path,ProviderIds,OriginalTitle"}
+    effect: none
   file: {get: "/Videos/{Id}/stream", query: {static: "true"}, effect: none, reads_media: true}
 
 checks:
@@ -69,6 +75,16 @@ checks:
     empty: {status: skipped, say: Jellyfin has no films or episodes yet.}
     ok: "Jellyfin can read {Name}."
     broken: "Jellyfin can't read {Name}."
+
+film:
+  call: films
+  each: Items
+  id: ProviderIds.Tmdb
+  titles: [Name, OriginalTitle]
+  year: ProductionYear
+  file: Path
+  has: "Jellyfin has {film}."
+  lacks: {say: "Jellyfin doesn't list {film}.", after: [library-folders]}
 
 backup:
   include: [/config]

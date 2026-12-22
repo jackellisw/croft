@@ -23,6 +23,7 @@ go build -o croft ./cmd/croft
 |---|---|
 | `./croft check` | Checks the stack and prints what it found |
 | `./croft check --read-media` | Also reads about 1 MB of a real film from each source. Your provider can charge for that |
+| `./croft trace "A Film (1999)"` | Follows one film from the request to your media server, and says where it stopped |
 | `./croft fix` | Shows how Croft would fix a problem, and does it once you type your Croft password |
 | `./croft update` | Lists the apps that have a newer image. With a container's name, it copies the app's data, updates it, checks it, and puts everything back if something broke |
 | `./croft undo` | Takes back the last thing that Croft changed. After an update, everything the app accepted since then is lost, and Croft says so first |
@@ -44,7 +45,7 @@ Only this machine can open the page. To see it from another computer, use an SSH
 ssh -L 4747:localhost:4747 YOUR_SERVER
 ```
 
-To add Croft to an agent that supports MCP, give it the command `/path/to/croft mcp`. The agent can look, and it can't change anything. It can read the last lines of an app's log, where Croft hides keys, passwords and email addresses. For a problem that Croft can fix, it gives you the `croft fix` command to approve.
+To add Croft to an agent that supports MCP, give it the command `/path/to/croft mcp`. The agent can look, and it can't change anything. It can find out where a film got stuck. It can read the last lines of an app's log, where Croft hides keys, passwords and email addresses. For a problem that Croft can fix, it gives you the `croft fix` command to approve.
 
 ## What it doesn't do
 

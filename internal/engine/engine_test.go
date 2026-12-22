@@ -88,7 +88,8 @@ backup: {include: [/config]}
 type stack struct {
 	logs       string // what every container wrote
 	containers []map[string]any
-	// answers holds the player's answer for each path. A path without one gives 404.
+	// answers holds the player's answer for each path, with or without its query.
+	// A path without one gives 404.
 	answers map[string]string
 	key     string
 	// saved is what reading the player's settings gives.
@@ -175,7 +176,13 @@ func (s *stack) checkWith(t *testing.T, ctx context.Context) (engine.Report, err
 		port := strconv.Itoa(app.Listener.Addr().(*net.TCPAddr).Port)
 		packs = append(packs, parse(t, strings.ReplaceAll(s.more, "PORT", port)))
 	}
-	return engine.Check(ctx, engine.Config{
+	return engine.Check(ctx, s.config(t, packs...))
+}
+
+// config connects the engine to this stack.
+func (s *stack) config(t *testing.T, packs ...pack.Pack) engine.Config {
+	t.Helper()
+	return engine.Config{
 		Space:      lotsOfRoom,
 		Packs:      packs,
 		Docker:     docker.New(s.serveDocker(t)),
@@ -212,7 +219,7 @@ func (s *stack) checkWith(t *testing.T, ctx context.Context) (engine.Report, err
 			}
 			return mounts.Link{}, mounts.Live
 		},
-	})
+	}
 }
 
 func (s *stack) serveApp(t *testing.T) string {
@@ -230,7 +237,10 @@ func (s *stack) serveApp(t *testing.T) string {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		body, ok := s.answers[r.URL.Path]
+		body, ok := s.answers[r.URL.RequestURI()]
+		if !ok {
+			body, ok = s.answers[r.URL.Path]
+		}
 		if !ok {
 			http.NotFound(w, r)
 			return

@@ -178,7 +178,9 @@ type question struct {
 	ask       func(context.Context) answer
 	// first names other questions whose answers this one needs. Unlike the
 	// ones in after, a fault there doesn't block it. The answer decides.
-	first   []string
+	first []string
+	// plays means that the question can read part of a real film.
+	plays   bool
 	askWith func(ctx context.Context, earlier func(id string) Result) answer
 }
 

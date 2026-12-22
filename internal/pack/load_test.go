@@ -61,6 +61,18 @@ checks:
 connect:
   other: {call: add, undo: remove}
 backup: {include: [/config]}
+film:
+  call: items
+  each: .
+  id: id
+  titles: [title]
+  year: year
+  file: path
+  has: "It has {film}."
+  lacks: {say: "It doesn't have {film}.", after: [items]}
+  stops:
+    - {call: items, each: queue, only: [{at: late, is: true}], say: "{film} is late.", after: [answers]}
+    - {say: "{film} isn't here yet."}
 `
 
 func TestParseAcceptsAGoodPack(t *testing.T) {
@@ -109,6 +121,12 @@ func TestParseRejects(t *testing.T) {
 		{"a folder found with a call that isn't listed", "where: {call: items,", "where: {call: secret,", `no call named "secret"`},
 		{"a folder found with no path", "where: {call: items, each: ., paths: path}", "where: {call: items, each: .}", "where needs paths"},
 		{"a health test on its own", "    must: {at: tunnel, is: up}\n    healthy", "    paths: path\n    healthy", "healthy needs must"},
+		{"a film list that changes the app", "film:\n  call: items", "film:\n  call: add", `"add" must have effect none`},
+		{"a film list that reads media", "film:\n  call: items", "film:\n  call: file", "reads media"},
+		{"a stop that changes the app", "- {call: items, each: queue", "- {call: recheck, each: queue", `"recheck" must have effect none`},
+		{"a stop that looks in no list", "- {call: items, each: queue, ", "- {call: items, ", "call and each go together"},
+		{"a film with no year", "  year: year\n", "", "id, titles and year are required"},
+		{"a stop explained by a check that isn't there", "after: [answers]}\n    - {say", "after: [weather]}\n    - {say", `"weather" must name a check or a link`},
 		{"a check with a name that the engine uses", "- id: tunnel", "- id: network", "id is taken"},
 	}
 	for _, tt := range tests {

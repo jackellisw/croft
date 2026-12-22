@@ -68,6 +68,34 @@ func texts(value any, at string) ([]string, bool) {
 	return all, true
 }
 
+// every returns all the texts at a path of names. It goes through each list on the way.
+func every(value any, at string) []string {
+	if items, ok := value.([]any); ok {
+		var all []string
+		for _, item := range items {
+			all = append(all, every(item, at)...)
+		}
+		return all
+	}
+	if at == "" {
+		if value == nil || value == "" {
+			return nil
+		}
+		return []string{fmt.Sprint(value)}
+	}
+	name, rest, _ := strings.Cut(at, ".")
+	object, _ := value.(map[string]any)
+	return every(object[name], rest)
+}
+
+// first returns the first text that every finds, or "".
+func first(value any, at string) string {
+	if found := every(value, at); len(found) > 0 {
+		return found[0]
+	}
+	return ""
+}
+
 var placeholder = regexp.MustCompile(`\{([^{}]+)\}`)
 
 // fill puts values from item into a sentence.

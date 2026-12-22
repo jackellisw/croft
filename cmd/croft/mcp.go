@@ -35,6 +35,8 @@ func serveAgent(ctx context.Context, args []string, transport mcp.Transport, err
 			return nil, err
 		}
 		return engine.Logs(ctx, cfg, container, lines)
+	}, func(ctx context.Context, title string) (engine.Journey, error) {
+		return follow(ctx, *keysFile, title)
 	}, version)
 	if err := server.Run(ctx, transport); err != nil && !errors.Is(err, io.EOF) {
 		_, _ = fmt.Fprintln(errOut, "Croft stopped answering the agent:", err)

@@ -124,8 +124,9 @@ func (s *stack) makeFilm(t *testing.T) {
 	s.compose(t, "run", "--rm", "--no-deps", "--user", strconv.Itoa(os.Getuid()),
 		"--volume", filepath.Join(s.dir, "media")+":/out",
 		"--entrypoint", "/usr/lib/jellyfin-ffmpeg/ffmpeg", "jellyfin",
-		"-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=24", "-t", "60",
-		"-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "/out/film.mkv")
+		"-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=24",
+		"-f", "lavfi", "-i", "sine=frequency=440", "-t", "60", // Radarr refuses a film without sound.
+		"-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "/out/film.mkv")
 	s.must(t, "cp", filepath.Join(s.dir, "media/film.mkv"), filepath.Join(s.dir, "library/films/Disk Film (2021)/Disk Film (2021).mkv"))
 }
 

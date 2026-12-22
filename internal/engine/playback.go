@@ -37,7 +37,7 @@ func (p planner) playback(a app, c *client, k pack.Check, after []string) []ques
 			return p.linksLead(ctx, a, c, k)
 		},
 	}, {
-		id: a.id(k.ID), app: a.name, container: a.container.Name, place: Disk, after: after, first: []string{links},
+		id: a.id(k.ID), app: a.name, container: a.container.Name, plays: true, place: Disk, after: after, first: []string{links},
 		askWith: func(ctx context.Context, earlier func(string) Result) answer {
 			return unless(earlier, p.plays(ctx, a, c, k, Disk))
 		},
@@ -54,7 +54,7 @@ func (p planner) playback(a app, c *client, k pack.Check, after []string) []ques
 			}
 		}
 		list = append(list, question{
-			id: a.id(k.ID) + "@" + place, app: a.name, container: a.container.Name, place: place, after: needs, first: slices.Concat(append(behind, wait)...),
+			id: a.id(k.ID) + "@" + place, app: a.name, container: a.container.Name, plays: true, place: place, after: needs, first: slices.Concat(append(behind, wait)...),
 			askWith: func(ctx context.Context, earlier func(string) Result) answer {
 				fault := faultBehind(behind, earlier)
 				if !p.cfg.ReadMedia && fault != "" {
@@ -177,7 +177,7 @@ func (p planner) linksLead(ctx context.Context, a app, c *client, k pack.Check) 
 		if _, target := p.follow(ctx, a, fmt.Sprint(file)); target != "" {
 			lost++
 			if evidence == nil {
-				evidence = []string{fmt.Sprintf("%s in the container is a link to %s. There is nothing at that path in container %s.", clean(file), clean(target), a.container.Name)}
+				evidence = []string{a.leadsNowhere(fmt.Sprint(file), target)}
 			}
 		}
 	}
@@ -187,8 +187,16 @@ func (p planner) linksLead(ctx context.Context, a app, c *client, k pack.Check) 
 	return answer{
 		status: pack.Broken, down: lost == len(items), evidence: append(evidence, fmt.Sprintf("Croft looked at the newest %d files. %d of them have this problem.", len(items), lost)),
 		say: a.name + "'s library has links to files that it can't see.",
-		fix: &Fix{Say: "Share the folder that those links point to with container " + a.container.Name + ", at the same path."},
+		fix: a.shareTargets(),
 	}
+}
+
+func (a app) leadsNowhere(file, target string) string {
+	return fmt.Sprintf("%s in the container is a link to %s. There is nothing at that path in container %s.", clean(file), clean(target), a.container.Name)
+}
+
+func (a app) shareTargets() *Fix {
+	return &Fix{Say: "Share the folder that those links point to with container " + a.container.Name + ", at the same path."}
 }
 
 // placeOf returns where a file lives, or "" if Croft can't tell.

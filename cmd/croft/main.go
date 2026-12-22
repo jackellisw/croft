@@ -19,6 +19,7 @@ var version = "dev"
 
 const usage = `Usage:
   croft check [--json] [--read-media] [--keys FILE]
+  croft trace [--keys FILE] TITLE
   croft fix [--keys FILE] [PROBLEM]
   croft update [--no-read] [--keys FILE] [CONTAINER]
   croft undo [--keys FILE]
@@ -49,6 +50,8 @@ func run(args []string, out, errOut io.Writer) int {
 		return 0
 	case len(args) >= 1 && args[0] == "check":
 		return check(args[1:], out, errOut)
+	case len(args) >= 1 && args[0] == "trace":
+		return trace(context.Background(), args[1:], out, errOut)
 	case len(args) >= 1 && args[0] == "fix":
 		return fix(context.Background(), args[1:], os.Stdin, out, errOut)
 	case len(args) >= 1 && args[0] == "update":

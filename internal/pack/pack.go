@@ -22,10 +22,12 @@ type Pack struct {
 	Provides []string `yaml:"provides"`
 	Offers   []string `yaml:"offers"`
 	// API is nil when the app has nothing to ask.
-	API      *API               `yaml:"api"`
-	Calls    map[string]Call    `yaml:"calls"`
-	Checks   []Check            `yaml:"checks"`
-	Links    []Link             `yaml:"links"`
+	API    *API            `yaml:"api"`
+	Calls  map[string]Call `yaml:"calls"`
+	Checks []Check         `yaml:"checks"`
+	Links  []Link          `yaml:"links"`
+	// Film is nil when Croft can't follow a film through the app.
+	Film     *Film              `yaml:"film"`
 	Connect  map[string]Connect `yaml:"connect"`
 	First    []First            `yaml:"first"`
 	Backup   *Backup            `yaml:"backup"`
@@ -334,6 +336,56 @@ type Save struct {
 
 // ReachID is the name of the result that a link gives.
 func (l Link) ReachID() string { return "reaches-" + string(l.Job) }
+
+// A Film says how to follow one film through the app. {film} in a sentence is
+// its title and year.
+type Film struct {
+	// Call lists films. {title} in its query is the title to look for.
+	Call string `yaml:"call"`
+	Each string `yaml:"each"`
+	// ID finds the film's number in the catalogue that all the apps use.
+	ID string `yaml:"id"`
+	// Titles and Year find what the film is called. Year can also be a date.
+	Titles []string `yaml:"titles"`
+	Year   string   `yaml:"year"`
+	// About is for an app whose list has only numbers. Then Titles and Year are
+	// in the answer to this call.
+	About *About `yaml:"about"`
+	// File finds the saved file, as the app's container sees it.
+	File string `yaml:"file"`
+	// Stops say why a film gets no further. With File, they matter only while
+	// there is no file. The first one that fits wins.
+	Stops []Stop `yaml:"stops"`
+	// Has is the sentence for a film that got through this app.
+	Has string `yaml:"has"`
+	// Lacks is for a film that isn't in the list.
+	Lacks Lacks `yaml:"lacks"`
+}
+
+// About finds the title of an entry. Croft asks only about the entries that Only picks out.
+type About struct {
+	Call string `yaml:"call"`
+	Only []Test `yaml:"only"`
+}
+
+// A Stop is a reason why a film gets no further. Only tests the film, or with
+// Call, each entry in the answer. Without Only, it always fits.
+type Stop struct {
+	Call string `yaml:"call"`
+	Each string `yaml:"each"`
+	Only []Test `yaml:"only"`
+	Say  string `yaml:"say"`
+	// Quote finds the app's own words about it.
+	Quote string `yaml:"quote"`
+	// After names checks that can explain it when they are broken.
+	After []string `yaml:"after"`
+}
+
+// Lacks is what to say when the app doesn't have the film. After works as in a Stop.
+type Lacks struct {
+	Say   string   `yaml:"say"`
+	After []string `yaml:"after"`
+}
 
 // Connect says how to link the app to another app that offers a given API.
 type Connect struct {

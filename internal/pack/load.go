@@ -120,6 +120,9 @@ func (c *checker) run() {
 			c.require(strings.Count(c.pack.Calls[l.Save.Call].Put, "{") == 1, "%s: save needs a put call with one placeholder, which says which entry it is", where)
 		}
 	}
+	if p.Film != nil {
+		c.film()
+	}
 	for _, api := range slices.Sorted(maps.Keys(p.Connect)) {
 		c.uses("connect."+api+".call", p.Connect[api].Call, Change)
 		c.uses("connect."+api+".undo", p.Connect[api].Undo, Change)
@@ -307,6 +310,43 @@ func (c *checker) test(where string, t *Test) {
 		}
 	}
 	c.require(kinds == 1, "%s: set one of is, in, not_in and exists", where)
+}
+
+func (c *checker) film() {
+	f := c.pack.Film
+	c.looks("film.call", f.Call)
+	c.require(f.Each != "" && (f.Each == "." || !strings.ContainsAny(f.Each, ".[")), "film.each must be . or one name")
+	c.require(f.ID != "" && len(f.Titles) > 0 && f.Year != "", "film: id, titles and year are required")
+	c.require(f.Has != "" && f.Lacks.Say != "", "film: has and lacks.say are required")
+	c.explains("film.lacks", f.Lacks.After)
+	if f.About != nil {
+		c.looks("film.about.call", f.About.Call)
+		c.tests("film.about.only", f.About.Only)
+	}
+	for i, s := range f.Stops {
+		where := fmt.Sprintf("film.stops[%d]", i)
+		if s.Call != "" {
+			c.looks(where+".call", s.Call)
+		}
+		c.require((s.Call == "") == (s.Each == ""), "%s: call and each go together", where)
+		c.tests(where+".only", s.Only)
+		c.require(s.Say != "", "%s: say is missing", where)
+		c.explains(where, s.After)
+	}
+}
+
+// looks checks that name is a call that changes nothing and can't cost money.
+func (c *checker) looks(where, name string) {
+	c.uses(where, name, None)
+	c.require(!c.pack.Calls[name].ReadsMedia, "%s: %q reads media", where, name)
+}
+
+// explains checks that after names results that the app has.
+func (c *checker) explains(where string, after []string) {
+	for _, id := range after {
+		c.require(slices.ContainsFunc(c.pack.Checks, func(k Check) bool { return k.ID == id }) ||
+			slices.ContainsFunc(c.pack.Links, func(l Link) bool { return l.ReachID() == id }), "%s: after %q must name a check or a link", where, id)
+	}
 }
 
 func (c *checker) backup() {

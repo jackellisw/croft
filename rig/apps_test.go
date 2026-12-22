@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -50,7 +51,11 @@ order = 2
 `
 
 // A service is one app's API, as the rig sees it.
-type service struct{ url, header, login string }
+type service struct {
+	url, header, login string
+	// guest is the ID of the person in Seerr to act for, instead of the owner.
+	guest int
+}
 
 func withKey(url, key string) service { return service{url: url, header: "X-Api-Key", login: key} }
 
@@ -254,6 +259,9 @@ func (a service) call(t *testing.T, method, path string, body, into any) error {
 	}
 	if a.header != "" {
 		req.Header.Set(a.header, a.login)
+	}
+	if a.guest != 0 {
+		req.Header.Set("X-API-User", strconv.Itoa(a.guest))
 	}
 	req.Header.Set("Content-Type", "application/json")
 	res, err := http.DefaultClient.Do(req)
