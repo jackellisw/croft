@@ -22,18 +22,18 @@ func main() {
 }
 
 func run(args []string, out, errOut io.Writer) int {
+	// Croft starts itself with a hidden command to look at a mount.
+	if helped, err := mounts.Helper(args, out); err != nil {
+		return 2
+	} else if helped {
+		return 0
+	}
 	switch {
 	case len(args) == 1 && args[0] == "version":
 		_, _ = fmt.Fprintln(out, version)
 		return 0
 	case len(args) >= 1 && args[0] == "check":
 		return check(args[1:], out, errOut)
-	case len(args) == 2 && args[0] == mounts.HelperCommand:
-		// Croft starts itself with this command. See mounts.Probe.
-		if err := mounts.Helper(args[1], out); err != nil {
-			return 2
-		}
-		return 0
 	}
 	_, _ = fmt.Fprint(errOut, usage)
 	return 2

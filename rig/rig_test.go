@@ -61,12 +61,12 @@ type stack struct {
 	keys  string
 }
 
-// healthy starts a new stack with one film in it.
+// healthy starts a new stack with one film on the mount and one on disk.
 func healthy(t *testing.T) *stack {
 	t.Helper()
 	dir := t.TempDir()
 	s := &stack{dir: dir, croft: filepath.Join(dir, "croft"), keys: filepath.Join(dir, "keys.json")}
-	for _, folder := range []string{"media", "mnt/remote", "library/Test Film (2020)"} {
+	for _, folder := range []string{"media", "mnt/remote", "library/Test Film (2020)", "library/Disk Film (2021)"} {
 		if err := os.MkdirAll(filepath.Join(dir, folder), 0o755); err != nil { //nolint:gosec // The apps run as other users.
 			t.Fatal(err)
 		}
@@ -82,6 +82,7 @@ func healthy(t *testing.T) *stack {
 		"--entrypoint", "/usr/lib/jellyfin-ffmpeg/ffmpeg", "jellyfin",
 		"-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=24", "-t", "60",
 		"-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "/out/film.mkv")
+	s.must(t, "cp", filepath.Join(dir, "media/film.mkv"), filepath.Join(dir, "library/Disk Film (2021)/Disk Film (2021).mkv"))
 	s.compose(t, "up", "--detach")
 
 	keys, err := json.Marshal(map[string]string{"rig-jellyfin": setUpJellyfin(t)})

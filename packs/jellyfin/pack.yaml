@@ -41,7 +41,7 @@ calls:
   libraries: {get: /Library/VirtualFolders, effect: none}
   newest-video:
     get: /Items
-    query: {IncludeItemTypes: "Movie,Episode", Recursive: "true", IsMissing: "false", SortBy: DateCreated, SortOrder: Descending, Limit: "1"}
+    query: {IncludeItemTypes: "Movie,Episode", Recursive: "true", IsMissing: "false", SortBy: DateCreated, SortOrder: Descending, Limit: "20", Fields: Path}
     effect: none
   file: {get: "/Videos/{Id}/stream", query: {static: "true"}, effect: none, reads_media: true}
 
@@ -64,6 +64,7 @@ checks:
     call: newest-video
     each: Items
     read: file
+    file: Path
     empty: {status: skipped, say: Jellyfin has no films or episodes yet.}
     ok: "Jellyfin can read {Name}."
     broken: "Jellyfin can't read {Name}."

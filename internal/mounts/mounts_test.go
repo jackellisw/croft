@@ -15,10 +15,9 @@ import (
 
 // The test program stands in for Croft when Probe starts a second copy of it.
 func TestMain(m *testing.M) {
-	if len(os.Args) == 3 && os.Args[1] == mounts.HelperCommand {
-		if err := mounts.Helper(os.Args[2], os.Stdout); err != nil {
-			os.Exit(1)
-		}
+	if helped, err := mounts.Helper(os.Args[1:], os.Stdout); err != nil {
+		os.Exit(1)
+	} else if helped {
 		return
 	}
 	os.Exit(m.Run())
@@ -77,6 +76,37 @@ func TestProbe(t *testing.T) {
 		}
 		if took := time.Since(start); took > 5*time.Second {
 			t.Errorf("Probe(%s) took %s", tt.path, took)
+		}
+	}
+}
+
+func TestFirstLink(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	link, file := filepath.Join(dir, "link"), filepath.Join(dir, "file")
+	if err := os.Symlink("/not/here/a\nfilm", link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	found := mounts.Link{Path: link, Target: "/not/here/a\nfilm"}
+	tests := []struct {
+		path  string
+		link  mounts.Link
+		state mounts.State
+	}{
+		{link, found, mounts.Live},
+		{filepath.Join(link, "below", "it"), found, mounts.Live},
+		{file, mounts.Link{}, mounts.Live},
+		{filepath.Join(dir, "gone"), mounts.Link{Path: filepath.Join(dir, "gone")}, mounts.Missing},
+	}
+	for _, tt := range tests {
+		link, state := mounts.FirstLink(t.Context(), tt.path, 3*time.Second)
+		if link != tt.link || state != tt.state {
+			t.Errorf("FirstLink(%s) = %q, %s, want %q, %s", tt.path, link, state, tt.link, tt.state)
 		}
 	}
 }

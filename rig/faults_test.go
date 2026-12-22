@@ -4,6 +4,7 @@ package rig
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -16,9 +17,14 @@ func TestNothingBroken(t *testing.T) {
 			t.Errorf("%s is %s (%s), want ok", one.ID, one.Status, one.Say)
 		}
 	}
-	for _, id := range []string{"rig-mount/mount", "rig-jellyfin/library-folders", "rig-jellyfin/plays-a-file"} {
+	for _, id := range []string{"rig-mount/mount", "rig-jellyfin/library-folders", "rig-jellyfin/plays-a-file", "rig-jellyfin/plays-a-file@rig-mount"} {
 		if _, asked := results[id]; !asked {
 			t.Errorf("%s was never checked", id)
+		}
+	}
+	for id, film := range map[string]string{"rig-jellyfin/plays-a-file": "Disk Film", "rig-jellyfin/plays-a-file@rig-mount": "Test Film"} {
+		if !strings.Contains(results[id].Say, film) {
+			t.Errorf("%s tested the wrong film: %s", id, results[id].Say)
 		}
 	}
 	// The film server isn't an app that Croft knows, and Croft must say so.
@@ -45,8 +51,11 @@ func TestMountKilled(t *testing.T) {
 	if got := results[cause]; got.Status != "broken" || got.Say != "The mount died because rclone stopped." {
 		t.Errorf("%s is %s: %q", cause, got.Status, got.Say)
 	}
-	if got := results["rig-jellyfin/plays-a-file"]; got.Status != "blocked" || got.BlockedBy != cause {
+	if got := results["rig-jellyfin/plays-a-file@rig-mount"]; got.Status != "blocked" || got.BlockedBy != cause {
 		t.Errorf("playback is %s by %q, want blocked by %s", got.Status, got.BlockedBy, cause)
+	}
+	if got := results["rig-jellyfin/plays-a-file"]; got.Status != "ok" {
+		t.Errorf("playback from disk is %s (%s), want ok, because it doesn't need the mount", got.Status, got.Say)
 	}
 	if got := results["rig-jellyfin/answers"]; got.Status != "ok" {
 		t.Errorf("Jellyfin is %s, want ok, because it still answers", got.Status)

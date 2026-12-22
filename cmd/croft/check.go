@@ -80,6 +80,9 @@ func look(keysFile string, readMedia bool) (engine.Report, error) {
 		Probe: func(ctx context.Context, path string) mounts.State {
 			return mounts.Probe(ctx, path, probeTimeout)
 		},
+		FirstLink: func(ctx context.Context, path string) (mounts.Link, mounts.State) {
+			return mounts.FirstLink(ctx, path, probeTimeout)
+		},
 	})
 }
 

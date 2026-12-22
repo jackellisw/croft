@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -68,6 +69,7 @@ checks:
     call: newest
     each: items
     read: file
+    file: path
     empty: {status: skipped, say: Player has no films yet.}
     ok: "Player can read {name}."
     broken: "Player can't read {name}."
@@ -82,8 +84,11 @@ type stack struct {
 	key     string
 	table   []mounts.Entry
 	folders map[string]mounts.State
-	media   bool
-	noApp   bool
+	// links holds the links on this machine. gone holds paths that aren't there.
+	links map[string]string
+	gone  []string
+	media bool
+	noApp bool
 
 	mu    sync.Mutex
 	calls []string
@@ -98,12 +103,14 @@ func healthy() *stack {
 		answers: map[string]string{
 			"/info":          `{"name":"player"}`,
 			"/folders":       `[{"name":"Films","paths":["/data/films"]}]`,
-			"/newest":        `{"items":[{"id":10000000,"name":"A Film"}]}`,
+			"/newest":        `{"items":[{"id":10000000,"name":"A Film","path":"/library/a/film.mkv"},{"id":2,"name":"B Film","path":"/library/b.mkv"}]}`,
 			"/file/10000000": strings.Repeat("x", 2<<20),
+			"/file/2":        "a short film on disk",
 		},
 		key:     "right",
 		table:   []mounts.Entry{{Path: "/", Type: "ext4"}, {Path: "/srv/mnt/remote", Type: "fuse.test"}},
 		folders: map[string]mounts.State{"/srv/mnt/remote": mounts.Live, "/srv/mnt/films": mounts.Live},
+		links:   map[string]string{"/srv/library/a": "/data/remote/a"},
 		media:   true,
 	}
 }
@@ -114,7 +121,10 @@ func container(name, image string, args []string, propagation string) map[string
 		"State":      map[string]any{"Running": true},
 		"Config":     map[string]any{"Image": image},
 		"HostConfig": map[string]any{"NetworkMode": "host"},
-		"Mounts":     []map[string]any{{"Source": "/srv/mnt", "Destination": "/data", "Propagation": propagation}},
+		"Mounts": []map[string]any{
+			{"Source": "/srv/mnt", "Destination": "/data", "Propagation": propagation},
+			{"Source": "/srv/library", "Destination": "/library", "Propagation": "rprivate"},
+		},
 	}
 }
 
@@ -131,6 +141,20 @@ func (s *stack) check(t *testing.T) engine.Report {
 				return state
 			}
 			return mounts.Missing
+		},
+		FirstLink: func(_ context.Context, path string) (mounts.Link, mounts.State) {
+			if slices.Contains(s.gone, path) {
+				return mounts.Link{}, mounts.Missing
+			}
+			for at, target := range s.links {
+				if path == at || strings.HasPrefix(path, at+"/") {
+					return mounts.Link{Path: at, Target: target}, mounts.Live
+				}
+			}
+			if strings.HasPrefix(path, "/srv/mnt/remote/") {
+				t.Errorf("looked inside the mount, at %s", path)
+			}
+			return mounts.Link{}, mounts.Live
 		},
 	})
 	if err != nil {
@@ -206,7 +230,7 @@ func statuses(r engine.Report) map[string]string {
 
 func TestCheck(t *testing.T) {
 	allOK := map[string]string{
-		"films/running": "ok", "films/answers": "ok", "films/folders": "ok", "films/plays": "ok",
+		"films/running": "ok", "films/answers": "ok", "films/folders": "ok", "films/plays": "ok", "films/plays@source": "ok",
 		"source/running": "ok", "source/mount": "ok",
 	}
 	tests := []struct {
@@ -224,26 +248,29 @@ func TestCheck(t *testing.T) {
 				s.containers[1]["State"] = map[string]any{"ExitCode": 137}
 				s.folders["/srv/mnt/remote"] = mounts.Dead
 			},
-			want: map[string]string{"source/running": "broken", "source/mount": "blocked source/running", "films/plays": "blocked source/running"},
+			want: map[string]string{"source/running": "broken", "source/mount": "blocked source/running", "films/plays@source": "blocked source/running"},
 			say:  []string{"The mount died because Provider stopped."},
 		},
 		{
 			name:  "the mount died but its container runs",
 			fault: func(s *stack) { s.folders["/srv/mnt/remote"] = mounts.Dead },
-			want:  map[string]string{"source/mount": "broken", "films/plays": "blocked source/mount"},
+			want:  map[string]string{"source/mount": "broken", "films/plays@source": "blocked source/mount"},
 			say:   []string{"The mount died, although Provider is still running."},
 		},
 		{
 			name:  "the mount is stuck",
 			fault: func(s *stack) { s.folders["/srv/mnt/remote"] = mounts.Stuck },
-			want:  map[string]string{"source/mount": "broken", "films/plays": "blocked source/mount"},
+			want:  map[string]string{"source/mount": "broken", "films/plays@source": "blocked source/mount"},
 			say:   []string{"The mount isn't responding."},
 		},
 		{
-			name:  "nothing is mounted",
-			fault: func(s *stack) { s.table = s.table[:1] },
-			want:  map[string]string{"source/mount": "broken", "films/plays": "blocked source/mount"},
-			say:   []string{"Provider is running, but it hasn't mounted anything."},
+			name: "nothing is mounted",
+			fault: func(s *stack) {
+				s.table = s.table[:1]
+				s.gone = []string{"/srv/mnt/remote/a/film.mkv"}
+			},
+			want: map[string]string{"source/mount": "broken", "films/plays@source": "blocked source/mount"},
+			say:  []string{"Provider is running, but it hasn't mounted anything."},
 		},
 		{
 			name:  "Croft may not look at the mount",
@@ -254,25 +281,25 @@ func TestCheck(t *testing.T) {
 		{
 			name:  "the app doesn't answer",
 			fault: func(s *stack) { s.noApp = true },
-			want:  map[string]string{"films/answers": "broken", "films/folders": "blocked films/answers", "films/plays": "blocked films/answers"},
+			want:  map[string]string{"films/answers": "broken", "films/folders": "blocked films/answers", "films/plays": "blocked films/answers", "films/plays@source": "blocked films/answers"},
 			say:   []string{"Player isn't answering."},
 		},
 		{
 			name:  "the app has no address of its own",
 			fault: func(s *stack) { s.containers[0]["HostConfig"] = map[string]any{"NetworkMode": "container:vpn"} },
-			want:  map[string]string{"films/answers": "unknown", "films/folders": "unknown", "films/plays": "unknown"},
+			want:  map[string]string{"films/answers": "unknown", "films/folders": "unknown", "films/plays": "unknown", "films/plays@source": "unknown"},
 			say:   []string{"Croft can't reach Player to ask."},
 		},
 		{
 			name:  "no key",
 			fault: func(s *stack) { s.key = "" },
-			want:  map[string]string{"films/folders": "unknown", "films/plays": "unknown"},
+			want:  map[string]string{"films/folders": "unknown", "films/plays": "unknown", "films/plays@source": "unknown"},
 			say:   []string{"Croft needs a key for Player. Paste a key."},
 		},
 		{
 			name:  "wrong key",
 			fault: func(s *stack) { s.key = "wrong" },
-			want:  map[string]string{"films/folders": "unknown", "films/plays": "unknown"},
+			want:  map[string]string{"films/folders": "unknown", "films/plays": "unknown", "films/plays@source": "unknown"},
 			say:   []string{"Player didn't accept Croft's key."},
 		},
 		{
@@ -284,33 +311,52 @@ func TestCheck(t *testing.T) {
 		{
 			name:  "a folder is missing",
 			fault: func(s *stack) { delete(s.folders, "/srv/mnt/films") },
-			want:  map[string]string{"films/folders": "broken", "films/plays": "blocked films/folders"},
+			want:  map[string]string{"films/folders": "broken", "films/plays": "blocked films/folders", "films/plays@source": "blocked films/folders"},
 			say:   []string{"Player can't see Films."},
 		},
 		{
 			name:  "no films",
 			fault: func(s *stack) { s.answers["/newest"] = `{"items":[]}` },
-			want:  map[string]string{"films/plays": "skipped"},
+			want:  map[string]string{"films/plays": "skipped", "films/plays@source": "skipped"},
 		},
 		{
 			name:  "the film doesn't read",
 			fault: func(s *stack) { delete(s.answers, "/file/10000000") },
-			want:  map[string]string{"films/plays": "broken"},
+			want:  map[string]string{"films/plays@source": "broken"},
 			say:   []string{"Player can't read A Film."},
 		},
 		{
 			name: "a title holds terminal codes",
 			fault: func(s *stack) {
-				s.answers["/newest"] = `{"items":[{"id":"../info","name":"\u001b[2JBad\nFilm\u202e"}]}`
+				s.answers["/newest"] = `{"items":[{"id":"../info","name":"\u001b[2JBad\nFilm\u202e","path":"/library/b.mkv"}]}`
 			},
-			want: map[string]string{"films/plays": "broken"},
+			want: map[string]string{"films/plays": "broken", "films/plays@source": "skipped"},
 			say:  []string{"Player can't read [2JBadFilm."},
+		},
+		{
+			name: "the mount has gone, and so has everything behind the links",
+			fault: func(s *stack) {
+				s.table = s.table[:1]
+				s.gone = []string{"/srv/mnt/remote/a/film.mkv"}
+				s.containers[1]["State"] = map[string]any{"ExitCode": 0}
+				delete(s.answers, "/file/10000000")
+			},
+			want: map[string]string{"source/running": "broken", "source/mount": "blocked source/running", "films/plays@source": "blocked source/running"},
+			say:  []string{"The mount died because Provider stopped."},
+		},
+		{
+			name: "every film is on a mount Croft doesn't know",
+			fault: func(s *stack) {
+				s.table = append(s.table, mounts.Entry{Path: "/srv/library", Type: "fuse.other"})
+			},
+			want: map[string]string{"films/plays": "unknown", "films/plays@source": "unknown"},
+			say:  []string{"Croft couldn't find a film on disk to test."},
 		},
 		{
 			name:  "nobody asked to read media",
 			fault: func(s *stack) { s.media = false },
-			want:  map[string]string{"films/plays": "unknown"},
-			say:   []string{"Croft hasn't tested playback on Player. The test reads part of a real file, which can use data from your provider."},
+			want:  map[string]string{"films/plays@source": "unknown"},
+			say:   []string{"Croft hasn't tested whether Player can play from the mount. The test reads part of a real file, which can use data from your provider."},
 		},
 	}
 	for _, tt := range tests {
@@ -349,8 +395,8 @@ func TestCheck(t *testing.T) {
 				if !strings.HasPrefix(call, "GET ") {
 					t.Errorf("sent %q, want only GET", call)
 				}
-				if !s.media && strings.Contains(call, "/file/") {
-					t.Error("read media without being asked")
+				if !s.media && strings.Contains(call, "/file/10000000") {
+					t.Error("read from the mount without being asked")
 				}
 			}
 		})

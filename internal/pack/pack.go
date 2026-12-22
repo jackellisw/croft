@@ -147,7 +147,9 @@ type Check struct {
 	// Paths finds folders that the app's container must be able to see.
 	Paths string `yaml:"paths"`
 	// Read names the call that reads part of a real file.
-	Read   string `yaml:"read"`
+	Read string `yaml:"read"`
+	// File finds the file's path, as the app's container sees it. It goes with Read.
+	File   string `yaml:"file"`
 	Empty  *Empty `yaml:"empty"`
 	OK     string `yaml:"ok"`
 	Broken string `yaml:"broken"`

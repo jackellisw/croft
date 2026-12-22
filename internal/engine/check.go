@@ -11,24 +11,33 @@ import (
 
 // check asks one question from a pack.
 func (p planner) check(ctx context.Context, a app, c *client, k pack.Check) answer {
-	if k.Read != "" && !p.cfg.ReadMedia {
-		return answer{status: pack.Unknown, say: "Croft hasn't tested playback on " + a.name + ". The test reads part of a real file, which can use data from your provider."}
+	items, early := p.items(ctx, a, c, k)
+	if early != nil {
+		return *early
 	}
+	if k.Paths != "" {
+		return p.pathsVisible(ctx, a, k, items)
+	}
+	return judge(a, k, items)
+}
+
+// items gets what a check looks at. When there is nothing to look at, it returns the answer instead.
+func (p planner) items(ctx context.Context, a app, c *client, k pack.Check) ([]any, *answer) {
 	doc, failed := c.ask(ctx, a.pack.Calls[k.Call])
 	if failed != nil {
 		if unclear, ok := failed.unclear(c); ok {
-			return unclear
+			return nil, &unclear
 		}
 		if len(k.After) == 0 {
-			return answer{pack.Broken, fill(k.Broken, nil), []string{failed.reason}}
+			return nil, &answer{pack.Broken, fill(k.Broken, nil), []string{failed.reason}}
 		}
-		return answer{pack.Unknown, "Croft didn't get an answer from " + a.name + ".", []string{failed.reason}}
+		return nil, &answer{pack.Unknown, "Croft didn't get an answer from " + a.name + ".", []string{failed.reason}}
 	}
 	items := []any{doc}
 	if k.Each != "" {
 		var ok bool
 		if items, ok = list(doc, k.Each); !ok {
-			return confused(a, k)
+			return nil, confused(a, k)
 		}
 	}
 	if k.Only != nil {
@@ -36,7 +45,7 @@ func (p planner) check(ctx context.Context, a app, c *client, k pack.Check) answ
 		for _, item := range items {
 			switch test(k.Only, item) {
 			case missing:
-				return confused(a, k)
+				return nil, confused(a, k)
 			case yes:
 				kept = append(kept, item)
 			}
@@ -44,16 +53,9 @@ func (p planner) check(ctx context.Context, a app, c *client, k pack.Check) answ
 		items = kept
 	}
 	if len(items) == 0 {
-		return answer{status: k.Empty.Status, say: k.Empty.Say}
+		return nil, &answer{status: k.Empty.Status, say: k.Empty.Say}
 	}
-	switch {
-	case k.Paths != "":
-		return p.pathsVisible(ctx, a, k, items)
-	case k.Read != "":
-		return readable(ctx, a, c, k, items[0])
-	default:
-		return judge(a, k, items)
-	}
+	return items, nil
 }
 
 // judge applies the check's test to every item.
@@ -81,7 +83,7 @@ func judge(a app, k pack.Check, items []any) answer {
 	case broken:
 		return answer{status: pack.Broken, say: fill(k.Broken, failed)}
 	case unsure > 0 && (k.Enough == "" || passes == 0):
-		return confused(a, k)
+		return *confused(a, k)
 	default:
 		return answer{status: pack.OK, say: fill(k.OK, items[0])}
 	}
@@ -92,7 +94,7 @@ func (p planner) pathsVisible(ctx context.Context, a app, k pack.Check, items []
 	for _, item := range items {
 		paths, ok := list(item, k.Paths)
 		if !ok {
-			return confused(a, k)
+			return *confused(a, k)
 		}
 		for _, value := range paths {
 			inside := fmt.Sprint(value)
@@ -114,19 +116,8 @@ func (p planner) pathsVisible(ctx context.Context, a app, k pack.Check, items []
 	return answer{status: pack.OK, say: fill(k.OK, items[0])}
 }
 
-// readable reads the start and the middle of one file through the app.
-func readable(ctx context.Context, a app, c *client, k pack.Check, item any) answer {
-	if failed := c.readFile(ctx, a.pack.Calls[k.Read], item); failed != nil {
-		if unclear, ok := failed.unclear(c); ok {
-			return unclear
-		}
-		return answer{pack.Broken, fill(k.Broken, item), []string{failed.reason}}
-	}
-	return answer{status: pack.OK, say: fill(k.OK, item)}
-}
-
-func confused(a app, k pack.Check) answer {
-	return answer{pack.Unknown, "Croft doesn't understand an answer from " + a.name + ".", []string{"The " + k.ID + " check needs a value that wasn't there."}}
+func confused(a app, k pack.Check) *answer {
+	return &answer{pack.Unknown, "Croft doesn't understand an answer from " + a.name + ".", []string{"The " + k.ID + " check needs a value that wasn't there."}}
 }
 
 type verdict int

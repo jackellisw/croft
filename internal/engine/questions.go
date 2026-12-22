@@ -37,7 +37,8 @@ func (p planner) questions() []question {
 				after = append(after, a.id(id))
 			}
 			if k.Read != "" {
-				after = append(after, p.mountsFor(a)...)
+				list = append(list, p.playback(a, c, k, after)...)
+				continue
 			}
 			list = append(list, question{
 				id: a.id(k.ID), app: a.name, after: after,
@@ -49,17 +50,6 @@ func (p planner) questions() []question {
 }
 
 func (a app) id(check string) string { return a.container.Name + "/" + check }
-
-// mountsFor returns the questions about every mount the app uses.
-func (p planner) mountsFor(a app) []string {
-	var ids []string
-	for _, provider := range p.apps {
-		if provider.provides() && a.uses(provider) {
-			ids = append(ids, provider.id("mount"))
-		}
-	}
-	return ids
-}
 
 func (a app) running(context.Context) answer {
 	s := a.container.State

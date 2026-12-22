@@ -24,12 +24,14 @@ type Config struct {
 	Docker *docker.Client
 	// Keys holds the API keys the user gave Croft, by container name.
 	Keys map[string]string
-	// ReadMedia allows reading part of one real file, which can cost the user money.
+	// ReadMedia allows reading part of a file from a mount, which can cost the user money.
 	ReadMedia bool
 	// HostMounts returns this machine's mount table.
 	HostMounts func() ([]mounts.Entry, error)
 	// Probe looks at a folder without getting stuck.
 	Probe func(ctx context.Context, path string) mounts.State
+	// FirstLink finds the first link on the way to a path, without following it.
+	FirstLink func(ctx context.Context, path string) (mounts.Link, mounts.State)
 }
 
 // A Result is the answer to one question.
@@ -42,7 +44,10 @@ type Result struct {
 	Evidence []string    `json:"evidence,omitempty"`
 	// BlockedBy is the ID of the broken result that caused this one to be blocked.
 	BlockedBy string `json:"blocked_by,omitempty"`
-	TookMS    int64  `json:"took_ms"`
+	// Place says where the file in a playback test lives: Disk, or the name of
+	// the container that provides the mount. Other results have none.
+	Place  string `json:"place,omitempty"`
+	TookMS int64  `json:"took_ms"`
 }
 
 // A Report is everything one check found.
@@ -81,6 +86,7 @@ func Check(ctx context.Context, cfg Config) (Report, error) {
 // A question is one thing to find out. Its after list may only name earlier questions.
 type question struct {
 	id, app string
+	place   string
 	after   []string
 	ask     func(context.Context) answer
 }
@@ -132,7 +138,7 @@ func causeOf(r Result) string {
 }
 
 func answerOne(ctx context.Context, q question, cause string) Result {
-	r := Result{ID: q.id, App: q.app}
+	r := Result{ID: q.id, App: q.app, Place: q.place}
 	if cause != "" {
 		r.Status, r.BlockedBy = Blocked, cause
 		r.Say = "Croft can't check this until another problem is fixed."

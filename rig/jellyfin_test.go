@@ -15,7 +15,7 @@ import (
 
 const jellyfin = "http://127.0.0.1:18096"
 
-// setUpJellyfin does what a person does on first start, waits for the film to
+// setUpJellyfin does what a person does on first start, waits for the films to
 // appear, and returns an API key.
 //
 // Source, read 21 December 2026:
@@ -59,10 +59,10 @@ func setUpJellyfin(t *testing.T) string {
 	}
 	must(call("GET", "/Auth/Keys", nil, &keys))
 
-	eventually(t, "the film to appear", func() error {
+	eventually(t, "the films to appear", func() error {
 		var found struct{ TotalRecordCount int }
 		err := call("GET", "/Items?Recursive=true&IncludeItemTypes=Movie", nil, &found)
-		if err == nil && found.TotalRecordCount != 1 {
+		if err == nil && found.TotalRecordCount != 2 {
 			err = fmt.Errorf("found %d films", found.TotalRecordCount)
 		}
 		return err

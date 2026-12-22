@@ -79,6 +79,7 @@ func TestParseRejects(t *testing.T) {
 		{"a check that reads media without asking", "    call: items\n", "    call: file\n", "reads media"},
 		{"a list check that ignores an empty list", "    empty: {status: skipped, say: Nothing here.}\n", "", "each and empty"},
 		{"a check that waits for a later one", "  - id: answers\n", "  - id: answers\n    after: [items]\n", "earlier check"},
+		{"a playback test that can't tell where a file is", "    must: {at: state, not_in: [bad]}\n", "    read: file\n", "read and file go together"},
 		{"a test with two conditions", "{at: ready, is: true}", "{at: ready, is: true, exists: true}", "set one of is"},
 		{"a link that can't be undone", "{call: add, undo: remove}", "{call: add}", "connect.other.undo"},
 		{"a key outside the app's folders", "/config/app.json", "/etc/shadow", "not inside run.folders"},
