@@ -51,6 +51,23 @@ func list(value any, at string) ([]any, bool) {
 	return items, ok
 }
 
+// texts returns the text at a path, which can hold one value or a list of them.
+func texts(value any, at string) ([]string, bool) {
+	found, ok := lookup(value, at)
+	if !ok || found == nil {
+		return nil, false
+	}
+	items, many := found.([]any)
+	if !many {
+		items = []any{found}
+	}
+	var all []string
+	for _, item := range items {
+		all = append(all, fmt.Sprint(item))
+	}
+	return all, true
+}
+
 var placeholder = regexp.MustCompile(`\{([^{}]+)\}`)
 
 // fill puts values from item into a sentence.

@@ -1,0 +1,86 @@
+# Seerr replaces Jellyseerr and Overseerr. Jellyseerr has the same calls.
+# Overseerr doesn't, so this pack leaves it out.
+# Sources, read 22 December 2026, at release 3.5.2:
+#   Key    https://github.com/seerr-team/seerr/blob/18a90b4ed962cc56abc9087e305da5c18a3c7275/server/lib/settings/index.ts
+#   Login  https://github.com/seerr-team/seerr/blob/18a90b4ed962cc56abc9087e305da5c18a3c7275/server/middleware/auth.ts
+#   Calls  https://github.com/seerr-team/seerr/tree/18a90b4ed962cc56abc9087e305da5c18a3c7275/server/routes
+format: 1
+id: seerr
+name: Seerr
+job: request-manager
+
+recognise:
+  images: ["*/seerr", "*/jellyseerr"]
+
+run:
+  image: ghcr.io/seerr-team/seerr
+  version: v3.5.2
+  digest: sha256:aadee014b40e28cf9aa4928bc9d1183a6eb08f8c44d543cddc9efdcb16549be2
+  ports: {web: 5055}
+  folders: {config: /app/config}
+
+needs:
+  - job: series-manager
+    many: true
+    optional: true
+  - job: film-manager
+    many: true
+    optional: true
+  - job: media-server
+
+offers: [seerr]
+
+api:
+  port: web
+  header: X-Api-Key
+  value: "{key}"
+  key:
+    - {env: API_KEY} # It wins over the file.
+    - {file: /app/config/settings.json, format: json, at: main.apiKey}
+
+# The settings calls return other apps' keys. Croft compares them in memory and
+# keeps none. In Jellyseerr, a GET to /settings/jellyfin/library turns off every
+# library, so only the calls listed here are safe.
+calls:
+  public: {get: /api/v1/settings/public, effect: none}
+  radarr: {get: /api/v1/settings/radarr, effect: none}
+  sonarr: {get: /api/v1/settings/sonarr, effect: none}
+  jellyfin: {get: /api/v1/settings/jellyfin, effect: none}
+
+checks:
+  - id: answers
+    call: public
+    must: {at: initialized, exists: true}
+    ok: Seerr answers.
+    broken: Seerr isn't answering.
+  - id: set-up
+    after: [answers]
+    call: public
+    must: {at: initialized, is: true}
+    ok: Seerr is set up.
+    broken: Nobody has finished setting up Seerr.
+
+links:
+  - job: film-manager
+    call: radarr
+    each: .
+    name: name
+    host: hostname
+    port: port
+    key: apiKey
+  - job: series-manager
+    call: sonarr
+    each: .
+    name: name
+    host: hostname
+    port: port
+    key: apiKey
+  - job: media-server
+    call: jellyfin
+    name: name
+    host: ip # It can hold a name too.
+    port: port
+
+backup:
+  include: [/app/config]
+  skip: [/app/config/logs]

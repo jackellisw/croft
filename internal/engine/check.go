@@ -93,10 +93,9 @@ func judge(a app, k pack.Check, items []any) answer {
 	return found
 }
 
-// pathsVisible checks that the container's view of each folder leads somewhere.
-// It looks only at the folders inside the mount that place provides, or at the
-// ones outside every mount if place is empty.
-func (p planner) pathsVisible(ctx context.Context, a app, c *client, k pack.Check, place string) answer {
+// foldersIn answers a check about folders. It looks only at the ones inside the
+// mount that place provides, or at the ones outside every mount if place is empty.
+func (p planner) foldersIn(ctx context.Context, a app, c *client, k pack.Check, place string) answer {
 	none := answer{status: pack.Skipped, moot: true}
 	items, early := p.items(ctx, a, c, k)
 	if early != nil {
@@ -105,37 +104,57 @@ func (p planner) pathsVisible(ctx context.Context, a app, c *client, k pack.Chec
 		}
 		return *early
 	}
-	looked := false
+	var here []any
 	for _, item := range items {
-		paths, ok := list(item, k.Paths)
+		paths, ok := texts(item, k.Paths)
 		if !ok {
 			return *confused(a, k)
 		}
-		for _, value := range paths {
-			inside := fmt.Sprint(value)
-			host, ok := a.hostPath(inside)
-			if p.mountHolding(ctx, a, host) != place {
-				continue
-			}
-			looked = true
-			if !ok {
-				return answer{status: pack.Unknown, say: "Croft can't see every folder that " + a.name + " uses.", evidence: []string{clean(inside) + " isn't shared with this machine."}}
-			}
-			state := p.cfg.Probe(ctx, host)
-			evidence := []string{fmt.Sprintf("%s in the container is %s on this machine, and it is %s. Croft worked this out from the host.", clean(inside), clean(host), state)}
-			switch state {
-			case mounts.Live:
-			case mounts.Denied, mounts.Failed:
-				return answer{status: pack.Unknown, say: "Croft can't look inside every folder that " + a.name + " uses.", evidence: evidence}
-			default:
-				return answer{status: pack.Broken, say: fill(k.Broken, item), evidence: evidence}
+		paths = slices.DeleteFunc(paths, func(inside string) bool {
+			host, _ := a.hostPath(inside)
+			return p.mountHolding(ctx, a, host) != place
+		})
+		if len(paths) == 0 {
+			continue
+		}
+		here = append(here, item)
+		if k.Must != nil {
+			continue // The app says how the folder is.
+		}
+		for _, inside := range paths {
+			if found := p.visible(ctx, a, inside); found.status == pack.Broken {
+				found.say = fill(k.Broken, item)
+				return found
+			} else if found.status != pack.OK {
+				return found
 			}
 		}
 	}
-	if !looked {
+	switch {
+	case len(here) == 0:
 		return none
+	case k.Must != nil:
+		return judge(a, k, here)
 	}
-	return answer{status: pack.OK, say: fill(k.OK, items[0])}
+	return answer{status: pack.OK, say: fill(k.OK, here[0])}
+}
+
+// visible works out from the host whether a folder inside a's container leads somewhere.
+func (p planner) visible(ctx context.Context, a app, inside string) answer {
+	host, ok := a.hostPath(inside)
+	if !ok {
+		return answer{status: pack.Unknown, say: "Croft can't see every folder that " + a.name + " uses.", evidence: []string{clean(inside) + " isn't shared with this machine."}}
+	}
+	state := p.cfg.Probe(ctx, host)
+	evidence := []string{fmt.Sprintf("%s in the container is %s on this machine, and it is %s. Croft worked this out from the host.", clean(inside), clean(host), state)}
+	switch state {
+	case mounts.Live:
+		return answer{status: pack.OK}
+	case mounts.Denied, mounts.Failed:
+		return answer{status: pack.Unknown, say: "Croft can't look inside every folder that " + a.name + " uses.", evidence: evidence}
+	default:
+		return answer{status: pack.Broken, evidence: evidence}
+	}
 }
 
 // mountHolding names the provider whose mount holds host, or would if it were

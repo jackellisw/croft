@@ -141,7 +141,7 @@ func (p planner) blockedPeer(ctx context.Context, a app, l pack.Link, b app, cau
 	if early == nil {
 		for _, c := range all {
 			if p.leadsTo(p.route(a.container, c.host, c.port), b) {
-				return answer{status: Blocked, say: "Croft can't check this until another problem is fixed.", blockedBy: cause}
+				return blocked(cause)
 			}
 		}
 	}

@@ -102,7 +102,8 @@ const (
 	Write Access = "write"
 )
 
-// API says how to reach the app and log in to it.
+// API says how to reach the app and log in to it. Without a header, Croft calls
+// it without a key, and the key is only for other apps.
 type API struct {
 	Port   string      `yaml:"port"`
 	Header string      `yaml:"header"`
@@ -162,7 +163,7 @@ const (
 	Skipped Status = "skipped"
 )
 
-// A Check is one question about the app. Exactly one of Must, Paths and Read is set.
+// A Check is one question about the app. It has Must, Paths, both of them, or Read.
 type Check struct {
 	ID string `yaml:"id"`
 	// After names earlier checks. If one of them is broken, this check is blocked.
@@ -175,7 +176,8 @@ type Check struct {
 	// Enough is "one" when a single passing item is enough.
 	Enough string `yaml:"enough"`
 	Must   *Test  `yaml:"must"`
-	// Paths finds folders that the app's container must be able to see.
+	// Paths finds the folders that a check is about. Without Must, the app's
+	// container must be able to see them.
 	Paths string `yaml:"paths"`
 	// Read names the call that reads part of a real file.
 	Read string `yaml:"read"`

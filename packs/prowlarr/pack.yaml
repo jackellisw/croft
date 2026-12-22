@@ -1,0 +1,110 @@
+# Sources, read 22 December 2026, at release 3.1.0.5799:
+#   Key     https://github.com/Prowlarr/Prowlarr/blob/b0b5774bf3bd594d0fb2dcd151495b5d034920ef/src/NzbDrone.Core/Configuration/ConfigFileProvider.cs
+#   Health  https://github.com/Prowlarr/Prowlarr/tree/b0b5774bf3bd594d0fb2dcd151495b5d034920ef/src/NzbDrone.Core/HealthCheck/Checks
+#   Apps    https://github.com/Prowlarr/Prowlarr/tree/b0b5774bf3bd594d0fb2dcd151495b5d034920ef/src/NzbDrone.Core/Applications
+format: 1
+id: prowlarr
+name: Prowlarr
+job: indexer-manager
+
+recognise:
+  images: ["*/prowlarr", "binhex/arch-prowlarr"]
+
+run:
+  image: ghcr.io/linuxserver/prowlarr
+  version: 3.1.0.5799-ls173
+  digest: sha256:1aa1afd6c10534389d0659d61108d9a5a983dff0e7e03e39c93b53a64c2df0e0
+  user_env: [PUID, PGID]
+  ports: {web: 9696}
+  folders: {config: /config}
+
+needs:
+  - job: series-manager
+    many: true
+    optional: true
+  - job: film-manager
+    many: true
+    optional: true
+
+offers: [prowlarr]
+
+api:
+  port: web
+  header: X-Api-Key
+  value: "{key}"
+  key:
+    - {env: PROWLARR__AUTH__APIKEY} # It wins over the file.
+    - {file: /config/config.xml, format: xml, at: Config/ApiKey}
+
+# Prowlarr also has /api/v1/indexer. Croft doesn't call it, because the answer
+# can hold the logins for the user's indexers.
+calls:
+  status: {get: /api/v1/system/status, effect: none}
+  health: {get: /api/v1/health, effect: none}
+  applications: {get: /api/v1/applications, effect: none}
+  check-health:
+    post: /api/v1/command
+    body: {name: CheckHealth}
+    effect: refresh
+    why: Prowlarr's scheduled checks run every six hours. Running them now may send Prowlarr's own notifications.
+
+checks:
+  - id: answers
+    call: status
+    must: {at: appName, is: Prowlarr}
+    ok: Prowlarr answers.
+    broken: Prowlarr isn't answering.
+  # These are Prowlarr's own health checks. Each is matched by its source,
+  # because the messages follow the language of Prowlarr's page.
+  - id: indexers
+    after: [answers]
+    call: health
+    refresh: check-health
+    each: .
+    only: [{at: source, in: [IndexerCheck, IndexerStatusCheck, IndexerLongTermStatusCheck]}]
+    must: {at: type, not_in: [error]}
+    note: {only: [{at: type, in: [warning]}], say: "{message}"}
+    empty: {status: ok, say: Prowlarr reports no trouble with its indexers.}
+    ok: Prowlarr has a warning about its indexers.
+    broken: "Prowlarr says: {message}"
+  - id: applications
+    after: [answers, reaches-film-manager, reaches-series-manager]
+    call: health
+    refresh: check-health
+    each: .
+    only: [{at: source, in: [ApplicationStatusCheck, ApplicationLongTermStatusCheck]}]
+    must: {at: type, not_in: [error]}
+    note: {only: [{at: type, in: [warning]}], say: "{message}"}
+    empty: {status: ok, say: Prowlarr reports no trouble with the apps it serves.}
+    ok: Prowlarr has a warning about the apps it serves.
+    broken: "Prowlarr says: {message}"
+  - id: own-warnings
+    after: [answers]
+    call: health
+    refresh: check-health
+    each: .
+    only:
+      - {at: source, not_in: [IndexerCheck, IndexerStatusCheck, IndexerLongTermStatusCheck, ApplicationStatusCheck, ApplicationLongTermStatusCheck]}
+    must: {at: type, not_in: [error]}
+    note: {only: [{at: type, in: [warning]}], say: "{message}"}
+    empty: {status: ok, say: Prowlarr reports no problems.}
+    ok: Prowlarr has a warning.
+    broken: "Prowlarr says: {message}"
+
+links:
+  - job: film-manager
+    call: applications
+    each: .
+    only: [{at: implementation, is: Radarr}, {at: syncLevel, not_in: [disabled]}]
+    name: name
+    url: "fields[name=baseUrl].value"
+  - job: series-manager
+    call: applications
+    each: .
+    only: [{at: implementation, is: Sonarr}, {at: syncLevel, not_in: [disabled]}]
+    name: name
+    url: "fields[name=baseUrl].value"
+
+backup:
+  include: [/config]
+  skip: [/config/logs]

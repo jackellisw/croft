@@ -1,6 +1,6 @@
 # Sources, read 21 December 2026:
 #   API      https://github.com/Sonarr/Sonarr/blob/v4.0.20.3014/src/Sonarr.Api.V3/openapi.json
-#   Health   https://github.com/Sonarr/Sonarr/blob/develop/src/NzbDrone.Core/HealthCheck/HealthCheckService.cs
+#   Health   https://github.com/Sonarr/Sonarr/tree/v4.0.20.3014/src/NzbDrone.Core/HealthCheck/Checks
 #   Clients  https://github.com/Sonarr/Sonarr/tree/develop/src/NzbDrone.Core/Download/Clients
 format: 1
 id: sonarr
@@ -8,7 +8,7 @@ name: Sonarr
 job: series-manager
 
 recognise:
-  images: ["*/sonarr"]
+  images: ["*/sonarr", "binhex/arch-sonarr"]
 
 run:
   image: ghcr.io/linuxserver/sonarr
@@ -46,6 +46,7 @@ calls:
   health: {get: /api/v3/health, effect: none}
   root-folders: {get: /api/v3/rootfolder, effect: none}
   download-clients: {get: /api/v3/downloadclient, effect: none}
+  indexers: {get: /api/v3/indexer, effect: none}
   # Sonarr also has /downloadclient/testall. Croft doesn't use it, because each
   # failed test makes Sonarr ignore that client for longer.
   check-health:
@@ -100,20 +101,58 @@ checks:
     after: [answers]
     call: root-folders
     each: .
+    paths: path
     must: {at: accessible, is: true}
     empty: {status: broken, say: Sonarr has no library folder.}
     ok: Sonarr can open its library folders.
     broken: "Sonarr can't open its library folder {path}."
+  # The rest are Sonarr's own health checks. Each is matched by its source,
+  # because the messages follow the language of Sonarr's page.
+  - id: download-clients
+    after: [answers, reaches-download-client]
+    call: health
+    refresh: check-health
+    each: .
+    only: [{at: source, is: DownloadClientCheck}]
+    must: {at: type, not_in: [error]}
+    note: {only: [{at: type, in: [warning]}], say: "{message}"}
+    empty: {status: ok, say: Sonarr can use its download clients.}
+    ok: Sonarr has a warning about its download clients.
+    broken: "Sonarr says: {message}"
+  - id: rested-clients
+    after: [answers, reaches-download-client]
+    call: health
+    each: .
+    only: [{at: source, is: DownloadClientStatusCheck}]
+    must: {at: source, exists: true}
+    note: {only: [{at: source, exists: true}], say: It is still avoiding a download client that failed earlier. It tries again within an hour.}
+    empty: {status: ok, say: Sonarr isn't avoiding any download client.}
+    ok: Sonarr is waiting before it tries a download client again.
+    broken: Sonarr is avoiding a download client.
+  - id: indexers
+    after: [answers, reaches-indexer-manager]
+    call: health
+    refresh: check-health
+    each: .
+    only: [{at: source, in: [IndexerRssCheck, IndexerSearchCheck, IndexerStatusCheck, IndexerLongTermStatusCheck]}]
+    must: {at: type, not_in: [error]}
+    note: {only: [{at: type, in: [warning]}], say: "{message}"}
+    empty: {status: ok, say: Sonarr can use its indexers.}
+    ok: Sonarr has a warning about its indexers.
+    broken: "Sonarr says: {message}"
   - id: own-warnings
     after: [answers]
     call: health
     refresh: check-health
     each: .
-    # A warning can be as small as "an update is available", so it isn't a break.
+    # RootFolderCheck can be six hours old. The root-folders check asks now.
+    only:
+      - at: source
+        not_in: [RootFolderCheck, DownloadClientCheck, DownloadClientStatusCheck, IndexerRssCheck, IndexerSearchCheck, IndexerStatusCheck, IndexerLongTermStatusCheck]
     must: {at: type, not_in: [error]}
     note: {only: [{at: type, in: [warning]}], say: "{message}"}
     empty: {status: ok, say: Sonarr reports no problems.}
-    ok: Sonarr reports no problems.
+    ok: Sonarr has a warning.
     broken: "Sonarr says: {message}"
 
 links:
@@ -124,6 +163,14 @@ links:
     name: name
     host: "fields[name=host].value"
     port: "fields[name=port].value"
+  # People also add indexers directly, so an address can lead to the internet.
+  - job: indexer-manager
+    call: indexers
+    each: .
+    only: [{at: implementation, in: [Newznab, Torznab]}]
+    name: name
+    url: "fields[name=baseUrl].value"
+    elsewhere: true
 
 connect:
   sabnzbd: {call: add-sabnzbd, undo: remove-download-client}

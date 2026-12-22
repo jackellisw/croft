@@ -154,8 +154,9 @@ func (c *checker) api() {
 	a := c.pack.API
 	_, known := c.pack.Run.Ports[a.Port]
 	c.require(known, "api.port %q is not in run.ports", a.Port)
-	c.require(a.Header != "" && strings.Contains(a.Value, "{key}"), "api: header is required, and value must contain {key}")
-	c.require(len(a.Key) > 0 || a.Ask != "", "api: say where to read the key, or what to ask")
+	c.require((a.Header == "") == (a.Value == ""), "api: header and value go together")
+	c.require(a.Value == "" || strings.Contains(a.Value, "{key}"), "api: value must contain {key}")
+	c.require(a.Header == "" || len(a.Key) > 0 || a.Ask != "", "api: say where to read the key, or what to ask")
 	for i, k := range a.Key {
 		where := fmt.Sprintf("api.key[%d]", i)
 		c.require((k.File == "") != (k.Env == ""), "%s: set file or env, not both", where)
@@ -213,7 +214,8 @@ func (c *checker) checks() {
 				kinds++
 			}
 		}
-		c.require(kinds == 1, "%s: set one of must, paths and read", where)
+		asksAboutPaths := k.Must != nil && k.Paths != "" && k.Read == ""
+		c.require(kinds == 1 || asksAboutPaths, "%s: set must, paths or read. Only must and paths go together", where)
 		c.test(where+".must", k.Must)
 		c.tests(where+".only", k.Only)
 		if k.Note != nil {

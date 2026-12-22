@@ -163,6 +163,11 @@ type answer struct {
 	moot bool
 }
 
+// blocked is the answer to a question that has to wait until cause is fixed.
+func blocked(cause string) answer {
+	return answer{status: Blocked, say: "Croft can't check this until another problem is fixed.", blockedBy: cause}
+}
+
 // ask answers every question, each as soon as the ones it depends on are done.
 func ask(ctx context.Context, questions []question) []Result {
 	results := make([]Result, len(questions))
@@ -213,13 +218,11 @@ func causeOf(r Result) string {
 
 func answerOne(ctx context.Context, q question, cause string) Result {
 	r := Result{ID: q.id, Container: q.container, App: q.app, Place: q.place, Peer: q.peer}
-	if cause != "" {
-		r.Status, r.BlockedBy = Blocked, cause
-		r.Say = "Croft can't check this until another problem is fixed."
-		return r
-	}
 	start := time.Now()
-	a := q.ask(ctx)
+	a := blocked(cause)
+	if cause == "" {
+		a = q.ask(ctx)
+	}
 	r.Status, r.Say, r.Evidence = a.status, a.say, a.evidence
 	r.Stopped, r.Fix, r.NeedsYes = a.stopped, a.fix, a.needsYes
 	r.Down, r.Played, r.Notes = a.down, a.played, a.notes

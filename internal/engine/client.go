@@ -63,6 +63,8 @@ type failure struct {
 func (f *failure) unclear(c *client) (answer, bool) {
 	name, evidence := c.app.name, []string{f.reason}
 	switch {
+	case f.refused && c.app.pack.API.Header == "":
+		return answer{status: pack.Unknown, say: name + " refused to answer Croft.", evidence: evidence}, true
 	case f.refused && c.found.key == "":
 		return answer{status: pack.Unknown, say: "Croft needs a key for " + name + ".", evidence: append(evidence, c.found.why...), fix: c.addKey()}, true
 	case f.refused:
@@ -163,8 +165,10 @@ func (c *client) request(ctx context.Context, call pack.Call, item any) (*http.R
 	if err != nil {
 		return nil, errors.New("the address isn't valid")
 	}
-	if key := c.key(ctx).key; key != "" {
-		req.Header.Set(c.app.pack.API.Header, strings.ReplaceAll(c.app.pack.API.Value, "{key}", key))
+	if api := c.app.pack.API; api.Header != "" {
+		if key := c.key(ctx).key; key != "" {
+			req.Header.Set(api.Header, strings.ReplaceAll(api.Value, "{key}", key))
+		}
 	}
 	return req, nil
 }

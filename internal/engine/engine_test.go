@@ -98,8 +98,8 @@ type stack struct {
 	gone  []string
 	media bool
 	noApp bool
-	// checks adds more checks to the player's pack.
-	checks string
+	// checks and extraCalls add to the player's pack.
+	checks, extraCalls string
 	// stop ends the check when the player gets its first call.
 	stop func()
 
@@ -153,8 +153,9 @@ func (s *stack) check(t *testing.T) engine.Report {
 
 func (s *stack) checkWith(t *testing.T, ctx context.Context) (engine.Report, error) { //nolint:revive // The test comes first.
 	t.Helper()
+	player := strings.NewReplacer("PORT", s.serveApp(t), "checks:\n", s.extraCalls+"checks:\n", "backup:", s.checks+"backup:").Replace(playerPack)
 	return engine.Check(ctx, engine.Config{
-		Packs:      []pack.Pack{parse(t, providerPack), parse(t, strings.ReplaceAll(strings.ReplaceAll(playerPack, "PORT", s.serveApp(t)), "backup:", s.checks+"backup:"))},
+		Packs:      []pack.Pack{parse(t, providerPack), parse(t, player)},
 		Docker:     docker.New(s.serveDocker(t)),
 		Keys:       map[string]string{"films": s.key},
 		ReadMedia:  s.media,
@@ -542,6 +543,37 @@ func TestNotes(t *testing.T) {
 }
 
 // Calls that Croft itself cut short look like faults, so there is no report.
+// An app can say how its own folders are. A folder inside a dead mount is a
+// symptom, so it points at the mount.
+func TestAppReportsItsFolders(t *testing.T) {
+	const check = `  - id: roots
+    after: [answers]
+    call: roots
+    each: .
+    paths: path
+    must: {at: open, is: true}
+    empty: {status: broken, say: Player has no root folder.}
+    ok: Player can open its root folders.
+    broken: "Player can't open {path}."
+`
+	s := healthy()
+	s.answers["/roots"] = `[{"path":"/library","open":true},{"path":"/data/remote/films","open":false}]`
+	s.checks = check
+	s.extraCalls = "  roots: {get: /roots, effect: none}\n"
+	got := statuses(s.check(t))
+	if got["films/roots"] != "ok" || got["films/roots@source"] != "broken" {
+		t.Errorf("a folder missing from a live mount: %q and %q", got["films/roots"], got["films/roots@source"])
+	}
+	s.folders["/srv/mnt/remote"] = mounts.Dead
+	if got := statuses(s.check(t)); got["films/roots"] != "ok" || got["films/roots@source"] != "blocked source/mount" {
+		t.Errorf("a folder in a dead mount: %q and %q", got["films/roots"], got["films/roots@source"])
+	}
+	s.answers["/roots"] = `[{"path":"/library","open":false}]`
+	if got := statuses(s.check(t)); got["films/roots"] != "broken" || got["films/roots@source"] != "" {
+		t.Errorf("a missing folder on disk: %q and %q", got["films/roots"], got["films/roots@source"])
+	}
+}
+
 func TestCheckStoppedHalfway(t *testing.T) {
 	s := healthy()
 	ctx, stop := context.WithCancel(t.Context())

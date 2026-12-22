@@ -45,20 +45,32 @@ func (p planner) playback(a app, c *client, k pack.Check, after []string) []ques
 	return list
 }
 
-// folders asks whether the app can see its folders. A folder inside a mount has
+// folders asks about the folders that the app uses. A folder inside a mount has
 // its own answer, because it goes when the mount does.
 func (p planner) folders(a app, c *client, k pack.Check, after []string) []question {
 	list := []question{{
 		id: a.id(k.ID), app: a.name, container: a.container.Name, after: after,
-		ask: func(ctx context.Context) answer { return p.pathsVisible(ctx, a, c, k, "") },
+		ask: func(ctx context.Context) answer { return p.foldersIn(ctx, a, c, k, "") },
 	}}
 	for _, provider := range p.providersFor(a) {
-		place := provider.container.Name
-		list = append(list, question{
-			id: a.id(k.ID) + "@" + place, app: a.name, container: a.container.Name, place: place,
-			after: append(slices.Clone(after), provider.id("mount")),
-			ask:   func(ctx context.Context) answer { return p.pathsVisible(ctx, a, c, k, place) },
-		})
+		place, mount := provider.container.Name, provider.id("mount")
+		q := question{id: a.id(k.ID) + "@" + place, app: a.name, container: a.container.Name, place: place}
+		if k.Must == nil {
+			q.after = append(slices.Clone(after), mount)
+			q.ask = func(ctx context.Context) answer { return p.foldersIn(ctx, a, c, k, place) }
+		} else {
+			// The app can still answer while the mount is down, so find out first
+			// whether any of its folders are in there.
+			q.after, q.first = after, []string{mount}
+			q.askWith = func(ctx context.Context, earlier func(string) Result) answer {
+				found := p.foldersIn(ctx, a, c, k, place)
+				if cause := causeOf(earlier(mount)); cause != "" && !found.moot {
+					return blocked(cause)
+				}
+				return found
+			}
+		}
+		list = append(list, q)
 	}
 	return list
 }
