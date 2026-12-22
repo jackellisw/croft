@@ -1,17 +1,17 @@
 package mounts
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"io"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/jackellisw/croft/internal/helper"
 )
 
 // State is what Probe found at a path.
@@ -33,7 +33,7 @@ const (
 	Failed State = "failed"
 )
 
-// The hidden commands that run Helper.
+// The names of the hidden commands.
 const (
 	folderCommand = "probe-folder"
 	linkCommand   = "probe-link"
@@ -60,59 +60,25 @@ func FirstLink(ctx context.Context, path string, timeout time.Duration) (Link, S
 // separator can't be part of a path.
 const separator = "\x00"
 
-// ask runs a second copy of this program to look at path.
-//
-// A read from a dead mount can block for good, and nothing inside the process
-// can cancel it. So ask lets the copy get stuck, and stops waiting after timeout.
 func ask(ctx context.Context, command, path string, timeout time.Duration) (State, string) {
-	self, err := os.Executable()
-	if err != nil {
+	out, err := helper.Ask(ctx, command, path, timeout)
+	switch {
+	case errors.Is(err, helper.ErrStuck):
+		return Stuck, ""
+	case err != nil:
 		return Failed, ""
 	}
-	// The context doesn't own the helper, because waiting for a stuck process
-	// to exit is what ask must never do.
-	cmd := exec.Command(self, command, path) //nolint:gosec,noctx // It runs this same program, with no shell.
-	var out bytes.Buffer
-	cmd.Stdout = &out
-	if err := cmd.Start(); err != nil {
-		return Failed, ""
-	}
-	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
-
-	timer := time.NewTimer(timeout)
-	defer timer.Stop()
-	select {
-	case err := <-done:
-		if err != nil {
-			return Failed, ""
-		}
-		state, target, _ := strings.Cut(out.String(), separator)
-		return State(state), target
-	case <-timer.C:
-	case <-ctx.Done():
-	}
-	_ = cmd.Process.Kill()
-	return Stuck, ""
+	state, answer, _ := strings.Cut(out, separator)
+	return State(state), answer
 }
 
-// Helper runs the hidden command in args and writes its answer to w. It may
-// never return. It reports false if args hold some other command.
-func Helper(args []string, w io.Writer) (bool, error) {
-	if len(args) != 2 {
-		return false, nil
-	}
-	var err error
-	switch args[0] {
-	case folderCommand:
-		_, err = io.WriteString(w, string(look(args[1])))
-	case linkCommand:
-		link, state := firstLink(args[1])
-		_, err = io.WriteString(w, strings.Join([]string{string(state), link.Path, link.Target}, separator))
-	default:
-		return false, nil
-	}
-	return true, err
+// Commands are the hidden commands this package needs.
+var Commands = map[string]helper.Command{
+	folderCommand: func(path string) string { return string(look(path)) },
+	linkCommand: func(path string) string {
+		link, state := firstLink(path)
+		return strings.Join([]string{string(state), link.Path, link.Target}, separator)
+	},
 }
 
 func firstLink(path string) (Link, State) {

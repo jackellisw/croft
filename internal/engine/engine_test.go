@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackellisw/croft/internal/appkey"
 	"github.com/jackellisw/croft/internal/docker"
 	"github.com/jackellisw/croft/internal/engine"
 	"github.com/jackellisw/croft/internal/mounts"
@@ -44,7 +45,12 @@ run:
   folders: {config: /config}
 needs:
   - {folder: streams, access: read}
-api: {port: web, header: X-Key, value: "{key}", ask: Paste a key.}
+api:
+  port: web
+  header: X-Key
+  value: "{key}"
+  key: [{env: PLAYER_KEY}, {file: /config/settings.json, format: json, at: key}]
+  ask: Paste a key.
 calls:
   info: {get: /info, effect: none}
   folders: {get: /folders, effect: none}
@@ -82,8 +88,11 @@ type stack struct {
 	// answers holds the player's answer for each path. A path without one gives 404.
 	answers map[string]string
 	key     string
-	table   []mounts.Entry
-	folders map[string]mounts.State
+	// saved is what reading the player's settings gives.
+	saved      string
+	savedState appkey.State
+	table      []mounts.Entry
+	folders    map[string]mounts.State
 	// links holds the links on this machine. gone holds paths that aren't there.
 	links map[string]string
 	gone  []string
@@ -127,6 +136,7 @@ func container(name, image string, args []string, propagation string) map[string
 		"HostConfig": map[string]any{"NetworkMode": "host"},
 		"Mounts": []map[string]any{
 			{"Source": "/srv/mnt", "Destination": "/data", "Propagation": propagation},
+			{"Source": "/srv/settings", "Destination": "/config", "Propagation": "rprivate"},
 			{"Source": "/srv/library", "Destination": "/library", "Propagation": "rprivate"},
 		},
 	}
@@ -154,6 +164,12 @@ func (s *stack) checkWith(t *testing.T, ctx context.Context) (engine.Report, err
 				return state
 			}
 			return mounts.Missing
+		},
+		ReadKey: func(_ context.Context, root, file string, _ pack.KeySource) (string, appkey.State) {
+			if at := root + " " + file; at != "/srv/settings settings.json" {
+				t.Errorf("read a key from %q", at)
+			}
+			return s.saved, s.savedState
 		},
 		FirstLink: func(_ context.Context, path string) (mounts.Link, mounts.State) {
 			if slices.Contains(s.gone, path) {
@@ -575,6 +591,34 @@ func TestAdviceForADeadMount(t *testing.T) {
 			}
 			if got := *problems[0].Fix; got.Say != tt.say || got.Command != tt.want {
 				t.Errorf("got  %q %q\nwant %q %q", got.Say, got.Command, tt.say, tt.want)
+			}
+		})
+	}
+}
+
+func TestCheckFindsTheKeyItself(t *testing.T) {
+	const denied = "Croft isn't allowed to read /srv/settings/settings.json."
+	tests := []struct {
+		name              string
+		given, env, saved string
+		state             appkey.State
+		say               string
+		why               string
+	}{
+		{name: "from the app's settings", saved: "right", state: appkey.Found, say: "Player sees its folders."},
+		{name: "from the environment", env: "right", state: appkey.Missing, say: "Player sees its folders."},
+		{name: "the user's key comes first", given: "right", env: "wrong", saved: "wrong", state: appkey.Found, say: "Player sees its folders."},
+		{name: "settings Croft may not read", state: appkey.Denied, say: "Croft needs a key for Player.", why: denied},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := healthy()
+			s.key, s.saved, s.savedState = tt.given, tt.saved, tt.state
+			s.containers[0]["Config"].(map[string]any)["Env"] = []string{"PLAYER_KEY=" + tt.env}
+			r := s.check(t)
+			got := r.Results[slices.IndexFunc(r.Results, func(r engine.Result) bool { return r.ID == "films/folders" })]
+			if got.Say != tt.say || tt.why != "" && !slices.Contains(got.Evidence, tt.why) {
+				t.Errorf("got %q %q, want %q %q", got.Say, got.Evidence, tt.say, tt.why)
 			}
 		})
 	}

@@ -34,7 +34,7 @@ func (p planner) questions() []question {
 		}
 	}
 	for _, a := range p.apps {
-		c := newClient(a, p.cfg.Keys[a.container.Name])
+		c := newClient(a, func(ctx context.Context) (string, []string) { return p.findKey(ctx, a) })
 		for _, k := range a.pack.Checks {
 			after := []string{a.id("running")}
 			for _, id := range k.After {

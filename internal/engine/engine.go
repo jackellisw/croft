@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jackellisw/croft/internal/appkey"
 	"github.com/jackellisw/croft/internal/docker"
 	"github.com/jackellisw/croft/internal/mounts"
 	"github.com/jackellisw/croft/internal/pack"
@@ -23,7 +24,8 @@ const Blocked pack.Status = "blocked"
 type Config struct {
 	Packs  []pack.Pack
 	Docker *docker.Client
-	// Keys holds the API keys the user gave Croft, by container name.
+	// Keys holds the API keys the user gave Croft, by container name. They
+	// come before the keys in the apps' own settings.
 	Keys map[string]string
 	// ReadMedia allows reading part of a file from a mount, which can cost the user money.
 	ReadMedia bool
@@ -33,6 +35,8 @@ type Config struct {
 	Probe func(ctx context.Context, path string) mounts.State
 	// FirstLink finds the first link on the way to a path, without following it.
 	FirstLink func(ctx context.Context, path string) (mounts.Link, mounts.State)
+	// ReadKey reads an API key from an app's own settings.
+	ReadKey func(ctx context.Context, root, file string, source pack.KeySource) (string, appkey.State)
 }
 
 // A Result is the answer to one question.
@@ -101,7 +105,7 @@ func (r Report) Problems() []Result {
 
 // Check looks at the whole stack once.
 func Check(ctx context.Context, cfg Config) (Report, error) {
-	containers, err := cfg.Docker.Containers(ctx)
+	containers, err := cfg.Docker.Containers(ctx, keyVariables(cfg.Packs)...)
 	if err != nil {
 		return Report{}, err
 	}

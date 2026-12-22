@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackellisw/croft/internal/pack"
@@ -29,12 +30,17 @@ const (
 // A client talks to one app.
 type client struct {
 	app  app
-	key  string
 	http http.Client
+
+	// The key is found once, the first time a call needs it.
+	find  func(context.Context) (string, []string)
+	once  sync.Once
+	key   string
+	noKey []string // why there is no key
 }
 
-func newClient(a app, key string) *client {
-	return &client{app: a, key: key, http: http.Client{
+func newClient(a app, find func(context.Context) (string, []string)) *client {
+	return &client{app: a, find: find, http: http.Client{
 		// A new transport, without a proxy: the app is on this machine.
 		Transport: readonly.Transport{Base: &http.Transport{MaxIdleConnsPerHost: 2, IdleConnTimeout: time.Second}},
 		// Following a redirect could send the key somewhere else.
@@ -56,7 +62,7 @@ func (f *failure) unclear(c *client) (answer, bool) {
 	name, evidence := c.app.name, []string{f.reason}
 	switch {
 	case f.refused && c.key == "":
-		return answer{status: pack.Unknown, say: "Croft needs a key for " + name + ".", evidence: evidence, fix: c.addKey()}, true
+		return answer{status: pack.Unknown, say: "Croft needs a key for " + name + ".", evidence: append(evidence, c.noKey...), fix: c.addKey()}, true
 	case f.refused:
 		return answer{status: pack.Unknown, say: name + " didn't accept Croft's key.", evidence: evidence, fix: c.addKey()}, true
 	case f.unsent:
@@ -67,7 +73,11 @@ func (f *failure) unclear(c *client) (answer, bool) {
 }
 
 func (c *client) addKey() *Fix {
-	return &Fix{Say: strings.TrimSpace(c.app.pack.API.Ask + " Add it to Croft's keys file under the name " + c.app.container.Name + ".")}
+	ask := c.app.pack.API.Ask
+	if ask == "" {
+		ask = "Copy the API key from " + c.app.name + "'s settings."
+	}
+	return &Fix{Say: ask + " Then give it to Croft.", Command: "croft key " + c.app.container.Name}
 }
 
 // ask sends a call and decodes the answer.
@@ -146,6 +156,7 @@ func (c *client) request(ctx context.Context, call pack.Call, item any) (*http.R
 	if err != nil {
 		return nil, errors.New("the address isn't valid")
 	}
+	c.once.Do(func() { c.key, c.noKey = c.find(ctx) })
 	if c.key != "" {
 		req.Header.Set(c.app.pack.API.Header, strings.ReplaceAll(c.app.pack.API.Value, "{key}", c.key))
 	}

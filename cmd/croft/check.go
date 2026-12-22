@@ -9,11 +9,11 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/jackellisw/croft/internal/appkey"
 	"github.com/jackellisw/croft/internal/docker"
 	"github.com/jackellisw/croft/internal/engine"
 	"github.com/jackellisw/croft/internal/mounts"
@@ -89,6 +89,9 @@ func look(ctx context.Context, keysFile string, readMedia bool) (engine.Report, 
 		FirstLink: func(ctx context.Context, path string) (mounts.Link, mounts.State) {
 			return mounts.FirstLink(ctx, path, probeTimeout)
 		},
+		ReadKey: func(ctx context.Context, root, file string, source pack.KeySource) (string, appkey.State) {
+			return appkey.Read(ctx, root, file, source, probeTimeout)
+		},
 	})
 }
 
@@ -97,11 +100,11 @@ func look(ctx context.Context, keysFile string, readMedia bool) (engine.Report, 
 func loadKeys(file string) (map[string]string, error) {
 	optional := file == ""
 	if optional {
-		dir, err := os.UserConfigDir()
+		usual, err := usualKeysFile()
 		if err != nil {
 			return map[string]string{}, nil //nolint:nilerr // No home folder means no keys file.
 		}
-		file = filepath.Join(dir, "croft", "keys.json")
+		file = usual
 	}
 	info, err := os.Stat(file)
 	if optional && errors.Is(err, fs.ErrNotExist) {

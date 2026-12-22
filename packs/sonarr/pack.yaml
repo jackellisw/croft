@@ -38,6 +38,7 @@ api:
   header: X-Api-Key
   value: "{key}"
   key:
+    - {env: SONARR__AUTH__APIKEY} # It wins over the file.
     - {file: /config/config.xml, format: xml, at: Config/ApiKey}
 
 calls:

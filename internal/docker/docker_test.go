@@ -23,12 +23,12 @@ func TestContainers(t *testing.T) {
 	mux.HandleFunc("GET /containers/abc/json", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"Id":"abc","Name":"/films","Args":["mount","films:"],
 			"State":{"Running":false,"ExitCode":137,"FinishedAt":"2026-12-21T21:14:03.5Z"},
-			"Config":{"Image":"example.org/films:1","Env":["PASSWORD=hunter2"]},
+			"Config":{"Image":"example.org/films:1","Env":["PASSWORD=hunter2","WANTED=a=b"]},
 			"HostConfig":{"NetworkMode":"media_default"},
 			"Mounts":[{"Type":"bind","Source":"/srv","Destination":"/data","Propagation":"rshared"}],
 			"NetworkSettings":{"Networks":{"media_default":{"IPAddress":"172.18.0.2"}}}}`))
 	})
-	got, err := docker.New(serve(t, mux)).Containers(t.Context())
+	got, err := docker.New(serve(t, mux)).Containers(t.Context(), "WANTED")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,6 +38,7 @@ func TestContainers(t *testing.T) {
 		State:     docker.State{ExitCode: 137, FinishedAt: time.Date(2026, 12, 21, 21, 14, 3, 5e8, time.UTC)},
 		Mounts:    []docker.Mount{{Source: "/srv", Destination: "/data", Propagation: "rshared"}},
 		Addresses: []string{"172.18.0.2"},
+		Env:       map[string]string{"WANTED": "a=b"},
 	}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %+v\nwant %+v", got, want)

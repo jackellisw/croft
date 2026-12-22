@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -63,6 +64,8 @@ type Container struct {
 	Addresses []string
 	// HostNetwork is true when the container shares the machine's network.
 	HostNetwork bool
+	// Env holds only the variables that Containers was asked to keep.
+	Env map[string]string
 }
 
 // State says whether a container is running.
@@ -82,8 +85,9 @@ type Mount struct {
 	Propagation string
 }
 
-// Containers returns every container, including the stopped ones.
-func (c *Client) Containers(ctx context.Context) ([]Container, error) {
+// Containers returns every container, including the stopped ones. The
+// environment often holds passwords, so it keeps only the variables in env.
+func (c *Client) Containers(ctx context.Context, env ...string) ([]Container, error) {
 	var list []struct{ ID string }
 	if err := c.get(ctx, "/containers/json?all=1", &list); err != nil {
 		return nil, err
@@ -94,7 +98,7 @@ func (c *Client) Containers(ctx context.Context) ([]Container, error) {
 		if err := c.get(ctx, "/containers/"+url.PathEscape(item.ID)+"/json", &raw); err != nil {
 			return nil, err
 		}
-		containers = append(containers, raw.container())
+		containers = append(containers, raw.container(env))
 	}
 	return containers, nil
 }
@@ -115,14 +119,16 @@ func (c *Client) get(ctx context.Context, path string, into any) error {
 	return json.NewDecoder(res.Body).Decode(into)
 }
 
-// inspect is the part of Docker's answer that Croft reads. It leaves out the
-// environment, which often holds passwords.
+// inspect is the part of Docker's answer that Croft reads.
 type inspect struct {
-	ID         string `json:"Id"`
-	Name       string
-	Args       []string
-	State      State
-	Config     struct{ Image string }
+	ID     string `json:"Id"`
+	Name   string
+	Args   []string
+	State  State
+	Config struct {
+		Image string
+		Env   []string
+	}
 	HostConfig struct{ NetworkMode string }
 	Mounts     []Mount
 
@@ -131,7 +137,7 @@ type inspect struct {
 	}
 }
 
-func (i inspect) container() Container {
+func (i inspect) container(env []string) Container {
 	c := Container{
 		ID:          i.ID,
 		Name:        strings.TrimPrefix(i.Name, "/"),
@@ -144,6 +150,14 @@ func (i inspect) container() Container {
 	for _, n := range i.NetworkSettings.Networks {
 		if n.IPAddress != "" {
 			c.Addresses = append(c.Addresses, n.IPAddress)
+		}
+	}
+	for _, variable := range i.Config.Env {
+		if name, value, _ := strings.Cut(variable, "="); slices.Contains(env, name) {
+			if c.Env == nil {
+				c.Env = map[string]string{}
+			}
+			c.Env[name] = value
 		}
 	}
 	return c

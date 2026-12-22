@@ -10,12 +10,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackellisw/croft/internal/helper"
 	"github.com/jackellisw/croft/internal/mounts"
 )
 
 // The test program stands in for Croft when Probe starts a second copy of it.
 func TestMain(m *testing.M) {
-	if helped, err := mounts.Helper(os.Args[1:], os.Stdout); err != nil {
+	if helped, err := helper.Serve(os.Args[1:], os.Stdout, mounts.Commands); err != nil {
 		os.Exit(1)
 	} else if helped {
 		return

@@ -127,16 +127,22 @@ func (a app) uses(provider app) bool {
 
 // hostPath turns a path inside the container into one on the machine.
 func (a app) hostPath(inside string) (string, bool) {
+	m, ok := a.mountFor(inside)
+	if !ok {
+		return "", false
+	}
+	return path.Join(m.Source, strings.TrimPrefix(path.Clean(inside), path.Clean(m.Destination))), true
+}
+
+// mountFor returns the shared folder that holds a path inside the container.
+func (a app) mountFor(inside string) (docker.Mount, bool) {
 	best := docker.Mount{}
 	for _, m := range a.container.Mounts {
 		if within(inside, m.Destination) && len(m.Destination) > len(best.Destination) {
 			best = m
 		}
 	}
-	if best.Destination == "" {
-		return "", false
-	}
-	return path.Join(best.Source, strings.TrimPrefix(path.Clean(inside), best.Destination)), true
+	return best, best.Destination != ""
 }
 
 func within(p, folder string) bool {

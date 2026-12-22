@@ -7,6 +7,8 @@ import (
 	"io"
 	"os"
 
+	"github.com/jackellisw/croft/internal/appkey"
+	"github.com/jackellisw/croft/internal/helper"
 	"github.com/jackellisw/croft/internal/mounts"
 )
 
@@ -16,6 +18,7 @@ var version = "dev"
 const usage = `Usage:
   croft check [--json] [--read-media] [--keys FILE]
   croft serve [--port 4747] [--keys FILE]
+  croft key [--keys FILE] CONTAINER
   croft version
 `
 
@@ -24,8 +27,8 @@ func main() {
 }
 
 func run(args []string, out, errOut io.Writer) int {
-	// Croft starts itself with a hidden command to look at a mount.
-	if helped, err := mounts.Helper(args, out); err != nil {
+	// Croft starts itself with a hidden command to touch files that could block.
+	if helped, err := helper.Serve(args, out, mounts.Commands, appkey.Commands); err != nil {
 		return 2
 	} else if helped {
 		return 0
@@ -38,6 +41,8 @@ func run(args []string, out, errOut io.Writer) int {
 		return check(args[1:], out, errOut)
 	case len(args) >= 1 && args[0] == "serve":
 		return serve(context.Background(), args[1:], out, errOut)
+	case len(args) >= 1 && args[0] == "key":
+		return saveKey(args[1:], os.Stdin, out, errOut)
 	}
 	_, _ = fmt.Fprint(errOut, usage)
 	return 2
