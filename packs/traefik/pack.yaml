@@ -7,6 +7,7 @@
 format: 1
 id: traefik
 name: Traefik
+what: Gives apps web addresses
 job: reverse-proxy
 
 recognise:
@@ -46,6 +47,7 @@ checks:
     each: .
     must: {at: status, not_in: [disabled]}
     empty: {status: ok, say: Traefik reports no errors in its HTTP services.}
+    short: {broken: Traefik can't use one of its services}
     ok: Traefik reports no errors in its HTTP services.
     broken: "Traefik can't use its service {name}: {error}."
   - id: routers
@@ -54,5 +56,6 @@ checks:
     each: .
     must: {at: status, not_in: [disabled]}
     empty: {status: ok, say: Traefik reports no errors in its HTTP routers.}
+    short: {broken: Traefik can't use one of its routers}
     ok: Traefik reports no errors in its HTTP routers.
     broken: "Traefik can't use its router {name}: {error}."

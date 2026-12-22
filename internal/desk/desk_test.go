@@ -95,6 +95,21 @@ func TestPlanSaysWhatCannotBeUndone(t *testing.T) {
 	}
 }
 
+func TestRestartSaysWhatStops(t *testing.T) {
+	r := newRoom(t)
+	r.Make = func(context.Context, api.Ask) (desk.Work, error) {
+		p, err := change.Restart(engine.Report{Apps: []engine.App{{Container: "films", Name: "Films", About: engine.About{Restart: []engine.Step{{Do: engine.Restart, Container: "films"}}}}}}, "films")
+		return desk.Work{Plan: p, Title: p.Title, Why: p.Say}, err
+	}
+	p, err := r.Plan(t.Context(), api.Ask{Kind: api.KindRestart, Of: "films"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Kind != "restart" || p.Of != "films" || !slices.Equal(p.Stops, []string{"films"}) || p.Steps[0].Effect != "Stops for a while" || len(p.Back) != 0 {
+		t.Errorf("got %+v", p)
+	}
+}
+
 func TestApprove(t *testing.T) {
 	r := newRoom(t)
 	p := r.ask(t)

@@ -130,7 +130,7 @@ func (p planner) rooms() []question {
 func (p planner) hasRoom(d disk, pool []string) []question {
 	owner := d.users[0].roomID(d)
 	list := []question{{
-		id: owner, app: d.users[0].name, container: d.users[0].container.Name, first: pool,
+		id: owner, topic: pack.Storage, app: d.users[0].name, container: d.users[0].container.Name, first: pool,
 		askWith: func(ctx context.Context, earlier func(string) Result) answer {
 			found := p.measure(ctx, d)
 			for _, id := range pool {
@@ -143,7 +143,7 @@ func (p planner) hasRoom(d disk, pool []string) []question {
 	}}
 	for _, a := range d.users[1:] {
 		list = append(list, question{
-			id: a.roomID(d), app: a.name, container: a.container.Name, first: []string{owner},
+			id: a.roomID(d), topic: pack.Storage, app: a.name, container: a.container.Name, first: []string{owner},
 			askWith: func(_ context.Context, earlier func(string) Result) answer {
 				if cause := causeOf(earlier(owner)); cause != "" {
 					return blocked(cause)
@@ -161,11 +161,11 @@ func (p planner) measure(ctx context.Context, d disk) answer {
 	at := clean(d.Path)
 	space, state := p.cfg.Space(ctx, d.Path)
 	if state != mounts.Live || space.Total == 0 {
-		return answer{status: pack.Unknown, say: fmt.Sprintf("Croft can't tell how much room is left on the disk at %s.", at), evidence: []string{fmt.Sprintf("%s is %s.", at, state)}}
+		return answer{status: pack.Unknown, say: fmt.Sprintf("Croft can't tell how much room is left on the disk at %s.", at), short: "Croft can't measure the disk at " + at, evidence: []string{fmt.Sprintf("%s is %s.", at, state)}}
 	}
 	left := fmt.Sprintf("%s of %s", amount(space.Free), amount(space.Total))
 	if space.Free >= min(tight, space.Total/100) && !space.NoMoreFiles {
-		roomy := answer{status: pack.OK, say: fmt.Sprintf("The disk at %s has %s free.", at, left)}
+		roomy := answer{status: pack.OK, say: fmt.Sprintf("The disk at %s has %s free.", at, left), short: amount(space.Free) + " free on the disk at " + at}
 		if space.Free < low && space.Free < space.Total/10 && d.users[0].downloads() {
 			roomy.remark = "That isn't much. One large film can take 50 GB."
 		}

@@ -95,7 +95,7 @@ func (p planner) hideKeys(results []Result) {
 	hide := func(text string) string { return shorten(replace(text)) }
 	for i := range results {
 		r := &results[i]
-		r.Say = hide(r.Say)
+		r.Say, r.Short = hide(r.Say), hide(r.Short)
 		for j := range r.Evidence {
 			r.Evidence[j] = hide(r.Evidence[j])
 		}
@@ -125,6 +125,9 @@ func hider(keys []string) func(string) string {
 func variables(packs []pack.Pack) []string {
 	var names []string
 	for _, p := range packs {
+		if p.Recognise.VersionEnv != "" {
+			names = append(names, p.Recognise.VersionEnv)
+		}
 		if p.Run != nil {
 			names = append(names, p.Run.UserEnv...)
 		}

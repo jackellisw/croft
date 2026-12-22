@@ -8,6 +8,7 @@
 format: 1
 id: qbittorrent
 name: qBittorrent
+what: Downloads torrents
 job: download-client
 source: torrents
 
@@ -87,12 +88,14 @@ checks:
     must: {at: connection_status, in: [connected, firewalled]}
     ok: qBittorrent is listening for connections.
     broken: qBittorrent isn't listening for connections, so nobody can connect to it.
+    short: {broken: qBittorrent isn't listening for connections}
   - id: files
     after: [answers]
     call: torrents
     each: .
     must: {at: state, not_in: [error, missingFiles]}
     empty: {status: skipped, say: qBittorrent has no torrents.}
+    topic: storage
     ok: qBittorrent can find the files for its torrents.
     broken: "qBittorrent has a problem with the files for {name}."
   - id: moving

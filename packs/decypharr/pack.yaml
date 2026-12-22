@@ -15,6 +15,7 @@
 format: 1
 id: decypharr
 name: Decypharr
+what: Streams from a debrid service
 job: download-client
 source: debrid
 
@@ -67,6 +68,8 @@ checks:
     must: {at: profile.id, not_in: [0]}
     down: true
     empty: {status: skipped, say: Decypharr has no debrid service.}
+    topic: accounts
+    short: {ok: Decypharr could log in to its debrid services}
     ok: Decypharr could log in to its debrid services when it last asked them.
     broken: "Decypharr can't log in to {profile.name}. The service refuses its key, or Decypharr can't reach it."
 

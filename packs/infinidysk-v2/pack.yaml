@@ -10,6 +10,7 @@
 format: 1
 id: infinidysk-v2
 name: InfiniDysk 2.x
+what: Streams from usenet
 job: download-client
 source: usenet-streamed
 
@@ -125,6 +126,8 @@ checks:
     must: {at: state, is: connected}
     down: true
     empty: {status: unknown, say: "InfiniDysk hasn't connected to a usenet provider yet, so nothing shows that one works."}
+    topic: accounts
+    short: {ok: InfiniDysk can connect to a usenet provider, broken: InfiniDysk couldn't connect to any usenet provider, empty: InfiniDysk hasn't connected to a usenet provider yet}
     ok: InfiniDysk can connect to at least one usenet provider.
     broken: Every usenet provider that InfiniDysk has tried failed the last time.
 

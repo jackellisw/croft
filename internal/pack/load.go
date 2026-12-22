@@ -69,6 +69,14 @@ var (
 // taken lists the results that the engine gives itself.
 var taken = []string{"running", "network", ThroughVPN, "mount", "sees-mount", "links", "hardlinks"}
 
+const (
+	// longestWhat and longestShort are how many words fit on the page.
+	longestWhat  = 6
+	longestShort = 8
+)
+
+func words(text string) int { return len(strings.Fields(text)) }
+
 type checker struct {
 	pack Pack
 	errs []error
@@ -86,6 +94,7 @@ func (c *checker) run() {
 	c.require(p.Format == Format, "format must be %d", Format)
 	c.require(idPattern.MatchString(p.ID), "id %q must be lowercase words joined by hyphens", p.ID)
 	c.require(p.Name != "", "name is missing")
+	c.require(words(p.What) <= longestWhat, "what can have at most %d words", longestWhat)
 	c.require(slices.Contains(Jobs, p.Job), "job %q must be one of %v", p.Job, Jobs)
 	c.require((p.Source != "") == (p.Job == DownloadClient), "a download client has a source, and no other app does")
 	c.require(p.Source == "" || slices.Contains(Sources, p.Source), "source %q must be one of %v", p.Source, Sources)
@@ -365,6 +374,12 @@ func (c *checker) checks() {
 			c.require(known && k.Empty.Say != "", "%s: empty needs a status and a sentence", where)
 		}
 		c.require(k.OK != "" && k.Broken != "", "%s: ok and broken sentences are required", where)
+		c.require(k.Topic == "" || slices.Contains(Topics, k.Topic), "%s: topic must be one of %v", where, Topics)
+		c.require(k.Short.Empty == "" || k.Empty != nil, "%s: short.empty needs empty", where)
+		c.require(k.Short.Note == "" || k.Note != nil, "%s: short.note needs a note", where)
+		for _, short := range []string{k.Short.OK, k.Short.Broken, k.Short.Empty, k.Short.Note} {
+			c.require(words(short) <= longestShort, "%s: %q is too long for a short sentence, which has at most %d words", where, short, longestShort)
+		}
 	}
 }
 

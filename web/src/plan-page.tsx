@@ -13,6 +13,7 @@ const looking: Record<Kind, string> = {
 	update: "Working out what the update does.",
 	undo: "Working out how to put it back.",
 	setup: "Working out what Croft will create.",
+	restart: "Working out what the restart stops.",
 };
 
 /** PlanPage shows everything Croft would do. Nothing happens before the password. */

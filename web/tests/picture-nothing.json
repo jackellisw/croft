@@ -1,0 +1,12 @@
+{
+	"server": "media",
+	"checked_at": "2026-12-21T21:30:00Z",
+	"health": "unknown",
+	"headline": "Nothing set up yet",
+	"problems": [],
+	"apps": [],
+	"others": [
+		"homepage"
+	],
+	"routes": []
+}

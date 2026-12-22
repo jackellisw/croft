@@ -46,7 +46,7 @@ func (p planner) items(ctx context.Context, a app, c *client, k pack.Check) ([]a
 			return nil, &answer{status: pack.Unknown, say: "Something answers where " + a.name + " should be, but Croft doesn't understand it.", evidence: []string{failed.reason}}
 		}
 		if len(k.After) == 0 {
-			return nil, &answer{status: pack.Broken, down: true, say: fill(k.Broken, nil), evidence: []string{failed.reason}, fix: a.readLogs()}
+			return nil, &answer{status: pack.Broken, down: true, say: fill(k.Broken, nil), short: fill(k.Short.Broken, nil), evidence: []string{failed.reason}, fix: a.readLogs()}
 		}
 		return nil, a.silent(failed)
 	}
@@ -71,7 +71,7 @@ func (p planner) items(ctx context.Context, a app, c *client, k pack.Check) ([]a
 		items = kept
 	}
 	if len(items) == 0 {
-		return nil, &answer{status: k.Empty.Status, say: k.Empty.Say}
+		return nil, &answer{status: k.Empty.Status, say: k.Empty.Say, short: k.Short.Empty}
 	}
 	return items, nil
 }
@@ -81,7 +81,7 @@ func (p planner) listening(ctx context.Context, a app, k pack.Check) answer {
 	accepts, sure := p.accepts(ctx, p.home(a.container), a.port)
 	health := a.container.State.Health.Status
 	evidence := []string{fmt.Sprintf("Croft tried to connect to port %d in container %s.", a.port, a.container.Name)}
-	found := answer{status: pack.OK, say: fill(k.OK, nil)}
+	found := answer{status: pack.OK, say: fill(k.OK, nil), short: fill(k.Short.OK, nil)}
 	switch {
 	case accepts, !sure && health == docker.Healthy:
 	case !sure:
@@ -92,7 +92,7 @@ func (p planner) listening(ctx context.Context, a app, k pack.Check) answer {
 	case a.starting():
 		found = answer{status: pack.Unknown, say: a.name + " started a moment ago, and it isn't answering yet.", evidence: evidence}
 	default:
-		found = answer{status: pack.Broken, down: true, say: fill(k.Broken, nil), evidence: append(evidence, "Nothing answered."), fix: a.readLogs()}
+		found = answer{status: pack.Broken, down: true, say: fill(k.Broken, nil), short: fill(k.Short.Broken, nil), evidence: append(evidence, "Nothing answered."), fix: a.readLogs()}
 	}
 	if health != docker.Unhealthy && health != docker.Starting {
 		return found
@@ -135,7 +135,7 @@ func judge(a app, k pack.Check, items []any) answer {
 	}
 	switch {
 	case broken:
-		found := answer{status: pack.Broken, down: len(k.After) == 0 || k.Down, say: fill(k.Broken, failed)}
+		found := answer{status: pack.Broken, down: len(k.After) == 0 || k.Down, say: fill(k.Broken, failed), short: fill(k.Short.Broken, failed)}
 		if k.Down {
 			value, _ := lookup(failed, k.Must.At)
 			found.evidence = []string{fmt.Sprintf("%s gives its %s as %q.", a.name, k.Must.At, clean(value))}
@@ -145,12 +145,16 @@ func judge(a app, k pack.Check, items []any) answer {
 	case unsure > 0 && (k.Enough == "" || passes == 0):
 		return *confused(a, k)
 	}
-	found := answer{status: pack.OK, say: fill(k.OK, items[0])}
+	found := answer{status: pack.OK, say: fill(k.OK, items[0]), short: fill(k.Short.OK, items[0])}
 	if k.Note != nil {
+		found.minor = k.Note.Minor
 		for _, item := range items {
 			if all(k.Note.Only, item) == yes {
 				found.notes = append(found.notes, fill(k.Note.Say, item))
 			}
+		}
+		if len(found.notes) > 0 {
+			found.short = fill(k.Short.Note, items[0])
 		}
 	}
 	return found
@@ -186,7 +190,7 @@ func (p planner) foldersIn(ctx context.Context, a app, c *client, k pack.Check, 
 		}
 		for _, inside := range paths {
 			if found := p.visible(ctx, a, inside); found.status == pack.Broken {
-				found.say = fill(k.Broken, item)
+				found.say, found.short = fill(k.Broken, item), fill(k.Short.Broken, item)
 				return found
 			} else if found.status != pack.OK {
 				return found
@@ -210,7 +214,7 @@ func (p planner) foldersIn(ctx context.Context, a app, c *client, k pack.Check, 
 		}
 		return found
 	}
-	return answer{status: pack.OK, say: fill(k.OK, here[0])}
+	return answer{status: pack.OK, say: fill(k.OK, here[0]), short: fill(k.Short.OK, here[0])}
 }
 
 // visible works out from the host whether a folder inside a's container leads somewhere.
@@ -225,7 +229,7 @@ func (p planner) visible(ctx context.Context, a app, inside string) answer {
 	case mounts.Live:
 		return answer{status: pack.OK}
 	case mounts.Denied, mounts.Failed:
-		return answer{status: pack.Unknown, say: "Croft can't look inside every folder that " + a.name + " uses.", evidence: evidence}
+		return answer{status: pack.Unknown, say: "Croft can't look inside every folder that " + a.name + " uses.", short: "Croft can't open every folder " + a.name + " uses", evidence: evidence}
 	default:
 		return answer{status: pack.Broken, evidence: evidence}
 	}

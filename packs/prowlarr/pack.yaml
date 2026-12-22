@@ -8,6 +8,7 @@
 format: 1
 id: prowlarr
 name: Prowlarr
+what: Searches your sites
 job: indexer-manager
 
 recognise:
@@ -137,6 +138,8 @@ checks:
     enough: one
     must: {at: enable, is: true}
     empty: {status: broken, say: Prowlarr has no indexers.}
+    topic: accounts
+    short: {ok: Prowlarr has a search site switched on, broken: Prowlarr has no search site switched on, empty: Prowlarr has no search sites}
     ok: Prowlarr has an indexer that is switched on.
     broken: None of Prowlarr's indexers is switched on.
   # These are Prowlarr's own health checks. Each is matched by its source,
@@ -150,6 +153,8 @@ checks:
     must: {at: type, not_in: [error]}
     note: {only: [{at: type, in: [warning]}], say: "{message}"}
     empty: {status: ok, say: Prowlarr reports no trouble with its indexers.}
+    topic: accounts
+    short: {broken: Prowlarr can't use its search sites, empty: Prowlarr can use its search sites, note: Prowlarr has trouble with a search site}
     ok: Prowlarr has a warning about its indexers.
     broken: "Prowlarr says: {message}"
   - id: applications
@@ -161,6 +166,7 @@ checks:
     must: {at: type, not_in: [error]}
     note: {only: [{at: type, in: [warning]}], say: "{message}"}
     empty: {status: ok, say: Prowlarr reports no trouble with the apps it serves.}
+    short: {broken: Prowlarr can't reach the apps it serves, empty: Prowlarr can use the apps it serves, note: Prowlarr has trouble with an app it serves}
     ok: Prowlarr has a warning about the apps it serves.
     broken: "Prowlarr says: {message}"
   # Prowlarr tests its proxies when somebody changes one, and every six hours. For
@@ -174,6 +180,7 @@ checks:
     must: {at: source, exists: true}
     note: {only: [{at: source, exists: true}], say: "{message}. This can be up to six hours old."}
     empty: {status: ok, say: Prowlarr reports no trouble with its proxies.}
+    short: {note: Prowlarr has trouble with a proxy}
     ok: Prowlarr reported trouble with its proxies.
     broken: Prowlarr reported trouble with its proxies.
   - id: own-warnings
@@ -182,10 +189,11 @@ checks:
     refresh: check-health
     each: .
     only:
-      - {at: source, not_in: [IndexerCheck, IndexerStatusCheck, IndexerLongTermStatusCheck, ApplicationStatusCheck, ApplicationLongTermStatusCheck, IndexerProxyStatusCheck, NotificationStatusCheck, IndexerNoDefinitionCheck, IndexerVIPExpiredCheck]}
+      - {at: source, not_in: [UpdateCheck, AllowedHostsCheck, IndexerCheck, IndexerStatusCheck, IndexerLongTermStatusCheck, ApplicationStatusCheck, ApplicationLongTermStatusCheck, IndexerProxyStatusCheck, NotificationStatusCheck, IndexerNoDefinitionCheck, IndexerVIPExpiredCheck]}
     must: {at: type, not_in: [error]}
     note: {only: [{at: type, in: [warning]}], say: "{message}"}
     empty: {status: ok, say: Prowlarr reports no problems.}
+    short: {broken: Prowlarr reports a problem, note: Prowlarr has a warning}
     ok: Prowlarr has a warning.
     broken: "Prowlarr says: {message}"
   # Prowlarr calls some of these errors, but its other indexers still work.
@@ -197,8 +205,20 @@ checks:
     must: {at: type, exists: true}
     note: {only: [{at: type, in: [error, warning]}], say: "{message}"}
     empty: {status: ok, say: Prowlarr has no other warnings.}
+    short: {note: Prowlarr has a warning}
     ok: Prowlarr has a warning, but it still works.
     broken: Prowlarr has a warning.
+  # Nobody has to act on these. Every other warning can matter.
+  - id: small-notes
+    after: [answers]
+    call: health
+    each: .
+    only: [{at: source, in: [UpdateCheck, AllowedHostsCheck]}]
+    must: {at: type, exists: true}
+    note: {only: [{at: type, exists: true}], say: "{message}", minor: true}
+    empty: {status: ok, say: Prowlarr has no small notes.}
+    ok: Prowlarr has a small note.
+    broken: Prowlarr has a small note.
 
 links:
   - job: film-manager

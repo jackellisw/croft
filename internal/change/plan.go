@@ -40,6 +40,8 @@ type Plan struct {
 	// App and Newest say which container gets which image. Only an update has them.
 	App    string `json:"app,omitempty"`
 	Newest string `json:"newest,omitempty"`
+	// Restarts names the container that this plan restarts, if that is all it does.
+	Restarts string `json:"restarts,omitempty"`
 	// Affects names the containers that stop for a while.
 	Affects []string `json:"affects,omitempty"`
 	// Undoes is the change in the history that this one takes back.
@@ -124,6 +126,33 @@ func Update(u engine.Update, reads bool) Plan {
 		Title: "Update " + u.App + ".", Say: strings.Join(u.Breaking, " "), Steps: u.Steps, Back: u.Back, Undo: strings.Join(undo, " "),
 		Reads: reads, App: u.Container, Newest: u.Newest, Affects: u.Affects,
 	})
+}
+
+// Restart makes the plan that restarts the app in a container, and then every
+// container that loses its network by that.
+func Restart(r engine.Report, container string) (Plan, error) {
+	i := slices.IndexFunc(r.Apps, func(a engine.App) bool { return a.Container == container })
+	if i < 0 {
+		return Plan{}, engine.Refusal("Croft doesn't know the app in container " + container)
+	}
+	a := r.Apps[i]
+	if len(a.Restart) == 0 {
+		return Plan{}, a.NoRestart
+	}
+	p := Plan{
+		Title: "Restart " + a.Name + ".", Steps: a.Restart, Restarts: container,
+		Undo: "There is nothing to undo. This changes no files and no settings.",
+	}
+	for _, s := range p.Steps {
+		p.Affects = append(p.Affects, s.Container)
+	}
+	switch others := p.Affects[1:]; {
+	case len(others) == 1:
+		p.Say = others[0] + " uses the network of " + a.Name + ", so it has to restart too."
+	case len(others) > 1:
+		p.Say = strings.Join(others, " and ") + " use the network of " + a.Name + ", so they have to restart too."
+	}
+	return sign(p), nil
 }
 
 // Build makes the plan for a new stack, or for a change to one that Croft

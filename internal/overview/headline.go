@@ -48,69 +48,111 @@ func (o *Overview) summarise(r engine.Report) {
 
 // worst says what the most serious problem means for the person, then its cause.
 func (o *Overview) worst(r engine.Report) []string {
-	var worst engine.Result
-	var at stage
-	var hit []Source
-	look := func(sources []Source) {
+	worst := o.causes(r)[0]
+	effect := o.effect(r, worst)
+	if effect == "" {
+		return []string{worst.Say}
+	}
+	if at, _ := o.where(worst); at == mount {
+		return []string{effect, "The mount is down."}
+	}
+	return []string{effect, worst.Say}
+}
+
+// causes returns every broken result once, the most serious first. What stops
+// films comes before what is beside them. An app that is down matters more than
+// one with a complaint, and a break close to playback more than one far from it.
+func (o *Overview) causes(r engine.Report) []engine.Result {
+	var found []engine.Result
+	at := map[string]stage{}
+	films, beside := o.split()
+	for _, sources := range [][]Source{films, beside} {
+		from := len(found)
 		for _, s := range sources {
 			for _, step := range s.Steps {
 				for _, cause := range step.causes {
-					// An app that is down matters more than one with a complaint, and
-					// a break close to playback more than one far from it.
-					if len(hit) == 0 || cause.Down && !worst.Down || cause.Down == worst.Down && step.stage > at {
-						worst, at, hit = cause, step.stage, nil
+					if _, known := at[cause.ID]; !known {
+						found = append(found, cause)
 					}
-					if cause.ID == worst.ID {
-						hit = append(hit, s)
-					}
+					at[cause.ID] = max(at[cause.ID], step.stage)
 				}
 			}
 		}
-	}
-	films, beside := o.split()
-	look(films)
-	if len(hit) == 0 {
-		look(beside)
-		return []string{worst.Say} // It stops no films.
-	}
-	if worst.FullDisk != "" {
-		// It is one app's problem in the report, but every app that saves there has it.
-		for _, s := range films {
-			waits := slices.ContainsFunc(s.Steps, func(step Step) bool { return step.stage == at && slices.Contains(step.waits, worst.ID) })
-			if waits && !slices.ContainsFunc(hit, func(h Source) bool { return h.Name == s.Name }) {
-				hit = append(hit, s)
+		slices.SortStableFunc(found[from:], func(a, b engine.Result) int {
+			if a.Down != b.Down {
+				if a.Down {
+					return -1
+				}
+				return 1
 			}
+			return int(at[b.ID] - at[a.ID])
+		})
+	}
+	for _, res := range r.Problems() {
+		if _, known := at[res.ID]; !known {
+			found = append(found, res) // Never hide one, whatever the chains look like.
 		}
 	}
-	cause := worst.Say
-	if !worst.Down {
-		return []string{cause} // Croft doesn't know what this stops, so it doesn't say.
+	return found
+}
+
+// where returns the last stage that a cause breaks, and the ways that films
+// arrive that have it. There are none if it is beside them.
+func (o *Overview) where(cause engine.Result) (at stage, hit []Source) {
+	films, _ := o.split()
+	for _, s := range films {
+		has := false
+		for _, step := range s.Steps {
+			if slices.ContainsFunc(step.causes, func(c engine.Result) bool { return c.ID == cause.ID }) {
+				at, has = max(at, step.stage), true
+			}
+		}
+		if has {
+			hit = append(hit, s)
+		}
 	}
+	if cause.FullDisk == "" {
+		return at, hit
+	}
+	// It is one app's problem in the report, but every app that saves there has it.
+	for _, s := range films {
+		waits := slices.ContainsFunc(s.Steps, func(step Step) bool { return step.stage == at && slices.Contains(step.waits, cause.ID) })
+		if waits && !slices.ContainsFunc(hit, func(h Source) bool { return h.Name == s.Name }) {
+			hit = append(hit, s)
+		}
+	}
+	return at, hit
+}
+
+// effect says what a problem means for the person. It returns "" if Croft
+// doesn't know what the problem stops, or if it stops no films.
+func (o *Overview) effect(r engine.Report, cause engine.Result) string {
+	at, hit := o.where(cause)
+	if len(hit) == 0 || !cause.Down {
+		return ""
+	}
+	films, _ := o.split()
 	switch at {
 	case request:
-		return []string{"New requests won't go through.", cause}
+		return "New requests won't go through."
 	case find:
-		return []string{finds(r, worst.Container) + " won't be found.", cause}
+		return finds(r, cause.Container) + " won't be found."
 	case fetch:
 		if !hit[0].kind.mounted || hit[0].plays() {
 			if from := hit[0].kind.from; from != "" && len(hit) < len(films) {
-				return []string{"New films from " + from + " won't arrive.", cause}
+				return "New films from " + from + " won't arrive."
 			}
-			return []string{"New films won't arrive.", cause}
+			return "New films won't arrive."
 		}
-	case mount:
-		cause = "The mount is down."
 	}
 	what := "films"
 	if len(hit) < len(films) || len(hit) == 1 {
 		what = hit[0].kind.films
 	}
-	if at == play && onlyOne(r, worst) {
-		what += " won't play in " + worst.App
-	} else {
-		what += " won't play"
+	if at == play && onlyOne(r, cause) {
+		return capital(what) + " won't play in " + cause.App + "."
 	}
-	return []string{capital(what) + ".", cause}
+	return capital(what) + " won't play."
 }
 
 // onlyOne reports whether a problem is with one media server, while another isn't down.
@@ -211,5 +253,3 @@ func (s Source) plays() bool {
 	last := s.Steps[len(s.Steps)-1]
 	return last.stage == play && last.Status == pack.OK
 }
-
-func capital(s string) string { return strings.ToUpper(s[:1]) + s[1:] }

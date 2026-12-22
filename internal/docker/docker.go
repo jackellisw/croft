@@ -85,6 +85,8 @@ type Container struct {
 	User string
 	// Compose is nil if Docker Compose didn't make the container.
 	Compose *Compose
+	// Version is what the image says about itself. It is often empty.
+	Version string
 	// ExtraGroups is true when the container's user was given more groups.
 	ExtraGroups bool
 }
@@ -249,6 +251,8 @@ func (i inspect) container(env []string, drivers map[string]string) Container {
 		User:        i.Config.User,
 		ExtraGroups: len(i.HostConfig.GroupAdd) > 0,
 		Compose:     madeBy(i.Config.Labels),
+		// https://github.com/opencontainers/image-spec/blob/v1.1.1/annotations.md
+		Version: i.Config.Labels["org.opencontainers.image.version"],
 	}
 	if owner, ok := strings.CutPrefix(i.HostConfig.NetworkMode, "container:"); ok {
 		c.NetworkOf = owner

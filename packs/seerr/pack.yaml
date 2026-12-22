@@ -10,6 +10,7 @@
 format: 1
 id: seerr
 name: Seerr
+what: Ask for films and TV
 job: request-manager
 
 recognise:
@@ -69,6 +70,8 @@ checks:
     after: [answers]
     call: public
     must: {at: initialized, is: true}
+    topic: running
+    short: {broken: Seerr isn't set up yet}
     ok: Seerr is set up.
     broken: Nobody has finished setting up Seerr.
 

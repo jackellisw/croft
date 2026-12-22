@@ -22,6 +22,7 @@
 format: 1
 id: plex
 name: Plex
+what: Watch films and TV
 job: media-server
 
 recognise:

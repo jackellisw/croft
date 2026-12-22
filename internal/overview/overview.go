@@ -45,7 +45,10 @@ type Step struct {
 	Word    string   `json:"word"`
 	Details []Detail `json:"details"`
 	stage   stage
-	causes  []engine.Result
+	// containers are where the apps run, in the same order.
+	containers []string
+	results    []engine.Result
+	causes     []engine.Result
 	// waits holds the IDs of the problems that keep Croft from checking more here.
 	waits []string
 	// players names the media servers that just read a film here and have no problem.
@@ -223,7 +226,7 @@ func build(r engine.Report, k kind) Source {
 			if !belongs(r, a, st.jobs, k) {
 				continue
 			}
-			step.Apps = append(step.Apps, a.Name)
+			step.Apps, step.containers = append(step.Apps, a.Name), append(step.containers, a.Container)
 			for _, res := range r.Results {
 				if res.Container != a.Container || res.Place != "" && k.beside == "" && (res.Place != engine.Disk) != k.mounted || aboutOther(r, res, k) {
 					continue
@@ -235,6 +238,7 @@ func build(r engine.Report, k kind) Source {
 		if len(step.Apps) == 0 {
 			continue
 		}
+		step.results = results
 		step.explain(r, k, results)
 		s.Steps = append(s.Steps, step)
 		if rank(step.Status) > rank(s.Status) {
@@ -473,24 +477,29 @@ func (s *Step) waiting(r engine.Report, k kind, res engine.Result) Detail {
 
 func unsure(r engine.Report, k kind, res engine.Result) Detail {
 	if res.NeedsYes {
-		// One yes covers every place that needs it, so say how many films that is.
-		reads := 0
-		for _, other := range r.Results {
-			if other.NeedsYes {
-				reads++
-			}
-		}
-		films := "one film"
-		if reads > 1 {
-			films = fmt.Sprintf("each of %d films", reads)
-		}
 		return Detail{
 			Title: fmt.Sprintf("Can %s play a %s film?", res.App, k.adjective),
-			Text:  "Croft reads about 1 MB of " + films + " from your provider, which can use data you pay for. Your mount may fetch more. Croft only does this when you ask.",
+			Text:  costs(r) + " Croft only does this when you ask.",
 			Test:  true,
 		}
 	}
 	return Detail{Title: res.App + " wasn't fully checked", Text: res.Say, Evidence: res.Evidence, Fix: res.Fix}
+}
+
+// costs says what a test of playback reads. One yes covers every place that
+// needs it, so it says how many films that is.
+func costs(r engine.Report) string {
+	reads := 0
+	for _, res := range r.Results {
+		if res.NeedsYes {
+			reads++
+		}
+	}
+	films := "one film"
+	if reads > 1 {
+		films = fmt.Sprintf("each of %d films", reads)
+	}
+	return "Croft reads about 1 MB of " + films + " from your provider, which can use data you pay for. Your mount may fetch more."
 }
 
 func appsWith(r engine.Report, job pack.Job) []string {

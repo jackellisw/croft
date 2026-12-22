@@ -15,6 +15,7 @@
 format: 1
 id: emby
 name: Emby
+what: Watch films and TV
 job: media-server
 
 recognise:

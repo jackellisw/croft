@@ -36,7 +36,7 @@ func (p planner) linksFiles(a app, l pack.Link) []question {
 		}
 		reach := a.id(l.ReachID()) + "@" + b.container.Name
 		list = append(list, question{
-			id: a.id("hardlinks") + "@" + b.container.Name, app: a.name, container: a.container.Name, peer: b.container.Name,
+			id: a.id("hardlinks") + "@" + b.container.Name, topic: pack.Storage, app: a.name, container: a.container.Name, peer: b.container.Name,
 			first: []string{reach},
 			askWith: func(ctx context.Context, earlier func(string) Result) answer {
 				reached := earlier(reach)
@@ -64,7 +64,7 @@ type spot struct {
 }
 
 func (p planner) canLink(ctx context.Context, a, b app, library, downloads pack.Where) answer {
-	unsure := answer{status: pack.Unknown, say: fmt.Sprintf("Croft can't tell whether %s can link what %s downloads.", a.name, b.name)}
+	unsure := answer{status: pack.Unknown, say: fmt.Sprintf("Croft can't tell whether %s can link what %s downloads.", a.name, b.name), short: "Croft can't tell whether " + a.name + " links or copies"}
 	films, early := p.foldersOf(ctx, a, library)
 	if early != nil {
 		return *early

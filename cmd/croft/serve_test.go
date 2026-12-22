@@ -55,8 +55,10 @@ func TestServe(t *testing.T) {
 	if status, body := get("GET", "/"); status != 200 || !strings.Contains(body, "<title>Croft</title>") {
 		t.Errorf("the page: %d %q", status, body)
 	}
-	if status, body := get("POST", "/api/check"); status != 500 || !strings.Contains(body, `"error"`) {
-		t.Errorf("a check without Docker: %d %q, want 500 and the reason", status, body)
+	for _, path := range []string{"/api/check", "/api/picture"} {
+		if status, body := get("POST", path); status != 500 || !strings.Contains(body, `"error"`) {
+			t.Errorf("%s without Docker: %d %q, want 500 and the reason", path, status, body)
+		}
 	}
 	stop()
 	if code := <-done; code != 0 {

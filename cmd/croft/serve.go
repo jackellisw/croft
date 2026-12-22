@@ -8,11 +8,13 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"os/signal"
 	"strconv"
 	"time"
 
 	"github.com/jackellisw/croft/internal/api"
+	"github.com/jackellisw/croft/internal/engine"
 	"github.com/jackellisw/croft/internal/overview"
 	"github.com/jackellisw/croft/web"
 )
@@ -52,13 +54,11 @@ func serve(ctx context.Context, args []string, out, errOut io.Writer) int {
 		return 2
 	}
 	server := &http.Server{
-		Handler: api.Handler(func(ctx context.Context, readMedia bool) (overview.Overview, error) {
-			report, err := look(ctx, *keysFile, readMedia)
-			if err != nil {
-				return overview.Overview{}, err
-			}
-			return overview.Build(report, time.Now()), nil
-		}, work, page),
+		Handler: api.Handler(
+			showing(*keysFile, func(r engine.Report) overview.Overview { return overview.Build(r, time.Now()) }),
+			showing(*keysFile, func(r engine.Report) overview.Picture { return overview.Paint(r, serverName(), time.Now()) }),
+			work, page,
+		),
 		ReadHeaderTimeout: 5 * time.Second,
 		// Stopping Croft also stops a check that is under way.
 		BaseContext: func(net.Listener) context.Context { return ctx },
@@ -81,4 +81,24 @@ func serve(ctx context.Context, args []string, out, errOut io.Writer) int {
 		return 1
 	}
 	return 0
+}
+
+// showing checks the stack, and turns what it finds into an answer for the page.
+func showing[T any](keysFile string, show func(engine.Report) T) api.Look[T] {
+	return func(ctx context.Context, readMedia bool) (T, error) {
+		report, err := look(ctx, keysFile, readMedia)
+		if err != nil {
+			var none T
+			return none, err
+		}
+		return show(report), nil
+	}
+}
+
+func serverName() string {
+	name, err := os.Hostname()
+	if err != nil {
+		return "This server"
+	}
+	return name
 }

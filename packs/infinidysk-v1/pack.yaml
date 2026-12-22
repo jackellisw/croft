@@ -7,6 +7,7 @@
 format: 1
 id: infinidysk-v1
 name: InfiniDysk 1.x
+what: Streams from usenet
 job: download-client
 source: usenet-streamed
 
@@ -66,6 +67,8 @@ checks:
     must: {at: circuitState, is: closed}
     down: true
     empty: {status: broken, say: InfiniDysk has no usenet provider that is switched on.}
+    topic: accounts
+    short: {ok: InfiniDysk reports a usable usenet provider, broken: InfiniDysk can't use any usenet provider, empty: InfiniDysk has no usenet provider switched on}
     ok: InfiniDysk reports no problem with at least one usenet provider.
     broken: Every usenet provider that InfiniDysk uses has failed, and none has worked since.
 

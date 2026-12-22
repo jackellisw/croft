@@ -3,6 +3,7 @@
 format: 1
 id: rclone
 name: rclone
+what: Makes streamed films look like files
 job: stream-mount
 
 recognise:

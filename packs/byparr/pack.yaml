@@ -7,6 +7,7 @@
 format: 1
 id: byparr
 name: Byparr
+what: Gets past site checks
 job: challenge-solver
 
 recognise:

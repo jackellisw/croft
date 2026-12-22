@@ -11,6 +11,7 @@
 format: 1
 id: radarr
 name: Radarr
+what: Finds and sorts films
 job: film-manager
 
 recognise:
@@ -163,6 +164,7 @@ checks:
     must: {at: type, not_in: [error]}
     note: {only: [{at: type, in: [warning]}], say: "{message}"}
     empty: {status: ok, say: Radarr can use its download clients.}
+    short: {broken: Radarr can't use a download client, note: Radarr has trouble with its download clients}
     ok: Radarr has a warning about its download clients.
     broken: "Radarr says: {message}"
   - id: rested-clients
@@ -173,6 +175,7 @@ checks:
     must: {at: source, exists: true}
     note: {only: [{at: source, exists: true}], say: It is still avoiding a download client that failed earlier. It tries again within an hour.}
     empty: {status: ok, say: Radarr isn't avoiding any download client.}
+    short: {note: Radarr is avoiding a download client}
     ok: Radarr is waiting before it tries a download client again.
     broken: Radarr is avoiding a download client.
   # Radarr's own health check notices this only after a while. Croft would then
@@ -184,6 +187,8 @@ checks:
     enough: one
     must: {at: enableRss, is: true}
     empty: {status: broken, say: Radarr has no indexers.}
+    topic: accounts
+    short: {ok: Radarr has a search site switched on, broken: Radarr has no search site switched on, empty: Radarr has no search sites}
     ok: Radarr has an indexer that it checks for new releases.
     broken: Radarr has no indexer that it checks for new releases.
   - id: indexers
@@ -195,6 +200,8 @@ checks:
     must: {at: type, not_in: [error]}
     note: {only: [{at: type, in: [warning]}], say: "{message}"}
     empty: {status: ok, say: Radarr can use its indexers.}
+    topic: accounts
+    short: {broken: Radarr can't use its search sites, empty: Radarr can use its search sites, note: Radarr has trouble with a search site}
     ok: Radarr has a warning about its indexers.
     broken: "Radarr says: {message}"
   # Radarr looks here at the folders its library uses, which can differ from the
@@ -208,6 +215,7 @@ checks:
     must: {at: source, exists: true}
     note: {only: [{at: source, exists: true}], say: "{message}. This can be up to six hours old."}
     empty: {status: ok, say: Radarr reports no missing folder.}
+    short: {note: Radarr is missing a library folder}
     ok: Radarr reported a missing folder.
     broken: Radarr reported a missing folder.
   - id: own-warnings
@@ -217,10 +225,11 @@ checks:
     each: .
     only:
       - at: source
-        not_in: [RootFolderCheck, DownloadClientCheck, DownloadClientStatusCheck, IndexerRssCheck, IndexerSearchCheck, IndexerStatusCheck, IndexerLongTermStatusCheck, RemovedMovieCheck, NotificationStatusCheck, ImportListStatusCheck, ImportListRootFolderCheck, MovieCollectionRootFolderCheck]
+        not_in: [UpdateCheck, AllowedHostsCheck, RootFolderCheck, DownloadClientCheck, DownloadClientStatusCheck, IndexerRssCheck, IndexerSearchCheck, IndexerStatusCheck, IndexerLongTermStatusCheck, RemovedMovieCheck, NotificationStatusCheck, ImportListStatusCheck, ImportListRootFolderCheck, MovieCollectionRootFolderCheck]
     must: {at: type, not_in: [error]}
     note: {only: [{at: type, in: [warning]}], say: "{message}"}
     empty: {status: ok, say: Radarr reports no problems.}
+    short: {broken: Radarr reports a problem, note: Radarr has a warning}
     ok: Radarr has a warning.
     broken: "Radarr says: {message}"
   # Radarr calls some of these errors, but what a person asks for still arrives.
@@ -228,9 +237,9 @@ checks:
     after: [answers]
     call: health
     each: .
-    only: [{at: source, in: [RemovedMovieCheck, NotificationStatusCheck, ImportListStatusCheck, ImportListRootFolderCheck, MovieCollectionRootFolderCheck]}]
+    only: [{at: source, in: [UpdateCheck, AllowedHostsCheck, RemovedMovieCheck, NotificationStatusCheck, ImportListStatusCheck, ImportListRootFolderCheck, MovieCollectionRootFolderCheck]}]
     must: {at: type, exists: true}
-    note: {only: [{at: type, in: [error, warning]}], say: "{message}"}
+    note: {only: [{at: type, in: [error, warning]}], say: "{message}", minor: true}
     empty: {status: ok, say: Radarr has no other warnings.}
     ok: Radarr has a warning, but it still works.
     broken: Radarr has a warning.

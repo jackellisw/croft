@@ -3,7 +3,7 @@ import { sentence } from "@/words";
 
 // What Croft says about plans and changes. The Go side is internal/api/work.go.
 
-export type Kind = "fix" | "update" | "undo" | "setup";
+export type Kind = "fix" | "update" | "undo" | "setup" | "restart";
 export type State = "todo" | "now" | "done" | "failed" | "put back";
 
 export type Ask = {

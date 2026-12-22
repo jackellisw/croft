@@ -7,6 +7,7 @@
 format: 1
 id: postgresql
 name: PostgreSQL
+what: Stores data for other apps
 job: database
 
 recognise:

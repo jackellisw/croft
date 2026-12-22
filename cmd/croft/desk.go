@@ -40,20 +40,29 @@ func newDesk(ctx context.Context, keysFile string) (*desk.Desk, error) {
 // makeWork makes the plan that a person asks for on the page.
 func makeWork(ctx context.Context, keysFile string, ask api.Ask) (desk.Work, error) {
 	var work desk.Work
-	switch ask.Kind {
-	case api.KindFix:
-		work.Again = func(ctx context.Context) (change.Plan, error) {
+	// after makes a plan from a fresh look at the stack.
+	after := func(from func(engine.Report) (change.Plan, error)) func(context.Context) (change.Plan, error) {
+		return func(ctx context.Context) (change.Plan, error) {
 			report, err := look(ctx, keysFile, false)
 			if err != nil {
 				return change.Plan{}, err
 			}
 			work.CanRead = slices.ContainsFunc(report.Apps, func(a engine.App) bool { return a.Job == pack.MediaServer })
-			plan, _, ok := choose(report, ask.Of)
-			if ok && ask.Reads {
+			plan, err := from(report)
+			if err == nil && plan.ID != "" && ask.Reads {
 				plan = plan.Reading()
 			}
-			return plan, nil
+			return plan, err
 		}
+	}
+	switch ask.Kind {
+	case api.KindFix:
+		work.Again = after(func(report engine.Report) (change.Plan, error) {
+			plan, _, _ := choose(report, ask.Of)
+			return plan, nil
+		})
+	case api.KindRestart:
+		work.Again = after(func(report engine.Report) (change.Plan, error) { return change.Restart(report, ask.Of) })
 	case api.KindUpdate:
 		work.CanRead = true
 		work.Again = func(ctx context.Context) (change.Plan, error) {

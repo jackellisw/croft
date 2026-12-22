@@ -60,7 +60,7 @@ func TestWork(t *testing.T) {
 				r.Header.Set("Sec-Fetch-Site", tt.site)
 			}
 			w := httptest.NewRecorder()
-			api.Handler(nil, c, fstest.MapFS{}).ServeHTTP(w, r)
+			api.Handler(nil, nil, c, fstest.MapFS{}).ServeHTTP(w, r)
 			if w.Code != tt.status || !strings.Contains(w.Body.String(), tt.want) {
 				t.Errorf("got %d %q, want %d with %q", w.Code, w.Body, tt.status, tt.want)
 			}

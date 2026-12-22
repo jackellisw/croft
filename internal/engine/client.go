@@ -80,9 +80,9 @@ func (f *failure) unclear(c *client) (answer, bool) {
 	case f.refused && c.app.pack.API.Header == "":
 		return answer{status: pack.Unknown, say: name + " refused to answer Croft.", evidence: evidence}, true
 	case f.refused && c.found.key == "":
-		return answer{status: pack.Unknown, say: "Croft needs a key for " + name + ".", evidence: append(evidence, c.found.why...), fix: c.addKey()}, true
+		return answer{status: pack.Unknown, say: "Croft needs a key for " + name + ".", short: name + " needs an API key", needsKey: true, evidence: append(evidence, c.found.why...), fix: c.addKey()}, true
 	case f.refused:
-		return answer{status: pack.Unknown, say: name + " didn't accept Croft's key.", evidence: evidence, fix: c.addKey()}, true
+		return answer{status: pack.Unknown, say: name + " didn't accept Croft's key.", needsKey: true, evidence: evidence, fix: c.addKey()}, true
 	case f.unsent:
 		return answer{status: pack.Unknown, say: "Croft can't reach " + name + " to ask.", evidence: evidence}, true
 	default:

@@ -2,6 +2,7 @@ package change
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -347,7 +348,8 @@ func (c Changer) settle(ctx context.Context, plan Plan, before engine.Report) (O
 		// Some things are left to the user, so they stay a problem. That goes for a
 		// new stack, and for what was wrong with an app before an undo.
 		steady := (plan.New || plan.Undoes != 0) && sure && len(out.Worse) == 0 && now.Sub(since) >= c.Down
-		if !slices.ContainsFunc(after.Problems(), func(r engine.Result) bool { return plan.App != "" && r.ID == plan.App+"/running" }) {
+		app := cmp.Or(plan.App, plan.Restarts)
+		if !slices.ContainsFunc(after.Problems(), func(r engine.Result) bool { return app != "" && r.ID == app+"/running" }) {
 			down = time.Time{}
 		} else if down.IsZero() {
 			down = now
@@ -409,6 +411,8 @@ func compare(plan Plan, before, after engine.Report) (out Outcome, sure bool) {
 		out.Say = "Undone. " + plan.App + " is as it was before the update."
 	case plan.App != "":
 		out.Say = "Updated."
+	case plan.Restarts != "":
+		out.Say = "Restarted."
 	}
 	sure = true
 	for _, r := range after.Results {
@@ -454,6 +458,9 @@ func compare(plan Plan, before, after engine.Report) (out Outcome, sure bool) {
 		case was[r.ID] != pack.Broken:
 			out.Next = append(out.Next, r)
 		}
+	}
+	if plan.Restarts != "" && len(out.Worse) > 0 {
+		out.Result, out.Say = history.NotFixed, "Croft restarted it, but something that worked before doesn't now."
 	}
 	if plan.Undoes != 0 && plan.App != "" && len(out.Next)+len(out.Worse) > 0 {
 		out.Say = "Croft put back " + plan.App + " as it was before the update, but not everything works."

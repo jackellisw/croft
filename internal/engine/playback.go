@@ -29,7 +29,7 @@ func (p planner) playback(a app, c *client, k pack.Check, after []string) []ques
 		return found
 	}
 	list := []question{{
-		id: links, app: a.name, container: a.container.Name, first: after,
+		id: links, topic: pack.Storage, app: a.name, container: a.container.Name, first: after,
 		askWith: func(ctx context.Context, earlier func(string) Result) answer {
 			if slices.ContainsFunc(after, func(id string) bool { return causeOf(earlier(id)) != "" }) {
 				return answer{status: pack.Skipped, moot: true}
@@ -37,7 +37,7 @@ func (p planner) playback(a app, c *client, k pack.Check, after []string) []ques
 			return p.linksLead(ctx, a, c, k)
 		},
 	}, {
-		id: a.id(k.ID), app: a.name, container: a.container.Name, plays: true, place: Disk, after: after, first: []string{links},
+		id: a.id(k.ID), topic: pack.Playback, app: a.name, container: a.container.Name, plays: true, place: Disk, after: after, first: []string{links},
 		askWith: func(ctx context.Context, earlier func(string) Result) answer {
 			return unless(earlier, p.plays(ctx, a, c, k, Disk))
 		},
@@ -54,7 +54,7 @@ func (p planner) playback(a app, c *client, k pack.Check, after []string) []ques
 			}
 		}
 		list = append(list, question{
-			id: a.id(k.ID) + "@" + place, app: a.name, container: a.container.Name, plays: true, place: place, after: needs, first: slices.Concat(append(behind, wait)...),
+			id: a.id(k.ID) + "@" + place, topic: pack.Playback, app: a.name, container: a.container.Name, plays: true, place: place, after: needs, first: slices.Concat(append(behind, wait)...),
 			askWith: func(ctx context.Context, earlier func(string) Result) answer {
 				fault := faultBehind(behind, earlier)
 				if !p.cfg.ReadMedia && fault != "" {
@@ -78,12 +78,12 @@ func (p planner) playback(a app, c *client, k pack.Check, after []string) []ques
 // its own answer, because it goes when the mount does.
 func (p planner) folders(a app, c *client, k pack.Check, after []string) []question {
 	list := []question{{
-		id: a.id(k.ID), app: a.name, container: a.container.Name, after: after,
+		id: a.id(k.ID), topic: pack.Storage, app: a.name, container: a.container.Name, after: after,
 		ask: func(ctx context.Context) answer { return p.foldersIn(ctx, a, c, k, "") },
 	}}
 	for _, provider := range p.providersFor(a) {
 		place, needs := provider.container.Name, []string{provider.id("mount"), a.seesID(provider)}
-		q := question{id: a.id(k.ID) + "@" + place, app: a.name, container: a.container.Name, place: place}
+		q := question{id: a.id(k.ID) + "@" + place, topic: pack.Storage, app: a.name, container: a.container.Name, place: place}
 		if k.Must == nil {
 			q.after = slices.Concat(after, needs)
 			q.ask = func(ctx context.Context) answer { return p.foldersIn(ctx, a, c, k, place) }
@@ -136,13 +136,13 @@ func (p planner) plays(ctx context.Context, a app, c *client, k pack.Check, plac
 			unsure++
 		}
 	}
-	where := "on disk"
+	where, short := "on disk", "Croft found no film on disk to test"
 	if place != Disk {
-		where = "from the mount"
+		where, short = "from the mount", "Croft found no streamed film to test"
 	}
 	evidence := []string{fmt.Sprintf("Croft looked at the newest %d. It couldn't tell where %d of them are.", len(items), unsure)}
 	if unsure > 0 {
-		return answer{status: pack.Unknown, say: "Croft couldn't find a film " + where + " to test.", evidence: evidence}
+		return answer{status: pack.Unknown, say: "Croft couldn't find a film " + where + " to test.", short: short, evidence: evidence}
 	}
 	return answer{status: pack.Skipped, say: a.name + " has no recent film " + where + " to test.", evidence: evidence}
 }
@@ -153,9 +153,9 @@ func (p planner) readable(ctx context.Context, a app, c *client, k pack.Check, i
 		if unclear, ok := failed.unclear(c); ok {
 			return unclear
 		}
-		return answer{status: pack.Broken, down: true, say: fill(k.Broken, item), evidence: []string{failed.reason}}
+		return answer{status: pack.Broken, down: true, say: fill(k.Broken, item), short: fill(k.Short.Broken, item), evidence: []string{failed.reason}}
 	}
-	return answer{status: pack.OK, played: true, say: fill(k.OK, item)}
+	return answer{status: pack.OK, played: true, say: fill(k.OK, item), short: fill(k.Short.OK, item)}
 }
 
 // linksLead checks that the links in the library lead to something the app's
@@ -186,7 +186,7 @@ func (p planner) linksLead(ctx context.Context, a app, c *client, k pack.Check) 
 	}
 	return answer{
 		status: pack.Broken, down: lost == len(items), evidence: append(evidence, fmt.Sprintf("Croft looked at the newest %d files. %d of them have this problem.", len(items), lost)),
-		say: a.name + "'s library has links to files that it can't see.",
+		say: a.name + "'s library has links to files that it can't see.", short: a.name + " can't follow links in its library",
 		fix: p.shareTargets(a),
 	}
 }

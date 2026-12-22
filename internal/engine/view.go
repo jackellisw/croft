@@ -21,7 +21,7 @@ func (p planner) sees(a app) []question {
 	for _, provider := range p.providersFor(a) {
 		mount := provider.id("mount")
 		list = append(list, question{
-			id: a.seesID(provider), app: a.name, container: a.container.Name, place: provider.container.Name,
+			id: a.seesID(provider), topic: pack.Storage, app: a.name, container: a.container.Name, place: provider.container.Name,
 			after: []string{a.id("running")}, first: []string{mount},
 			askWith: func(ctx context.Context, earlier func(string) Result) answer {
 				found := p.compareMounts(ctx, a, provider)
@@ -59,7 +59,7 @@ func (p planner) compareMounts(ctx context.Context, a, provider app) answer {
 		m := shares[0]
 		found := answer{
 			status: pack.Broken, down: a.plays(),
-			say:      a.name + " can't see the mount, although this machine can.",
+			say: a.name + " can't see the mount, although this machine can.", short: a.name + " can't see the streamed films",
 			evidence: []string{fmt.Sprintf("%s on this machine should be %s in container %s, but the container has a different folder there.", e.Path, clean(m.inside), a.container.Name)},
 			fix:      a.simply("Restart it, so that it picks up the mount.", Restart),
 		}
@@ -75,13 +75,14 @@ func (p planner) compareMounts(ctx context.Context, a, provider app) answer {
 		case missing:
 			found.status, found.down = pack.Unknown, false
 			found.say = a.name + " can't see the mount, and Croft can't tell whether it needs to."
+			found.short = a.name + " may need films that it can't see"
 		}
 		return found
 	}
 	if !looked {
 		return none
 	}
-	return answer{status: pack.OK, say: a.name + " sees the same mount as this machine."}
+	return answer{status: pack.OK, say: a.name + " sees the same mount as this machine.", short: a.name + " sees the streamed films"}
 }
 
 // needs reports whether a folder or a recent film of a's is in provider's

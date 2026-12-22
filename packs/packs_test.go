@@ -17,6 +17,35 @@ func TestEveryPackLoads(t *testing.T) {
 	}
 }
 
+// The page shows these texts as they are, so each has to be there and be short.
+func TestShortTexts(t *testing.T) {
+	all, err := pack.Load(packs.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range all {
+		if p.What == "" {
+			t.Errorf("%s doesn't say what it is", p.ID)
+		}
+		for _, k := range p.Checks {
+			texts := [][2]string{{k.Broken, k.Short.Broken}}
+			if k.Empty != nil && k.Empty.Status != pack.Skipped {
+				texts = append(texts, [2]string{k.Empty.Say, k.Short.Empty})
+			}
+			for _, text := range texts {
+				long, short := text[0], text[1]
+				// What an app says itself can have any length.
+				if short == "" && !strings.Contains(long, "{") && len(strings.Fields(long)) > 8 {
+					t.Errorf("%s/%s needs a short text for %q", p.ID, k.ID, long)
+				}
+			}
+			if n := k.Note; n != nil && !n.Minor && k.Short.Note == "" {
+				t.Errorf("%s/%s needs a short text for its notes", p.ID, k.ID)
+			}
+		}
+	}
+}
+
 // Rule 6: the engine must not know which app it is talking to.
 func TestNoAppNamesOutsidePacks(t *testing.T) {
 	all, err := pack.Load(packs.FS)

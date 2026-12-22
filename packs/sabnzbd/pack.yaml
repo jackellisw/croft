@@ -5,6 +5,7 @@
 format: 1
 id: sabnzbd
 name: SABnzbd
+what: Downloads from usenet
 job: download-client
 source: usenet-downloaded
 

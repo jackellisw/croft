@@ -28,7 +28,7 @@ func (p planner) questions() []question {
 	list := p.rooms()
 	for _, a := range p.apps {
 		disks, data := p.settingsDisks(a), p.databaseWorks(a)
-		list = append(list, question{id: a.id("running"), app: a.name, container: a.container.Name, first: slices.Concat(disks, data),
+		list = append(list, question{id: a.id("running"), topic: pack.Running, app: a.name, container: a.container.Name, first: slices.Concat(disks, data),
 			askWith: func(ctx context.Context, earlier func(string) Result) answer {
 				return p.stopped(ctx, a, disks, data, earlier)
 			}})
@@ -37,7 +37,7 @@ func (p planner) questions() []question {
 		if a.provides() {
 			behind := p.behind(a)
 			list = append(list, question{
-				id: a.id("mount"), app: a.name, container: a.container.Name, after: []string{a.id("running")}, first: slices.Concat(behind...),
+				id: a.id("mount"), topic: pack.Storage, app: a.name, container: a.container.Name, after: []string{a.id("running")}, first: slices.Concat(behind...),
 				askWith: func(ctx context.Context, earlier func(string) Result) answer {
 					return p.mountWorks(ctx, a, faultBehind(behind, earlier))
 				},
@@ -83,7 +83,7 @@ func (p planner) questions() []question {
 				}
 			}
 			list = append(list, question{
-				id: a.id(k.ID), app: a.name, container: a.container.Name, first: links,
+				id: a.id(k.ID), topic: a.pack.TopicOf(k), app: a.name, container: a.container.Name, first: links,
 				after: slices.DeleteFunc(after, func(id string) bool { return slices.Contains(links, id) }),
 				askWith: func(ctx context.Context, earlier func(string) Result) answer {
 					cause := ""
@@ -154,6 +154,7 @@ func (p planner) running(ctx context.Context, a app) answer {
 	found.say = fmt.Sprintf("%s %s.", a.name, problem)
 	found.evidence = []string{fmt.Sprintf("Container %s %s. Its last exit code was %d.", name, problem, s.ExitCode)}
 	if a.provides() {
+		found.short = strings.TrimSuffix(found.say, ".")
 		found.say = fmt.Sprintf("The mount died because %s %s.", a.name, problem)
 		if dead := p.deadMounts(ctx, a); len(dead) > 0 && !s.Paused {
 			found.evidence = append(found.evidence, "It left a dead mount at "+strings.Join(dead, " and ")+".")
@@ -260,7 +261,7 @@ func (a app) restart() *Fix {
 func (p planner) mountWorks(ctx context.Context, a app, behind string) answer {
 	found := p.mountsOf(a)
 	if len(found) == 0 {
-		return answer{status: pack.Broken, down: true, say: a.name + " is running, but it hasn't mounted anything.", fix: a.readLogs()}
+		return answer{status: pack.Broken, down: true, say: a.name + " is running, but it hasn't mounted anything.", short: a.name + " hasn't mounted anything", fix: a.readLogs()}
 	}
 	for _, e := range found {
 		state := p.cfg.Probe(ctx, e.Path)

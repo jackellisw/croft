@@ -31,6 +31,9 @@ func TestHandler(t *testing.T) {
 		{name: "a website whose name points here", method: "GET", path: "/", header: map[string]string{"Host": "evil.example:4747"}, status: 403},
 		{name: "a check through a name that points here", method: "POST", path: "/api/check", body: `{}`, header: map[string]string{"Host": "evil.example"}, status: 403},
 		{name: "a check by GET, such as an image tag", method: "GET", path: "/api/check", status: 404},
+		{name: "a picture", method: "POST", path: "/api/picture", body: `{}`, status: 200, want: `"headline":"Everything works"`, checks: "picture"},
+		{name: "a picture that reads media", method: "POST", path: "/api/picture", body: `{"read_media":true}`, status: 200, checks: "picture with media"},
+		{name: "a picture from another website", method: "POST", path: "/api/picture", body: `{"read_media":true}`, header: map[string]string{"Sec-Fetch-Site": "cross-site"}, status: 403},
 		{name: "nonsense", method: "POST", path: "/api/check", body: `nonsense`, status: 400},
 	}
 	for _, tt := range tests {
@@ -39,6 +42,9 @@ func TestHandler(t *testing.T) {
 			handler := api.Handler(func(_ context.Context, readMedia bool) (overview.Overview, error) {
 				checks += map[bool]string{false: "free", true: "media"}[readMedia]
 				return overview.Overview{Headline: []string{"All good."}}, nil
+			}, func(_ context.Context, readMedia bool) (overview.Picture, error) {
+				checks += map[bool]string{false: "picture", true: "picture with media"}[readMedia]
+				return overview.Picture{Headline: "Everything works"}, nil
 			}, nil, page)
 			r := httptest.NewRequestWithContext(t.Context(), tt.method, tt.path, strings.NewReader(tt.body))
 			r.Host = "localhost:4747"
@@ -67,12 +73,16 @@ func TestHandler(t *testing.T) {
 func TestHandlerReportsAFailedCheck(t *testing.T) {
 	handler := api.Handler(func(context.Context, bool) (overview.Overview, error) {
 		return overview.Overview{}, errors.New("can't reach Docker")
+	}, func(context.Context, bool) (overview.Picture, error) {
+		return overview.Picture{}, errors.New("can't reach Docker")
 	}, nil, fstest.MapFS{})
-	r := httptest.NewRequestWithContext(t.Context(), "POST", "/api/check", strings.NewReader(`{}`))
-	r.Host = "127.0.0.1:4747"
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, r)
-	if w.Code != http.StatusInternalServerError || !strings.Contains(w.Body.String(), "can't reach Docker") {
-		t.Errorf("got %d %q", w.Code, w.Body)
+	for _, path := range []string{"/api/check", "/api/picture"} {
+		r := httptest.NewRequestWithContext(t.Context(), "POST", path, strings.NewReader(`{}`))
+		r.Host = "127.0.0.1:4747"
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != http.StatusInternalServerError || !strings.Contains(w.Body.String(), "can't reach Docker") {
+			t.Errorf("%s: got %d %q", path, w.Code, w.Body)
+		}
 	}
 }

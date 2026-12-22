@@ -8,6 +8,7 @@
 format: 1
 id: sonarr
 name: Sonarr
+what: Finds and sorts TV
 job: series-manager
 
 recognise:
@@ -156,6 +157,7 @@ checks:
     must: {at: type, not_in: [error]}
     note: {only: [{at: type, in: [warning]}], say: "{message}"}
     empty: {status: ok, say: Sonarr can use its download clients.}
+    short: {broken: Sonarr can't use a download client, note: Sonarr has trouble with its download clients}
     ok: Sonarr has a warning about its download clients.
     broken: "Sonarr says: {message}"
   - id: rested-clients
@@ -166,6 +168,7 @@ checks:
     must: {at: source, exists: true}
     note: {only: [{at: source, exists: true}], say: It is still avoiding a download client that failed earlier. It tries again within an hour.}
     empty: {status: ok, say: Sonarr isn't avoiding any download client.}
+    short: {note: Sonarr is avoiding a download client}
     ok: Sonarr is waiting before it tries a download client again.
     broken: Sonarr is avoiding a download client.
   # Sonarr's own health check notices this only after a while. Croft would then
@@ -177,6 +180,8 @@ checks:
     enough: one
     must: {at: enableRss, is: true}
     empty: {status: broken, say: Sonarr has no indexers.}
+    topic: accounts
+    short: {ok: Sonarr has a search site switched on, broken: Sonarr has no search site switched on, empty: Sonarr has no search sites}
     ok: Sonarr has an indexer that it checks for new releases.
     broken: Sonarr has no indexer that it checks for new releases.
   - id: indexers
@@ -188,6 +193,8 @@ checks:
     must: {at: type, not_in: [error]}
     note: {only: [{at: type, in: [warning]}], say: "{message}"}
     empty: {status: ok, say: Sonarr can use its indexers.}
+    topic: accounts
+    short: {broken: Sonarr can't use its search sites, empty: Sonarr can use its search sites, note: Sonarr has trouble with a search site}
     ok: Sonarr has a warning about its indexers.
     broken: "Sonarr says: {message}"
   # Sonarr looks here at the folders its library uses, which can differ from the
@@ -201,6 +208,7 @@ checks:
     must: {at: source, exists: true}
     note: {only: [{at: source, exists: true}], say: "{message}. This can be up to six hours old."}
     empty: {status: ok, say: Sonarr reports no missing folder.}
+    short: {note: Sonarr is missing a library folder}
     ok: Sonarr reported a missing folder.
     broken: Sonarr reported a missing folder.
   - id: own-warnings
@@ -210,10 +218,11 @@ checks:
     each: .
     only:
       - at: source
-        not_in: [RootFolderCheck, DownloadClientCheck, DownloadClientStatusCheck, IndexerRssCheck, IndexerSearchCheck, IndexerStatusCheck, IndexerLongTermStatusCheck, RemovedSeriesCheck, NotificationStatusCheck, ImportListStatusCheck, ImportListRootFolderCheck]
+        not_in: [UpdateCheck, AllowedHostsCheck, RootFolderCheck, DownloadClientCheck, DownloadClientStatusCheck, IndexerRssCheck, IndexerSearchCheck, IndexerStatusCheck, IndexerLongTermStatusCheck, RemovedSeriesCheck, NotificationStatusCheck, ImportListStatusCheck, ImportListRootFolderCheck]
     must: {at: type, not_in: [error]}
     note: {only: [{at: type, in: [warning]}], say: "{message}"}
     empty: {status: ok, say: Sonarr reports no problems.}
+    short: {broken: Sonarr reports a problem, note: Sonarr has a warning}
     ok: Sonarr has a warning.
     broken: "Sonarr says: {message}"
   # Sonarr calls some of these errors, but what a person asks for still arrives.
@@ -221,9 +230,9 @@ checks:
     after: [answers]
     call: health
     each: .
-    only: [{at: source, in: [RemovedSeriesCheck, NotificationStatusCheck, ImportListStatusCheck, ImportListRootFolderCheck]}]
+    only: [{at: source, in: [UpdateCheck, AllowedHostsCheck, RemovedSeriesCheck, NotificationStatusCheck, ImportListStatusCheck, ImportListRootFolderCheck]}]
     must: {at: type, exists: true}
-    note: {only: [{at: type, in: [error, warning]}], say: "{message}"}
+    note: {only: [{at: type, in: [error, warning]}], say: "{message}", minor: true}
     empty: {status: ok, say: Sonarr has no other warnings.}
     ok: Sonarr has a warning, but it still works.
     broken: Sonarr has a warning.

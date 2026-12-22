@@ -1,0 +1,885 @@
+{
+	"server": "media",
+	"checked_at": "2026-12-21T21:30:00Z",
+	"health": "warning",
+	"headline": "Working, with 1 thing to look at",
+	"problems": [
+		{
+			"id": "prowlarr/indexers",
+			"health": "warning",
+			"title": "Prowlarr has trouble with a search site",
+			"why": "Indexers unavailable due to failures for more than 6 hours: NZB One",
+			"apps": [
+				"prowlarr",
+				"radarr",
+				"sonarr"
+			],
+			"routes": [],
+			"action": {
+				"kind": "open",
+				"say": "Open Prowlarr",
+				"app": "prowlarr"
+			},
+			"advice": "",
+			"command": "",
+			"saw": [
+				"Prowlarr: Indexers unavailable due to failures for more than 6 hours: NZB One",
+				"Radarr: Indexers unavailable due to failures for more than 6 hours: NZB One (Prowlarr)",
+				"Sonarr: Indexers unavailable due to failures for more than 6 hours: NZB One (Prowlarr)"
+			]
+		}
+	],
+	"apps": [
+		{
+			"id": "seerr",
+			"pack": "seerr",
+			"name": "Seerr",
+			"what": "Ask for films and TV",
+			"group": "Request",
+			"health": "ok",
+			"line": "Working",
+			"port": 5055,
+			"version": "3.5.2",
+			"checks": [
+				{
+					"id": "seerr/running",
+					"topic": "Running",
+					"say": "Running",
+					"health": "ok",
+					"saw": []
+				},
+				{
+					"id": "seerr/answers",
+					"topic": "Running",
+					"say": "Answers",
+					"health": "ok",
+					"saw": []
+				},
+				{
+					"id": "seerr/set-up",
+					"topic": "Running",
+					"say": "Set up",
+					"health": "ok",
+					"saw": []
+				},
+				{
+					"id": "seerr/reaches-film-manager@radarr",
+					"topic": "Connections",
+					"say": "Reaches Radarr",
+					"health": "ok",
+					"saw": []
+				},
+				{
+					"id": "seerr/reaches-series-manager@sonarr",
+					"topic": "Connections",
+					"say": "Reaches Sonarr",
+					"health": "ok",
+					"saw": []
+				},
+				{
+					"id": "seerr/reaches-media-server@jellyfin",
+					"topic": "Connections",
+					"say": "Reaches Jellyfin",
+					"health": "ok",
+					"saw": []
+				}
+			],
+			"links": [
+				{
+					"to": "radarr",
+					"health": "ok"
+				},
+				{
+					"to": "sonarr",
+					"health": "ok"
+				},
+				{
+					"to": "jellyfin",
+					"health": "ok"
+				}
+			],
+			"folders": [
+				{
+					"path": "/srv/media/settings/seerr",
+					"what": "Settings"
+				}
+			],
+			"can_restart": true
+		},
+		{
+			"id": "radarr",
+			"pack": "radarr",
+			"name": "Radarr",
+			"what": "Finds and sorts films",
+			"group": "Find",
+			"health": "warning",
+			"line": "Has trouble with a search site",
+			"port": 7878,
+			"version": "7.0.2.10733",
+			"checks": [
+				{
+					"id": "radarr/running",
+					"topic": "Running",
+					"say": "Running",
+					"health": "ok",
+					"saw": []
+				},
+				{
+					"id": "radarr/answers",
+					"topic": "Running",
+					"say": "Answers",
+					"health": "ok",
+					"saw": []
+				},
+				{
+					"id": "radarr/reaches-download-client@sabnzbd",
+					"topic": "Connections",
+					"say": "Reaches SABnzbd",
+					"health": "ok",
+					"saw": []
+				},
+				{
+					"id": "radarr/reaches-download-client@infinidysk",
+					"topic": "Connections",
+					"say": "Reaches InfiniDysk 1.x",
+					"health": "ok",
+					"saw": []
+				},
+				{
+					"id": "radarr/reaches-indexer-manager@prowlarr",
+					"topic": "Connections",
+					"say": "Reaches Prowlarr",
+					"health": "ok",
+					"saw": []
+				},
+				{
+					"id": "radarr/download-clients",
+					"topic": "Connections",
+					"say": "Can use its download clients",
+					"health": "ok",
+					"saw": []
+				},
+				{
+					"id": "radarr/rested-clients",
+					"topic": "Connections",
+					"say": "Not avoiding any download client",
+					"health": "ok",
+					"saw": []
+				},
+				{
+					"id": "radarr/sees-mount@rclone",
+					"topic": "Storage",
+					"say": "Sees the streamed films",
+					"health": "ok",
+					"saw": [
+						"Radarr sees the same mount as this machine."
+					]
+				},
+				{
+					"id": "radarr/root-folders",
+					"topic": "Storage",
+					"say": "Can open its library folders",
+					"health": "ok",
+					"saw": []
+				},
+				{
+					"id": "radarr/used-folders",
+					"topic": "Storage",
+					"say": "Reports no missing folder",
+					"health": "ok",
+					"saw": []
+				},
+				{
+					"id": "radarr/has-indexers",
+					"topic": "Accounts",
+					"say": "Has a search site switched on",
+					"health": "ok",
+					"saw": [
+						"Radarr has an indexer that it checks for new releases."
+					]
+				},
+				{
+					"id": "radarr/indexers",
+					"topic": "Accounts",
+					"say": "Has trouble with a search site",
+					"health": "warning",
+					"saw": [
+						"Indexers unavailable due to failures for more than 6 hours: NZB One (Prowlarr)"
+					]
+				},
+				{
+					"id": "radarr/own-warnings",
+					"topic": "Reports",
+					"say": "Reports no problems",
+					"health": "ok",
+					"saw": []
+				},
+				{
+					"id": "radarr/other-warnings",
+					"topic": "Reports",
+					"say": "New update is available",
+					"health": "ok",
+					"saw": []
+				}
+			],
+			"links": [
+				{
+					"to": "rclone",
+					"health": "ok"
+				},
+				{
+					"to": "sabnzbd",
+					"health": "ok"
+				},
+				{
+					"to": "infinidysk",
+					"health": "ok"
+				},
+				{
+					"to": "prowlarr",
+					"health": "ok"
+				}
+			],
+			"folders": [
+				{
+					"path": "/srv/media/library/films",
+					"what": "Films"
+				},
+				{
+					"path": "/srv/media/streams",
+					"what": "Streamed films"
+				},
+				{
+					"path": "/srv/media/settings/radarr",
+					"what": "Settings"
+				}
+			],
+			"can_restart": true
+		},
+		{
+			"id": "sonarr",
+			"pack": "sonarr",
+			"name": "Sonarr",
+			"what": "Finds and sorts TV",
+			"group": "Find",
+			"health": "warning",
+			"line": "Has trouble with a search site",
+			"port": 8989,
+			"version": "4.0.17.2952",
+			"checks": [
+				{
+					"id": "sonarr/running",
+					"topic": "Running",
+					"say": "Running",
+					"health": "ok",
+					"saw": []
+				},
+				{
+					"id": "sonarr/answers",
+					"topic": "Running",
+					"say": "Answers",
+					"health": "ok",
+					"saw": []
+				},
+				{
+					"id": "sonarr/reaches-download-client@sabnzbd",
+					"topic": "Connections",
+					"say": "Reaches SABnzbd",
+					"health": "ok",
+					"saw": []
+				},
+				{
+					"id": "sonarr/reaches-download-client@infinidysk",
+					"topic": "Connections",
+					"say": "Reaches InfiniDysk 1.x",
+					"health": "ok",
+					"saw": []
+				},
+				{
+					"id": "sonarr/reaches-indexer-manager@prowlarr",
+					"topic": "Connections",
+					"say": "Reaches Prowlarr",
+					"health": "ok",
+					"saw": []
+				},
+				{
+					"id": "sonarr/download-clients",
+					"topic": "Connections",
+					"say": "Can use its download clients",
+					"health": "ok",
+					"saw": []
+				},
+				{
+					"id": "sonarr/rested-clients",
+					"topic": "Connections",
+					"say": "Not avoiding any download client",
+					"health": "ok",
+					"saw": []
+				},
+				{
+					"id": "sonarr/sees-mount@rclone",
+					"topic": "Storage",
+					"say": "Sees the streamed films",
+					"health": "ok",
+					"saw": [
+						"Sonarr sees the same mount as this machine."
+					]
+				},
+				{
+					"id": "sonarr/root-folders",
+					"topic": "Storage",
+					"say": "Can open its library folders",
+					"health": "ok",
+					"saw": []
+				},
+				{
+					"id": "sonarr/used-folders",
+					"topic": "Storage",
+					"say": "Reports no missing folder",
+					"health": "ok",
+					"saw": []
+				},
+				{
+					"id": "sonarr/has-indexers",
+					"topic": "Accounts",
+					"say": "Has a search site switched on",
+					"health": "ok",
+					"saw": [
+						"Sonarr has an indexer that it checks for new releases."
+					]
+				},
+				{
+					"id": "sonarr/indexers",
+					"topic": "Accounts",
+					"say": "Has trouble with a search site",
+					"health": "warning",
+					"saw": [
+						"Indexers unavailable due to failures for more than 6 hours: NZB One (Prowlarr)"
+					]
+				},
+				{
+					"id": "sonarr/own-warnings",
+					"topic": "Reports",
+					"say": "Reports no problems",
+					"health": "ok",
+					"saw": []
+				},
+				{
+					"id": "sonarr/other-warnings",
+					"topic": "Reports",
+					"say": "New update is available",
+					"health": "ok",
+					"saw": []
+				}
+			],
+			"links": [
+				{
+					"to": "rclone",
+					"health": "ok"
+				},
+				{
+					"to": "sabnzbd",
+					"health": "ok"
+				},
+				{
+					"to": "infinidysk",
+					"health": "ok"
+				},
+				{
+					"to": "prowlarr",
+					"health": "ok"
+				}
+			],
+			"folders": [
+				{
+					"path": "/srv/media/library/tv",
+					"what": "TV"
+				},
+				{
+					"path": "/srv/media/streams",
+					"what": "Streamed films"
+				},
+				{
+					"path": "/srv/media/settings/sonarr",
+					"what": "Settings"
+				}
+			],
+			"can_restart": true
+		},
+		{
+			"id": "prowlarr",
+			"pack": "prowlarr",
+			"name": "Prowlarr",
+			"what": "Searches your sites",
+			"group": "Find",
+			"health": "warning",
+			"line": "Has trouble with a search site",
+			"port": 9696,
+			"version": "3.1.0.5799",
+			"checks": [
+				{
+					"id": "prowlarr/running",
+					"topic": "Running",
+					"say": "Running",
+					"health": "ok",
+					"saw": []
+				},
+				{
+					"id": "prowlarr/answers",
+					"topic": "Running",
+					"say": "Answers",
+					"health": "ok",
+					"saw": []
+				},
+				{
+					"id": "prowlarr/reaches-film-manager@radarr",
+					"topic": "Connections",
+					"say": "Reaches Radarr",
+					"health": "ok",
+					"saw": []
+				},
+				{
+					"id": "prowlarr/reaches-series-manager@sonarr",
+					"topic": "Connections",
+					"say": "Reaches Sonarr",
+					"health": "ok",
+					"saw": []
+				},
+				{
+					"id": "prowlarr/applications",
+					"topic": "Connections",
+					"say": "Can use the apps it serves",
+					"health": "ok",
+					"saw": [
+						"Prowlarr reports no trouble with the apps it serves."
+					]
+				},
+				{
+					"id": "prowlarr/proxies",
+					"topic": "Connections",
+					"say": "Reports no trouble with its proxies",
+					"health": "ok",
+					"saw": []
+				},
+				{
+					"id": "prowlarr/has-indexers",
+					"topic": "Accounts",
+					"say": "Has a search site switched on",
+					"health": "ok",
+					"saw": [
+						"Prowlarr has an indexer that is switched on."
+					]
+				},
+				{
+					"id": "prowlarr/indexers",
+					"topic": "Accounts",
+					"say": "Has trouble with a search site",
+					"health": "warning",
+					"saw": [
+						"Indexers unavailable due to failures for more than 6 hours: NZB One"
+					]
+				},
+				{
+					"id": "prowlarr/own-warnings",
+					"topic": "Reports",
+					"say": "Reports no problems",
+					"health": "ok",
+					"saw": []
+				},
+				{
+					"id": "prowlarr/other-warnings",
+					"topic": "Reports",
+					"say": "Has no other warnings",
+					"health": "ok",
+					"saw": []
+				},
+				{
+					"id": "prowlarr/small-notes",
+					"topic": "Reports",
+					"say": "Has no small notes",
+					"health": "ok",
+					"saw": []
+				}
+			],
+			"links": [
+				{
+					"to": "radarr",
+					"health": "ok"
+				},
+				{
+					"to": "sonarr",
+					"health": "ok"
+				}
+			],
+			"folders": [
+				{
+					"path": "/srv/media/settings/prowlarr",
+					"what": "Settings"
+				}
+			],
+			"can_restart": true
+		},
+		{
+			"id": "infinidysk",
+			"pack": "infinidysk-v1",
+			"name": "InfiniDysk 1.x",
+			"what": "Streams from usenet",
+			"group": "Stream",
+			"health": "ok",
+			"line": "Working",
+			"port": 3000,
+			"version": "1.9.2",
+			"checks": [
+				{
+					"id": "infinidysk/running",
+					"topic": "Running",
+					"say": "Running",
+					"health": "ok",
+					"saw": []
+				},
+				{
+					"id": "infinidysk/answers",
+					"topic": "Running",
+					"say": "Answers",
+					"health": "ok",
+					"saw": []
+				},
+				{
+					"id": "infinidysk/providers",
+					"topic": "Accounts",
+					"say": "Reports a usable usenet provider",
+					"health": "ok",
+					"saw": [
+						"InfiniDysk reports no problem with at least one usenet provider."
+					]
+				}
+			],
+			"links": [],
+			"folders": [
+				{
+					"path": "/srv/media/settings/infinidysk",
+					"what": "Settings"
+				}
+			],
+			"can_restart": true
+		},
+		{
+			"id": "sabnzbd",
+			"pack": "sabnzbd",
+			"name": "SABnzbd",
+			"what": "Downloads from usenet",
+			"group": "Download",
+			"health": "ok",
+			"line": "Working",
+			"port": 8080,
+			"version": "4.5.5",
+			"checks": [
+				{
+					"id": "sabnzbd/running",
+					"topic": "Running",
+					"say": "Running",
+					"health": "ok",
+					"saw": []
+				},
+				{
+					"id": "sabnzbd/answers",
+					"topic": "Running",
+					"say": "Answers",
+					"health": "ok",
+					"saw": []
+				}
+			],
+			"links": [],
+			"folders": [
+				{
+					"path": "/srv/media/downloads/usenet",
+					"what": "Downloads"
+				},
+				{
+					"path": "/srv/media/settings/sabnzbd",
+					"what": "Settings"
+				}
+			],
+			"can_restart": true
+		},
+		{
+			"id": "rclone",
+			"pack": "rclone",
+			"name": "rclone",
+			"what": "Makes streamed films look like files",
+			"group": "Stream",
+			"health": "ok",
+			"line": "Working",
+			"port": 0,
+			"version": "1.72.0",
+			"checks": [
+				{
+					"id": "rclone/running",
+					"topic": "Running",
+					"say": "Running",
+					"health": "ok",
+					"saw": []
+				},
+				{
+					"id": "rclone/mount",
+					"topic": "Storage",
+					"say": "The mount works",
+					"health": "ok",
+					"saw": []
+				}
+			],
+			"links": [],
+			"folders": [
+				{
+					"path": "/srv/media/streams",
+					"what": "Streamed films"
+				},
+				{
+					"path": "/srv/media/settings/rclone",
+					"what": "Settings"
+				}
+			],
+			"can_restart": true
+		},
+		{
+			"id": "jellyfin",
+			"pack": "jellyfin",
+			"name": "Jellyfin",
+			"what": "Watch films and TV",
+			"group": "Watch",
+			"health": "ok",
+			"line": "Working",
+			"port": 8096,
+			"version": "10.11.4",
+			"checks": [
+				{
+					"id": "jellyfin/running",
+					"topic": "Running",
+					"say": "Running",
+					"health": "ok",
+					"saw": []
+				},
+				{
+					"id": "jellyfin/answers",
+					"topic": "Running",
+					"say": "Answers",
+					"health": "ok",
+					"saw": []
+				},
+				{
+					"id": "jellyfin/sees-mount@rclone",
+					"topic": "Storage",
+					"say": "Sees the streamed films",
+					"health": "ok",
+					"saw": [
+						"Jellyfin sees the same mount as this machine."
+					]
+				},
+				{
+					"id": "jellyfin/library-folders",
+					"topic": "Storage",
+					"say": "Can see its library folders",
+					"health": "ok",
+					"saw": []
+				},
+				{
+					"id": "jellyfin/plays-a-file",
+					"topic": "Playback",
+					"say": "Can read Example Film (2020)",
+					"health": "ok",
+					"saw": []
+				}
+			],
+			"links": [
+				{
+					"to": "rclone",
+					"health": "ok"
+				}
+			],
+			"folders": [
+				{
+					"path": "/srv/media/library",
+					"what": "Library"
+				},
+				{
+					"path": "/srv/media/streams",
+					"what": "Streamed films"
+				},
+				{
+					"path": "/srv/media/settings/jellyfin",
+					"what": "Settings"
+				}
+			],
+			"can_restart": true
+		},
+		{
+			"id": "bazarr",
+			"pack": "bazarr",
+			"name": "Bazarr",
+			"what": "Finds subtitles",
+			"group": "Extras",
+			"health": "ok",
+			"line": "Working",
+			"port": 6767,
+			"version": "1.5.4",
+			"checks": [
+				{
+					"id": "bazarr/running",
+					"topic": "Running",
+					"say": "Running",
+					"health": "ok",
+					"saw": []
+				},
+				{
+					"id": "bazarr/answers",
+					"topic": "Running",
+					"say": "Answers",
+					"health": "ok",
+					"saw": []
+				},
+				{
+					"id": "bazarr/reaches-film-manager@radarr",
+					"topic": "Connections",
+					"say": "Reaches Radarr",
+					"health": "ok",
+					"saw": []
+				},
+				{
+					"id": "bazarr/reaches-series-manager@sonarr",
+					"topic": "Connections",
+					"say": "Reaches Sonarr",
+					"health": "ok",
+					"saw": []
+				},
+				{
+					"id": "bazarr/own-warnings",
+					"topic": "Reports",
+					"say": "Reports no problems",
+					"health": "ok",
+					"saw": []
+				}
+			],
+			"links": [
+				{
+					"to": "radarr",
+					"health": "ok"
+				},
+				{
+					"to": "sonarr",
+					"health": "ok"
+				}
+			],
+			"folders": [
+				{
+					"path": "/srv/media/library",
+					"what": "Library"
+				},
+				{
+					"path": "/srv/media/settings/bazarr",
+					"what": "Settings"
+				}
+			],
+			"can_restart": true
+		}
+	],
+	"others": [
+		"homepage",
+		"watchtower"
+	],
+	"routes": [
+		{
+			"id": "usenet-streamed",
+			"name": "Stream from usenet",
+			"health": "warning",
+			"line": "A film played just now",
+			"stops": [
+				{
+					"name": "Request",
+					"apps": [
+						"seerr"
+					],
+					"health": "ok",
+					"word": ""
+				},
+				{
+					"name": "Find",
+					"apps": [
+						"radarr",
+						"sonarr",
+						"prowlarr"
+					],
+					"health": "warning",
+					"word": "Has a warning"
+				},
+				{
+					"name": "Fetch",
+					"apps": [
+						"infinidysk"
+					],
+					"health": "ok",
+					"word": ""
+				},
+				{
+					"name": "Mount",
+					"apps": [
+						"rclone"
+					],
+					"health": "ok",
+					"word": ""
+				},
+				{
+					"name": "Watch",
+					"apps": [
+						"jellyfin"
+					],
+					"health": "ok",
+					"word": ""
+				}
+			],
+			"test": false
+		},
+		{
+			"id": "usenet-downloaded",
+			"name": "Download from usenet",
+			"health": "warning",
+			"line": "A film played just now",
+			"stops": [
+				{
+					"name": "Request",
+					"apps": [
+						"seerr"
+					],
+					"health": "ok",
+					"word": ""
+				},
+				{
+					"name": "Find",
+					"apps": [
+						"radarr",
+						"sonarr",
+						"prowlarr"
+					],
+					"health": "warning",
+					"word": "Has a warning"
+				},
+				{
+					"name": "Download",
+					"apps": [
+						"sabnzbd"
+					],
+					"health": "ok",
+					"word": ""
+				},
+				{
+					"name": "Watch",
+					"apps": [
+						"jellyfin"
+					],
+					"health": "ok",
+					"word": ""
+				}
+			],
+			"test": false
+		}
+	]
+}

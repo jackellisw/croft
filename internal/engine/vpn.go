@@ -28,7 +28,7 @@ func (p planner) sharesNetwork(a app) []question {
 		after = append(after, owner.id("running"))
 	}
 	return []question{{
-		id: a.id("network"), app: a.name, container: a.container.Name, after: after,
+		id: a.id("network"), topic: pack.Connections, app: a.name, container: a.container.Name, after: after,
 		ask: func(ctx context.Context) answer { return p.hasNetwork(ctx, a, home) },
 	}}
 }
@@ -47,6 +47,7 @@ func (p planner) hasNetwork(ctx context.Context, a app, home docker.Container) a
 	broken := answer{status: pack.Broken, down: true}
 	if home.ID == a.container.ID {
 		broken.say = a.name + " uses the network of a container that no longer exists."
+		broken.short = a.name + " uses a network that no longer exists"
 		broken.evidence = []string{fmt.Sprintf("Container %s was made to use the network of a container that has since been removed or replaced.", a.container.Name)}
 		broken.fix = &Fix{Say: "Create container " + a.container.Name + " again from your Compose file. Starting it again isn't enough."}
 		return broken
@@ -74,7 +75,7 @@ func (p planner) hasNetwork(ctx context.Context, a app, home docker.Container) a
 	evidence := []string{fmt.Sprintf("Container %s uses the network of container %s, which started again after it.", a.container.Name, home.Name)}
 	switch {
 	case !sure:
-		return answer{status: pack.Unknown, say: "Croft can't tell whether " + a.name + " still has its network.", evidence: evidence}
+		return answer{status: pack.Unknown, say: "Croft can't tell whether " + a.name + " still has its network.", short: "Croft can't tell whether " + a.name + " has a network", evidence: evidence}
 	case !accepts:
 		broken.say = fmt.Sprintf("%s lost its network when %s restarted.", a.name, name)
 		broken.evidence = evidence
@@ -115,7 +116,7 @@ func (p planner) throughVPN(a app) []question {
 	if need == nil {
 		return nil
 	}
-	q := question{id: a.id(pack.ThroughVPN), app: a.name, container: a.container.Name, after: []string{a.id("running")}}
+	q := question{id: a.id(pack.ThroughVPN), topic: pack.Connections, app: a.name, container: a.container.Name, after: []string{a.id("running")}}
 	if p.borrows(a) {
 		q.after = append(q.after, a.id("network"))
 	}
@@ -137,11 +138,11 @@ func (p planner) throughVPN(a app) []question {
 	q.askWith = func(_ context.Context, earlier func(string) Result) answer {
 		for _, id := range checks {
 			if r := earlier(id); r.Status != pack.OK {
-				return answer{status: pack.Unknown, say: "Croft can't tell whether the VPN that " + a.name + " uses works.", evidence: []string{r.Say}}
+				return answer{status: pack.Unknown, say: "Croft can't tell whether the VPN that " + a.name + " uses works.", short: "Croft can't tell whether " + a.name + "'s VPN works", evidence: []string{r.Say}}
 			}
 		}
 		// Croft hasn't looked at the traffic itself, so it says who told it.
-		return answer{status: pack.OK, say: fmt.Sprintf("%s uses %s's network, and %s says that its VPN works.", a.name, vpn.name, vpn.name)}
+		return answer{status: pack.OK, say: fmt.Sprintf("%s uses %s's network, and %s says that its VPN works.", a.name, vpn.name, vpn.name), short: vpn.name + " says that its VPN works"}
 	}
 	return []question{q}
 }
@@ -162,7 +163,7 @@ func (a app) tested(k pack.Check, found answer) answer {
 	if health == docker.Unhealthy {
 		evidence := "The health test in container " + a.container.Name + " fails."
 		if found.status != pack.Broken {
-			found = answer{status: pack.Broken, down: k.Down, say: fill(k.Broken, nil), fix: a.readLogs()}
+			found = answer{status: pack.Broken, down: k.Down, say: fill(k.Broken, nil), short: fill(k.Short.Broken, nil), fix: a.readLogs()}
 		}
 		found.evidence = append(found.evidence, evidence)
 	}

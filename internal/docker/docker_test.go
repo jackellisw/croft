@@ -24,7 +24,7 @@ func TestContainers(t *testing.T) {
 	mux.HandleFunc("GET /containers/abc/json", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"Id":"abc","Name":"/films","Image":"sha256:1f","Args":["mount","films:"],"RestartCount":2,
 			"State":{"Running":false,"ExitCode":137,"StartedAt":"2026-12-21T20:00:00Z","FinishedAt":"2026-12-21T21:14:03.5Z","Health":{"Status":"unhealthy","Log":[{"Output":"private"}]}},
-			"Config":{"Image":"example.org/films:1","Env":["PASSWORD=hunter2","WANTED=a=b"],"Labels":{"com.docker.compose.project":"media","com.docker.compose.service":"films","com.docker.compose.project.working_dir":"/srv/media","com.docker.compose.project.config_files":"/srv/media/a.yaml,/srv/media/b.yaml","com.docker.compose.config-hash":"c0"}},
+			"Config":{"Image":"example.org/films:1","Env":["PASSWORD=hunter2","WANTED=a=b"],"Labels":{"com.docker.compose.project":"media","com.docker.compose.service":"films","com.docker.compose.project.working_dir":"/srv/media","com.docker.compose.project.config_files":"/srv/media/a.yaml,/srv/media/b.yaml","com.docker.compose.config-hash":"c0","org.opencontainers.image.version":"1.2"}},
 			"HostConfig":{"NetworkMode":"media_default","ExtraHosts":["Films.lan:192.0.2.7","host.docker.internal=host-gateway"],"PortBindings":{"80/tcp":[{"HostIp":"","HostPort":"8080"}],"70/tcp":[{"HostIp":"127.0.0.1","HostPort":"7070"}]}},
 			"Mounts":[{"Type":"bind","Source":"/srv","Destination":"/data","Propagation":"rshared"}],
 			"NetworkSettings":{"Networks":{"media_default":{"IPAddress":"172.18.0.2","IPAMConfig":{"IPv4Address":"172.18.0.2"},"Aliases":["movies"],"DNSNames":["films","movies","abc"]},"bridge":{"IPAddress":"172.17.0.2","IPAMConfig":null}},
@@ -38,7 +38,7 @@ func TestContainers(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []docker.Container{{
-		ID: "abc", Name: "films", Image: "example.org/films:1", ImageID: "sha256:1f",
+		ID: "abc", Name: "films", Image: "example.org/films:1", ImageID: "sha256:1f", Version: "1.2",
 		Restarts: 2,
 		Args:     []string{"mount", "films:"},
 		State: docker.State{

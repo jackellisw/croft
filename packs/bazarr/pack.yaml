@@ -7,6 +7,7 @@
 format: 1
 id: bazarr
 name: Bazarr
+what: Finds subtitles
 job: subtitles
 
 recognise:
@@ -71,6 +72,7 @@ checks:
     empty: {status: ok, say: Bazarr reports no problems.}
     ok: Bazarr has a warning.
     broken: Bazarr has a warning that it doesn't explain.
+    short: {note: Bazarr has a warning}
 
 # Bazarr has one Sonarr and one Radarr, and gives them no names. Croft uses the
 # address as the name. There is no "save": Bazarr takes a changed setting only

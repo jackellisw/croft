@@ -27,16 +27,17 @@ type Desk interface {
 
 // The kinds of plan that a person can ask for.
 const (
-	KindFix    = "fix"
-	KindUpdate = "update"
-	KindUndo   = "undo"
-	KindSetup  = "setup"
+	KindFix     = "fix"
+	KindUpdate  = "update"
+	KindUndo    = "undo"
+	KindSetup   = "setup"
+	KindRestart = "restart"
 )
 
 // An Ask names the plan that a person wants to see.
 type Ask struct {
 	Kind string `json:"kind"`
-	// Of is the problem to fix, or the container to update.
+	// Of is the problem to fix, or the container to update or restart.
 	Of string `json:"of"`
 	// Reads means that Croft may read part of a film to test playback.
 	Reads bool `json:"reads"`

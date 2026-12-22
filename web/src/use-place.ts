@@ -26,7 +26,12 @@ function read(hash: string): Place {
 	if (page === "setup")
 		return { page, step: steps.find((s) => s === of) ?? "choose" };
 	if (page === "updates" || page === "job") return { page };
-	if (page === "fix" || page === "update" || page === "undo")
+	if (
+		page === "fix" ||
+		page === "update" ||
+		page === "undo" ||
+		page === "restart"
+	)
 		return { page: "plan", kind: page, of: decode(of) };
 	return { page: "home" };
 }

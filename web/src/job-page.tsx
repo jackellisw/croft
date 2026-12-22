@@ -12,6 +12,7 @@ const doing: Record<Kind, string> = {
 	update: "Updating.",
 	undo: "Putting it back.",
 	setup: "Building your stack.",
+	restart: "Restarting it.",
 };
 
 /** useJob follows the plan that runs. It stops asking when the plan is done. */

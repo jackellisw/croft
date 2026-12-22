@@ -63,7 +63,11 @@ type Result struct {
 	App       string      `json:"app"`
 	Status    pack.Status `json:"status"`
 	Say       string      `json:"say"`
-	Evidence  []string    `json:"evidence,omitempty"`
+	// Short says it in fewer words. It is empty if Say is short enough.
+	Short string `json:"short,omitempty"`
+	// Topic is what the question was about.
+	Topic    pack.Topic `json:"topic"`
+	Evidence []string   `json:"evidence,omitempty"`
 	// BlockedBy is the ID of the broken result that caused this one to be blocked.
 	BlockedBy string `json:"blocked_by,omitempty"`
 	// Stopped says when the app stopped. It is nil unless that is the problem.
@@ -72,12 +76,16 @@ type Result struct {
 	Fix *Fix `json:"fix,omitempty"`
 	// NeedsYes marks a test that Croft skipped because it can cost money.
 	NeedsYes bool `json:"needs_yes,omitempty"`
+	// NeedsKey means that Croft has no key for the app, or one that it refuses.
+	NeedsKey bool `json:"needs_key,omitempty"`
 	// Down means the app, or what it provides, doesn't work at all.
 	Down bool `json:"down,omitempty"`
 	// Played means Croft has just read part of a real file.
 	Played bool `json:"played,omitempty"`
 	// Notes are things to know about an app that works.
 	Notes []string `json:"notes,omitempty"`
+	// Minor means that the notes are small things that nobody has to act on.
+	Minor bool `json:"minor,omitempty"`
 	// Remark is something Croft itself wants to add. It isn't a problem.
 	Remark string `json:"remark,omitempty"`
 	// Peer names the other container, in a result about whether two apps connect.
@@ -110,6 +118,7 @@ type App struct {
 	NetworkOf string `json:"network_of,omitempty"`
 	// DataIn names the container with the database that this app uses, if any.
 	DataIn string `json:"data_in,omitempty"`
+	About
 }
 
 // A Report is everything one check found.
@@ -143,6 +152,13 @@ func Check(ctx context.Context, cfg Config) (Report, error) {
 	}
 	report.Results = slices.DeleteFunc(report.Results, func(r Result) bool { return r.moot })
 	p.hideKeys(report.Results)
+	fault := func(id string) string {
+		i := slices.IndexFunc(report.Results, func(r Result) bool { return r.ID == id })
+		if i < 0 {
+			return ""
+		}
+		return causeOf(report.Results[i])
+	}
 	for _, a := range p.apps {
 		shown := App{Container: a.container.Name, Name: a.name, Job: a.pack.Job, Source: a.pack.Source}
 		if home := p.home(a.container); home.ID != a.container.ID {
@@ -151,6 +167,7 @@ func Check(ctx context.Context, cfg Config) (Report, error) {
 		if database, ok := p.databaseOf(a); ok {
 			shown.DataIn = database.container.Name
 		}
+		shown.About = p.about(a, fault)
 		report.Apps = append(report.Apps, shown)
 	}
 	return report, nil
@@ -176,6 +193,7 @@ func newPlanner(ctx context.Context, cfg Config) (p planner, unknown []string, e
 // never lead back to it, or both would wait forever.
 type question struct {
 	id, app   string
+	topic     pack.Topic
 	container string
 	place     string
 	peer      string
@@ -192,13 +210,16 @@ type question struct {
 type answer struct {
 	status   pack.Status
 	say      string
+	short    string
 	evidence []string
 	stopped  *time.Time
 	fix      *Fix
 	needsYes bool
+	needsKey bool
 	down     bool
 	played   bool
 	notes    []string
+	minor    bool
 	remark   string
 	fullDisk string
 	// blockedBy is the ID of the fault, if the answer is Blocked.
@@ -207,9 +228,12 @@ type answer struct {
 	moot bool
 }
 
+// Waits is what a result says if another problem keeps Croft from asking.
+const Waits = "Croft can't check this until another problem is fixed."
+
 // blocked is the answer to a question that has to wait until cause is fixed.
 func blocked(cause string) answer {
-	return answer{status: Blocked, say: "Croft can't check this until another problem is fixed.", blockedBy: cause}
+	return answer{status: Blocked, say: Waits, blockedBy: cause}
 }
 
 // ask answers every question, each as soon as the ones it depends on are done.
@@ -261,15 +285,15 @@ func causeOf(r Result) string {
 }
 
 func answerOne(ctx context.Context, q question, cause string) Result {
-	r := Result{ID: q.id, Container: q.container, App: q.app, Place: q.place, Peer: q.peer}
+	r := Result{ID: q.id, Container: q.container, App: q.app, Topic: q.topic, Place: q.place, Peer: q.peer}
 	start := time.Now()
 	a := blocked(cause)
 	if cause == "" {
 		a = q.ask(ctx)
 	}
-	r.Status, r.Say, r.Evidence = a.status, a.say, a.evidence
-	r.Stopped, r.Fix, r.NeedsYes = a.stopped, a.fix, a.needsYes
-	r.Down, r.Played, r.Notes, r.Remark = a.down, a.played, a.notes, a.remark
+	r.Status, r.Say, r.Short, r.Evidence = a.status, a.say, a.short, a.evidence
+	r.Stopped, r.Fix, r.NeedsYes, r.NeedsKey = a.stopped, a.fix, a.needsYes, a.needsKey
+	r.Down, r.Played, r.Notes, r.Minor, r.Remark = a.down, a.played, a.notes, a.minor, a.remark
 	r.moot, r.BlockedBy, r.FullDisk = a.moot, a.blockedBy, a.fullDisk
 	r.TookMS = time.Since(start).Milliseconds()
 	return r

@@ -4,14 +4,18 @@
 // for the meaning of each field.
 package pack
 
+import "slices"
+
 // Format is the version of the pack format this program reads.
 const Format = 1
 
 // A Pack describes one app.
 type Pack struct {
-	Format    int       `yaml:"format"`
-	ID        string    `yaml:"id"`
-	Name      string    `yaml:"name"`
+	Format int    `yaml:"format"`
+	ID     string `yaml:"id"`
+	Name   string `yaml:"name"`
+	// What says in a few words what the app is for.
+	What      string    `yaml:"what"`
 	Job       Job       `yaml:"job"`
 	Source    Source    `yaml:"source"`
 	Recognise Recognise `yaml:"recognise"`
@@ -73,6 +77,49 @@ const (
 
 // Sources lists every source, in the order people see them.
 var Sources = []Source{UsenetStreamed, UsenetDownloaded, Debrid, Torrents}
+
+// Streams reports whether films from the source play without a copy on this machine.
+func (s Source) Streams() bool { return s == UsenetStreamed || s == Debrid }
+
+// A Group is where people look for an app.
+type Group string
+
+// The groups.
+const (
+	Watch    Group = "Watch"
+	Request  Group = "Request"
+	Find     Group = "Find"
+	Download Group = "Download"
+	Stream   Group = "Stream"
+	Network  Group = "Network"
+	Extras   Group = "Extras"
+)
+
+// Group returns the group of the app. It follows from the app's job.
+func (p Pack) Group() Group {
+	switch p.Job {
+	case MediaServer:
+		return Watch
+	case RequestManager:
+		return Request
+	case SeriesManager, FilmManager, IndexerManager:
+		return Find
+	case DownloadClient:
+		if p.Source.Streams() {
+			return Stream
+		}
+		return Download
+	case StreamMount:
+		return Stream
+	case VPN, ReverseProxy:
+		return Network
+	default:
+		return Extras
+	}
+}
+
+// Page is the name of the port that has the app's own page.
+const Page = "web"
 
 // Recognise says how to spot the app in a stack that already exists.
 type Recognise struct {
@@ -395,12 +442,70 @@ type Check struct {
 	Broken string `yaml:"broken"`
 	// Note says more about items that pass but are worth knowing about.
 	Note *Note `yaml:"note"`
+	// Topic is what the check is about, if that doesn't follow from the rest.
+	Topic Topic `yaml:"topic"`
+	// Short takes the place of sentences that are too long for a title.
+	Short Short `yaml:"short"`
 }
 
 // A Note is a sentence for each item that Only picks out.
 type Note struct {
 	Only []Test `yaml:"only"`
 	Say  string `yaml:"say"`
+	// Minor means that the notes are small things, such as a newer version. They
+	// don't make the app look as if it needs a person.
+	Minor bool `yaml:"minor"`
+}
+
+// Short holds shorter sentences, with the app's name in them. Any can be empty.
+type Short struct {
+	OK     string `yaml:"ok"`
+	Broken string `yaml:"broken"`
+	// Empty goes with the sentence in Empty.
+	Empty string `yaml:"empty"`
+	// Note is for a check that passes, but has notes.
+	Note string `yaml:"note"`
+}
+
+// A Topic is what a check is about.
+type Topic string
+
+// The topics.
+const (
+	Running     Topic = "running"
+	Connections Topic = "connections"
+	Storage     Topic = "storage"
+	Accounts    Topic = "accounts"
+	Playback    Topic = "playback"
+	Reports     Topic = "reports"
+)
+
+// Topics lists them in the order people see them.
+var Topics = []Topic{Running, Connections, Storage, Accounts, Playback, Reports}
+
+// TopicOf returns what one of the pack's checks is about. A check that waits for
+// a link or a folder is about that. The rest is what the app says about itself.
+func (p Pack) TopicOf(k Check) Topic {
+	link := func(id string) bool {
+		return id == ThroughVPN || slices.ContainsFunc(p.Links, func(l Link) bool { return l.ReachID() == id })
+	}
+	folder := func(id string) bool {
+		return slices.ContainsFunc(p.Checks, func(earlier Check) bool { return earlier.ID == id && earlier.Paths != "" })
+	}
+	switch {
+	case k.Topic != "":
+		return k.Topic
+	case k.Read != "":
+		return Playback
+	case k.Paths != "" || slices.ContainsFunc(k.After, folder):
+		return Storage
+	case len(k.After) == 0:
+		return Running
+	case slices.ContainsFunc(k.After, link):
+		return Connections
+	default:
+		return Reports
+	}
 }
 
 // A Test looks at one value. Exactly one of Is, In, NotIn and Exists is set.

@@ -76,8 +76,8 @@ func TestHealthWarnings(t *testing.T) {
 		{"an unreachable client", badClient, []string{"download-clients broken NAME says: Unable to communicate with SABnzbd."}},
 		{"a client that is being avoided", resting, []string{"rested-clients ok It is still avoiding a download client that failed earlier. It tries again within an hour."}},
 		{"a missing folder", lostFolder, []string{"used-folders ok Missing root folder: /films. This can be up to six hours old."}},
-		{"small things", newVersion, []string{"own-warnings ok New update is available"}},
-		{"several at once", newVersion + "," + badDatabase + "," + noIndexers, []string{"indexers broken NAME says: No indexers available", "own-warnings broken NAME says: SQLite is too old"}},
+		{"small things", newVersion, []string{"other-warnings ok New update is available"}},
+		{"several at once", newVersion + "," + badDatabase + "," + noIndexers, []string{"indexers broken NAME says: No indexers available", "own-warnings broken NAME says: SQLite is too old", "other-warnings ok New update is available"}},
 	}
 	for id, name := range map[string]string{"radarr": "Radarr", "sonarr": "Sonarr"} {
 		for _, tt := range tests {

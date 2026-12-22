@@ -11,6 +11,7 @@ import (
 const good = `format: 1
 id: example
 name: Example
+what: Watch films and TV
 job: media-server
 recognise: {images: ["*/example"]}
 run:
@@ -49,6 +50,8 @@ checks:
     each: .
     must: {at: state, not_in: [bad]}
     empty: {status: skipped, say: Nothing here.}
+    note: {only: [{at: old, is: true}], say: "{name} is old.", minor: true}
+    short: {ok: Items are fine, note: An item is old}
     ok: Items are fine.
     broken: An item is bad.
   - id: tunnel
@@ -154,6 +157,10 @@ func TestParseRejects(t *testing.T) {
 		{"a login for a database outside the app's folders", "connect:\n", "links: [{job: database, settings: {host: [{env: HOST}], usual_port: 1, hidden: [{file: /etc/shadow, format: json, at: key}]}}]\nconnect:\n", "not inside run.folders"},
 		{"a database that is found twice", "connect:\n", "links: [{job: database, call: items, settings: {host: [{env: HOST}], usual_port: 1}}]\nconnect:\n", "settings take the place of call"},
 		{"a check with a name that the engine uses", "- id: tunnel", "- id: network", "id is taken"},
+		{"too much about what the app is for", "what: Watch films and TV", "what: Watch films and TV on every screen you have", "at most 6 words"},
+		{"a short sentence that isn't", "ok: Items are fine, ", "ok: All of the items that it has are fine today, ", "at most 8 words"},
+		{"a short sentence about notes, without notes", "    note: {only: [{at: old, is: true}], say: \"{name} is old.\", minor: true}\n", "", "short.note needs a note"},
+		{"a topic that the page doesn't have", "    down: true\n", "    down: true\n    topic: weather\n", "topic must be one of"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -178,5 +185,28 @@ func TestLoadRejectsAPackInTheWrongFolder(t *testing.T) {
 func TestLoadRejectsAnEmptyFolder(t *testing.T) {
 	if _, err := pack.Load(fstest.MapFS{}); err == nil {
 		t.Error("got no error for a folder with no packs")
+	}
+}
+
+func TestTopicOf(t *testing.T) {
+	p, err := pack.Parse([]byte(good))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []pack.Topic{pack.Running, pack.Reports, pack.Connections} {
+		if got := p.TopicOf(p.Checks[i]); got != want {
+			t.Errorf("%s is about %q, want %q", p.Checks[i].ID, got, want)
+		}
+	}
+	folders := pack.Check{ID: "folders", After: []string{"answers"}, Paths: "path"}
+	p.Checks = append(p.Checks, folders)
+	for want, k := range map[pack.Topic]pack.Check{
+		pack.Playback: {Read: "file", After: []string{"folders"}},
+		pack.Storage:  {After: []string{"answers", "folders"}},
+		pack.Accounts: {After: []string{"answers"}, Topic: pack.Accounts},
+	} {
+		if got := p.TopicOf(k); got != want {
+			t.Errorf("%+v is about %q, want %q", k, got, want)
+		}
 	}
 }

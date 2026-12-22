@@ -28,7 +28,7 @@ func (p planner) reaches(a app, l pack.Link) []question {
 	}
 	peers := p.peers(a, l)
 	list := []question{{
-		id: id, app: a.name, container: a.container.Name, after: after,
+		id: id, topic: pack.Connections, app: a.name, container: a.container.Name, after: after,
 		ask: func(ctx context.Context) answer { return p.strays(ctx, a, l, peers) },
 	}}
 	for _, b := range peers {
@@ -37,7 +37,7 @@ func (p planner) reaches(a app, l pack.Link) []question {
 			first = append(first, b.id(b.pack.Checks[0].ID))
 		}
 		list = append(list, question{
-			id: id + "@" + b.container.Name, app: a.name, container: a.container.Name, peer: b.container.Name, after: after, first: first,
+			id: id + "@" + b.container.Name, topic: pack.Connections, app: a.name, container: a.container.Name, peer: b.container.Name, after: after, first: first,
 			askWith: func(ctx context.Context, earlier func(string) Result) answer {
 				for _, id := range first {
 					if cause := causeOf(earlier(id)); cause != "" {
@@ -141,7 +141,7 @@ func (p planner) reach(ctx context.Context, a app, l pack.Link, b app) answer {
 		}
 		peer := p.clients[b.container.Name]
 		if peer.refuses(ctx, net.JoinHostPort(c.host, strconv.Itoa(c.port))) {
-			return answer{status: pack.Broken, say: fmt.Sprintf("%s doesn't answer to the name that %s uses.", b.name, a.name),
+			return answer{status: pack.Broken, say: fmt.Sprintf("%s doesn't answer to the name that %s uses.", b.name, a.name), short: fmt.Sprintf("%s doesn't accept the name %s uses", b.name, a.name),
 				evidence: append(evidence, fmt.Sprintf("Croft called %s by that name too, and %s refused.", b.name, b.name)),
 				fix:      &Fix{Say: strings.ReplaceAll(b.pack.API.Names.Allow, "{name}", clean(c.host))}}
 		}
