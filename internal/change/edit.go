@@ -81,12 +81,16 @@ func (c Changer) checkEdit(ctx context.Context, step engine.Step) (old, changed 
 	return old, changed, nil
 }
 
+// overwrite writes in place. It cuts off the end last, so the file keeps its
+// room on a full disk, and Croft can still put the old text back.
 func overwrite(file string, data []byte) error {
-	f, err := os.OpenFile(file, os.O_WRONLY|os.O_TRUNC, 0) //nolint:gosec // The approved plan names the file.
+	f, err := os.OpenFile(file, os.O_WRONLY, 0) //nolint:gosec // The approved plan names the file.
 	if err != nil {
 		return err
 	}
-	_, err = f.Write(data)
+	if _, err = f.Write(data); err == nil {
+		err = f.Truncate(int64(len(data)))
+	}
 	return errors.Join(err, f.Sync(), f.Close())
 }
 

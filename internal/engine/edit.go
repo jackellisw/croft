@@ -139,6 +139,9 @@ func shareEdits(file []byte, service, target string, change func([]string) []str
 	}
 	root := doc.Content[0]
 	services := field(root, "services")
+	if field(root, "x-croft") != nil {
+		return nil, false // Croft wrote the whole file, and only croft setup may change it.
+	}
 	if field(root, "include") != nil || services != nil && services.Kind != yaml.MappingNode {
 		return nil, false
 	}

@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/jackellisw/croft/internal/change"
+	"github.com/jackellisw/croft/internal/docker"
 	"github.com/jackellisw/croft/internal/engine"
 	"github.com/jackellisw/croft/internal/pack"
 	"github.com/jackellisw/croft/internal/setup"
@@ -99,7 +100,11 @@ func setUp(ctx context.Context, args []string, in *os.File, out, errOut io.Write
 		if err := canBuild(ctx, cfg, stack, built); err != nil {
 			return change.Plan{}, err
 		}
-		work, err := stack.Work(built)
+		now, err := machine(ctx, cfg)
+		if err != nil {
+			return change.Plan{}, err
+		}
+		work, err := stack.Work(built, now)
 		if err != nil {
 			return change.Plan{}, err
 		}
@@ -127,6 +132,22 @@ func setUp(ctx context.Context, args []string, in *os.File, out, errOut io.Write
 	return 0
 }
 
+// machine finds out what the plan for a stack depends on.
+func machine(ctx context.Context, cfg engine.Config) (setup.Now, error) {
+	containers, err := cfg.Docker.Containers(ctx)
+	if err != nil {
+		return setup.Now{}, err
+	}
+	now := setup.Now{Containers: map[string]bool{}, Used: func(folder string) bool {
+		inside, err := os.ReadDir(folder)
+		return len(inside) > 0 || err != nil && !errors.Is(err, os.ErrNotExist)
+	}}
+	for _, c := range containers {
+		now.Containers[c.Name] = c.State.Running && !c.State.Paused
+	}
+	return now, nil
+}
+
 // canBuild makes sure that the stack gets in nobody's way. built is the one that is there now, if any.
 func canBuild(ctx context.Context, cfg engine.Config, stack setup.Stack, built *setup.Stack) error {
 	var errs []error
@@ -140,8 +161,16 @@ func canBuild(ctx context.Context, cfg engine.Config, stack setup.Stack, built *
 		}
 	}
 	for _, d := range stack.Details() {
-		if _, err := os.Stat(d.File); err != nil {
+		text, err := os.ReadFile(d.File)
+		if errors.Is(err, os.ErrNotExist) {
 			errs = append(errs, errors.New(d.Say))
+			continue
+		}
+		if err == nil {
+			err = setup.CheckDetails(text)
+		}
+		if err != nil {
+			errs = append(errs, fmt.Errorf("croft can't use %s: %w", d.File, err))
 		}
 	}
 	containers, err := cfg.Docker.Containers(ctx)
@@ -152,23 +181,69 @@ func canBuild(ctx context.Context, cfg engine.Config, stack setup.Stack, built *
 	if built != nil {
 		mine = append(mine, built.Containers()...)
 	}
-	var there, strangers []string
+	var there, orphans []string
 	for _, c := range containers {
-		project := c.Compose != nil && c.Compose.Project == setup.Project
-		inFolder := project && c.Compose.Dir == stack.Folder
-		switch known := slices.Contains(mine, c.Name); {
-		case known && !inFolder:
+		if !slices.Contains(mine, c.Name) {
+			continue
+		}
+		switch ours := c.Compose != nil && c.Compose.Project == setup.Project && c.Compose.Dir == stack.Folder; {
+		case !ours:
 			there = append(there, c.Name)
-		case project && !known:
-			strangers = append(strangers, c.Name)
+		case built == nil:
+			orphans = append(orphans, c.Name)
 		}
 	}
 	if len(there) > 0 {
 		errs = append(errs, fmt.Errorf("there are containers with these names already: %s. Croft doesn't take them over", strings.Join(there, ", ")))
 	}
-	if len(strangers) > 0 {
-		// Compose would remove them, because they aren't in the file.
-		errs = append(errs, fmt.Errorf("these containers are in a Compose project named %s, and Croft didn't put them there: %s", setup.Project, strings.Join(strangers, ", ")))
+	if len(orphans) > 0 {
+		errs = append(errs, fmt.Errorf("croft built these containers before, but %s is gone: %s. Put the file back, or remove the containers", stack.File(), strings.Join(orphans, ", ")))
 	}
-	return errors.Join(errs...)
+	return errors.Join(append(errs, noStrangers(containers, mine))...)
+}
+
+// noStrangers makes sure that Compose doesn't remove a container that somebody
+// else put in the project. It removes the ones that aren't in the file.
+func noStrangers(containers []docker.Container, known []string) error {
+	var strangers []string
+	for _, c := range containers {
+		if c.Compose != nil && c.Compose.Project == setup.Project && !slices.Contains(known, c.Name) {
+			strangers = append(strangers, c.Name)
+		}
+	}
+	if len(strangers) == 0 {
+		return nil
+	}
+	return fmt.Errorf("these containers are in a Compose project named %s, and Croft didn't put them there: %s", setup.Project, strings.Join(strangers, ", "))
+}
+
+// canTakeBack makes sure that a plan which takes back what croft setup did can
+// finish. plan.Ready has compared the Compose file.
+func canTakeBack(ctx context.Context, cfg engine.Config, plan change.Plan) error {
+	containers, err := cfg.Docker.Containers(ctx)
+	if err != nil {
+		return err
+	}
+	packs, err := pack.Load(packs.FS)
+	if err != nil {
+		return err
+	}
+	var known []string
+	for _, step := range plan.Steps {
+		if (step.Do == engine.Remove || step.Do == engine.Move) &&
+			!slices.ContainsFunc(containers, func(c docker.Container) bool { return c.Name == step.Container && c.State.Running }) {
+			return engine.Refusal(fmt.Sprintf("Container %s isn't running, and Croft has to change its settings for %s. Start it first", step.Container, step.Entry.What))
+		}
+		if step.File == nil || step.File.Settings {
+			continue
+		}
+		for _, text := range []string{step.File.Old, step.File.Text} {
+			stack, err := setup.Written([]byte(text), packs)
+			if err != nil {
+				return err
+			}
+			known = append(known, stack.Containers()...)
+		}
+	}
+	return noStrangers(containers, known)
 }

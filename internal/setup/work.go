@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -72,15 +73,27 @@ type Work struct {
 	Finish []string
 }
 
-// Work plans the way to s. old is the stack that is there now, if Croft built one.
-func (s Stack) Work(old *Stack) (Work, error) {
+// Now is what Croft found on this machine.
+type Now struct {
+	// Containers says for each container whether it runs.
+	Containers map[string]bool
+	// Used reports whether there is something in a folder.
+	Used func(folder string) bool
+}
+
+// Work plans the way to s. old is what the Compose file says now, if Croft wrote one.
+func (s Stack) Work(old *Stack, now Now) (Work, error) {
+	was := ""
 	if old != nil {
 		if old.UID != s.UID || old.GID != s.GID {
 			return Work{}, fmt.Errorf("the files in %s belong to user %d:%d. Croft can't give them to another one", s.Folder, old.UID, old.GID)
 		}
 		// An app that is there keeps its version and its ports. Another version
 		// needs a copy of its settings first, and that is what an update does.
-		s.images, s.outside = old.images, old.outside
+		s.images, s.outside, was = old.images, old.outside, old.text
+		if !slices.ContainsFunc(old.Containers(), func(name string) bool { _, there := now.Containers[name]; return there }) {
+			old = nil // The apps never started, or an undo took them away. Only the file is left.
+		}
 	}
 	file, err := s.Compose()
 	if err != nil {
@@ -99,11 +112,13 @@ func (s Stack) Work(old *Stack) (Work, error) {
 		}
 		w.Title, w.Say = s.differs(*old, text)
 	}
+	notes := append(s.dangers(), s.older(old, now)...)
+	w.Say = strings.TrimSpace(strings.Join(append([]string{w.Say}, notes...), " "))
 	do := func(step engine.Step) { w.Steps = append(w.Steps, step) }
 
 	do(engine.Step{Do: engine.MakeFolders, Folders: &engine.Folders{In: s.Folder, Paths: s.folders(), UID: s.UID, GID: s.GID}})
 	added := without(s.Apps, old)
-	if old != nil && old.text == text {
+	if was == text {
 		added = s.Apps // The last try may have stopped halfway.
 	}
 	if w.Finish, err = s.finish(added); err != nil {
@@ -117,20 +132,27 @@ func (s Stack) Work(old *Stack) (Work, error) {
 			return Work{}, err
 		}
 	}
-	// An app that goes away leaves the others first, while they still answer.
+	// The apps that stay learn first what goes away or moves, while they still answer.
 	var restore []engine.Return
+	moved := map[string]bool{}
 	for _, step := range gone(before, links, s) {
-		remove := step
-		remove.Do = engine.Remove
-		do(remove)
-		restore = append(restore, engine.Return{Step: step, From: len(w.Steps)})
+		if !now.Containers[step.Container] {
+			return Work{}, fmt.Errorf("container %s isn't running, and Croft has to change its settings for %s. Start it first", step.Container, step.Entry.What)
+		}
+		there, back := step, step
+		there.Do = engine.Remove
+		if to := successor(links, step); to != nil {
+			move := *step.Entry
+			move.To = to.Entry.Same
+			back.Entry = new(move.Back())
+			there.Do, back.Do, there.Entry = engine.Move, engine.Move, &move
+			moved[step.Container+" "+step.Entry.KeyOf] = true
+		}
+		do(there)
+		restore = append(restore, engine.Return{Step: back, From: len(w.Steps)})
 	}
 	write := func(old, text string) engine.Step {
 		return engine.Step{Do: engine.WriteFile, File: &engine.File{Path: s.File(), Old: old, Text: text, UID: s.UID, GID: s.GID}}
-	}
-	was := ""
-	if old != nil {
-		was = old.text
 	}
 	do(write(was, text))
 	replaced := len(w.Steps)
@@ -138,7 +160,7 @@ func (s Stack) Work(old *Stack) (Work, error) {
 	do(up)
 	running := len(w.Steps)
 	for _, step := range links {
-		if same(before, step) {
+		if same(before, step) || moved[step.Container+" "+step.Entry.KeyOf] {
 			step.Entry.Again = true
 		}
 		do(step)
@@ -146,7 +168,7 @@ func (s Stack) Work(old *Stack) (Work, error) {
 
 	switch {
 	case old == nil:
-		w.Back = []engine.Return{{Step: engine.Step{Do: engine.ComposeDown, Compose: s.compose()}, From: running}}
+		w.Back = []engine.Return{{Step: engine.Step{Do: engine.ComposeDown, Compose: s.compose(), File: &engine.File{Path: s.File(), Old: text, Text: text}}, From: running}}
 		w.Undo = "To take the stack away again, run: croft undo. Everything in " + s.Folder + " stays, with the settings and films in it."
 		w.Undone = "The apps are gone. Everything in " + s.Folder + " is still there."
 	case was == text:
@@ -160,7 +182,10 @@ func (s Stack) Work(old *Stack) (Work, error) {
 		}
 		w.Back = append(w.Back, engine.Return{Step: write(text, was), From: replaced}, engine.Return{Step: up, From: replaced})
 		w.Back = append(w.Back, restore...)
-		w.Undo = "To go back, run: croft undo. No settings or films are deleted, not even those of an app that goes away."
+		w.Undo = "To go back, run: croft undo. Croft deletes no films, and no settings folder, not even that of an app that goes away."
+		if slices.ContainsFunc(w.Steps, func(step engine.Step) bool { return step.Do == engine.Remove }) {
+			w.Undo += " What Croft removes from an app comes back with Croft's own settings, not with yours."
+		}
 		w.Undone = "The stack is as it was. Your croft.yaml still asks for the change, so take it out there too."
 	}
 	return w, nil
@@ -239,6 +264,29 @@ func gone(before, after []engine.Step, s Stack) []engine.Step {
 	return slices.DeleteFunc(slices.Clone(before), func(step engine.Step) bool {
 		return !s.has(step.Container) || step.Entry.Delete == "" || same(after, step)
 	})
+}
+
+// successor returns the entry for the same app at its new address, if the app's pack says how to move one.
+func successor(links []engine.Step, step engine.Step) *engine.Step {
+	i := slices.IndexFunc(links, func(other engine.Step) bool {
+		return step.Entry.Put != "" && step.Entry.KeyOf != "" && other.Container == step.Container && other.Entry.KeyOf == step.Entry.KeyOf
+	})
+	if i < 0 {
+		return nil
+	}
+	return &links[i]
+}
+
+// older warns about new apps that find settings from an earlier time.
+func (s Stack) older(old *Stack, now Now) []string {
+	var notes []string
+	for _, p := range without(s.Apps, old) {
+		used := slices.ContainsFunc(slices.Collect(maps.Keys(p.Run.Folders)), func(name string) bool { return now.Used(s.settings(p, name)) })
+		if s.images[p.ID] == "" && used {
+			notes = append(notes, fmt.Sprintf("%s finds settings from before in %s. If an older version made them, this one changes them for good, and undo can't change them back. Copy the folder first if you need them.", p.Name, s.Folder+"/settings/"+p.ID))
+		}
+	}
+	return notes
 }
 
 // same reports whether the list has the entry too.

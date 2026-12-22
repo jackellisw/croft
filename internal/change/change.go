@@ -53,6 +53,8 @@ type Outcome struct {
 	Next []engine.Result
 	// Unsure lists what worked before, and that Croft can't check any more.
 	Unsure []engine.Result
+	// Untold lists what Croft couldn't check in a stack that it just built or changed.
+	Untold []engine.Result
 }
 
 // Apply carries out a plan that a person approved. again makes the plan once
@@ -93,7 +95,10 @@ func (c Changer) Apply(ctx context.Context, id string, again func(context.Contex
 		}
 	case plan.Stays > 0 && went.started > plan.Stays:
 		// The apps run, and only a link between them is missing. Every step can be done twice.
-		out = Outcome{Result: history.Failed, Say: went.wrong + " The apps are running, and Croft left them as they are. To go on, run the same command again. To go back, run: croft undo"}
+		out = Outcome{Result: history.Failed, Say: went.wrong + " The apps are running, and Croft left them as they are. To go on, run the same command again."}
+		if len(plan.Back) > 0 {
+			out.Say += " To go back, run: croft undo"
+		}
 	case len(applies(plan.Back, went.started)) > 0:
 		out = c.goBack(whole, plan, went.started, before, went.wrong)
 	default:
@@ -208,7 +213,7 @@ func (c Changer) do(ctx context.Context, step engine.Step) error {
 		return makeFolders(*step.Folders)
 	case engine.WriteFile:
 		return writeFile(*step.File)
-	case engine.Add, engine.Remove:
+	case engine.Add, engine.Remove, engine.Move:
 		ctx, cancel := context.WithTimeout(ctx, c.Settle)
 		defer cancel()
 		return c.entry(ctx, step)
@@ -276,7 +281,7 @@ func (c Changer) settle(ctx context.Context, plan Plan, before engine.Report) (O
 		}
 		last = out
 		// Some things in a new stack are left to the user, so they stay a problem.
-		steady := plan.New && now.Sub(since) >= c.Down
+		steady := plan.New && len(out.Worse) == 0 && now.Sub(since) >= c.Down
 		if !slices.ContainsFunc(after.Problems(), func(r engine.Result) bool { return plan.App != "" && r.ID == plan.App+"/running" }) {
 			down = time.Time{}
 		} else if down.IsZero() {
@@ -344,6 +349,8 @@ func compare(plan Plan, before, after engine.Report) (out Outcome, sure bool) {
 			sure = plan.New // Croft can't look inside some new apps before a person has used them.
 			if was[r.ID] == pack.OK {
 				out.Unsure = append(out.Unsure, r)
+			} else if plan.New {
+				out.Untold = append(out.Untold, r)
 			}
 		}
 	}

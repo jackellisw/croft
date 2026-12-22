@@ -36,6 +36,7 @@ services:
 		{name: "an anchor on the list", old: "volumes:\n      - /srv/s", new: "volumes: &v\n      - /srv/s"},
 		{name: "the long form", old: `"/srv/mnt:/data"   # everything`, new: "{type: bind, source: /srv/mnt, target: /data}"},
 		{name: "extends", old: "image: test/player", new: "extends: {file: base.yaml, service: films}"},
+		{name: "Croft wrote it", old: "# My stack", new: "x-croft: {format: 1}"},
 		{name: "include", old: "# My stack", new: "include: [other.yaml]"},
 		{name: "two lines for one folder", old: "      - /srv/settings:/settings", new: "      - /srv/x:/data"},
 		{name: "a file that isn't YAML", old: "services:", new: "services: ]["},

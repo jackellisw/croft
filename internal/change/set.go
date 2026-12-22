@@ -83,11 +83,15 @@ func (c Changer) prepare(ctx context.Context, client http.Client, step engine.St
 	if err != nil {
 		return fail(err)
 	}
-	// The app may have sent Croft to a folder below its address.
+	return door, base(res, s.Read) + path, body, key, nil
+}
+
+// base is the app's address. The app may have sent Croft to a folder below the
+// one that Croft asked, and then that is part of it.
+func base(res *http.Response, path string) string {
 	at := *res.Request.URL
 	at.Path, at.RawPath, at.RawQuery = "", "", ""
-	base := at.String() + strings.TrimSuffix(res.Request.URL.Path, s.Read)
-	return door, base + path, body, key, nil
+	return at.String() + strings.TrimSuffix(res.Request.URL.Path, path)
 }
 
 func send(ctx context.Context, client http.Client, door engine.Door, method, address string, body []byte) (*http.Response, error) {

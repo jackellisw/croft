@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -53,14 +52,7 @@ func (s Setting) say() string {
 
 func (s Setting) path() string {
 	path, _ := fillPath(s.Save, map[string]any{s.placeholder(): s.Which})
-	query := url.Values{}
-	for name, value := range s.Query {
-		query.Set(name, value)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	return path
+	return withQuery(path, s.Query)
 }
 
 func (s Setting) placeholder() string {
@@ -96,23 +88,13 @@ func (s Setting) Edit(answer any, key string) (path string, body []byte, err err
 	}
 	entry, ok := items[i].(map[string]any)
 	if !ok {
-		return "", nil, errors.New("croft doesn't understand the answer")
+		return "", nil, errNotUnderstood
 	}
-	holder, field := "", s.At
-	if dot := strings.LastIndex(s.At, "."); dot >= 0 {
-		holder, field = s.At[:dot], s.At[dot+1:]
+	place, field, err := holder(entry, s.At)
+	if err != nil {
+		return "", nil, err
 	}
-	place := entry
-	if holder != "" {
-		found, _ := lookup(entry, holder)
-		if place, ok = found.(map[string]any); !ok {
-			return "", nil, errors.New("croft doesn't understand the answer")
-		}
-	}
-	old, ok := place[field]
-	if !ok {
-		return "", nil, errors.New("croft doesn't understand the answer")
-	}
+	old := place[field]
 	next := key
 	if s.KeyOf == "" {
 		if next = s.To; fmt.Sprint(old) == next {
@@ -125,16 +107,35 @@ func (s Setting) Edit(answer any, key string) (path string, body []byte, err err
 	if next == "" {
 		return "", nil, errors.New("there is no new value")
 	}
-	if _, number := old.(json.Number); number {
-		place[field] = json.Number(next)
-	} else {
-		place[field] = next
-	}
+	put(place, field, next)
 	for _, name := range s.Without {
 		delete(entry, name)
 	}
 	body, err = json.Marshal(entry)
 	return s.path(), body, err
+}
+
+// holder finds the part of an entry that has the value at a path, and the name it has there.
+func holder(entry map[string]any, at string) (place map[string]any, field string, err error) {
+	place, field = entry, at
+	if dot := strings.LastIndex(at, "."); dot >= 0 {
+		found, _ := lookup(entry, at[:dot])
+		place, _ = found.(map[string]any)
+		field = at[dot+1:]
+	}
+	if _, ok := place[field]; !ok {
+		return nil, "", errNotUnderstood
+	}
+	return place, field, nil
+}
+
+// put replaces a value. A number stays a number.
+func put(place map[string]any, field, next string) {
+	if _, number := place[field].(json.Number); number {
+		place[field] = json.Number(next)
+	} else {
+		place[field] = next
+	}
 }
 
 // setting returns the step that changes one value in a's settings for another

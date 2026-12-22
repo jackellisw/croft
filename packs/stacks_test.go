@@ -66,7 +66,7 @@ func arr(name string, over map[string]string) map[string]string {
 	a := map[string]string{
 		"/api/v3/system/status": `{"appName":"` + name + `"}`, "/api/v3/health": "[]",
 		"/api/v3/rootfolder":     `[{"path":"/films","accessible":true}]`,
-		"/api/v3/downloadclient": "[]", "/api/v3/indexer": "[]",
+		"/api/v3/downloadclient": "[]", "/api/v3/indexer": "[" + goodIndexer + "]",
 	}
 	for k, v := range over {
 		a[k] = v
@@ -346,7 +346,7 @@ func TestPublishedOnLoopback(t *testing.T) {
 
 // An indexer that is switched off.
 func TestDisabledIndexer(t *testing.T) {
-	rp := fake(t, "127.7.0.10", 0, false, answers("r", arr("Radarr", map[string]string{"/api/v3/indexer": `[{"name":"Old Jackett","implementation":"Torznab","enableRss":false,"enableAutomaticSearch":false,"enableInteractiveSearch":false,"fields":[{"name":"baseUrl","value":"http://localhost:9117/api"}]}]`})))
+	rp := fake(t, "127.7.0.10", 0, false, answers("r", arr("Radarr", map[string]string{"/api/v3/indexer": `[{"name":"Old Jackett","implementation":"Torznab","enableRss":false,"enableAutomaticSearch":false,"enableInteractiveSearch":false,"fields":[{"name":"baseUrl","value":"http://localhost:9117/api"}]},` + goodIndexer + `]`})))
 	found := world{ports: map[string]int{"radarr": rp}, boxes: []m{box("radarr", radarrImage, "media", "127.7.0.10", "RADARR__AUTH__APIKEY=r")}}.look(t)
 	if got, ok := found["radarr/reaches-indexer-manager"]; ok {
 		t.Errorf("Croft reports it: %+v", got)

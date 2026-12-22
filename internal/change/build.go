@@ -72,7 +72,7 @@ func writeFile(f engine.File) error {
 		case string(now) != f.Old:
 			return unchanged{fmt.Errorf("someone changed %s in the meantime", f.Path)}
 		}
-		return overwrite(f.Path, []byte(f.Text))
+		return replace(f)
 	}
 	mode := os.FileMode(0o644)
 	text := f.Text
@@ -95,8 +95,33 @@ func writeFile(f engine.File) error {
 	if err != nil {
 		return err
 	}
-	_, err = io.WriteString(file, text)
-	return errors.Join(err, file.Chown(f.UID, f.GID), file.Close())
+	if _, err = io.WriteString(file, text); err == nil {
+		err = errors.Join(file.Chown(f.UID, f.GID), file.Sync())
+	}
+	if err = errors.Join(err, file.Close()); err != nil {
+		_ = os.Remove(f.Path) // Half a file would look like one that is finished.
+	}
+	return err
+}
+
+// replace puts a new file in the place of one that Croft wrote. If it can't
+// write all of it, for example because the disk is full, the old one stays.
+func replace(f engine.File) error {
+	next, err := os.CreateTemp(filepath.Dir(f.Path), ".croft-*")
+	if err != nil {
+		return unchanged{err}
+	}
+	if _, err = next.WriteString(f.Text); err == nil {
+		err = errors.Join(next.Chmod(0o644), next.Chown(f.UID, f.GID), next.Sync())
+	}
+	if err = errors.Join(err, next.Close()); err == nil {
+		err = os.Rename(next.Name(), f.Path)
+	}
+	if err != nil {
+		_ = os.Remove(next.Name())
+		return unchanged{err}
+	}
+	return nil
 }
 
 // sameFile returns an error if there is a file at path with another text.
@@ -142,7 +167,7 @@ func (c Changer) entryOnce(ctx context.Context, step engine.Step) error {
 	defer cancel()
 	transport := &http.Transport{} // Without a proxy: the app is on this machine.
 	defer transport.CloseIdleConnections()
-	client := http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := http.Client{Transport: transport, CheckRedirect: engine.SameApp}
 
 	door, err := c.Open(ctx, step.Container)
 	if err != nil {
@@ -177,17 +202,36 @@ func (c Changer) entryOnce(ctx context.Context, step engine.Step) error {
 		return fmt.Errorf("croft doesn't understand the answer from %s", e.App)
 	}
 	there, err := e.Find(answer)
-	if err != nil || (there != nil) == (step.Do == engine.Add) {
-		return err // It is how it should be already, if there is no error.
+	if err != nil {
+		return err
 	}
 	method, address := http.MethodPost, e.Address()
-	if step.Do == engine.Remove {
+	switch step.Do {
+	case engine.Remove:
+		if there == nil {
+			return nil // It has gone already.
+		}
 		method = http.MethodDelete
-		if address, err = e.Gone(there); err != nil {
+		address, err = e.Gone(there)
+	case engine.Move:
+		if moved, err := e.Moved(answer); err != nil || moved {
 			return err
 		}
+		if there == nil {
+			return fmt.Errorf("%s has no settings for %s any more", e.App, e.What)
+		}
+		method = http.MethodPut
+		address, body, err = e.Change(there)
+	default:
+		if there != nil {
+			return nil // It is there already.
+		}
 	}
-	made, err := send(ctx, client, door, method, door.URL+address, body)
+	if err != nil {
+		return err
+	}
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	made, err := send(ctx, client, door, method, base(res, e.List)+address, body)
 	if err != nil {
 		return err
 	}

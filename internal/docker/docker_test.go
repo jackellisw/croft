@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -117,5 +118,21 @@ func TestNewest(t *testing.T) {
 	}
 	if _, _, err := client.Newest(t.Context(), "example.org/films/../../containers", "sha256:1f"); err == nil {
 		t.Error("asked Docker about something that isn't an image")
+	}
+}
+
+// Compose repeats a line that it can't read, and the line can hold a password.
+func TestTailHidesWhatComposeRepeats(t *testing.T) {
+	for _, said := range []string{
+		`failed to read /srv/vpn.env: line 2: unexpected character "/" in variable name "secret/word"`,
+		`failed to read /srv/vpn.env: line 2: unterminated quoted value 'secret`,
+		`invalid template: "secret${"`,
+	} {
+		if got := docker.Tail(said); strings.Contains(got, "secret") || !strings.Contains(got, "Croft hides the rest") {
+			t.Errorf("got %q", got)
+		}
+	}
+	if got := docker.Tail("port 80 is taken"); got != "port 80 is taken" {
+		t.Errorf("got %q", got)
 	}
 }

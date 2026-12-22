@@ -140,7 +140,9 @@ func (s Step) Say() string {
 	case Add:
 		return s.Entry.say()
 	case Remove:
-		return "Remove " + s.Entry.What + " from " + s.Entry.App + "."
+		return "Remove " + s.Entry.What + " from " + s.Entry.App + ". What you changed about it in " + s.Entry.App + ", such as a category, goes too."
+	case Move:
+		return fmt.Sprintf("In %s, change the address of %s from %s to %s.", s.Entry.App, s.Entry.What, s.Entry.at(s.Entry.Same), s.Entry.at(s.Entry.To))
 	case Forget:
 		return "Delete the copy in " + s.To.String() + ", which is from before the last update. There is a newer one now."
 	default:
@@ -229,6 +231,8 @@ func (s Step) Command() string {
 		return s.Entry.command(s.Container)
 	case Remove:
 		return "DELETE " + s.Entry.Delete + " to container " + s.Container + ", with the number that " + s.Entry.App + " gave it."
+	case Move:
+		return "PUT " + withQuery(s.Entry.Put, s.Entry.PutQuery) + " to container " + s.Container + ". This sends the whole entry back, with only the address changed."
 	case Set:
 		return fmt.Sprintf("PUT %s to container %s. This sends the whole entry back, with only the %s changed.", s.Setting.path(), s.Container, s.Setting.Field)
 	}

@@ -46,6 +46,7 @@ calls:
   status: {get: /api/v1/system/status, effect: none}
   health: {get: /api/v1/health, effect: none}
   applications: {get: /api/v1/applications, effect: none}
+  indexers: {get: /api/v1/indexer, effect: none}
   check-health:
     post: /api/v1/command
     body: {name: CheckHealth}
@@ -88,10 +89,21 @@ checks:
     must: {at: appName, is: Prowlarr}
     ok: Prowlarr answers.
     broken: Prowlarr isn't answering.
+  # Prowlarr's own health check notices this only after a while. Croft would then
+  # blame a change that it made in the meantime.
+  - id: has-indexers
+    after: [answers]
+    call: indexers
+    each: .
+    enough: one
+    must: {at: enable, is: true}
+    empty: {status: broken, say: Prowlarr has no indexers.}
+    ok: Prowlarr has an indexer that is switched on.
+    broken: None of Prowlarr's indexers is switched on.
   # These are Prowlarr's own health checks. Each is matched by its source,
   # because the messages follow the language of Prowlarr's page.
   - id: indexers
-    after: [answers]
+    after: [answers, has-indexers]
     call: health
     refresh: check-health
     each: .

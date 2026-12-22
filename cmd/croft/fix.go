@@ -189,10 +189,13 @@ func describeOutcome(o change.Outcome) string {
 	for _, r := range o.Unsure {
 		line("This worked before, and Croft can't tell whether it still does. %s", r.Say)
 	}
+	for _, r := range o.Untold {
+		line("Croft can't tell whether this works yet. %s", r.Say)
+	}
 	for _, r := range o.Next {
 		line("There is another problem. %s", r.Say)
 	}
-	if o.Result != history.Worked || len(o.Worse)+len(o.Next)+len(o.Unsure) > 0 {
+	if o.Result != history.Worked || len(o.Worse)+len(o.Next)+len(o.Unsure)+len(o.Untold) > 0 {
 		line("For the details, run: croft check")
 	}
 	return text.String()

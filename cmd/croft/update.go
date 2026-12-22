@@ -182,6 +182,9 @@ func undo(ctx context.Context, args []string, in *os.File, out, errOut io.Writer
 		if err != nil {
 			return change.Plan{}, err
 		}
+		if plan.New {
+			return plan, canTakeBack(ctx, cfg, plan)
+		}
 		if plan.App == "" {
 			return plan, nil // A setting is compared again just before it changes.
 		}

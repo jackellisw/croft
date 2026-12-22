@@ -151,8 +151,19 @@ checks:
     empty: {status: ok, say: Sonarr isn't avoiding any download client.}
     ok: Sonarr is waiting before it tries a download client again.
     broken: Sonarr is avoiding a download client.
+  # Sonarr's own health check notices this only after a while. Croft would then
+  # blame a change that it made in the meantime.
+  - id: has-indexers
+    after: [answers]
+    call: indexers
+    each: .
+    enough: one
+    must: {at: enableRss, is: true}
+    empty: {status: broken, say: Sonarr has no indexers.}
+    ok: Sonarr has an indexer that it checks for new releases.
+    broken: Sonarr has no indexer that it checks for new releases.
   - id: indexers
-    after: [answers, reaches-indexer-manager]
+    after: [answers, reaches-indexer-manager, has-indexers]
     call: health
     refresh: check-health
     each: .

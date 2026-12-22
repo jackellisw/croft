@@ -32,6 +32,37 @@ const (
 	badDatabase = `{"source":"SqliteVersionCheck","type":"error","message":"SQLite is too old"}`
 )
 
+// goodIndexer is somewhere on the internet.
+const goodIndexer = `{"name":"Good","implementation":"Newznab","enableRss":true,"enableAutomaticSearch":true,"enableInteractiveSearch":true,"fields":[{"name":"baseUrl","value":"https://indexer.example/"}]}`
+
+// Croft reads the list itself. An app's own warning about it comes late.
+func TestNoIndexers(t *testing.T) {
+	off := strings.Replace(goodIndexer, `"enableRss":true`, `"enableRss":false`, 1)
+	for _, tt := range []struct{ id, name, list, say string }{
+		{"radarr", "Radarr", "", "Radarr has no indexers."},
+		{"radarr", "Radarr", off, "Radarr has no indexer that it checks for new releases."},
+		{"radarr", "Radarr", off + "," + goodIndexer, ""},
+		{"sonarr", "Sonarr", "", "Sonarr has no indexers."},
+		{"prowlarr", "Prowlarr", "", "Prowlarr has no indexers."},
+		{"prowlarr", "Prowlarr", `{"enable":false}`, "None of Prowlarr's indexers is switched on."},
+		{"prowlarr", "Prowlarr", `{"enable":false},{"enable":true}`, ""},
+	} {
+		replies := map[string]string{}
+		for _, version := range []string{"/api/v1", "/api/v3"} {
+			replies[version+"/system/status"] = `{"appName":"` + tt.name + `"}`
+			replies[version+"/indexer"] = "[" + tt.list + "]"
+			for _, path := range []string{"/health", "/applications", "/rootfolder", "/downloadclient"} {
+				replies[version+path] = "[]"
+			}
+		}
+		results := check(t, tt.id, replies)
+		got := results[slices.IndexFunc(results, func(r engine.Result) bool { return r.ID == "app/has-indexers" })]
+		if want := (map[bool]pack.Status{true: pack.OK, false: pack.Broken})[tt.say == ""]; got.Status != want || tt.say != "" && got.Say != tt.say {
+			t.Errorf("%s with [%s]: %s %q, want %s %q", tt.name, tt.list, got.Status, got.Say, want, tt.say)
+		}
+	}
+}
+
 // An app's own health warnings each land in the right check, once.
 func TestHealthWarnings(t *testing.T) {
 	tests := []struct {
@@ -56,7 +87,7 @@ func TestHealthWarnings(t *testing.T) {
 					"/api/v3/health":         "[" + tt.health + "]",
 					"/api/v3/rootfolder":     `[{"path":"/films","accessible":true}]`,
 					"/api/v3/downloadclient": "[]",
-					"/api/v3/indexer":        "[]",
+					"/api/v3/indexer":        "[" + goodIndexer + "]",
 				})
 				var got []string
 				for _, r := range results {

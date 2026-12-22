@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -68,7 +69,7 @@ func TestCompose(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if notes := s.Notes(); len(notes) != 1 || notes[0] != "Ask your provider. Put them in /srv/media/tunnel.env, one NAME=value on each line." {
+	if notes := s.Notes(); len(notes) != 1 || notes[0] != "Ask your provider. Put them in /srv/media/tunnel.env, one NAME=value on each line. Put a value that has a $ or # in it in single quotes." {
 		t.Errorf("notes: %q", notes)
 	}
 	got, err := s.Compose()
@@ -161,6 +162,7 @@ func TestReadSaysWhatIsWrong(t *testing.T) {
 		"stops what isn't there":      {wanted("keeper, loader", "no_new_downloads: [sharer]"), `no_new_downloads names "sharer"`},
 		"stops what doesn't download": {wanted("keeper, loader", "no_new_downloads: [keeper]"), `no_new_downloads names "keeper"`},
 		"stops every download":        {wanted("keeper, loader", "no_new_downloads: [loader]"), "Keeper needs a download client that takes new downloads"},
+		"open has nothing after it":   {wanted("player", "open:"), "open has nothing after it. For an empty list, write open: []"},
 		"open isn't in apps":          {wanted("player", "open: [loader]"), `open names "loader", which isn't in apps`},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -192,7 +194,8 @@ func linked(t *testing.T) []pack.Pack {
 				"name": "{peer.name}", "port": "{peer.port}", "fields": []any{map[string]any{"value": "http://{peer.host}/?key={peer.key}"}},
 			}}
 			known[i].First = []pack.First{{Call: "add-folder", What: "its library folder", List: "folders", Each: ".", Same: []pack.Test{{At: "path", Is: "{library}/films"}}}}
-			known[i].Links = []pack.Link{{Job: pack.DownloadClient, Call: "clients", Each: ".", Host: "host", Port: "port"}}
+			known[i].Links = []pack.Link{{Job: pack.DownloadClient, Call: "clients", Each: ".", Host: "host", Port: "port", Save: &pack.Save{Call: "save-client", Without: []string{"kind"}}}}
+			known[i].Calls["save-client"] = pack.Call{Put: "/clients/{id}", Query: map[string]string{"force": "1"}}
 			known[i].Calls["remove-client"] = pack.Call{Delete: "/clients/{id}"}
 			known[i].Connect = map[string]pack.Connect{"sharing": {Call: "add-client", Undo: "remove-client"}, "loading": {Call: "add-client", Undo: "remove-client"}}
 			known[i].Run.Finish = "Open Keeper at {page}. Films are in {library}/films."
@@ -209,11 +212,27 @@ func plan(t *testing.T, known []pack.Pack, before, after string) setup.Work {
 		built := built(t, known, before)
 		old = &built
 	}
+	return planOn(t, known, old, after, running(old))
+}
+
+// running is a machine where all the apps of a stack run.
+func running(old *setup.Stack) setup.Now {
+	now := setup.Now{Containers: map[string]bool{"stranger": true}, Used: func(string) bool { return false }}
+	if old != nil {
+		for _, name := range old.Containers() {
+			now.Containers[name] = true
+		}
+	}
+	return now
+}
+
+func planOn(t *testing.T, known []pack.Pack, old *setup.Stack, after string, now setup.Now) setup.Work {
+	t.Helper()
 	s, err := setup.Read([]byte(after), known)
 	if err != nil {
 		t.Fatal(err)
 	}
-	work, err := s.Work(old)
+	work, err := s.Work(old, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -324,20 +343,21 @@ func TestChange(t *testing.T) {
 		{
 			name: "one more download client", before: wanted("keeper, loader", ""), after: wanted("keeper, sharer, loader", ""),
 			title: "Change the stack in /srv/media: add Sharer.",
+			say:   "Sharer doesn't go through a VPN. A VPN hides you.",
 			does:  "make folders, pull sharer:1, settings sharer, write file, compose up all, keep its library folder, add Sharer, keep Loader",
 			back:  "remove Sharer, write file, compose up all",
 		},
 		{
 			name: "no new downloads", before: wanted("keeper, loader, sharer", ""), after: wanted("keeper, loader, sharer", "no_new_downloads: [loader]"),
 			title: "Change the stack in /srv/media: send no new downloads to Loader.",
-			say:   "What Loader already has stays there. Croft doesn't delete anything from your library.",
+			say:   "What Loader already has stays there. Croft doesn't delete anything from your library. Sharer doesn't go through a VPN. A VPN hides you.",
 			does:  "make folders, settings sharer, remove Loader, write file, compose up all, keep its library folder, keep Sharer",
 			back:  "write file, compose up all, add Loader",
 		},
 		{
 			name: "one app less, after that", before: wanted("keeper, loader, sharer", "no_new_downloads: [loader]"), after: wanted("keeper, sharer", ""),
 			title: "Change the stack in /srv/media: remove Loader.",
-			say:   "The settings of Loader stay in /srv/media/settings.",
+			say:   "The settings of Loader stay in /srv/media/settings. Sharer doesn't go through a VPN. A VPN hides you.",
 			does:  "make folders, settings sharer, write file, compose up all, keep its library folder, keep Sharer",
 			back:  "write file, compose up all",
 		},
@@ -352,8 +372,15 @@ func TestChange(t *testing.T) {
 			// The app moves to the VPN's address, so the old link is wrong.
 			name: "torrents go through a VPN from now on", before: wanted("keeper, sharer", ""), after: wanted("keeper, sharer, tunnel", ""),
 			title: "Change the stack in /srv/media: add Tunnel.",
-			does:  "make folders, pull tunnel:1, settings sharer, remove Sharer, write file, compose up all, keep its library folder, add Sharer",
-			back:  "remove Sharer, write file, compose up all, add Sharer",
+			does:  "make folders, pull tunnel:1, settings sharer, move Sharer, write file, compose up all, keep its library folder, keep Sharer",
+			back:  "write file, compose up all, move Sharer",
+		},
+		{
+			name: "torrents go without a VPN from now on", before: wanted("keeper, sharer, tunnel", ""), after: wanted("keeper, sharer", ""),
+			title: "Change the stack in /srv/media: remove Tunnel.",
+			say:   "The settings of Tunnel stay in /srv/media/settings. Sharer doesn't go through a VPN. A VPN hides you.",
+			does:  "make folders, settings sharer, move Sharer, write file, compose up all, keep its library folder, keep Sharer",
+			back:  "write file, compose up all, move Sharer",
 		},
 		{
 			name: "a setting", before: wanted("player", ""), after: wanted("player", "open: []"),
@@ -400,7 +427,7 @@ func TestWhatStays(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w, err := s.Work(&old)
+	w, err := s.Work(&old, running(&old))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -448,7 +475,95 @@ func TestWritten(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := other.Work(&old); err == nil || !strings.Contains(err.Error(), "belong to user 1000:1001") {
+	if _, err := other.Work(&old, running(&old)); err == nil || !strings.Contains(err.Error(), "belong to user 1000:1001") {
 		t.Errorf("another user: %v", err)
+	}
+}
+
+// What is on the machine decides as much as the file does.
+func TestWorkOnThisMachine(t *testing.T) {
+	known := linked(t)
+	old := built(t, known, wanted("keeper, sharer, tunnel", ""))
+	after := wanted("keeper, sharer", "")
+	t.Run("the first try failed, so only the file is left", func(t *testing.T) {
+		w := planOn(t, known, &old, after, running(nil))
+		if got, want := told(w.Steps), "make folders, pull keeper:1, pull sharer:1, settings sharer, write file, compose up all, add its library folder, add Sharer"; got != want {
+			t.Errorf("Croft would\n%s, want\n%s", got, want)
+		}
+		if len(w.Back) != 1 || w.Back[0].Do != engine.ComposeDown || !strings.HasPrefix(w.Title, "Build") || len(w.Finish) != 1 {
+			t.Errorf("got %q with the way back %+v", w.Title, w.Back)
+		}
+		if !strings.Contains(w.Say, "doesn't go through a VPN") {
+			t.Errorf("Croft says only %q", w.Say)
+		}
+	})
+	t.Run("the same again after a failed try can be undone", func(t *testing.T) {
+		w := planOn(t, known, &old, wanted("keeper, sharer, tunnel", ""), running(nil))
+		if len(w.Back) != 1 || w.Back[0].Do != engine.ComposeDown {
+			t.Errorf("the way back is %+v", w.Back)
+		}
+	})
+	t.Run("an app that has to learn something is stopped", func(t *testing.T) {
+		now := running(&old)
+		now.Containers["keeper"] = false
+		s, err := setup.Read([]byte(after), known)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Work(&old, now); err == nil || !strings.Contains(err.Error(), "container keeper isn't running") {
+			t.Errorf("got %v", err)
+		}
+	})
+	t.Run("an app comes back to settings from before", func(t *testing.T) {
+		now := running(&old)
+		now.Used = func(folder string) bool { return folder == "/srv/media/settings/loader/config" }
+		w := planOn(t, known, &old, wanted("keeper, sharer, tunnel, loader", ""), now)
+		if !strings.Contains(w.Say, "Loader finds settings from before in /srv/media/settings/loader.") {
+			t.Errorf("Croft says only %q", w.Say)
+		}
+	})
+}
+
+func TestMove(t *testing.T) {
+	known := linked(t)
+	w := plan(t, known, wanted("keeper, sharer", ""), wanted("keeper, sharer, tunnel", ""))
+	i := slices.IndexFunc(w.Steps, func(s engine.Step) bool { return s.Do == engine.Move })
+	d := json.NewDecoder(strings.NewReader(`[{"id":1000000,"host":"sharer","port":8080,"tags":[3],"kind":"x"}]`))
+	d.UseNumber()
+	var answer any
+	if err := d.Decode(&answer); err != nil {
+		t.Fatal(err)
+	}
+	e := w.Steps[i].Entry
+	item, err := e.Find(answer)
+	if err != nil || item == nil {
+		t.Fatal(item, err)
+	}
+	path, body, err := e.Change(item)
+	if err != nil || path != "/clients/1000000?force=1" || string(body) != `{"host":"tunnel","id":1000000,"port":8080,"tags":[3]}` {
+		t.Errorf("%s %s %v", path, body, err)
+	}
+	if want := "In Keeper, change the address of Sharer from sharer:8080 to tunnel:8080."; w.Steps[i].Say() != want {
+		t.Errorf("got %q", w.Steps[i].Say())
+	}
+}
+
+func TestCheckDetails(t *testing.T) {
+	for text, wrong := range map[string]string{
+		"# mine\nA=1\n\nB='pa$ss # word'\nC=\"two words\"\nD=\n": "",
+		"A=1\nwOEI9rqq/AbCd+fake=\n":                             "line 2",
+		"A='secret":                                              "line 1",
+		"A=pa$sword":                                             "line 1",
+		`A="pa$sword"`:                                           "line 1",
+		"A=pass#word":                                            "line 1",
+		"secret":                                                 "line 1",
+	} {
+		err := setup.CheckDetails([]byte(text))
+		if wrong == "" && err != nil || wrong != "" && (err == nil || !strings.HasPrefix(err.Error(), wrong+" ")) {
+			t.Errorf("%q: %v", text, err)
+		}
+		if err != nil && (strings.Contains(err.Error(), "sword") || strings.Contains(err.Error(), "secret") || strings.Contains(err.Error(), "wOEI")) {
+			t.Errorf("the error repeats the line: %v", err)
+		}
 	}
 }

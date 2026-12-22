@@ -237,6 +237,12 @@ func (s Stack) Notes() []string {
 	for _, d := range s.Details() {
 		notes = append(notes, d.Say)
 	}
+	return append(notes, s.dangers()...)
+}
+
+// dangers says which apps go without something that keeps the user safe.
+func (s Stack) dangers() []string {
+	var notes []string
 	for _, p := range s.Apps {
 		if need := p.VPNNeed(); need != nil && s.vpnFor(p) == nil {
 			notes = append(notes, fmt.Sprintf("%s doesn't go through a VPN. %s", p.Name, need.Why))

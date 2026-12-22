@@ -29,6 +29,7 @@ type newcomer struct {
 	refuse  bool
 	entries []map[string]any
 	posts   int
+	puts    int
 	deleted []string
 }
 
@@ -42,6 +43,15 @@ func (n *newcomer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			n.entries = []map[string]any{}
 		}
 		_ = json.NewEncoder(w).Encode(n.entries)
+	case r.Method == http.MethodPut:
+		n.puts++
+		var entry map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&entry)
+		for i := range n.entries {
+			if fmt.Sprintf("/clients/%v", n.entries[i]["id"]) == r.URL.Path {
+				n.entries[i] = entry
+			}
+		}
 	case r.Method == http.MethodDelete:
 		n.deleted = append(n.deleted, r.URL.Path)
 		n.entries = slices.DeleteFunc(n.entries, func(e map[string]any) bool { return fmt.Sprintf("/clients/%v", e["id"]) == r.URL.Path })
@@ -201,7 +211,7 @@ func TestChangeAStack(t *testing.T) {
 	}
 	compose := &docker.Compose{Project: "croft", Dir: folder, Files: []string{file}}
 	write := func(old, text string) engine.Step {
-		return engine.Step{Do: engine.WriteFile, File: &engine.File{Path: file, Old: old, Text: text}}
+		return engine.Step{Do: engine.WriteFile, File: &engine.File{Path: file, Old: old, Text: text, UID: os.Getuid(), GID: os.Getgid()}}
 	}
 	up := engine.Step{Do: engine.ComposeAll, Compose: compose}
 	plan := change.Build(change.Plan{
@@ -216,7 +226,7 @@ func TestChangeAStack(t *testing.T) {
 			{Step: engine.Step{Do: engine.Add, Container: "keeper", Entry: client("fetcher")}, From: 1},
 		},
 	})
-	run := func(t *testing.T, app *newcomer, plan change.Plan, fail error) (change.Outcome, history.Entry) {
+	run := func(t *testing.T, app http.Handler, plan change.Plan, fail error) (change.Outcome, history.Entry) {
 		t.Helper()
 		server := httptest.NewServer(app)
 		t.Cleanup(server.Close)
@@ -264,10 +274,128 @@ func TestChangeAStack(t *testing.T) {
 			t.Errorf("got %+v and %q", out, text())
 		}
 	})
+	t.Run("the app answers in a folder below its address", func(t *testing.T) {
+		app := start(t, "one\n")
+		below := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			rest, ok := strings.CutPrefix(r.URL.Path, "/keeper")
+			if !ok {
+				w.Header().Set("Location", "/keeper"+r.URL.Path)
+				w.WriteHeader(http.StatusTemporaryRedirect)
+				return
+			}
+			r.URL.Path = rest
+			app.ServeHTTP(w, r)
+		})
+		if out, _ := run(t, below, plan, nil); out.Result != history.Worked || hosts(app) != "mine loader" {
+			t.Errorf("got %+v, and the app has %s", out, hosts(app))
+		}
+	})
+	t.Run("someone changes the file before the undo", func(t *testing.T) {
+		app := start(t, "one\n")
+		_, entry := run(t, app, plan, nil)
+		undo, err := change.TakeBack([]history.Entry{entry}, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := undo.Ready(); err != nil {
+			t.Errorf("nobody changed it yet: %v", err)
+		}
+		start(t, "two, and mine\n")
+		var no engine.Refusal
+		if err := undo.Ready(); !errors.As(err, &no) || !strings.Contains(err.Error(), "Someone has changed "+file) {
+			t.Errorf("got %v", err)
+		}
+	})
 	t.Run("someone changed the file in the meantime", func(t *testing.T) {
 		app := start(t, "mine\n")
 		if out, _ := run(t, app, plan, nil); out.Result != history.Undone || text() != "mine\n" || hosts(app) != "mine fetcher" || !strings.Contains(out.Say, "someone changed") {
 			t.Errorf("got %+v and %q, and the app has %s", out, text(), hosts(app))
 		}
 	})
+}
+
+// An entry that gets another address keeps what the user changed about it.
+func TestMove(t *testing.T) {
+	app := &newcomer{entries: []map[string]any{{"id": 7, "host": "sharer", "category": "mine"}}}
+	server := httptest.NewServer(app)
+	t.Cleanup(server.Close)
+	move := engine.Entry{
+		App: "Keeper", What: "Sharer", List: "/clients", Each: ".", Put: "/clients/{id}",
+		Same: []pack.Test{{At: "host", Is: "sharer"}}, To: []pack.Test{{At: "host", Is: "tunnel"}},
+	}
+	for _, tt := range []struct {
+		entry engine.Entry
+		host  string
+		puts  int
+	}{{move, "tunnel", 1}, {move, "tunnel", 1}, {move.Back(), "sharer", 2}} {
+		s := &stack{looks: []engine.Report{report()}}
+		s.open = func(context.Context, string) (engine.Door, error) { return engine.Door{URL: server.URL}, nil }
+		s.again = func(context.Context) (change.Plan, error) {
+			return change.Build(change.Plan{Steps: []engine.Step{{Do: engine.Move, Container: "keeper", Entry: &tt.entry}}}), nil
+		}
+		out, _, err := s.apply(t, t.Context())
+		if e := app.entries[0]; err != nil || out.Result != history.Worked || e["host"] != tt.host || e["category"] != "mine" || app.puts != tt.puts {
+			t.Errorf("%+v %v, and the app has %v after %d changes", out, err, e, app.puts)
+		}
+	}
+}
+
+func TestWhatCroftSaysAfterwards(t *testing.T) {
+	up := engine.Step{Do: engine.ComposeAll, Compose: &docker.Compose{Project: "croft", Dir: "/srv", Files: []string{"/srv/compose.yaml"}}}
+	plan := change.Build(change.Plan{Title: "Change it.", Done: "Your apps are running.", Steps: []engine.Step{up}, Back: []engine.Return{{Step: up, From: 1}}})
+	apply := func(t *testing.T, s *stack) change.Outcome {
+		t.Helper()
+		s.again = func(context.Context) (change.Plan, error) { return plan, nil }
+		out, _, err := s.apply(t, t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	t.Run("an app takes long to start again", func(t *testing.T) {
+		looks := []engine.Report{report(ok("player/answers"))}
+		for range 60 {
+			looks = append(looks, report(broken("player/answers")))
+		}
+		out := apply(t, &stack{looks: append(looks, report(ok("player/answers"))), settle: time.Minute, down: 10 * time.Millisecond})
+		if out.Result != history.Worked {
+			t.Errorf("Croft gave up too early: %+v", out)
+		}
+	})
+	t.Run("Croft can't check a new app", func(t *testing.T) {
+		out := apply(t, &stack{looks: []engine.Report{report(), report(ok("player/running"), starting("player/answers"))}, settle: time.Minute, down: 10 * time.Millisecond})
+		if len(out.Untold) != 1 || out.Untold[0].ID != "player/answers" {
+			t.Errorf("Croft keeps it to itself: %+v", out)
+		}
+	})
+}
+
+// A newer update deleted the copy that the older one needs. What came before
+// expects a stack that Croft can no longer put back.
+func TestUndoStopsAtALostCopy(t *testing.T) {
+	entry := func(id int64, p change.Plan) history.Entry {
+		data, err := json.Marshal(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return history.Entry{ID: id, Plan: data, Result: history.Worked}
+	}
+	update := func(n, forget string) change.Plan {
+		folder := engine.Folder{Path: "/copies/" + n}
+		return change.Update(engine.Update{
+			Container: "keeper", App: "Keeper",
+			Steps: []engine.Step{{Do: engine.Copy, To: folder}, {Do: engine.Forget, To: engine.Folder{Path: "/copies/" + forget}}, {Do: engine.ComposeUp}},
+			Back:  []engine.Return{{Step: engine.Step{Do: engine.Empty, From: folder}, From: 3}},
+		}, false)
+	}
+	built := change.Build(change.Plan{Title: "Build it.", Steps: []engine.Step{{Do: engine.ComposeAll}}, Back: []engine.Return{{Step: engine.Step{Do: engine.ComposeDown}, From: 1}}})
+	entries := []history.Entry{entry(4, change.Plan{Undoes: 3}), entry(3, update("2", "1")), entry(2, update("1", "0")), entry(1, built)}
+	var no engine.Refusal
+	if undo, err := change.TakeBack(entries, time.Now()); !errors.As(err, &no) || !strings.Contains(err.Error(), "an update of keeper") {
+		t.Errorf("Croft would %q: %v", undo.Title, err)
+	}
+	// Without the updates in between, it can.
+	if undo, err := change.TakeBack(entries[3:], time.Now()); err != nil || len(undo.Steps) != 1 {
+		t.Errorf("got %+v, %v", undo, err)
+	}
 }

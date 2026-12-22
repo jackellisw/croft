@@ -26,6 +26,8 @@ const (
 	Add Action = "add"
 	// Remove takes such an entry away again.
 	Remove Action = "remove"
+	// Move gives such an entry another address, and leaves the rest of it as it is.
+	Move Action = "move"
 )
 
 // Folders are the folders to make, and who they belong to.
@@ -100,11 +102,20 @@ type Entry struct {
 	List string      `json:"list"`
 	Each string      `json:"each"`
 	Same []pack.Test `json:"same"`
+	// Put is the call that replaces an entry, for Move. Its placeholder is filled
+	// from the entry, and Without names the fields that the app doesn't take back.
+	Put      string            `json:"put,omitempty"`
+	PutQuery map[string]string `json:"put_query,omitempty"`
+	Without  []string          `json:"without,omitempty"`
+	// To is Same at the new address.
+	To []pack.Test `json:"to,omitempty"`
 	// Again means that Croft added it before, and only makes sure that it is there.
 	Again bool `json:"again,omitempty"`
 }
 
 const peerKey = "{peer.key}"
+
+var errNotUnderstood = errors.New("croft doesn't understand the answer")
 
 func (e Entry) say() string {
 	if e.Again {
@@ -122,25 +133,35 @@ func (e Entry) command(container string) string {
 }
 
 // Address is the call that adds the entry, without the app's own address.
-func (e Entry) Address() string {
-	if len(e.Query) == 0 {
-		return e.Post
+func (e Entry) Address() string { return withQuery(e.Post, e.Query) }
+
+func withQuery(path string, values map[string]string) string {
+	if len(values) == 0 {
+		return path
 	}
 	query := url.Values{}
-	for name, value := range e.Query {
+	for name, value := range values {
 		query.Set(name, value)
 	}
-	return e.Post + "?" + query.Encode()
+	return path + "?" + query.Encode()
 }
 
 // Find looks for the entry in the app's answer to List. It returns nil if it isn't there.
-func (e Entry) Find(answer any) (any, error) {
+func (e Entry) Find(answer any) (any, error) { return e.find(answer, e.Same) }
+
+// Moved reports whether the entry has its new address.
+func (e Entry) Moved(answer any) (bool, error) {
+	item, err := e.find(answer, e.To)
+	return item != nil, err
+}
+
+func (e Entry) find(answer any, same []pack.Test) (any, error) {
 	items, ok := list(answer, e.Each)
 	if !ok {
-		return nil, errors.New("croft doesn't understand the answer")
+		return nil, errNotUnderstood
 	}
 	for _, item := range items {
-		if all(e.Same, item) == yes {
+		if all(same, item) == yes {
 			return item, nil
 		}
 	}
@@ -149,6 +170,43 @@ func (e Entry) Find(answer any) (any, error) {
 
 // Gone is the call that removes an entry that Find found.
 func (e Entry) Gone(item any) (string, error) { return fillPath(e.Delete, item) }
+
+// Change is the call that gives an entry that Find found its new address.
+func (e Entry) Change(item any) (path string, body []byte, err error) {
+	entry, ok := item.(map[string]any)
+	if !ok {
+		return "", nil, errNotUnderstood
+	}
+	if path, err = fillPath(e.Put, item); err != nil {
+		return "", nil, err
+	}
+	for _, t := range e.To {
+		place, field, err := holder(entry, t.At)
+		if err != nil {
+			return "", nil, err
+		}
+		put(place, field, fmt.Sprint(t.Is))
+	}
+	for _, name := range e.Without {
+		delete(entry, name)
+	}
+	body, err = json.Marshal(entry)
+	return withQuery(path, e.PutQuery), body, err
+}
+
+// Back is the entry that moves this one to its old address again.
+func (e Entry) Back() Entry {
+	e.Same, e.To = e.To, e.Same
+	return e
+}
+
+func (e Entry) at(tests []pack.Test) string {
+	var parts []string
+	for _, t := range tests {
+		parts = append(parts, fmt.Sprint(t.Is))
+	}
+	return strings.Join(parts, ":")
+}
 
 // Request returns the body of the call, with the key filled in.
 func (e Entry) Request(key string) ([]byte, error) {

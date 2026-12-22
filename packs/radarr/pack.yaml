@@ -152,8 +152,19 @@ checks:
     empty: {status: ok, say: Radarr isn't avoiding any download client.}
     ok: Radarr is waiting before it tries a download client again.
     broken: Radarr is avoiding a download client.
+  # Radarr's own health check notices this only after a while. Croft would then
+  # blame a change that it made in the meantime.
+  - id: has-indexers
+    after: [answers]
+    call: indexers
+    each: .
+    enough: one
+    must: {at: enableRss, is: true}
+    empty: {status: broken, say: Radarr has no indexers.}
+    ok: Radarr has an indexer that it checks for new releases.
+    broken: Radarr has no indexer that it checks for new releases.
   - id: indexers
-    after: [answers, reaches-indexer-manager]
+    after: [answers, reaches-indexer-manager, has-indexers]
     call: health
     refresh: check-health
     each: .

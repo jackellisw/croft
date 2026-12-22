@@ -66,6 +66,15 @@ func Read(data []byte, packs []pack.Pack) (Stack, error) {
 	if err := yaml.Load(data, &w, yaml.WithKnownFields()); err != nil {
 		return Stack{}, err
 	}
+	var all map[string]any
+	if err := yaml.Load(data, &all); err != nil {
+		return Stack{}, err
+	}
+	for name, value := range all {
+		if value == nil { // Without this, "open:" would mean the same as no "open" at all.
+			return Stack{}, fmt.Errorf("%s has nothing after it. For an empty list, write %s: []", name, name)
+		}
+	}
 	return check(w, packs)
 }
 

@@ -76,10 +76,16 @@ func Hash(ctx context.Context, c Compose) (string, error) {
 	return fields[1], nil
 }
 
+// badLine matches the start of what Compose says about a line that it can't
+// read in a file with variables. It repeats the line after that.
+// https://github.com/compose-spec/compose-go/blob/v2.17.0/dotenv/parser.go
+var badLine = regexp.MustCompile(`(?s)(unexpected character|unterminated quoted value|nvalid template).*`)
+
 // Tail returns the end of what the docker program wrote. Its warnings come
 // first, and the reason comes last.
 func Tail(text string) string {
 	const most = 300
+	text = badLine.ReplaceAllString(text, "$1 (Croft hides the rest, because it can hold a password)")
 	if runes := []rune(text); len(runes) > most {
 		return "…" + string(runes[len(runes)-most:])
 	}

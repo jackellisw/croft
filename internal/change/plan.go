@@ -125,6 +125,7 @@ func Build(from Plan) Plan {
 // TakeBack makes the plan that undoes the last change that can be undone. It returns why not if it can't.
 func TakeBack(entries []history.Entry, now time.Time) (Plan, error) {
 	undone := map[int64]bool{}
+	stuck := ""                  // the newest update that can't be undone
 	deleted := map[string]bool{} // The copies that a newer update started to delete.
 	for _, e := range entries {  // The newest comes first.
 		var p Plan
@@ -151,8 +152,14 @@ func TakeBack(entries []history.Entry, now time.Time) (Plan, error) {
 		// Croft put everything back itself if the result is Undone. A setting that
 		// failed was never changed, but an update can fail on the way back.
 		over := e.Result == history.Undone || e.Result == history.Failed && p.App == "" && !p.New
+		if lost && !over && !undone[e.ID] && stuck == "" {
+			stuck = p.App
+		}
 		if len(back) == 0 || lost || over || undone[e.ID] {
 			continue
+		}
+		if p.New && stuck != "" {
+			return Plan{}, engine.Refusal("Croft can't undo an update of " + stuck + ", because a newer update deleted the copy of its old data. So it can't undo what came before that update either")
 		}
 		title := fmt.Sprintf("Undo the update of %s from %s.", p.App, e.Started.Local().Format("15:04 on 2 January"))
 		gone := "This puts back the old image."
@@ -177,9 +184,19 @@ func TakeBack(entries []history.Entry, now time.Time) (Plan, error) {
 	return Plan{}, engine.Refusal("There is nothing that Croft can undo")
 }
 
-// Ready makes sure that every copy the plan would put back is there.
+// Ready makes sure that every copy the plan would put back is there, and that
+// nobody has changed the Compose file that it would replace.
 func (p Plan) Ready() error {
 	for _, step := range p.Steps {
+		if f := step.File; f != nil && f.Old != "" {
+			now, err := os.ReadFile(f.Path)
+			if err != nil {
+				return err
+			}
+			if string(now) != f.Old && string(now) != f.Text {
+				return engine.Refusal("Someone has changed " + f.Path + " since Croft wrote it")
+			}
+		}
 		if step.Do == engine.Empty {
 			// Croft asks Docker about a copy that it can't look into just before it uses it.
 			if err := hasCopy(step); err != nil && !errors.Is(err, os.ErrPermission) {

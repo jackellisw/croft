@@ -35,7 +35,7 @@ func (s Stack) Details() []Detail {
 	for _, p := range s.Apps {
 		if p.Run.Details != "" {
 			file := s.detailsFile(p)
-			list = append(list, Detail{file, fmt.Sprintf("%s Put them in %s, one NAME=value on each line.", p.Run.Details, file)})
+			list = append(list, Detail{file, fmt.Sprintf("%s Put them in %s, one NAME=value on each line. Put a value that has a $ or # in it in single quotes.", p.Run.Details, file)})
 		}
 	}
 	return list
@@ -175,6 +175,10 @@ func (s Stack) entries() ([]engine.Step, error) {
 			}
 			if err := add(p, connect.Call, connect.Undo, peer.Name, l.Call, l.Each, same, &peer); err != nil {
 				return nil, err
+			}
+			if l.Save != nil {
+				e, save := steps[len(steps)-1].Entry, p.Calls[l.Save.Call]
+				e.Put, e.PutQuery, e.Without = save.Put, save.Query, l.Save.Without
 			}
 		}
 	}
