@@ -358,7 +358,7 @@ func TestFaults(t *testing.T) {
 			repair:   func(t *testing.T) { s.fix(t, "rig-qbittorrent/running") },
 			want:     map[string]string{"rig-qbittorrent/running": "qBittorrent stopped."},
 			waiting:  []string{"rig-radarr/reaches-download-client@rig-qbittorrent", "rig-radarr/hardlinks@rig-qbittorrent"},
-			sources:  map[string]string{"Usenet, downloaded": "Working", "Torrents": "Broken at Fetch"},
+			sources:  map[string]string{"Usenet, downloaded": "Working, but not fully checked", "Torrents": "Broken at Fetch"},
 		},
 	}
 	for _, f := range faults {

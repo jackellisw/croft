@@ -122,3 +122,72 @@ func TestTraceWithRealPacks(t *testing.T) {
 		})
 	}
 }
+
+// Two media servers can each have films that the other one lacks.
+func TestTraceTwoMediaServers(t *testing.T) {
+	const (
+		none = `{"Items":[],"TotalRecordCount":0}`
+		// Emby 4.10 answers like this, says its API document.
+		has   = `{"Items":[{"Name":"Der Film","OriginalTitle":"Sintel","Id":"12","Path":"/films/Sintel (2010)/Sintel (2010).mkv","ProductionYear":2010,"ProviderIds":{"Tmdb":"45745"},"Type":"Movie"}],"TotalRecordCount":1}`
+		plays = "Nothing that Croft checked stops Sintel (2010) from playing in "
+	)
+	tests := []struct {
+		name, jellyfin, emby string
+		noKey, noFolder      bool // Emby's fault.
+		status               pack.Status
+		say                  string
+	}{
+		{"only Emby has it", none, has, false, false, pack.OK, plays + "Emby."},
+		{"only Jellyfin has it", has, none, false, false, pack.OK, plays + "Jellyfin."},
+		{"neither has it", none, none, false, false, engine.Stopped, "Emby doesn't list Sintel (2010). Jellyfin doesn't list Sintel (2010)."},
+		{"neither has it, and Emby can't see its folder", none, none, false, true, engine.Stopped, "Emby doesn't list Sintel (2010). The likely cause: Emby can't see a folder in its Films library. Jellyfin doesn't list Sintel (2010)."},
+		{"neither has it, and Jellyfin's library is empty", "[]", none, false, false, engine.Stopped, "Jellyfin doesn't list Sintel (2010). The likely cause: Jellyfin has no libraries. Emby doesn't list Sintel (2010)."},
+		{"Jellyfin lacks it, and Emby has no key", none, has, true, false, pack.Unknown, "Croft can't tell where Sintel (2010) stopped. Croft needs a key for Emby."},
+		{"there is only Emby", "", has, false, false, pack.OK, plays + "Emby."},
+		{"there is only Emby, which lacks it", "", none, false, false, engine.Stopped, "Emby doesn't list Sintel (2010)."},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := world{keys: map[string]string{"jellyfin": "j", "emby": "e"}, ports: map[string]int{}}
+			libraries := `[{"Name":"Films","Locations":["/films"]}]`
+			if tt.jellyfin == "[]" {
+				libraries, tt.jellyfin = "[]", none
+			}
+			if tt.noKey {
+				delete(w.keys, "emby")
+			}
+			add := func(name, image, ip string, h http.HandlerFunc, env ...string) {
+				w.ports[name] = fake(t, ip, 0, false, h)
+				b := box(name, image, "media", ip, env...)
+				b["Mounts"] = []m{{"Source": "/nowhere/films", "Destination": "/films"}}
+				w.boxes = append(w.boxes, b)
+			}
+			add("radarr", radarrImage, "127.7.1.2", answers("r", arr("Radarr", map[string]string{"/api/v3/movie": "[" + sintel + sintelFile + "}]"})), "RADARR__AUTH__APIKEY=r")
+			add("emby", "lscr.io/linuxserver/emby:latest", "127.7.1.4", func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/System/Info/Public" && r.Header.Get("X-Emby-Token") != "e" {
+					w.WriteHeader(http.StatusUnauthorized)
+					return
+				}
+				answers("", map[string]string{"/System/Info/Public": `{"Version":"4.10.3.0"}`, "/Library/VirtualFolders/Query": `{"Items":[{"Name":"Films","Locations":["` + map[bool]string{false: "/films", true: "/films/gone"}[tt.noFolder] + `"]}]}`, "/Items": tt.emby})(w, r)
+			})
+			if tt.jellyfin != "" {
+				add("jellyfin", "lscr.io/linuxserver/jellyfin:latest", "127.7.1.3", answers("", map[string]string{"/System/Info/Public": `{"ProductName":"Jellyfin Server"}`, "/Library/VirtualFolders": libraries, "/Items": tt.jellyfin}))
+			}
+			cfg := w.config(t)
+			cfg.Probe = func(_ context.Context, path string) mounts.State {
+				if path == "/nowhere/films/gone" {
+					return mounts.Missing
+				}
+				return mounts.Live
+			}
+			cfg.FirstLink = func(context.Context, string) (mounts.Link, mounts.State) { return mounts.Link{}, mounts.Live }
+			found, err := engine.Trace(t.Context(), cfg, "Sintel")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if found.Status != tt.status || found.Say != tt.say {
+				t.Errorf("got %s %q, want %s %q: %+v", found.Status, found.Say, tt.status, tt.say, found.Steps)
+			}
+		})
+	}
+}

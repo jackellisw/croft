@@ -163,7 +163,11 @@ func TestBuild(t *testing.T) {
 			},
 			"New films from torrents won't arrive. Sharer stopped.", "Streamed films and downloaded films still play.",
 			// Croft has no answer about Finder and the client for streamed films.
-			[]string{"Usenet, streamed, Not fully checked: Find (Waiting), Fetch, Mount, Play", disk, "Torrents, Broken at Fetch: Find (Waiting), Fetch (Broken), Play"},
+			[]string{
+				"Usenet, streamed, Not fully checked: Find (Waiting), Fetch, Mount, Play",
+				"Usenet, downloaded, Working, but not fully checked: Find (Waiting), Fetch, Play",
+				"Torrents, Broken at Fetch: Find (Waiting), Fetch (Broken), Play",
+			},
 		},
 		{
 			"both sources have the same problem", func(r *engine.Report) {

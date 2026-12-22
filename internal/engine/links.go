@@ -161,6 +161,36 @@ func (p planner) blockedPeer(ctx context.Context, a app, l pack.Link, b app, cau
 	return answer{status: pack.Skipped, moot: true}
 }
 
+// aboutAnother reports whether an app's message is about a connection that
+// Croft has found no problem with. The name that comes first is the one it is
+// about, because the app's own reason can name other apps.
+func (p planner) aboutAnother(ctx context.Context, a app, k pack.Check, message string, earlier func(string) Result) bool {
+	first, longest, another := len(message), 0, false
+	for _, l := range a.pack.Links {
+		if !slices.Contains(k.After, l.ReachID()) {
+			continue
+		}
+		all, _ := p.connections(ctx, a, l)
+		for _, c := range all {
+			name := clean(c.name)
+			at := strings.Index(message, name)
+			// With "Films" and "Films 4K", the longer name is the one that is meant.
+			if name == "" || at < 0 || at > first || at == first && len(name) <= longest {
+				continue
+			}
+			id := a.id(l.ReachID())
+			for _, b := range p.peers(a, l) {
+				if p.leadsTo(p.route(a.container, c.host, c.port), b) {
+					id += "@" + b.container.Name
+					break
+				}
+			}
+			first, longest, another = at, len(name), causeOf(earlier(id)) == ""
+		}
+	}
+	return another
+}
+
 // strays looks at the entries that lead to none of the apps Croft knows.
 func (p planner) strays(ctx context.Context, a app, l pack.Link, peers []app) answer {
 	all, early := p.connections(ctx, a, l)

@@ -3,11 +3,14 @@ package packs_test
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackellisw/croft/internal/engine"
+	"github.com/jackellisw/croft/internal/overview"
 	"github.com/jackellisw/croft/internal/pack"
 )
 
@@ -145,5 +148,69 @@ func TestTorrentsThroughGluetun(t *testing.T) {
 		if r := found[id]; r.BlockedBy != "gluetun/running" {
 			t.Errorf("%s doesn't point at the VPN: %+v", id, r)
 		}
+	}
+}
+
+// Radarr names only the first download client that fails. One that is stopped
+// must not hide what it says about another, or make the other look broken.
+func TestOneClientStopped(t *testing.T) {
+	const unsure = "Working, but not fully checked"
+	tests := []struct {
+		name, message string
+		say           string // Empty means that the check has to wait.
+		torrents      string
+	}{
+		{"it says nothing yet", "", "", unsure},
+		{"it says that the stopped one doesn't answer", "Unable to communicate with SABnzbd. Unable to connect", "", unsure},
+		{
+			"it can't log in to the other", "Unable to communicate with qBittorrent. Failed to authenticate with qBittorrent.",
+			"Radarr says: Unable to communicate with qBittorrent. Failed to authenticate with qBittorrent.", "Broken at Find",
+		},
+		{
+			"it can't reach one that Croft doesn't know", "Unable to communicate with Strange. SABnzbd is fine",
+			"Radarr says: Unable to communicate with Strange. SABnzbd is fine", "Broken at Find",
+		},
+		{"the name of the stopped one is longer", "Unable to communicate with qBittorrent old. Unable to connect", "", unsure},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			qp := fake(t, "127.7.1.5", 0, false, qbit("connected", ""))
+			var clients []string
+			entries := map[string]string{"SABnzbd": "sabnzbd:8080", "qBittorrent old": "sabnzbd:8080", "qBittorrent": fmt.Sprintf("qbittorrent:%d", qp)}
+			if strings.Contains(tt.message, "Strange") {
+				entries["Strange"] = "192.0.2.9:9091"
+			}
+			for name, at := range entries {
+				host, port, _ := strings.Cut(at, ":")
+				clients = append(clients, fmt.Sprintf(`{"enable":true,"name":%q,"fields":[{"name":"host","value":%q},{"name":"port","value":%s},{"name":"apiKey","value":"********"}]}`, name, host, port))
+			}
+			health := "[]"
+			if tt.message != "" {
+				health = fmt.Sprintf(`[{"source":"DownloadClientCheck","type":"error","message":%q}]`, tt.message)
+			}
+			rp := fake(t, "127.7.1.6", 0, false, answers("r", arr("Radarr", map[string]string{"/api/v3/downloadclient": "[" + strings.Join(clients, ",") + "]", "/api/v3/health": health})))
+			sab := box("sabnzbd", sabImage, "media", "")
+			sab["State"] = m{"ExitCode": 1}
+			w := world{ports: map[string]int{"radarr": rp, "qbittorrent": qp, "sabnzbd": 8080}, files: map[string]string{"qbittorrent": qbitKey}, boxes: []m{
+				sab, box("qbittorrent", qbitImage, "media", "127.7.1.5"), box("radarr", radarrImage, "media", "127.7.1.6", "RADARR__AUTH__APIKEY=r"),
+			}}
+			report, err := engine.Check(t.Context(), w.config(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Neither fake shares a media folder. That isn't what this test is about.
+			report.Results = slices.DeleteFunc(report.Results, func(r engine.Result) bool { return strings.HasPrefix(r.ID, "radarr/hardlinks") })
+			got := report.Results[slices.IndexFunc(report.Results, func(r engine.Result) bool { return r.ID == "radarr/download-clients" })]
+			if tt.say != "" {
+				expect(t, got, pack.Broken, tt.say)
+			} else if got.Status != engine.Blocked || got.BlockedBy != "sabnzbd/running" {
+				t.Errorf("got %+v, want it to wait for SABnzbd", got)
+			}
+			for _, source := range overview.Build(report, time.Now()).Sources {
+				if source.Name == "Torrents" && source.Summary != tt.torrents {
+					t.Errorf("Torrents: %s, want %s: %+v", source.Summary, tt.torrents, source.Steps)
+				}
+			}
+		})
 	}
 }

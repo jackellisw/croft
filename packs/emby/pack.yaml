@@ -4,6 +4,8 @@
 #   API      https://github.com/MediaBrowser/Emby.SDK/blob/45e73012eddf985dcfe878ca031b500085e16496/Resources/OpenApi/openapi_v3.json
 #   Login    https://github.com/MediaBrowser/Emby.SDK/blob/45e73012eddf985dcfe878ca031b500085e16496/Documentation/doc/restapi/API-Key-Authentication.html
 #   Reading  https://github.com/MediaBrowser/Emby.SDK/blob/45e73012eddf985dcfe878ca031b500085e16496/Documentation/doc/restapi/Video-Streaming.html
+#   Fields   https://github.com/MediaBrowser/Emby.SDK/blob/45e73012eddf985dcfe878ca031b500085e16496/Documentation/reference/pluginapi/MediaBrowser.Model.Querying.ItemFields.html
+#   Numbers  https://github.com/MediaBrowser/Emby.SDK/blob/45e73012eddf985dcfe878ca031b500085e16496/Documentation/reference/pluginapi/MediaBrowser.Model.Entities.MetadataProviders.html
 #   Licence  https://emby.media/support/articles/Premiere-Feature-Matrix.html
 #
 # Nothing here needs an Emby Premiere licence. Croft reads the file as it is on
@@ -51,6 +53,11 @@ calls:
     get: /Items
     query: {IncludeItemTypes: "Movie,Episode", Recursive: "true", SortBy: DateCreated, SortOrder: Descending, Limit: "20", Fields: Path}
     effect: none
+  # This looks for the title in Emby's own database.
+  films:
+    get: /Items
+    query: {SearchTerm: "{title}", IncludeItemTypes: Movie, Recursive: "true", Limit: "50", Fields: "Path,ProviderIds,OriginalTitle,ProductionYear"}
+    effect: none
   file: {get: "/Videos/{Id}/stream", query: {static: "true"}, effect: none, reads_media: true}
 
 checks:
@@ -76,6 +83,16 @@ checks:
     empty: {status: skipped, say: Emby has no films or episodes yet.}
     ok: "Emby can read {Name}."
     broken: "Emby can't read {Name}."
+
+film:
+  call: films
+  each: Items
+  id: ProviderIds.Tmdb
+  titles: [Name, OriginalTitle]
+  year: ProductionYear
+  file: Path
+  has: "Emby has {film}."
+  lacks: {say: "Emby doesn't list {film}.", after: [library-folders]}
 
 backup:
   include: [/config]

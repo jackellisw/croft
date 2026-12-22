@@ -132,6 +132,38 @@ func TestTools(t *testing.T) {
 	}
 }
 
+// A way that films arrive can look fine only because an app couldn't be asked.
+func TestHealthSaysWhatWaits(t *testing.T) {
+	r := engine.Report{
+		Apps: []engine.App{
+			{Container: "finder", Name: "Finder", Job: pack.FilmManager},
+			{Container: "loader", Name: "Loader", Job: pack.DownloadClient, Source: pack.UsenetDownloaded},
+			{Container: "sharer", Name: "Sharer", Job: pack.DownloadClient, Source: pack.Torrents},
+		},
+		Results: []engine.Result{
+			{ID: "loader/running", Container: "loader", App: "Loader", Status: pack.Broken, Down: true, Say: "Loader stopped."},
+			{ID: "sharer/running", Container: "sharer", App: "Sharer", Status: pack.OK, Say: "Sharer is running."},
+			{ID: "finder/reaches@loader", Container: "finder", App: "Finder", Peer: "loader", Status: engine.Blocked, BlockedBy: "loader/running"},
+			{ID: "finder/reaches@sharer", Container: "finder", App: "Finder", Peer: "sharer", Status: pack.OK, Say: "Finder can reach Sharer."},
+			{ID: "finder/clients", Container: "finder", App: "Finder", Status: engine.Blocked, BlockedBy: "loader/running"},
+		},
+	}
+	client := connect(t, func(context.Context) (engine.Report, error) { return r, nil })
+	health, text := call(t, client, "get_health", nil)
+	for _, one := range health["sources"].([]any) {
+		source := one.(map[string]any)
+		if source["name"] != "Torrents" {
+			continue
+		}
+		want := []any{"Finder wasn't fully checked. Another problem has to be fixed first. Loader stopped."}
+		if source["status"] != "blocked" || source["summary"] != "Working, but not fully checked" || !slices.Equal(source["waits"].([]any), want) {
+			t.Errorf("get_health doesn't say what Croft couldn't check: %s", text)
+		}
+		return
+	}
+	t.Errorf("get_health leaves out the torrents: %s", text)
+}
+
 // An agent gets tools that look, and nothing else.
 func TestEveryToolOnlyLooks(t *testing.T) {
 	client := connect(t, func(context.Context) (engine.Report, error) { return report, nil })

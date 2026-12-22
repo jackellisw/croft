@@ -1,6 +1,8 @@
 package engine_test
 
 import (
+	"cmp"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -83,7 +85,12 @@ film:
 backup:`
 
 // A chain is a stack with an app for each step from a request to playback.
-type chain struct{ desk, keeper, player *stack }
+type chain struct {
+	desk, keeper, player *stack
+	// also is the pack of one more app, and alsoKey its key. Its container is in player, as aaa or zzz.
+	also    pack.Pack
+	alsoKey string
+}
 
 func newChain() *chain {
 	c := &chain{
@@ -118,6 +125,10 @@ func (c *chain) trace(t *testing.T, title string) engine.Journey {
 		parse(t, appPack("desk", "Desk", "request-manager", c.desk.serveApp(t), deskRest)),
 		parse(t, appPack("keeper", "Keeper", "film-manager", c.keeper.serveApp(t), keeperRest)))
 	cfg.Keys = map[string]string{"films": c.player.key, "asking": c.desk.key, "keeping": c.keeper.key}
+	if c.also.ID != "" {
+		cfg.Packs = append(cfg.Packs, c.also)
+		cfg.Keys["aaa"], cfg.Keys["zzz"] = c.alsoKey, c.alsoKey
+	}
 	cfg.ReadMedia = true // Tracing must not play anything, even then.
 	found, err := engine.Trace(t.Context(), cfg, title)
 	if err != nil {
@@ -275,6 +286,93 @@ func TestTrace(t *testing.T) {
 				t.Errorf("cause %q, want %q", cause, tt.cause)
 			}
 		})
+	}
+}
+
+// With two apps for one job, the answer is the same whatever their containers are called.
+func TestTraceTwoApps(t *testing.T) {
+	const (
+		unwanted = `[{"key":5,"number":5,"title":"Fifth Film","year":2005,"wanted":false}]`
+		wanted   = `[{"key":5,"number":5,"title":"Fifth Film","year":2005,"wanted":true}]`
+		saved    = `[{"key":5,"number":5,"title":"Fifth Film","year":2005,"wanted":true,"file":{"path":"/library/b.mkv"}}]`
+		moving   = `[{"state":"moving"}]`
+		stuck    = `[{"state":"stuck"}]`
+		ignores  = "Keeper isn't looking for Fifth Film (2005)."
+	)
+	tests := []struct {
+		name                   string
+		films, queue           string // What the first Keeper says.
+		noSources              bool   // Its fault.
+		otherFilms, otherQueue string // What the second one says.
+		down, noKey            bool   // The second one's fault.
+		status                 pack.Status
+		say                    string
+	}{
+		{name: "one downloads it", films: unwanted, otherFilms: wanted, otherQueue: moving, status: engine.Stopped, say: "Fifth Film (2005) is downloading now."},
+		{name: "one looks for it", films: unwanted, otherFilms: wanted, status: engine.Stopped, say: "Keeper hasn't found a download of Fifth Film (2005) yet."},
+		{name: "one downloads it and one is stuck", films: wanted, queue: stuck, otherFilms: wanted, otherQueue: moving, status: engine.Stopped, say: "Fifth Film (2005) is downloading now."},
+		{name: "both look for it, and one has no sources", films: wanted, noSources: true, otherFilms: wanted, status: engine.Stopped, say: "Keeper hasn't found a download of Fifth Film (2005) yet."},
+		{name: "one is stuck and one still looks", films: wanted, otherFilms: wanted, otherQueue: stuck, status: engine.Stopped, say: "The download of Fifth Film (2005) is stuck in Keeper."},
+		{name: "one saved it", films: wanted, queue: moving, otherFilms: saved, status: engine.Stopped, say: "Player doesn't list Fifth Film (2005)."},
+		{name: "one has no key", films: unwanted, noKey: true, status: engine.Stopped, say: ignores + " Croft couldn't ask Keeper Two."},
+		{name: "one is down", films: unwanted, down: true, status: engine.Stopped, say: ignores + " Croft couldn't ask Keeper Two."},
+		{name: "one lacks it and one has no key", films: `[]`, noKey: true, status: pack.Unknown, say: "Croft can't tell where “fifth film” stopped. Croft needs a key for Keeper Two."},
+	}
+	for _, tt := range tests {
+		for _, extra := range []string{"aaa", "zzz"} {
+			t.Run(fmt.Sprintf("%s, in %s", tt.name, extra), func(t *testing.T) {
+				c := newChain()
+				c.desk.answers["/requests"] = `{"list":[]}`
+				c.keeper.answers["/films"], c.keeper.answers["/queue?film=5"] = tt.films, cmp.Or(tt.queue, "[]")
+				if tt.noSources {
+					c.keeper.answers["/info"] = `{"name":"keeper","sources":false}`
+				}
+				second := &stack{key: "right", answers: map[string]string{"/info": `{"name":"keeper","sources":true}`, "/films": tt.otherFilms, "/queue": cmp.Or(tt.otherQueue, "[]")}}
+				box := container(extra, "test/keeper-two", nil, "rslave")
+				if tt.down {
+					box["State"] = map[string]any{"ExitCode": 1}
+				}
+				c.also = parse(t, appPack("keeper-two", "Keeper Two", "film-manager", second.serveApp(t), keeperRest))
+				c.alsoKey = map[bool]string{false: "right"}[tt.noKey]
+				c.player.containers = append(c.player.containers, box)
+				if found := c.trace(t, "fifth film"); found.Status != tt.status || found.Say != tt.say {
+					t.Errorf("got %s %q\nwant %s %q: %+v", found.Status, found.Say, tt.status, tt.say, found.Steps)
+				}
+			})
+		}
+	}
+}
+
+// Some media servers can't list films in a way that Croft knows. It must say
+// that it didn't ask, and not blame another one or say that there is none.
+func TestTraceThroughAnAppItCantAsk(t *testing.T) {
+	const cant = "Croft can't follow a film through Viewer yet."
+	for _, tt := range []struct {
+		name, title string
+		alone       bool
+		status      pack.Status
+		say         string
+	}{
+		{"the other one has it", "odd film", false, pack.OK, "Nothing that Croft checked stops Odd Film (2001) from playing in Player."},
+		{"the other one lacks it", "lost film", false, pack.Unknown, "Croft can't tell where Lost Film (1990) stopped. " + cant},
+		{"it is the only one", "odd film", true, pack.Unknown, "Croft can't tell where Odd Film (2001) stopped. " + cant},
+		{"the film got no further than an earlier app", "fifth film", false, engine.Stopped, "Keeper isn't looking for Fifth Film (2005). Croft couldn't ask Viewer."},
+	} {
+		for _, extra := range []string{"aaa", "zzz"} {
+			t.Run(fmt.Sprintf("%s, in %s", tt.name, extra), func(t *testing.T) {
+				c := newChain()
+				c.keeper.answers["/films"] = strings.Replace(c.keeper.answers["/films"], "[", `[{"key":9,"number":9,"title":"Lost Film","year":1990,"wanted":true,"file":{"path":"/library/b.mkv"}},`, 1)
+				viewer := &stack{key: "right", answers: map[string]string{"/info": `{"name":"viewer"}`}}
+				c.also, c.alsoKey = parse(t, appPack("viewer", "Viewer", "media-server", viewer.serveApp(t), "calls:\n  info: {get: /info, effect: none}\n")), "right"
+				c.player.containers = append(c.player.containers, container(extra, "test/viewer", nil, "rslave"))
+				if tt.alone {
+					c.player.containers = slices.DeleteFunc(c.player.containers, func(b map[string]any) bool { return b["Name"] == "/films" })
+				}
+				if found := c.trace(t, tt.title); found.Status != tt.status || found.Say != tt.say {
+					t.Errorf("got %s %q\nwant %s %q: %+v", found.Status, found.Say, tt.status, tt.say, found.Steps)
+				}
+			})
+		}
 	}
 }
 

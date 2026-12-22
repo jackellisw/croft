@@ -56,6 +56,32 @@ Croft doesn't know these containers, so it didn't check them: a, b.
 	}
 }
 
+// Finder can't say how its clients are while Loader is down. The person has to
+// read that, because the torrents don't look broken.
+func TestDescribeSaysWhatWaits(t *testing.T) {
+	got := describe(overview.Build(engine.Report{
+		Apps: []engine.App{
+			{Container: "finder", Name: "Finder", Job: pack.FilmManager},
+			{Container: "loader", Name: "Loader", Job: pack.DownloadClient, Source: pack.UsenetDownloaded},
+			{Container: "sharer", Name: "Sharer", Job: pack.DownloadClient, Source: pack.Torrents},
+		},
+		Results: []engine.Result{
+			{ID: "loader/running", Container: "loader", App: "Loader", Status: pack.Broken, Down: true, Say: "Loader stopped."},
+			{ID: "finder/reaches@loader", Container: "finder", App: "Finder", Peer: "loader", Status: engine.Blocked, BlockedBy: "loader/running"},
+			{ID: "finder/reaches@sharer", Container: "finder", App: "Finder", Peer: "sharer", Status: pack.OK, Say: "Finder can reach Sharer."},
+			{ID: "finder/clients", Container: "finder", App: "Finder", Status: engine.Blocked, BlockedBy: "loader/running"},
+		},
+	}, time.Now()))
+	for _, want := range []string{
+		"\nTorrents: working, but not fully checked\n  Find     Finder (Waiting)\n",
+		"\nFinder wasn't fully checked\n  Another problem has to be fixed first. Loader stopped.\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("it doesn't say %q:\n%s", want, got)
+		}
+	}
+}
+
 func TestCheckRefusesBadKeysFile(t *testing.T) {
 	tests := []struct {
 		name, content string

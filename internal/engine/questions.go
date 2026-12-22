@@ -71,9 +71,27 @@ func (p planner) questions() []question {
 				list = append(list, p.folders(a, c, k, after)...)
 				continue
 			}
+			var links []string
+			for _, l := range a.pack.Links {
+				if slices.Contains(k.After, l.ReachID()) {
+					links = append(links, p.idsFor(a, l.ReachID())...)
+				}
+			}
 			list = append(list, question{
-				id: a.id(k.ID), app: a.name, container: a.container.Name, after: after,
-				ask: func(ctx context.Context) answer { return p.check(ctx, a, c, k) },
+				id: a.id(k.ID), app: a.name, container: a.container.Name, first: links,
+				after: slices.DeleteFunc(after, func(id string) bool { return slices.Contains(links, id) }),
+				askWith: func(ctx context.Context, earlier func(string) Result) answer {
+					cause := ""
+					for _, id := range links {
+						cause = cmp.Or(cause, causeOf(earlier(id)))
+					}
+					found := p.check(ctx, a, c, k)
+					// One app that is down must not hide what a says about another.
+					if cause == "" || found.status == pack.Broken && p.aboutAnother(ctx, a, k, found.say, earlier) {
+						return found
+					}
+					return blocked(cause)
+				},
 			})
 		}
 	}

@@ -193,35 +193,30 @@ func belongs(r engine.Report, a engine.App, jobs []pack.Job, k kind) bool {
 
 func build(r engine.Report, k kind) Source {
 	s := Source{Name: k.name, Status: pack.OK, Summary: "Working", kind: k}
-	notes := 0
+	notes, spoiled := 0, true
 	for _, st := range stages {
 		if st.stage == mount && !k.mounted {
 			continue
 		}
 		step := Step{Name: st.name, stage: st.stage}
-		var results, spoiled []engine.Result
+		var results []engine.Result
 		for _, a := range r.Apps {
 			if !belongs(r, a, st.jobs, k) {
 				continue
 			}
 			step.Apps = append(step.Apps, a.Name)
 			for _, res := range r.Results {
-				switch {
-				case res.Container != a.Container || res.Place != "" && k.beside == "" && (res.Place != engine.Disk) != k.mounted || aboutOther(r, res, k):
-				case otherSpoils(r, res, k):
-					spoiled = append(spoiled, res)
-				default:
-					results = append(results, res)
+				if res.Container != a.Container || res.Place != "" && k.beside == "" && (res.Place != engine.Disk) != k.mounted || aboutOther(r, res, k) {
+					continue
 				}
+				results = append(results, res)
+				spoiled = spoiled && (res.Status != engine.Blocked || otherSpoils(r, res, k))
 			}
 		}
 		if len(step.Apps) == 0 {
 			continue
 		}
 		step.explain(r, k, results)
-		if len(spoiled) > 0 && step.Status == pack.OK {
-			step.Details[0].Text += " Croft couldn't ask " + spoiled[0].App + " about everything it uses. " + causeOf(r, spoiled[0]).Say
-		}
 		s.Steps = append(s.Steps, step)
 		if rank(step.Status) > rank(s.Status) {
 			s.Status = step.Status
@@ -229,7 +224,10 @@ func build(r engine.Report, k kind) Source {
 		}
 		notes += step.warnings
 	}
-	if s.Status == pack.OK && notes == 1 {
+	if s.Status == engine.Blocked && spoiled {
+		// What Croft could check works, and the problem is somewhere else.
+		s.Summary = "Working, but not fully checked"
+	} else if s.Status == pack.OK && notes == 1 {
 		s.Summary = "Working, with 1 warning"
 	} else if s.Status == pack.OK && notes > 1 {
 		s.Summary = fmt.Sprintf("Working, with %d warnings", notes)
@@ -246,7 +244,8 @@ func aboutOther(r engine.Report, res engine.Result, k kind) bool {
 
 // otherSpoils reports whether an app can't answer a question about everything it
 // uses, only because something that another source uses is broken. What the app
-// uses for this source has its own answer, and that one says it works.
+// uses for this source has its own answer, and that one found no problem. It
+// can't prove that a login works, so this is less than a full check.
 func otherSpoils(r engine.Report, res engine.Result, k kind) bool {
 	if res.Status != engine.Blocked || res.Peer != "" {
 		return false

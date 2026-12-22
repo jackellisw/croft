@@ -145,6 +145,10 @@ type hop struct {
 	here bool
 	// file means that the step is about the saved file.
 	file bool
+	// stop is the place in the pack's list of what stopped the film, and busy
+	// means that it is about a download.
+	stop int
+	busy bool
 	// after names the app's checks that can explain why the film stopped here.
 	after []string
 }
@@ -172,7 +176,7 @@ func (t tracer) trace(ctx context.Context, wanted film) Journey {
 			}
 		}
 		// With two apps for one job, the one that got the film furthest counts, so it comes last.
-		slices.SortStableFunc(ways, func(a, b []hop) int { return cmp.Compare(passed(a), passed(b)) })
+		slices.SortStableFunc(ways, t.further)
 		hops = append(hops, slices.Concat(ways...)...)
 	}
 	for _, h := range hops {
@@ -186,6 +190,21 @@ func (t tracer) trace(ctx context.Context, wanted film) Journey {
 	return journey
 }
 
+// further compares how far two apps for the same job got a film. A file counts
+// for more than a download, and a download for more than a place in a list. If all
+// that is equal, an app without a problem is the more likely one to get the film.
+func (t tracer) further(a, b []hop) int {
+	x, y := a[len(a)-1], b[len(b)-1]
+	known := []pack.Status{pack.Unknown, Stopped, Blocked, pack.OK}
+	rank := map[bool]int{true: 1}
+	return cmp.Or(
+		cmp.Compare(passed(a), passed(b)), cmp.Compare(len(a), len(b)),
+		cmp.Compare(slices.Index(known, x.Status), slices.Index(known, y.Status)),
+		rank[x.busy]-rank[y.busy], cmp.Compare(x.stop, y.stop),
+		rank[t.explains(x) == nil]-rank[t.explains(y) == nil],
+	)
+}
+
 func passed(hops []hop) int {
 	count := 0
 	for _, h := range hops {
@@ -196,13 +215,17 @@ func passed(hops []hop) int {
 	return count
 }
 
-// stages returns the apps that Croft can follow a film through, by job, from request to playback.
+// stages returns the apps that a film goes through, by job, from request to
+// playback. Films go through a job if Croft can follow them in any app that does it.
 func (t tracer) stages() [][]app {
 	var stages [][]app
 	for _, job := range pack.Jobs {
+		if !slices.ContainsFunc(t.cfg.Packs, func(p pack.Pack) bool { return p.Job == job && p.Film != nil }) {
+			continue
+		}
 		var stage []app
 		for _, a := range t.apps {
-			if a.pack.Job == job && a.pack.Film != nil {
+			if a.pack.Job == job {
 				stage = append(stage, a)
 			}
 		}
@@ -221,6 +244,10 @@ func (t tracer) search(ctx context.Context, stages [][]app, wanted film) []film 
 	var fitting []film
 	for _, titled := range []bool{true, false} {
 		for _, a := range all {
+			if a.pack.Film == nil {
+				t.silent[a.container.Name] = &answer{status: pack.Unknown, say: "Croft can't follow a film through " + a.name + " yet."}
+				continue
+			}
 			if (a.pack.Film.About == nil) != titled || len(fitting) > 0 && !titled {
 				continue
 			}
@@ -447,7 +474,7 @@ func (t tracer) lookAgain(ctx context.Context, a app, f film) (any, bool) {
 func (t tracer) stop(ctx context.Context, a app, entry any, label string) hop {
 	how, c := a.pack.Film, t.clients[a.container.Name]
 	answers := map[string]any{} // Several stops can look at one answer.
-	for _, s := range how.Stops {
+	for i, s := range how.Stops {
 		items := []any{entry}
 		if s.Call != "" {
 			doc, asked := answers[s.Call]
@@ -469,7 +496,7 @@ func (t tracer) stop(ctx context.Context, a app, entry any, label string) hop {
 				return a.hop("film", *a.confusing("A value that says how far the film is wasn't there."))
 			case yes:
 				h := a.hop("film", answer{status: Stopped, say: sentence(s.Say, label)})
-				h.after = s.After
+				h.after, h.stop, h.busy = s.After, i, s.Call != ""
 				for _, text := range every(item, s.Quote) {
 					h.Evidence = append(h.Evidence, a.name+" says: "+clean(text))
 				}
@@ -539,13 +566,30 @@ func (t tracer) conclude(hops []hop, label string) (pack.Status, string, *Result
 		return nil
 	}
 	anything := func(hop) bool { return true }
+	// others adds the apps that lack the film too, and the ones that could know more than h's app.
+	others := func(h hop) string {
+		say := ""
+		for _, other := range hops {
+			later := slices.Index(pack.Jobs, other.app.pack.Job) >= slices.Index(pack.Jobs, h.app.pack.Job)
+			switch {
+			case !later || other.Container == h.Container:
+			case h.Status == Stopped && !h.here && other.Status == Stopped && !other.here && other.app.pack.Job == h.app.pack.Job && !strings.Contains(h.Say+say, other.Say):
+				say += " " + other.Say
+			case other.file && other.Status == pack.Unknown:
+				say += " " + other.Say
+			case !other.file && (other.Status == pack.Unknown || other.Status == Blocked):
+				say += " Croft couldn't ask " + other.App + "."
+			}
+		}
+		return say
+	}
 	if h := is(Blocked, anything); h != nil {
 		cause := t.result(h.BlockedBy)
 		then := "Croft can't follow " + label + " any further."
 		if h.file {
 			then = h.App + " can't open " + label + "."
 		}
-		return Stopped, strings.TrimSuffix(cause.Say, ".") + ", so " + then, &cause
+		return Stopped, strings.TrimSuffix(cause.Say, ".") + ", so " + then + others(*h), &cause
 	}
 	unknown := is(pack.Unknown, func(h hop) bool { return !h.file })
 	stopped := is(Stopped, anything)
@@ -556,7 +600,7 @@ func (t tracer) conclude(hops []hop, label string) (pack.Status, string, *Result
 	case len(hops) == 0:
 		return pack.Unknown, "Croft knows no app here that it can follow a film through.", nil
 	case unknown != nil:
-		return pack.Unknown, "Croft can't tell where " + label + " stopped. " + unknown.Say, nil
+		return pack.Unknown, "Croft can't tell where " + label + " stopped. " + unknown.Say + others(*unknown), nil
 	case stopped == nil && rest[0].app.pack.Job != pack.MediaServer:
 		return pack.Unknown, "Croft can't follow " + label + " any further, because it doesn't know the media server here.", nil
 	case stopped == nil:
@@ -564,10 +608,14 @@ func (t tracer) conclude(hops []hop, label string) (pack.Status, string, *Result
 	case last < 0:
 		return Stopped, "Croft found no film called " + label + " in " + names(hops) + ".", nil
 	}
-	if cause := t.explains(*stopped); cause != nil {
-		return Stopped, stopped.Say + " The likely cause: " + cause.Say, cause
+	// Of two apps that lack the film, only one may have a problem that explains it.
+	if h := is(Stopped, func(h hop) bool { return h.app.pack.Job == stopped.app.pack.Job && t.explains(h) != nil }); h != nil {
+		stopped = h
 	}
-	return Stopped, stopped.Say, nil
+	if cause := t.explains(*stopped); cause != nil {
+		return Stopped, stopped.Say + " The likely cause: " + cause.Say + others(*stopped), cause
+	}
+	return Stopped, stopped.Say + others(*stopped), nil
 }
 
 // explains returns the problem in the stack that can be why a film stopped here.

@@ -125,9 +125,10 @@ func worst(r engine.Report, container string) pack.Status {
 }
 
 type source struct {
-	Name    string `json:"name"`
-	Status  string `json:"status"`
-	Summary string `json:"summary"`
+	Name    string   `json:"name"`
+	Status  string   `json:"status"`
+	Summary string   `json:"summary"`
+	Waits   []string `json:"waits" jsonschema:"what Croft couldn't check here until a problem is fixed"`
 }
 
 type problem struct {
@@ -159,7 +160,13 @@ func (t tools) health(ctx context.Context, _ *mcp.CallToolRequest, _ nothing) (*
 		CheckedAt: o.CheckedAt.Format(time.RFC3339), Sources: []source{}, Problems: []problem{}, Unsure: []problem{}, Warnings: []string{}, Remarks: []string{}, NotChecked: o.NotChecked,
 	}
 	for _, s := range o.Sources {
-		h.Sources = append(h.Sources, source{s.Name, string(s.Status), s.Summary})
+		waits := []string{}
+		for _, step := range s.Steps {
+			if step.Status == engine.Blocked {
+				waits = append(waits, step.Details[0].Title+". "+step.Details[0].Text)
+			}
+		}
+		h.Sources = append(h.Sources, source{s.Name, string(s.Status), s.Summary, waits})
 	}
 	for _, result := range r.Results {
 		switch result.Status {

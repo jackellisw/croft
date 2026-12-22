@@ -35,6 +35,9 @@ func TestBeside(t *testing.T) {
 			t.Errorf("%s is %s (%s), want ok", one.ID, one.Status, one.Say)
 		}
 	}
+	if out, err := s.command(s.croft, "trace", "--keys", s.keys, "Disk Film"); err != nil || !strings.Contains(out, "Emby has Disk Film (2021).") {
+		t.Errorf("croft trace doesn't find the film in Emby: %v\n%s", err, out)
+	}
 	for id, say := range map[string]string{
 		"rig-emby/library-folders":                     "Emby can see its library folders.",
 		"rig-emby/plays-a-file":                        "Emby can read Disk Film.",
