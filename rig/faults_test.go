@@ -56,6 +56,33 @@ func TestNothingBroken(t *testing.T) {
 	if out, err := s.command(s.croft, "check", "--fresh", "--keys", s.keys); err != nil || strings.Contains(out, "itself") {
 		t.Errorf("croft check --fresh: %v\n%s", err, out)
 	}
+	s.serves(t)
+
+	agent := s.agent(t)
+	var apps struct{ Apps []object }
+	agent.ask(t, "list_apps", object{}, &apps)
+	var seen []string
+	for _, a := range apps.Apps {
+		seen = append(seen, fmt.Sprint(a["container"]))
+	}
+	if want := []string{"rig-gluetun", "rig-jellyfin", "rig-mount", "rig-prowlarr", "rig-qbittorrent", "rig-radarr", "rig-sabnzbd", "rig-seerr", "rig-sonarr"}; !slices.Equal(seen, want) {
+		t.Errorf("the agent sees %q, want %q", seen, want)
+	}
+	var health struct {
+		Headline string
+		Problems []object
+	}
+	if agent.ask(t, "get_health", object{}, &health); len(health.Problems) > 0 || health.Headline == "" {
+		t.Errorf("the agent hears %q and %d problems", health.Headline, len(health.Problems))
+	}
+	var logs struct{ Lines []string }
+	if agent.ask(t, "read_logs", object{"container": "rig-radarr"}, &logs); len(logs.Lines) == 0 {
+		t.Error("the agent gets nothing from Radarr's log")
+	}
+	var journey struct{ Say string }
+	if agent.ask(t, "trace_title", object{"title": "No Such Film"}, &journey); !strings.Contains(journey.Say, "found no film") {
+		t.Errorf("the agent hears about a film that isn't there: %q", journey.Say)
+	}
 }
 
 // Fault 2: the mount's process is killed. That is one problem.
@@ -87,6 +114,16 @@ func TestMountKilled(t *testing.T) {
 	}
 	if code != 1 {
 		t.Errorf("exit code %d, want 1", code)
+	}
+
+	// An agent hears the cause and the exact command, and only a person can approve it.
+	var explained struct {
+		Say, Approve string
+		Steps        []object
+	}
+	s.agent(t).ask(t, "explain_problem", object{"id": cause}, &explained)
+	if explained.Say != results[cause].Say || explained.Approve != "croft fix "+cause || len(explained.Steps) == 0 {
+		t.Errorf("the agent hears %+v", explained)
 	}
 
 	// Croft's advice has to work. The rig pastes it into a shell, word for word.
