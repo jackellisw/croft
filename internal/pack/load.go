@@ -111,6 +111,11 @@ func (c *checker) run() {
 	c.checks()
 	for i, l := range p.Links {
 		where := fmt.Sprintf("links[%d]", i)
+		c.require((l.Settings != nil) == (l.Job == Database), "%s: a link to a database has settings, and no other link does", where)
+		if l.Settings != nil {
+			c.database(where, l)
+			continue
+		}
 		c.uses(where, l.Call, None)
 		c.require(slices.Contains(Jobs, l.Job), "%s: job %q must be one of %v", where, l.Job, Jobs)
 		c.require(l.Name != "", "%s: name is missing", where)
@@ -145,6 +150,16 @@ func (c *checker) run() {
 	}
 }
 
+func (c *checker) database(where string, l Link) {
+	s := l.Settings
+	c.require(c.pack.API != nil && len(c.pack.Checks) > 0 && c.pack.Job != Database, "%s: only an app that has checks, and isn't a database itself, can use one", where)
+	c.require(l.Call == "" && l.Name == "" && l.Host == "" && l.URL == "" && l.Save == nil, "%s: settings take the place of call, name, host, url and save", where)
+	c.require(len(s.Host) > 0 && s.UsualPort > 0 && s.UsualPort < 65536, "%s.settings needs host and usual_port", where)
+	c.sources(where+".settings.host", s.Host)
+	c.sources(where+".settings.port", s.Port)
+	c.sources(where+".settings.hidden", s.Hidden)
+}
+
 func (c *checker) first(where string, f First) {
 	c.uses(where+".call", f.Call, Change)
 	c.uses(where+".list", f.List, None)
@@ -154,8 +169,10 @@ func (c *checker) first(where string, f First) {
 
 func (c *checker) runSection() {
 	r := c.pack.Run
-	c.require(r.Image != "" && r.Version != "", "run: image and version are required")
-	c.require(digestPattern.MatchString(r.Digest), "run.digest must be sha256: and 64 hex digits")
+	if r.Image+r.Version+r.Digest != "" { // Without all three, Croft only checks the app.
+		c.require(r.Image != "" && r.Version != "", "run: image and version are required")
+		c.require(digestPattern.MatchString(r.Digest), "run.digest must be sha256: and 64 hex digits")
+	}
 	c.require(len(r.UserEnv) == 0 || len(r.UserEnv) == 2, "run.user_env must name the user and group variables")
 	for _, name := range slices.Sorted(maps.Keys(r.Env)) {
 		ours := name == "TZ" || name == r.PortEnv || slices.Contains(r.UserEnv, name)
@@ -211,6 +228,7 @@ func (c *checker) api() {
 	c.require((a.Header == "") == (a.Value == ""), "api: header and value go together")
 	c.require(a.Value == "" || strings.Contains(a.Value, "{key}"), "api: value must contain {key}")
 	c.require(a.Header == "" || len(a.Key) > 0 || a.Ask != "", "api: say where to read the key, or what to ask")
+	c.require(!a.Optional || a.Ask != "", "api: optional needs ask, which says how to switch the API on")
 	c.sources("api.key", a.Key)
 	c.sources("api.key_for_apps", a.KeyForApps)
 	c.require(len(a.KeyForApps) == 0 || len(c.pack.Offers) > 0, "api.key_for_apps needs offers, which says what the other apps use")
@@ -277,18 +295,22 @@ func (c *checker) checks() {
 		}
 		seen = append(seen, k.ID)
 
-		c.uses(where+".call", k.Call, None)
+		if k.Listens {
+			c.require(c.pack.API != nil && k.Call == "" && k.Each == "" && !k.Healthy, "%s: listens needs an api section, and no call, each or healthy", where)
+		} else {
+			c.uses(where+".call", k.Call, None)
+		}
 		if k.Refresh != "" {
 			c.uses(where+".refresh", k.Refresh, Refresh)
 		}
 		kinds := 0
-		for _, set := range []bool{k.Must != nil, k.Paths != "", k.Read != ""} {
+		for _, set := range []bool{k.Must != nil, k.Paths != "", k.Read != "", k.Listens} {
 			if set {
 				kinds++
 			}
 		}
 		asksAboutPaths := k.Must != nil && k.Paths != "" && k.Read == ""
-		c.require(kinds == 1 || asksAboutPaths, "%s: set must, paths or read. Only must and paths go together", where)
+		c.require(kinds == 1 || asksAboutPaths, "%s: set must, paths, read or listens. Only must and paths go together", where)
 		c.test(where+".must", k.Must)
 		c.tests(where+".only", k.Only)
 		if k.Note != nil {

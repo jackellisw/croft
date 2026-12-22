@@ -6,12 +6,16 @@ import (
 	"slices"
 	"time"
 
+	"github.com/jackellisw/croft/internal/docker"
 	"github.com/jackellisw/croft/internal/mounts"
 	"github.com/jackellisw/croft/internal/pack"
 )
 
 // check asks one question from a pack.
 func (p planner) check(ctx context.Context, a app, c *client, k pack.Check) answer {
+	if k.Listens {
+		return p.listening(ctx, a, k)
+	}
 	found, early := p.items(ctx, a, c, k)
 	var result answer
 	if early != nil {
@@ -31,6 +35,9 @@ func (p planner) items(ctx context.Context, a app, c *client, k pack.Check) ([]a
 	if failed != nil {
 		if unclear, ok := failed.unclear(c); ok {
 			return nil, &unclear
+		}
+		if len(k.After) == 0 && a.pack.API.Optional {
+			return nil, &answer{status: pack.Unknown, say: "Croft can't tell whether " + a.name + " works, because its API doesn't answer.", evidence: []string{failed.reason}, fix: &Fix{Say: a.pack.API.Ask}}
 		}
 		if len(k.After) == 0 && a.starting() {
 			return nil, &answer{status: pack.Unknown, say: a.name + " started a moment ago, and it isn't answering yet.", evidence: []string{failed.reason}}
@@ -67,6 +74,31 @@ func (p planner) items(ctx context.Context, a app, c *client, k pack.Check) ([]a
 		return nil, &answer{status: k.Empty.Status, say: k.Empty.Say}
 	}
 	return items, nil
+}
+
+// listening answers a check of an app that doesn't speak HTTP.
+func (p planner) listening(ctx context.Context, a app, k pack.Check) answer {
+	accepts, sure := p.accepts(ctx, p.home(a.container), a.port)
+	health := a.container.State.Health.Status
+	evidence := []string{fmt.Sprintf("Croft tried to connect to port %d in container %s.", a.port, a.container.Name)}
+	found := answer{status: pack.OK, say: fill(k.OK, nil)}
+	switch {
+	case accepts, !sure && health == docker.Healthy:
+	case !sure:
+		found = answer{status: pack.Unknown, say: "Croft can't reach " + a.name + " to ask.", evidence: evidence}
+	case health == docker.Healthy:
+		// It can listen on a port that Croft doesn't know about.
+		found = answer{status: pack.Unknown, say: "Croft can't tell whether " + a.name + " works.", evidence: append(evidence, "Nothing answered, but the container's health test passes.")}
+	case a.starting():
+		found = answer{status: pack.Unknown, say: a.name + " started a moment ago, and it isn't answering yet.", evidence: evidence}
+	default:
+		found = answer{status: pack.Broken, down: true, say: fill(k.Broken, nil), evidence: append(evidence, "Nothing answered."), fix: a.readLogs()}
+	}
+	if health != docker.Unhealthy && health != docker.Starting {
+		return found
+	}
+	k.Down = true
+	return a.tested(k, found)
 }
 
 func (a app) silent(failed *failure) *answer {

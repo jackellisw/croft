@@ -121,7 +121,7 @@ func hider(keys []string) func(string) string {
 }
 
 // variables lists the environment variables that Croft reads. They hold a key,
-// or the number of the user that an app runs as.
+// a place, or the number of the user that an app runs as.
 func variables(packs []pack.Pack) []string {
 	var names []string
 	for _, p := range packs {
@@ -131,7 +131,13 @@ func variables(packs []pack.Pack) []string {
 		if p.API == nil {
 			continue
 		}
-		for _, source := range slices.Concat(p.API.Key, p.API.KeyForApps, p.API.PortIn) {
+		sources := slices.Concat(p.API.Key, p.API.KeyForApps, p.API.PortIn)
+		for _, l := range p.Links {
+			if l.Settings != nil {
+				sources = slices.Concat(sources, l.Settings.Host, l.Settings.Port, l.Settings.Hidden)
+			}
+		}
+		for _, source := range sources {
 			if source.Env != "" {
 				names = append(names, source.Env)
 			}

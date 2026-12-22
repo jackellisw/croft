@@ -211,6 +211,20 @@ checks:
     broken: "Sonarr says: {message}"
 
 links:
+  # Sonarr keeps its data in a file of its own unless its settings name a
+  # PostgreSQL server. This is read from the settings, and never the login.
+  # Unlike Radarr, it takes no whole connection string:
+  # https://github.com/Sonarr/Sonarr/blob/cab419ade8ac7fcab5bf80394ee492abd35d5f5a/src/NzbDrone.Core/Datastore/PostgresOptions.cs
+  - job: database
+    settings:
+      host:
+        - {env: SONARR__POSTGRES__HOST} # It wins over the file.
+        - {file: /config/config.xml, format: xml, at: Config/PostgresHost}
+      port:
+        - {env: SONARR__POSTGRES__PORT}
+        - {file: /config/config.xml, format: xml, at: Config/PostgresPort}
+      usual_port: 5432
+    elsewhere: true
   - job: download-client
     call: download-clients
     each: .

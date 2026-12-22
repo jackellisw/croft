@@ -108,6 +108,8 @@ type App struct {
 	Source    pack.Source `json:"source,omitempty"`
 	// NetworkOf names the container whose network this one uses, if any.
 	NetworkOf string `json:"network_of,omitempty"`
+	// DataIn names the container with the database that this app uses, if any.
+	DataIn string `json:"data_in,omitempty"`
 }
 
 // A Report is everything one check found.
@@ -145,6 +147,9 @@ func Check(ctx context.Context, cfg Config) (Report, error) {
 		shown := App{Container: a.container.Name, Name: a.name, Job: a.pack.Job, Source: a.pack.Source}
 		if home := p.home(a.container); home.ID != a.container.ID {
 			shown.NetworkOf = home.Name
+		}
+		if database, ok := p.databaseOf(a); ok {
+			shown.DataIn = database.container.Name
 		}
 		report.Apps = append(report.Apps, shown)
 	}

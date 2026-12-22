@@ -98,7 +98,11 @@ var (
 	unknownMount = kind{name: "From a mount", films: "streamed films", adjective: "streamed", mounted: true}
 	unknownDisk  = kind{name: "On disk", films: "films on disk", adjective: "disk"}
 	subtitles    = kind{name: "Subtitles", beside: pack.Subtitles}
-	unusedVPN    = kind{name: "VPN", beside: pack.VPN} // No app that Croft knows uses it.
+	statistics   = kind{name: "Statistics", beside: pack.Statistics}
+	proxy        = kind{name: "Reverse proxy", beside: pack.ReverseProxy}
+	// No app that Croft knows uses these.
+	unusedDatabase = kind{name: "Database", beside: pack.Database}
+	unusedVPN      = kind{name: "VPN", beside: pack.VPN}
 )
 
 type stage int
@@ -109,6 +113,7 @@ const (
 	fetch
 	mount
 	play
+	aside // for an app that is no part of a chain
 )
 
 var stages = []struct {
@@ -121,6 +126,7 @@ var stages = []struct {
 	{fetch, "Fetch", []pack.Job{pack.DownloadClient, pack.Subtitles}},
 	{mount, "Mount", []pack.Job{pack.StreamMount}},
 	{play, "Play", []pack.Job{pack.MediaServer}},
+	{aside, "Run", []pack.Job{pack.Statistics, pack.ReverseProxy, pack.Database}},
 }
 
 // Build makes the overview of a report.
@@ -162,7 +168,7 @@ func sourcesIn(r engine.Report) []kind {
 	if !has(false) && (diskFilms || len(found) == 0 && shows(unknownDisk)) {
 		found = append(found, unknownDisk)
 	}
-	for _, k := range []kind{subtitles, unusedVPN} {
+	for _, k := range []kind{subtitles, statistics, proxy, unusedDatabase, unusedVPN} {
 		if shows(k) {
 			found = append(found, k)
 		}
@@ -170,22 +176,32 @@ func sourcesIn(r engine.Report) []kind {
 	return found
 }
 
-// usersOf returns the apps whose traffic goes through a VPN's container.
-func usersOf(r engine.Report, vpn engine.App) []engine.App {
-	return slices.DeleteFunc(slices.Clone(r.Apps), func(a engine.App) bool { return a.NetworkOf != vpn.Container || a.Job == pack.VPN })
+// usersOf returns the apps whose traffic goes through a VPN's container, or
+// that keep their data in a database's.
+func usersOf(r engine.Report, helper engine.App) []engine.App {
+	return slices.DeleteFunc(slices.Clone(r.Apps), func(a engine.App) bool {
+		uses := a.NetworkOf
+		if helper.Job == pack.Database {
+			uses = a.DataIn
+		}
+		return uses != helper.Container || a.Job == helper.Job
+	})
 }
 
-// belongs reports whether an app is part of a stage for a source. A VPN is part
-// of every stage that has an app which uses it.
+// alone lists the jobs that are never part of the way films arrive.
+var alone = []pack.Job{pack.Subtitles, pack.Statistics, pack.ReverseProxy}
+
+// belongs reports whether an app is part of a stage for a source. A VPN or a
+// database is part of every stage that has an app which uses it.
 func belongs(r engine.Report, a engine.App, jobs []pack.Job, k kind) bool {
-	if a.Job == pack.VPN {
+	if a.Job == pack.VPN || a.Job == pack.Database {
 		users := usersOf(r, a)
-		if k.beside == pack.VPN {
-			return len(users) == 0 && slices.Contains(jobs, pack.DownloadClient)
+		if k.beside == a.Job {
+			return len(users) == 0 && (slices.Contains(jobs, a.Job) || a.Job == pack.VPN && slices.Contains(jobs, pack.DownloadClient))
 		}
 		return slices.ContainsFunc(users, func(user engine.App) bool { return belongs(r, user, jobs, k) })
 	}
-	if k.beside != "" || a.Job == pack.Subtitles {
+	if k.beside != "" || slices.Contains(alone, a.Job) {
 		return a.Job == k.beside && slices.Contains(jobs, a.Job)
 	}
 	return slices.Contains(jobs, a.Job) && (a.Source == "" || a.Source == k.source)
@@ -277,6 +293,8 @@ func summary(s Step) string {
 		return diskFull
 	case s.Status == pack.Broken && s.stage == mount:
 		return "Broken at the mount"
+	case s.Status == pack.Broken && s.stage == aside:
+		return "Broken" // There is only one step.
 	case s.Status == pack.Broken:
 		return "Broken at " + s.Name
 	case s.stage == play && len(s.players) == 0:

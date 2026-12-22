@@ -8,7 +8,7 @@ Croft is at an early stage, and there is no release to download. It can look at 
 
 ## What it knows
 
-Sonarr, Radarr, Prowlarr, Bazarr, Seerr, SABnzbd, InfiniDysk 1.x and 2.x, qBittorrent, Gluetun, Jellyfin, Emby, Plex and rclone are tested against the real apps on every change. For usenet, the test runs its own small provider, so no real provider has been tested yet. Plex is tested without an account, so nothing that needs one has been tested. Croft lists every other container as not checked.
+Sonarr, Radarr, Prowlarr, Bazarr, Seerr, SABnzbd, InfiniDysk 1.x and 2.x, qBittorrent, Gluetun, Jellyfin, Emby, Plex, Tautulli, Traefik, PostgreSQL and rclone are tested against the real apps on every change. For usenet, the test runs its own small provider, so no real provider has been tested yet. Plex is tested without an account, so nothing that needs one has been tested, in Tautulli either. Croft only checks Tautulli, Traefik and PostgreSQL. It can't set them up or update them. Croft lists every other container as not checked.
 
 ## Try it
 

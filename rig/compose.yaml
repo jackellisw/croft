@@ -70,6 +70,10 @@ services:
       PGID: "${RIG_UID:?}"
       SONARR__AUTH__METHOD: External
       SONARR__LOG__ANALYTICSENABLED: "false"
+      # Without a host, Sonarr keeps its data in a file of its own.
+      SONARR__POSTGRES__HOST: "${RIG_DATABASE:-}"
+      SONARR__POSTGRES__USER: rig
+      SONARR__POSTGRES__PASSWORD: rig-only-database
     ports: ["127.0.0.1:18989:8989"]
     volumes:
       - "${RIG_DIR:?}/config/sonarr:/config"
@@ -236,7 +240,7 @@ services:
       - "${RIG_DIR:?}/downloads:/downloads"
       - /dev/shm/croft-rig:/other
 
-  # Only TestBeside starts these three.
+  # Only TestBeside starts the rest.
   emby:
     <<: *rig
     container_name: rig-emby
@@ -252,13 +256,16 @@ services:
       - {type: bind, source: "${RIG_DIR:?}/mnt", target: /data, bind: {propagation: rslave}}
 
   # Nobody signs in to this Plex. It lets the rig in because the calls come from
-  # its own network.
+  # its own network. It does that only for a call to its address, and refuses one
+  # to its name, so Tautulli needs an address that doesn't change.
   plex:
     <<: *rig
     container_name: rig-plex
     profiles: [beside]
     image: ghcr.io/linuxserver/plex:1.43.6.11212-fa660d0cd-ls339@sha256:67a0607a3f48c68bc88d6be7973b23cda4ee83abea72b62e9a234c9e14d6b0df
     environment: {PUID: "${RIG_UID:?}", PGID: "${RIG_UID:?}"}
+    networks:
+      default: {ipv4_address: 172.31.99.3}
     ports: ["127.0.0.1:18098:32400"]
     volumes:
       - "${RIG_DIR:?}/config/plex:/config"
@@ -278,6 +285,37 @@ services:
       - "${RIG_DIR:?}/config/bazarr:/config"
       - "${RIG_DIR:?}/library:/library"
       - {type: bind, source: "${RIG_DIR:?}/mnt", target: /data, bind: {propagation: rslave}}
+
+  # Sonarr keeps its data here. While PostgreSQL sets itself up, it answers only
+  # on a socket, so the health test uses an address.
+  postgres:
+    <<: *rig
+    container_name: rig-postgres
+    profiles: [beside]
+    image: postgres:18.7-alpine3.25@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+    environment: {POSTGRES_USER: rig, POSTGRES_PASSWORD: rig-only-database, POSTGRES_DB: sonarr-main}
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, rig, -d, sonarr-main]
+      interval: 1s
+      retries: 60
+
+  # Tautulli makes its own key, and Croft has to find it.
+  tautulli:
+    <<: *rig
+    container_name: rig-tautulli
+    profiles: [beside]
+    image: ghcr.io/linuxserver/tautulli:v2.19.2-ls257@sha256:c8a800191a2d221642d436673f3bf3d08d39797dc71414e728499f8482cb3ef7
+    environment: {PUID: "${RIG_UID:?}", PGID: "${RIG_UID:?}"}
+    ports: ["127.0.0.1:18181:8181"]
+    volumes: ["${RIG_DIR:?}/config/tautulli:/config"]
+
+  traefik:
+    <<: *rig
+    container_name: rig-traefik
+    profiles: [beside]
+    image: traefik:v3.8.3@sha256:1b619d8d1a5b81c0669c88bb131d09e8fbf578f5105e6d4bc516121ef7db0a09
+    ports: ["127.0.0.1:18088:8080"]
+    volumes: ["${RIG_DIR:?}/config/traefik:/etc/traefik:ro"]
 
 networks:
   # The VPN server needs an address that doesn't change. Docker hands out the

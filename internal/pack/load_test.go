@@ -86,6 +86,14 @@ func TestParseAcceptsAGoodPack(t *testing.T) {
 	}
 }
 
+func TestParseAcceptsAPackThatOnlyChecks(t *testing.T) {
+	image := "  image: example.org/example\n  version: \"1\"\n  digest: sha256:" + strings.Repeat("0", 64) + "\n"
+	p, err := pack.Parse([]byte(strings.Replace(good, image, "", 1)))
+	if err != nil || p.Starts() {
+		t.Errorf("got %v, and Starts is %v", err, p.Starts())
+	}
+}
+
 func TestParseRejects(t *testing.T) {
 	tests := []struct {
 		name, old, new, want string
@@ -136,6 +144,15 @@ func TestParseRejects(t *testing.T) {
 		{"a variable that Docker Compose would change", "  ports: {web: 80}\n", "  ports: {web: 80}\n  env: {PLACE: $HOME}\n", "run.env.PLACE"},
 		{"a permission with no reason", "  ports: {web: 80}\n", "  ports: {web: 80}\n  permissions: {security: [\"apparmor:unconfined\"]}\n", "run.permissions"},
 		{"a key for apps that have nothing to use", "  key:\n", "  key_for_apps: [{env: OTHER_KEY}]\n  key:\n", "api.key_for_apps needs offers"},
+		{"half of an image", "  version: \"1\"\n", "", "image and version are required"},
+		{"an API that can be off, with no way to switch it on", "  port: web\n", "  port: web\n  optional: true\n", "optional needs ask"},
+		{"a check that listens and also calls", "    must: {at: ready, is: true}\n", "    listens: true\n", "listens needs an api section, and no call"},
+		{"a check that listens and also tests a value", "    call: status\n    must: {at: ready, is: true}\n", "    listens: true\n    must: {at: ready, is: true}\n", "read or listens"},
+		{"a database link without settings", "connect:\n", "links: [{job: database, call: items, each: ., name: name, url: url}]\nconnect:\n", "a link to a database has settings"},
+		{"settings that lead to another app", "connect:\n", "links: [{job: media-server, settings: {host: [{env: HOST}], usual_port: 1}}]\nconnect:\n", "a link to a database has settings"},
+		{"a database without its usual port", "connect:\n", "links: [{job: database, settings: {host: [{env: HOST}]}}]\nconnect:\n", "needs host and usual_port"},
+		{"a login for a database outside the app's folders", "connect:\n", "links: [{job: database, settings: {host: [{env: HOST}], usual_port: 1, hidden: [{file: /etc/shadow, format: json, at: key}]}}]\nconnect:\n", "not inside run.folders"},
+		{"a database that is found twice", "connect:\n", "links: [{job: database, call: items, settings: {host: [{env: HOST}], usual_port: 1}}]\nconnect:\n", "settings take the place of call"},
 		{"a check with a name that the engine uses", "- id: tunnel", "- id: network", "id is taken"},
 	}
 	for _, tt := range tests {

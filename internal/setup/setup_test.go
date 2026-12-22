@@ -47,13 +47,15 @@ var (
 	fountain = made("fountain", "download-client", "source: usenet-streamed\nprovides: [streams]\noffers: [loading]\n"+
 		run("fountain", "  user_env: [PUID, PGID]\n  ports: {web: 3000}\n  folders: {config: /config}\n  env: {PLACE: \"{streams}/fountain\"}\n"+
 			"  permissions: {capabilities: [SYS_ADMIN], devices: [/dev/fuse], security: [\"apparmor:unconfined\"], why: Fountain mounts its films.}\n")+api)
+	// Croft knows what the viewer's container is like, but has no image for it.
+	viewer  = made("viewer", "statistics", "run:\n  ports: {web: 9000}\n"+api)
 	watcher = made("watcher", "stream-mount", "provides: [streams]\n")
 )
 
 func packs(t *testing.T) []pack.Pack {
 	t.Helper()
 	var all []pack.Pack
-	for _, text := range []string{fountain, keeper, loader, mounter, player, sharer, streamer, tunnel, watcher} {
+	for _, text := range []string{fountain, keeper, loader, mounter, player, sharer, streamer, tunnel, viewer, watcher} {
 		p, err := pack.Parse([]byte(text))
 		if err != nil {
 			t.Fatal(err)
@@ -184,6 +186,7 @@ func TestReadSaysWhatIsWrong(t *testing.T) {
 		"an unknown app":              {wanted("nobody", ""), `doesn't know the app "nobody". It can start fountain, keeper, loader,`},
 		"an app twice":                {wanted("player, player", ""), "player is in the list twice"},
 		"only checked":                {wanted("watcher", ""), "Croft can check Watcher, but it can't start it yet"},
+		"only checked, with no image": {wanted("viewer", ""), "Croft can check Viewer, but it can't start it yet"},
 		"nothing to fetch":            {wanted("keeper", ""), "Keeper needs one of these apps: fountain, loader, sharer, streamer"},
 		"no mount":                    {wanted("streamer", ""), "Streamer needs an app that provides a mount"},
 		"stops what isn't there":      {wanted("keeper, loader", "no_new_downloads: [sharer]"), `no_new_downloads names "sharer"`},

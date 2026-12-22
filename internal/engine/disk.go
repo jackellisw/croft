@@ -89,18 +89,22 @@ func (p planner) settingsDisks(a app) []string {
 	return ids
 }
 
-// stopped is running, unless a full disk explains why the app doesn't run.
-// Starting it again wouldn't help before there is room.
-func (p planner) stopped(ctx context.Context, a app, disks []string, earlier func(string) Result) answer {
+// stopped is running, unless a full disk or a broken database explains why the
+// app doesn't run. Starting it again wouldn't help before that is fixed.
+func (p planner) stopped(ctx context.Context, a app, disks, data []string, earlier func(string) Result) answer {
 	found := p.running(ctx, a)
 	s := a.container.State
 	if found.status != pack.Broken || s.Paused || s.ExitCode == 0 && !s.Restarting || a.provides() {
 		return found
 	}
-	for _, id := range disks {
+	for _, id := range slices.Concat(disks, data) {
 		if cause := causeOf(earlier(id)); cause != "" {
+			why := "the disk with its settings is full."
+			if slices.Contains(data, id) {
+				why = "its database doesn't work."
+			}
 			waits := blocked(cause)
-			waits.say, waits.evidence = strings.TrimSuffix(found.say, ".")+", and the disk with its settings is full.", found.evidence
+			waits.say, waits.evidence = strings.TrimSuffix(found.say, ".")+", and "+why, found.evidence
 			return waits
 		}
 	}

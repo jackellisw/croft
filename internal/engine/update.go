@@ -79,11 +79,19 @@ func PlanUpdate(ctx context.Context, cfg Config, hash ComposeHash, newer Newer, 
 	a := apps[i]
 	u := Update{Container: container, App: a.name}
 	c := a.container
+	inDatabase, unsure := planner{cfg: cfg}.inDatabase(ctx, a)
 	switch {
+	case a.pack.Run != nil && !a.pack.Starts():
+		return Update{}, Refusal("Croft can check " + a.name + ", but it can't update it yet")
 	case !c.State.Running || c.State.Paused || c.State.Restarting:
 		return Update{}, Refusal(a.name + " isn't running. Fix that first, so that Croft can tell whether the update broke anything")
 	case c.Compose == nil:
 		return Update{}, Refusal("Docker Compose didn't start " + a.name + ", so Croft can't tell how to start it again")
+	case inDatabase:
+		return Update{}, Refusal(a.name + " keeps its data in a database, and Croft can't copy that yet. So it couldn't undo the update")
+	}
+	if unsure {
+		u.Breaking = append(u.Breaking, "Croft can't read all of "+a.name+"'s settings, so it can't tell whether its data is in a database. If it is, Croft can't bring that data back.")
 	}
 	together, err := withSharedNetwork(containers, c)
 	if err != nil {

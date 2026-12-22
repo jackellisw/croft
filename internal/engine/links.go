@@ -22,7 +22,8 @@ import (
 func (p planner) reaches(a app, l pack.Link) []question {
 	id := a.id(l.ReachID())
 	after := []string{a.id("running")}
-	if len(a.pack.Checks) > 0 {
+	// An app doesn't answer without its database, so its checks wait for this one.
+	if l.Settings == nil && len(a.pack.Checks) > 0 {
 		after = append(after, a.id(a.pack.Checks[0].ID))
 	}
 	peers := p.peers(a, l)
@@ -76,6 +77,12 @@ func (c connection) String() string {
 
 // connections reads the entries that a holds for a link.
 func (p planner) connections(ctx context.Context, a app, l pack.Link) ([]connection, *answer) {
+	if l.Settings != nil {
+		if a.database == nil {
+			return nil, nil
+		}
+		return []connection{*a.database}, nil
+	}
 	k := pack.Check{ID: l.ReachID(), After: []string{"answers"}, Call: l.Call, Each: l.Each, Only: l.Only, Empty: &pack.Empty{Status: pack.Skipped}}
 	items, early := p.items(ctx, a, p.clients[a.container.Name], k)
 	if early != nil {

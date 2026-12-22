@@ -18,15 +18,18 @@ import (
 )
 
 const (
-	emby   = "http://127.0.0.1:18097"
-	plex   = "http://127.0.0.1:18098"
-	bazarr = "http://127.0.0.1:16767/api"
+	emby     = "http://127.0.0.1:18097"
+	plex     = "http://127.0.0.1:18098"
+	bazarr   = "http://127.0.0.1:16767/api"
+	tautulli = "http://127.0.0.1:18181"
+	traefik  = "http://127.0.0.1:18088"
 )
 
-// Three apps run beside the usual stack: two more media servers, and one that adds
-// subtitles. A fault in one of them must not make Croft say that nothing plays.
+// Six apps run beside the usual stack: two more media servers, one that adds
+// subtitles, one that counts plays, a reverse proxy, and Sonarr's database. A
+// fault in one of them must not make Croft say that nothing plays.
 func TestBeside(t *testing.T) {
-	s := healthy(t)
+	s := healthyOn(t, "postgres")
 	bazarrKey := s.startBeside(t)
 
 	results, r, code := s.check(t)
@@ -51,6 +54,12 @@ func TestBeside(t *testing.T) {
 		"rig-bazarr/reaches-film-manager@rig-radarr":   "Bazarr can reach Radarr.",
 		"rig-bazarr/reaches-series-manager@rig-sonarr": "Bazarr can reach Sonarr.",
 		"rig-bazarr/own-warnings":                      "Bazarr reports no problems.",
+		"rig-postgres/answers":                         "PostgreSQL accepts connections.",
+		"rig-sonarr/reaches-database@rig-postgres":     "Sonarr can reach PostgreSQL.",
+		"rig-tautulli/reaches-media-server@rig-plex":   "Tautulli can reach Plex.",
+		"rig-tautulli/connected":                       "Tautulli is connected to Plex.",
+		"rig-traefik/services":                         "Traefik reports no errors in its HTTP services.",
+		"rig-traefik/routers":                          "Traefik reports no errors in its HTTP routers.",
 	} {
 		if results[id].Say != say {
 			t.Errorf("%s says %q, want %q", id, results[id].Say, say)
@@ -105,7 +114,7 @@ func TestBeside(t *testing.T) {
 			repair:   func(t *testing.T) { s.fix(t, "rig-plex/running") },
 			problem:  "rig-plex/running", say: "Plex stopped.",
 			says:    "Films won't play in Plex. Plex stopped." + still + " in Emby and Jellyfin.",
-			waiting: []string{"rig-plex/plays-a-file", "rig-plex/plays-a-file@rig-mount"},
+			waiting: []string{"rig-plex/plays-a-file", "rig-plex/plays-a-file@rig-mount", "rig-tautulli/reaches-media-server@rig-plex", "rig-tautulli/connected"},
 		},
 		{
 			name:     "Jellyfin stops, Emby doesn't",
@@ -129,6 +138,31 @@ func TestBeside(t *testing.T) {
 			problem:  "rig-bazarr/running", say: "Bazarr stopped.",
 			says:    "Bazarr stopped." + still + ".",
 			waiting: []string{"rig-bazarr/reaches-film-manager@rig-radarr"},
+		},
+		{
+			name:     "Sonarr's database stops",
+			sabotage: func(t *testing.T) { s.must(t, "docker", "stop", "rig-postgres") },
+			repair:   func(t *testing.T) { s.fix(t, "rig-postgres/running") },
+			problem:  "rig-postgres/running", say: "PostgreSQL stopped.",
+			says:    "New episodes won't be found. PostgreSQL stopped." + still + ".",
+			waiting: []string{"rig-sonarr/reaches-database@rig-postgres", "rig-sonarr/answers", "rig-bazarr/reaches-series-manager@rig-sonarr"},
+		},
+		{
+			name: "Traefik has a router that leads nowhere",
+			sabotage: func(t *testing.T) {
+				s.write(t, "config/traefik/routes/wrong.yml", "http: {routers: {wrong: {rule: \"Path(`/wrong`)\", service: gone}}}\n")
+				eventually(t, "Traefik to read the file", func() error {
+					var broken []object
+					err := service{url: traefik}.call(t, "GET", "/api/http/routers?status=disabled", nil, &broken)
+					if err == nil && len(broken) != 1 {
+						err = fmt.Errorf("%d routers are off", len(broken))
+					}
+					return err
+				})
+			},
+			repair:  func(t *testing.T) { s.must(t, "rm", s.dir+"/config/traefik/routes/wrong.yml") },
+			problem: "rig-traefik/routers", say: `Traefik can't use its router wrong@file: the service "gone@file" does not exist.`,
+			says: `Traefik can't use its router wrong@file: the service "gone@file" does not exist.` + still + ".",
 		},
 	}
 	for _, f := range faults {
@@ -160,6 +194,11 @@ func TestBeside(t *testing.T) {
 		}
 	}
 
+	// A Traefik whose API is off isn't broken either. Tautulli comes back after this.
+	s.must(t, "docker", "rm", "--force", "rig-tautulli")
+	s.setUpTraefik(t, false)
+	s.must(t, "docker", "restart", "rig-traefik")
+
 	// A Plex that wants a login isn't broken, but Croft can't say that it is fine.
 	s.must(t, "docker", "exec", "rig-plex", "curl", "--fail", "--silent", "--request", "PUT", "http://localhost:32400/:/prefs?allowedNetworks=192.0.2.1")
 	results, r, _ = s.check(t)
@@ -168,6 +207,8 @@ func TestBeside(t *testing.T) {
 		"rig-plex/library-folders":        {"unknown", "Croft needs a key for Plex."},
 		"rig-plex/plays-a-file":           {"unknown", "Croft needs a key for Plex."},
 		"rig-plex/plays-a-file@rig-mount": {"unknown", "Croft needs a key for Plex."},
+		"rig-traefik/running":             {"ok", "Traefik is running."},
+		"rig-traefik/answers":             {"unknown", "Croft can't tell whether Traefik works, because its API doesn't answer."},
 	} {
 		if got := results[id]; got.Status != want[0] || got.Say != want[1] {
 			t.Errorf("%s is %s (%s), want %s (%s)", id, got.Status, got.Say, want[0], want[1])
@@ -176,31 +217,77 @@ func TestBeside(t *testing.T) {
 	if want := "No problems found, but Croft couldn't check everything. Downloaded films and streamed films play in Emby and Jellyfin."; r.says() != want {
 		t.Errorf("Croft says %q, want %q", r.says(), want)
 	}
+
+	// This Tautulli has no token, so now Plex refuses it.
+	s.compose(t, "--profile", "beside", "up", "--detach", "--no-deps", "tautulli")
+	eventually(t, "Tautulli to start again", func() error { return service{url: tautulli}.call(t, "GET", "/status", nil, nil) })
+	results, r, _ = s.check(t)
+	if got, want := results["rig-tautulli/connected"], "Tautulli isn't connected to Plex, so it records nothing."; got.Status != "broken" || got.Say != want || r.says() != want+still+" in Emby and Jellyfin." {
+		t.Errorf("rig-tautulli/connected is %s (%s), and Croft says %q", got.Status, got.Say, r.says())
+	}
 }
 
-// startBeside starts Emby, Plex and Bazarr, sets them up the way a person does,
-// and returns Bazarr's key.
+// setUpTraefik writes the settings for a Traefik with one route.
+func (s *stack) setUpTraefik(t *testing.T, api bool) {
+	t.Helper()
+	s.write(t, "config/traefik/traefik.yml", fmt.Sprintf(`global: {checkNewVersion: false}
+api: {insecure: %t}
+providers: {file: {directory: /etc/traefik/routes}}
+`, api))
+	s.write(t, "config/traefik/routes/films.yml", `http:
+  routers: {films: {rule: "PathPrefix(`+"`/`"+`)", service: films}}
+  services: {films: {loadBalancer: {servers: [{url: "http://jellyfin:8096"}]}}}
+`)
+}
+
+// Tautulli's own page would write these, after somebody signs in to Plex. This
+// one has no account, so the file skips that page.
+const tautulliSettings = `[General]
+first_run_complete = 1
+check_github = 0
+[PMS]
+pms_name = Rig
+pms_ip = 172.31.99.3
+pms_port = 32400
+pms_identifier = rig
+[Monitoring]
+[Advanced]
+system_analytics = 0
+`
+
+// startBeside starts the apps beside the stack, sets them up the way a person
+// does, and returns Bazarr's key.
 func (s *stack) startBeside(t *testing.T) string {
 	t.Helper()
-	for _, folder := range []string{"config/emby", "config/plex", "config/bazarr", "emby/shows", "plex/shows"} {
+	for _, folder := range []string{"config/emby", "config/plex", "config/bazarr", "config/tautulli", "config/traefik/routes", "emby/shows", "plex/shows"} {
 		if err := os.MkdirAll(filepath.Join(s.dir, folder), 0o755); err != nil { //nolint:gosec // The apps run as other users.
 			t.Fatal(err)
 		}
 	}
 	t.Cleanup(func() {
 		if t.Failed() {
-			for _, name := range []string{"rig-emby", "rig-plex", "rig-bazarr"} {
+			for _, name := range []string{"rig-emby", "rig-plex", "rig-bazarr", "rig-postgres", "rig-sonarr", "rig-tautulli", "rig-traefik"} {
 				out, _ := s.command("docker", "logs", "--tail", "80", name)
 				t.Log(name, out)
 			}
 		}
 	})
-	s.compose(t, "--profile", "beside", "up", "--detach", "--no-deps", "emby", "plex", "bazarr")
+	s.write(t, "config/tautulli/config.ini", tautulliSettings)
+	s.setUpTraefik(t, true)
+	s.compose(t, "--profile", "beside", "up", "--detach", "--no-deps", "emby", "plex", "bazarr", "tautulli", "traefik")
 	key := s.setUpBazarr(t)
 	setUpPlex(t)
 	if out, err := s.terminal(setUpEmby(t)+"\n", "key", "--keys", s.keys, "rig-emby"); err != nil {
 		t.Fatalf("croft key: %v\n%s", err, out)
 	}
+	eventually(t, "Tautulli to connect to Plex", func() error {
+		var now struct{ Connected bool }
+		err := service{url: tautulli}.call(t, "GET", "/server_status", nil, &now)
+		if err == nil && !now.Connected {
+			err = errors.New("it isn't connected")
+		}
+		return err
+	})
 	return key
 }
 

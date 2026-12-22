@@ -108,7 +108,7 @@ func check(w Wanted, packs []pack.Pack) (Stack, error) {
 			wrong("Croft doesn't know the app %q. It can start %s", id, strings.Join(startable(packs), ", "))
 		case slices.Contains(w.Apps[:i], id):
 			wrong("%s is in the list twice", id)
-		case packs[at].Run == nil:
+		case !packs[at].Starts():
 			wrong("Croft can check %s, but it can't start it yet", packs[at].Name)
 		default:
 			s.Apps = append(s.Apps, packs[at])
@@ -145,7 +145,7 @@ func check(w Wanted, packs []pack.Pack) (Stack, error) {
 func startable(packs []pack.Pack) []string {
 	var ids []string
 	for _, p := range packs {
-		if p.Run != nil {
+		if p.Starts() {
 			ids = append(ids, p.ID)
 		}
 	}
@@ -164,7 +164,7 @@ func (s Stack) missing(packs []pack.Pack) []error {
 			case n.Job != "" && len(s.doing(n.Job)) == 0:
 				var able []string
 				for _, other := range packs {
-					if other.Job == n.Job && other.Run != nil {
+					if other.Job == n.Job && other.Starts() {
 						able = append(able, other.ID)
 					}
 				}

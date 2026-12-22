@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jackellisw/croft/internal/appkey"
 	"github.com/jackellisw/croft/internal/docker"
 	"github.com/jackellisw/croft/internal/engine"
 	"github.com/jackellisw/croft/internal/mounts"
@@ -32,6 +34,8 @@ type composed struct {
 	pinned *engine.Pinned
 	// names are the images on this machine that aren't sha256:old, by name.
 	names map[string]string
+	// read answers for a value in an app's settings. Without it, there is none.
+	read func(pack.KeySource) (string, appkey.State)
 }
 
 // images answers what each container's image name stands for.
@@ -105,13 +109,42 @@ func (s composed) plan(t *testing.T, container string) (engine.Update, error) {
 		return *s.pinned, nil
 	}
 	return engine.PlanUpdate(t.Context(), engine.Config{
-		Packs:      []pack.Pack{parse(t, providerPack), parse(t, strings.ReplaceAll(playerPack, "PORT", "80"))},
+		Packs:      []pack.Pack{parse(t, providerPack), parse(t, strings.ReplaceAll(playerPack, "PORT", "80")+inDatabase), parse(t, tablesPack)},
 		Docker:     docker.New(socket),
 		HostMounts: func() ([]mounts.Entry, error) { return s.table, nil },
+		ReadKey: func(_ context.Context, _, _ string, source pack.KeySource) (string, appkey.State) {
+			if s.read == nil {
+				return "", appkey.Missing
+			}
+			return s.read(source)
+		},
 	}, hash, newer, container, "/state/copies/films/2", s.old)
 }
 
 const player = "example.org/test/player:latest"
+
+// inDatabase lets the player keep its data in the tables app.
+const (
+	inDatabase = `
+links:
+  - job: database
+    settings:
+      host: [{env: PLAYER_DATABASE}]
+      usual_port: 5432
+      hidden: [{env: PLAYER_LOGIN}, {file: /config/settings.json, format: json, at: login}]
+`
+	tablesPack = `
+format: 1
+id: tables
+name: Tables
+job: database
+recognise: {images: ["*/tables"]}
+run: {ports: {sql: 5432}}
+api: {port: sql}
+checks:
+  - {id: answers, listens: true, ok: It answers., broken: It isn't answering.}
+`
+)
 
 func TestPlanUpdate(t *testing.T) {
 	s := composed{newest: "sha256:second", old: []string{"/state/copies/films/1/1"}, containers: []object{
@@ -210,6 +243,21 @@ func TestPlanUpdateInTheFile(t *testing.T) {
 	}
 }
 
+// Croft can't always read an app's settings. Then it can't promise that an undo
+// brings all the data back, so it has to say so first.
+func TestPlanUpdateCannotSeeTheSettings(t *testing.T) {
+	for state, warns := range map[appkey.State]bool{appkey.Denied: true, appkey.Failed: true, appkey.Missing: false} {
+		films := service("films", player, object{"Mounts": settings("/srv/films")})
+		u, err := composed{newest: "sha256:second", containers: []object{films}, read: func(pack.KeySource) (string, appkey.State) { return "", state }}.plan(t, "films")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(strings.Join(u.Breaking, " "), "can't tell whether its data is in a database"); got != warns {
+			t.Errorf("the settings are %s, and the plan says %q", state, u.Breaking)
+		}
+	}
+}
+
 func TestPlanUpdateRefuses(t *testing.T) {
 	films := func(more object) object {
 		all := object{"Mounts": settings("/srv/films")}
@@ -222,6 +270,11 @@ func TestPlanUpdateRefuses(t *testing.T) {
 	other["Config"].(object)["Labels"].(object)["com.docker.compose.project"] = "another"
 	byHand := films(nil)
 	byHand["Config"].(object)["Labels"] = object{}
+	tables := service("tables", "example.org/test/tables", nil)
+	inTables := films(nil)
+	inTables["Config"].(object)["Env"] = []string{"PLAYER_DATABASE=tables"}
+	inHidden := films(nil)
+	inHidden["Config"].(object)["Env"] = []string{"PLAYER_LOGIN=Host=tables;Password=rig-only"}
 	exact := films(nil)
 	exact["Config"].(object)["Image"] = player + "@sha256:first"
 	mount := []object{{"Source": "/srv/mnt", "Destination": "/data", "Propagation": "rshared"}}
@@ -242,6 +295,12 @@ func TestPlanUpdateRefuses(t *testing.T) {
 		}, "films", "container helper"},
 		{"it is fixed to one image", func(s *composed) { s.containers[0] = exact }, "films", "one exact image"},
 		{"the file has other changes", func(s *composed) { s.hashes = map[string]string{"films": "other"} }, "films", "aren't running yet"},
+		{"its data is in a database", func(s *composed) { s.containers = []object{inTables, tables} }, "films", "Player keeps its data in a database"},
+		{"its environment holds a login for a database", func(s *composed) { s.containers = []object{inHidden} }, "films", "Player keeps its data in a database"},
+		{"its settings hold a login for a database", func(s *composed) {
+			s.read = func(pack.KeySource) (string, appkey.State) { return "Host=tables;Password=rig-only", appkey.Found }
+		}, "films", "Player keeps its data in a database"},
+		{"a pack without an image", func(s *composed) { s.containers = []object{tables} }, "tables", "it can't update it yet"},
 		{"its data is inside the container", func(s *composed) { s.containers[0]["Mounts"] = nil }, "films", "inside its container"},
 		{"something is mounted in its data", func(s *composed) { s.table = []mounts.Entry{{Path: "/srv/films/library", Type: "nfs"}} }, "films", "mounted at /srv/films/library"},
 		{"another stack uses its network", func(s *composed) { s.containers = append(s.containers, other) }, "films", "isn't in the same Compose file"},
@@ -257,6 +316,9 @@ func TestPlanUpdateRefuses(t *testing.T) {
 			var no engine.Refusal
 			if !errors.As(err, &no) || !strings.Contains(err.Error(), tt.say) || u.Steps != nil {
 				t.Errorf("got %v and %d steps, want a refusal that says %q", err, len(u.Steps), tt.say)
+			}
+			if strings.Contains(fmt.Sprint(err, u), "rig-only") {
+				t.Error("Croft shows the password")
 			}
 		})
 	}

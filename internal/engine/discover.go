@@ -20,6 +20,9 @@ type app struct {
 	port int
 	// inward means that the API answers only calls from the same network.
 	inward bool
+	// database is where the app's settings say that it keeps its data. It is nil
+	// if they name no database.
+	database *connection
 }
 
 func recognise(containers []docker.Container, packs []pack.Pack) (apps []app, unknown []string) {

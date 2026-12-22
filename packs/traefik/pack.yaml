@@ -1,0 +1,58 @@
+# Sources, read 22 December 2026, at release v3.8.3:
+#   Routes   https://github.com/traefik/traefik/blob/c2f95b0c01003af5c1807f2fe7d1ab75948b8de0/pkg/api/handler.go
+#   Filter   https://github.com/traefik/traefik/blob/c2f95b0c01003af5c1807f2fe7d1ab75948b8de0/pkg/api/criterion.go
+#   Status   https://github.com/traefik/traefik/blob/c2f95b0c01003af5c1807f2fe7d1ab75948b8de0/pkg/config/runtime/runtime_http.go
+#   Version  https://github.com/traefik/traefik/blob/c2f95b0c01003af5c1807f2fe7d1ab75948b8de0/pkg/version/version.go
+#   Address  https://github.com/traefik/traefik/blob/c2f95b0c01003af5c1807f2fe7d1ab75948b8de0/pkg/config/static/static_config.go
+format: 1
+id: traefik
+name: Traefik
+job: reverse-proxy
+
+recognise:
+  images: ["traefik", "*/traefik"]
+
+# There is no image here, so Croft only checks it. Every Traefik needs settings
+# that only its owner knows, and Croft never changes them.
+run:
+  ports: {api: 8080}
+
+api:
+  port: api
+  port_in: [{env: TRAEFIK_ENTRYPOINTS_TRAEFIK_ADDRESS}]
+  optional: true
+  ask: Traefik's API is off unless its own settings turn it on, with api.insecure. Everybody who can open that port can then see all your routes, so don't open it to the internet. Croft works without it, but can't check Traefik.
+
+# Traefik also has /api/rawdata. Croft doesn't use it, because it returns every
+# setting, and those can hold passwords.
+calls:
+  version: {get: /api/version, effect: none}
+  broken-services: {get: /api/http/services, query: {status: disabled}, effect: none}
+  broken-routers: {get: /api/http/routers, query: {status: disabled}, effect: none}
+
+checks:
+  - id: answers
+    call: version
+    must: {at: Version, exists: true}
+    ok: Traefik answers.
+    broken: Traefik isn't answering.
+  # Traefik switches off what it can't use. These say nothing about whether the
+  # app behind a service answers, because Traefik knows that only with a health
+  # check of its own. A service that is off takes its routers with it, so the
+  # services come first.
+  - id: services
+    after: [answers]
+    call: broken-services
+    each: .
+    must: {at: status, not_in: [disabled]}
+    empty: {status: ok, say: Traefik reports no errors in its HTTP services.}
+    ok: Traefik reports no errors in its HTTP services.
+    broken: "Traefik can't use its service {name}: {error}."
+  - id: routers
+    after: [services]
+    call: broken-routers
+    each: .
+    must: {at: status, not_in: [disabled]}
+    empty: {status: ok, say: Traefik reports no errors in its HTTP routers.}
+    ok: Traefik reports no errors in its HTTP routers.
+    broken: "Traefik can't use its router {name}: {error}."

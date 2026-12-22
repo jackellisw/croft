@@ -140,16 +140,21 @@ func (o *Overview) split() (films, beside []Source) {
 	return films, beside
 }
 
-// finds names what an app looks for.
+// finds names what an app looks for. For a database, that is what the apps that
+// use it look for.
 func finds(r engine.Report, container string) string {
+	films, episodes := false, false
 	for _, a := range r.Apps {
-		switch {
-		case a.Container != container:
-		case a.Job == pack.FilmManager:
-			return "New films"
-		case a.Job == pack.SeriesManager:
-			return "New episodes"
+		if a.Container == container || a.DataIn == container {
+			films = films || a.Job == pack.FilmManager
+			episodes = episodes || a.Job == pack.SeriesManager
 		}
+	}
+	switch {
+	case films && !episodes:
+		return "New films"
+	case episodes && !films:
+		return "New episodes"
 	}
 	return "New films and episodes"
 }

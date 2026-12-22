@@ -27,7 +27,7 @@ func TestContainers(t *testing.T) {
 			"Config":{"Image":"example.org/films:1","Env":["PASSWORD=hunter2","WANTED=a=b"],"Labels":{"com.docker.compose.project":"media","com.docker.compose.service":"films","com.docker.compose.project.working_dir":"/srv/media","com.docker.compose.project.config_files":"/srv/media/a.yaml,/srv/media/b.yaml","com.docker.compose.config-hash":"c0"}},
 			"HostConfig":{"NetworkMode":"media_default","ExtraHosts":["Films.lan:192.0.2.7","host.docker.internal=host-gateway"],"PortBindings":{"80/tcp":[{"HostIp":"","HostPort":"8080"}],"70/tcp":[{"HostIp":"127.0.0.1","HostPort":"7070"}]}},
 			"Mounts":[{"Type":"bind","Source":"/srv","Destination":"/data","Propagation":"rshared"}],
-			"NetworkSettings":{"Networks":{"media_default":{"IPAddress":"172.18.0.2","Aliases":["movies"],"DNSNames":["films","movies","abc"]},"bridge":{"IPAddress":"172.17.0.2"}},
+			"NetworkSettings":{"Networks":{"media_default":{"IPAddress":"172.18.0.2","IPAMConfig":{"IPv4Address":"172.18.0.2"},"Aliases":["movies"],"DNSNames":["films","movies","abc"]},"bridge":{"IPAddress":"172.17.0.2","IPAMConfig":null}},
 			"Ports":{"80/tcp":[{"HostIp":"0.0.0.0","HostPort":"8080"},{"HostIp":"::","HostPort":"8080"}],"53/udp":[{"HostPort":"53"}],"90/tcp":null}}}`))
 	})
 	mux.HandleFunc("GET /networks", func(w http.ResponseWriter, _ *http.Request) {
@@ -48,7 +48,7 @@ func TestContainers(t *testing.T) {
 		Mounts: []docker.Mount{{Source: "/srv", Destination: "/data", Propagation: "rshared"}},
 		Networks: []docker.Network{
 			{Name: "bridge", Address: "172.17.0.2"},
-			{Name: "media_default", Driver: "bridge", Address: "172.18.0.2", Names: []string{"abc", "films", "movies"}},
+			{Name: "media_default", Driver: "bridge", Address: "172.18.0.2", Fixed: "172.18.0.2", Names: []string{"abc", "films", "movies"}},
 		},
 		Compose:    &docker.Compose{Project: "media", Service: "films", Dir: "/srv/media", Files: []string{"/srv/media/a.yaml", "/srv/media/b.yaml"}, Hash: "c0"},
 		Published:  []docker.Port{{IP: "127.0.0.1", Outside: 7070, Inside: 70}, {Outside: 8080, Inside: 80}},

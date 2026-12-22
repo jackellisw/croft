@@ -218,6 +218,26 @@ checks:
     broken: "Radarr says: {message}"
 
 links:
+  # Radarr keeps its data in a file of its own unless its settings name a
+  # PostgreSQL server. This is read from the settings, and never the login.
+  # Radarr also takes a whole connection string, with the login in it. Croft looks
+  # only whether there is one. Radarr doesn't start with just the string for its
+  # log database, so Croft doesn't look for that one:
+  # https://github.com/Radarr/Radarr/blob/af772b051ac27a0615c7f8b7f78622b6dc183be0/src/NzbDrone.Core/Datastore/ConnectionStringFactory.cs
+  # https://github.com/Radarr/Radarr/blob/af772b051ac27a0615c7f8b7f78622b6dc183be0/src/NzbDrone.Core/Datastore/PostgresOptions.cs
+  - job: database
+    settings:
+      host:
+        - {env: RADARR__POSTGRES__HOST} # It wins over the file.
+        - {file: /config/config.xml, format: xml, at: Config/PostgresHost}
+      port:
+        - {env: RADARR__POSTGRES__PORT}
+        - {file: /config/config.xml, format: xml, at: Config/PostgresPort}
+      usual_port: 5432
+      hidden:
+        - {env: RADARR__POSTGRES__MAINDBCONNECTIONSTRING}
+        - {file: /config/config.xml, format: xml, at: Config/PostgresMainDbConnectionString}
+    elsewhere: true
   - job: download-client
     call: download-clients
     each: .

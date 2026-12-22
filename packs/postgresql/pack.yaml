@@ -1,0 +1,34 @@
+# Sources, read 22 December 2026. The rig runs release 18.7.
+#   Image     https://github.com/docker-library/postgres/blob/5f4fd2610c1a678ef1bc7ec2962e39f32d895387/docker-entrypoint.sh
+#             https://github.com/docker-library/postgres/blob/5f4fd2610c1a678ef1bc7ec2962e39f32d895387/Dockerfile-alpine.template
+#   Listening https://github.com/postgres/postgres/blob/f5c41f6681c910b3f69951bf6fb97c6d74605d25/src/backend/tcop/backend_startup.c
+#   Use       https://github.com/Sonarr/Sonarr/blob/cab419ade8ac7fcab5bf80394ee492abd35d5f5a/src/NzbDrone.Core/Configuration/ConfigFileProvider.cs
+#             https://github.com/Radarr/Radarr/blob/af772b051ac27a0615c7f8b7f78622b6dc183be0/src/NzbDrone.Core/Configuration/ConfigFileProvider.cs
+format: 1
+id: postgresql
+name: PostgreSQL
+job: database
+
+recognise:
+  images: ["postgres", "*/postgres"]
+
+# There is no image here, so Croft only checks it. Croft can't connect a new app
+# to a database yet. An update to a new major version can't open the old data,
+# so Croft leaves that alone too.
+run:
+  ports: {sql: 5432}
+  folders: {data: /var/lib/postgresql/data}
+
+api:
+  port: sql
+  port_in: [{env: PGPORT}]
+
+# Croft has no login, so it can't tell whether a query works. It opens a
+# connection and closes it again, and PostgreSQL writes nothing in its log about
+# that unless its owner turned log_connections on. The image has no health test
+# of its own, but many people add pg_isready to their Compose file.
+checks:
+  - id: answers
+    listens: true
+    ok: PostgreSQL accepts connections.
+    broken: PostgreSQL isn't working.

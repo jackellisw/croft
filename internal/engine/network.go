@@ -13,6 +13,7 @@ import (
 
 	"github.com/jackellisw/croft/internal/appkey"
 	"github.com/jackellisw/croft/internal/docker"
+	"github.com/jackellisw/croft/internal/pack"
 )
 
 // home returns the container whose network c uses, which is usually c itself.
@@ -28,7 +29,8 @@ func (p planner) home(c docker.Container) docker.Container {
 	return c
 }
 
-// findPorts works out where each app's API listens. People can change the port.
+// findPorts works out where each app's API listens, and where it keeps its
+// data. People can change both.
 func (p planner) findPorts(ctx context.Context) {
 	var all sync.WaitGroup
 	for i := range p.apps {
@@ -39,6 +41,7 @@ func (p planner) findPorts(ctx context.Context) {
 		all.Go(func() {
 			set, inward := p.setPort(ctx, *a)
 			a.port, a.inward = cmp.Or(set, a.pack.Run.Ports[a.pack.API.Port]), inward
+			a.database = p.namedDatabase(ctx, *a)
 		})
 	}
 	all.Wait()
@@ -49,18 +52,7 @@ func (p planner) findPorts(ctx context.Context) {
 // is true if nothing outside the app's network can use that address.
 func (p planner) setPort(ctx context.Context, a app) (port int, inward bool) {
 	for _, source := range a.pack.API.PortIn {
-		text := a.container.Env[source.Env]
-		if source.File != "" {
-			root, file, ok := a.settings(source.File)
-			if !ok {
-				continue
-			}
-			found, state := p.cfg.ReadKey(ctx, root, file, source)
-			if state != appkey.Found {
-				continue
-			}
-			text = found
-		}
+		text := p.fromSettings(ctx, a, source)
 		host, number, err := net.SplitHostPort(text)
 		if err != nil {
 			host, number = "", text
@@ -71,6 +63,28 @@ func (p planner) setPort(ctx context.Context, a app) (port int, inward bool) {
 		}
 	}
 	return 0, false
+}
+
+// fromSettings returns one value from the app's own settings, or "".
+func (p planner) fromSettings(ctx context.Context, a app, source pack.KeySource) string {
+	text, _ := p.look(ctx, a, source)
+	return text
+}
+
+// look does the same, and also says how reading it went.
+func (p planner) look(ctx context.Context, a app, source pack.KeySource) (string, appkey.State) {
+	if source.File == "" {
+		return a.container.Env[source.Env], appkey.Found
+	}
+	root, file, ok := a.settings(source.File)
+	if !ok {
+		return "", appkey.Missing
+	}
+	text, state := p.cfg.ReadKey(ctx, root, file, source)
+	if state != appkey.Found {
+		return "", state
+	}
+	return text, state
 }
 
 // address returns where Croft can reach a's API from this machine.
@@ -154,7 +168,7 @@ func (p planner) route(from docker.Container, host string, port int) route {
 	for _, c := range p.containers {
 		for _, n := range c.Networks {
 			named := slices.ContainsFunc(n.Names, func(name string) bool { return strings.EqualFold(name, host) })
-			if !named && (ip == nil || n.Address != host) {
+			if !named && (ip == nil || n.Address != host && n.Fixed != host) {
 				continue
 			}
 			if slices.ContainsFunc(from.Networks, func(mine docker.Network) bool { return mine.Name == n.Name }) {

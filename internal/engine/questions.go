@@ -27,10 +27,10 @@ type planner struct {
 func (p planner) questions() []question {
 	list := p.rooms()
 	for _, a := range p.apps {
-		disks := p.settingsDisks(a)
-		list = append(list, question{id: a.id("running"), app: a.name, container: a.container.Name, first: disks,
+		disks, data := p.settingsDisks(a), p.databaseWorks(a)
+		list = append(list, question{id: a.id("running"), app: a.name, container: a.container.Name, first: slices.Concat(disks, data),
 			askWith: func(ctx context.Context, earlier func(string) Result) answer {
-				return p.stopped(ctx, a, disks, earlier)
+				return p.stopped(ctx, a, disks, data, earlier)
 			}})
 	}
 	for _, a := range p.apps {
@@ -59,6 +59,11 @@ func (p planner) questions() []question {
 			after := []string{a.id("running")}
 			if p.borrows(a) {
 				after = append(after, a.id("network"))
+			}
+			for _, l := range a.pack.Links {
+				if l.Settings != nil {
+					after = append(after, p.idsFor(a, l.ReachID())...)
+				}
 			}
 			for _, id := range k.After {
 				after = append(after, p.idsFor(a, id)...)

@@ -1,0 +1,79 @@
+# Sources, read 22 December 2026, at release v2.19.2:
+#   Calls       https://github.com/Tautulli/Tautulli/blob/1034216173d973d1a5e7afc251097037479eef3a/plexpy/webserve.py
+#   Login       https://github.com/Tautulli/Tautulli/blob/1034216173d973d1a5e7afc251097037479eef3a/plexpy/api2.py
+#               https://github.com/Tautulli/Tautulli/blob/1034216173d973d1a5e7afc251097037479eef3a/plexpy/webstart.py
+#   Connection  https://github.com/Tautulli/Tautulli/blob/1034216173d973d1a5e7afc251097037479eef3a/plexpy/web_socket.py
+#   Settings    https://github.com/Tautulli/Tautulli/blob/1034216173d973d1a5e7afc251097037479eef3a/plexpy/config.py
+#
+# The rig's Plex has no account, so its Tautulli has no token. Plex lets it in
+# because it is on the same network and uses Plex's address. With Plex's name in
+# place of the address, Plex 1.43.6 answered 401. These need an account, and nobody has tested
+# them with Croft: a Tautulli that signs in with a token, one that reaches Plex
+# over HTTPS, and one whose token Plex no longer accepts.
+format: 1
+id: tautulli
+name: Tautulli
+job: statistics
+
+recognise:
+  images: ["*/tautulli"]
+
+# There is no image here, because no test has set up or updated a Tautulli with
+# Croft yet. So Croft only checks it.
+run:
+  ports: {web: 8181}
+  folders: {config: /config}
+  user_env: [PUID, PGID]
+
+needs:
+  - job: media-server
+
+offers: [tautulli]
+
+api:
+  port: web
+  header: X-Api-Key
+  value: "{key}"
+  key:
+    - {env: TAUTULLI_API_KEY} # It wins over the file.
+    - {file: /config/config.ini, format: ini, at: General/api_key}
+  port_in:
+    - {env: TAUTULLI_HTTP_PORT}
+    - {file: /config/config.ini, format: ini, at: General/http_port}
+  ask: Open Tautulli's settings and copy the API key from the Web Interface page.
+
+# Every command of this API is a GET, and some of them restart Tautulli or
+# delete its history. Only the calls listed here are safe. The first two need no
+# key. Tautulli also has get_settings, but that returns passwords too.
+calls:
+  status: {get: /status, effect: none, open: true}
+  connection: {get: /server_status, effect: none, open: true}
+  server: {get: /api/v2, query: {cmd: get_server_info}, effect: none}
+
+checks:
+  - id: answers
+    call: status
+    must: {at: result, is: success}
+    ok: Tautulli answers.
+    broken: Tautulli isn't answering.
+  # Tautulli keeps one connection to Plex open, and records what people watch
+  # from that. It tries again every 30 seconds. The value is empty until the
+  # first try, which waits until somebody has finished Tautulli's setup.
+  - id: connected
+    after: [answers, reaches-media-server]
+    call: connection
+    must: {at: connected, is: true}
+    down: true
+    ok: Tautulli is connected to Plex.
+    broken: Tautulli isn't connected to Plex, so it records nothing.
+
+# Before its setup, Tautulli gives an address that nobody chose, and no
+# identifier. With HTTPS it can use another address than this one.
+links:
+  - job: media-server
+    call: server
+    only: [{at: response.data.pms_identifier, exists: true}, {at: response.data.pms_ssl, is: 0}]
+    name: response.data.pms_name
+    host: response.data.pms_ip
+    port: response.data.pms_port
+    elsewhere: true

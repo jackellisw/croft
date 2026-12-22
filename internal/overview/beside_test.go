@@ -242,3 +242,53 @@ func TestOnlySubtitles(t *testing.T) {
 		t.Errorf("note %q", o.Note)
 	}
 }
+
+// Nothing in the chain needs these two, so they get a line of their own.
+func TestAppsBesideTheChain(t *testing.T) {
+	for _, tt := range []struct {
+		job  pack.Job
+		name string
+	}{{pack.Statistics, "Statistics"}, {pack.ReverseProxy, "Reverse proxy"}} {
+		r := stack()
+		r.Apps = append(r.Apps, engine.App{Container: "extra", Name: "Extra", Job: tt.job})
+		r.Results = append(r.Results, engine.Result{ID: "extra/running", Container: "extra", App: "Extra", Status: pack.OK, Say: "Extra is running."})
+		if got, want := chains(overview.Build(r, stopped)), tt.name+", Working: Run"; len(got) != 3 || got[2] != want {
+			t.Errorf("chains %q, want the last to be %q", got, want)
+		}
+		fail(&r, "extra/running", "Extra stopped.")
+		o := overview.Build(r, stopped)
+		if got, want := chains(o), tt.name+", Broken: Run (Broken)"; got[2] != want || strings.Contains(got[0], "Broken") {
+			t.Errorf("chains %q, want only the last to be broken, as %q", got, want)
+		}
+		if got := strings.Join(o.Headline, " ") + " " + o.Note; got != "Extra stopped. Streamed films and downloaded films still play." {
+			t.Errorf("Croft says %q", got)
+		}
+	}
+}
+
+// A database that an app uses is part of what the app does. Otherwise it is on its own.
+func TestDatabaseBesideTheChain(t *testing.T) {
+	for _, used := range []bool{true, false} {
+		r := stack()
+		r.Apps = append(r.Apps, engine.App{Container: "tables", Name: "Tables", Job: pack.Database})
+		r.Results = append(r.Results, engine.Result{ID: "tables/running", Container: "tables", App: "Tables", Status: pack.OK, Say: "Tables is running."})
+		say, last := "Tables stopped.", "Database, Broken: Run (Broken)"
+		if used {
+			for i := range r.Apps {
+				if r.Apps[i].Container == "finder" {
+					r.Apps[i].DataIn = "tables"
+				}
+			}
+			say, last = "New episodes won't be found. Tables stopped.", ""
+		}
+		fail(&r, "tables/running", "Tables stopped.")
+		o := overview.Build(r, stopped)
+		if got := strings.Join(o.Headline, " "); got != say {
+			t.Errorf("Croft says %q, want %q", got, say)
+		}
+		got := chains(o)
+		if used && (len(got) != 2 || !strings.Contains(got[0], "Broken at Find") || !strings.Contains(got[1], "Broken at Find")) || !used && (len(got) != 3 || got[2] != last) {
+			t.Errorf("used is %v, and the chains are %q", used, got)
+		}
+	}
+}

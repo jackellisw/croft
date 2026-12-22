@@ -118,6 +118,9 @@ func fill(sentence string, item any) string {
 		if !ok {
 			return "unknown"
 		}
+		if items, ok := value.([]any); ok {
+			value = strings.Join(every(items, ""), ", ")
+		}
 		return clean(value)
 	})
 }

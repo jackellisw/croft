@@ -47,12 +47,16 @@ const (
 	VPN            Job = "vpn"
 	StreamMount    Job = "stream-mount"
 	MediaServer    Job = "media-server"
-	// Subtitles is beside the chain. Films arrive and play without it.
-	Subtitles Job = "subtitles"
+	// The rest are beside the chain. Films arrive and play without them, unless
+	// an app in the chain keeps its data in the database.
+	Subtitles    Job = "subtitles"
+	Statistics   Job = "statistics"
+	ReverseProxy Job = "reverse-proxy"
+	Database     Job = "database"
 )
 
 // Jobs lists every job, from request to playback.
-var Jobs = []Job{RequestManager, SeriesManager, FilmManager, IndexerManager, DownloadClient, VPN, StreamMount, MediaServer, Subtitles}
+var Jobs = []Job{RequestManager, SeriesManager, FilmManager, IndexerManager, DownloadClient, VPN, StreamMount, MediaServer, Subtitles, Statistics, ReverseProxy, Database}
 
 // A Source is how films arrive. Only a download client has one.
 type Source string
@@ -78,7 +82,8 @@ type Recognise struct {
 	Command string `yaml:"command"`
 }
 
-// Run says how to start the app in a stack Croft creates.
+// Run says how to start the app in a stack Croft creates. Without an image,
+// Croft can only check the app, and Run says what its container is like.
 type Run struct {
 	Image   string   `yaml:"image"`
 	Version string   `yaml:"version"`
@@ -106,6 +111,9 @@ type Run struct {
 	// Permissions are what the app needs beyond an ordinary container.
 	Permissions *Permissions `yaml:"permissions"`
 }
+
+// Starts reports whether Croft can start the app, and not only check it.
+func (p Pack) Starts() bool { return p.Run != nil && p.Run.Image != "" }
 
 // A File is a settings file for an app that has never run. Text can have
 // placeholders. {library} and {downloads} are the shared folders, {self.host}
@@ -200,6 +208,9 @@ type API struct {
 	Ask string `yaml:"ask"`
 	// PortIn lists places that can hold another port than the usual one.
 	PortIn []KeySource `yaml:"port_in"`
+	// Optional means that the app can run with its API switched off. Then no
+	// answer says nothing about the app, and Ask says how to switch it on.
+	Optional bool `yaml:"optional"`
 }
 
 // A KeySource is one place to read the app's key, or its port. Exactly one of File and Env is set.
@@ -270,7 +281,7 @@ const (
 	Skipped Status = "skipped"
 )
 
-// A Check is one question about the app. It has Must, Paths, both of them, or Read.
+// A Check is one question about the app. It has Must, Paths, both of them, Read or Listens.
 type Check struct {
 	ID string `yaml:"id"`
 	// After names earlier checks. If one of them is broken, this check is blocked.
@@ -283,6 +294,9 @@ type Check struct {
 	// Enough is "one" when a single passing item is enough.
 	Enough string `yaml:"enough"`
 	Must   *Test  `yaml:"must"`
+	// Listens is for an app that doesn't speak HTTP. Croft opens a connection to
+	// it and sends nothing. If the container has a health test, that counts too.
+	Listens bool `yaml:"listens"`
 	// Healthy means that the health test Docker runs in the container must pass
 	// too. It goes with Must.
 	Healthy bool `yaml:"healthy"`
@@ -327,12 +341,14 @@ type Empty struct {
 }
 
 // A Link says how to read the connections the app already has. It has either
-// Host and Port, or URL.
+// Host and Port, or URL, or Settings.
 type Link struct {
-	Job  Job    `yaml:"job"`
-	Call string `yaml:"call"`
-	Each string `yaml:"each"`
-	Only []Test `yaml:"only"`
+	Job Job `yaml:"job"`
+	// Settings finds the database that the app keeps its data in.
+	Settings *Settings `yaml:"settings"`
+	Call     string    `yaml:"call"`
+	Each     string    `yaml:"each"`
+	Only     []Test    `yaml:"only"`
 	// Unless skips an entry when it passes all of these tests.
 	Unless []Test `yaml:"unless"`
 	Name   string `yaml:"name"`
@@ -347,6 +363,19 @@ type Link struct {
 	Hold *Hold `yaml:"hold"`
 	// Elsewhere is true when an entry can rightly lead away from this machine.
 	Elsewhere bool `yaml:"elsewhere"`
+}
+
+// Settings says where the app's own settings name its database. Croft can't ask
+// the app, because it doesn't answer without one. No host means no database.
+type Settings struct {
+	Host []KeySource `yaml:"host"`
+	Port []KeySource `yaml:"port"`
+	// UsualPort is the port that the app uses if its settings name none.
+	UsualPort int `yaml:"usual_port"`
+	// Hidden lists places that also mean a database, but hold a login in the same
+	// value. Croft looks only whether there is anything, and can't tell where the
+	// database is.
+	Hidden []KeySource `yaml:"hidden"`
 }
 
 // A Save replaces one entry with a changed copy of itself.

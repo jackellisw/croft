@@ -64,8 +64,10 @@ type stack struct {
 	radarr string
 	// propagation is how Jellyfin's container shares the folder with the mount.
 	propagation string
-	vpn         vpn
-	tracker     *tracker
+	// database is where Sonarr keeps its data, if that isn't in a file of its own.
+	database string
+	vpn      vpn
+	tracker  *tracker
 	// patience is how long a check may take, if that isn't the usual 10 seconds.
 	patience time.Duration
 }
@@ -86,6 +88,12 @@ func newStack(t *testing.T, folders ...string) *stack {
 // healthy starts a new stack with every app connected, one film on the mount
 // and one on disk.
 func healthy(t *testing.T) *stack {
+	t.Helper()
+	return healthyOn(t, "")
+}
+
+// healthyOn does the same, with Sonarr's data in a database.
+func healthyOn(t *testing.T, database string) *stack {
 	t.Helper()
 	s := newStack(t, "mnt/remote", "library/films/Test Film (2020)", "library/tv", "library/torrents",
 		"downloads/complete", "downloads/incomplete", "downloads/torrents",
@@ -108,6 +116,10 @@ func healthy(t *testing.T) *stack {
 	s.tracker = serveTracker(t) // Gluetun also uses it to see whether the VPN works.
 	// A container can't always load this into the kernel. It fails if it is built in.
 	_, _ = s.command("sudo", "-n", "modprobe", "wireguard")
+	if s.database = database; database != "" {
+		s.compose(t, "--profile", "beside", "up", "--detach", "--wait", database)
+		s.must(t, "docker", "exec", "rig-"+database, "createdb", "--username", "rig", "sonarr-log") // Sonarr doesn't make it.
+	}
 	s.compose(t, "up", "--detach")
 
 	s.setUpPlayback(t)
@@ -222,7 +234,7 @@ func (s *stack) command(name string, args ...string) (string, error) {
 // env holds what the rig's Compose file needs. Croft needs it too when it starts
 // an app again.
 func (s *stack) env() []string {
-	return append(os.Environ(), "RIG_DIR="+s.dir, "RIG_UID="+strconv.Itoa(os.Getuid()), "RIG_KEY="+rigKey, "RIG_PROPAGATION="+s.propagation, "RIG_RADARR="+s.radarr,
+	return append(os.Environ(), "RIG_DIR="+s.dir, "RIG_UID="+strconv.Itoa(os.Getuid()), "RIG_KEY="+rigKey, "RIG_PROPAGATION="+s.propagation, "RIG_RADARR="+s.radarr, "RIG_DATABASE="+s.database,
 		"RIG_VPN_PRIVATE="+s.vpn.clientPrivate, "RIG_VPN_PUBLIC="+s.vpn.serverPublic,
 		"XDG_CONFIG_HOME="+s.dir+"/home", "XDG_STATE_HOME="+s.dir+"/home")
 }

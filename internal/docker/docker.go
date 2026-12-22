@@ -97,6 +97,9 @@ type Network struct {
 	Driver string
 	// Address is empty while the container is stopped.
 	Address string
+	// Fixed is the address that the owner chose for it, if any. Docker still says
+	// that one while the container is stopped.
+	Fixed string
 	// Names are what other containers on the network can call this one.
 	Names []string
 }
@@ -218,8 +221,10 @@ type inspect struct {
 	NetworkSettings struct {
 		Networks map[string]struct {
 			IPAddress string
-			Aliases   []string
-			DNSNames  []string
+			// This is null unless somebody chose something in it.
+			IPAMConfig struct{ IPv4Address string }
+			Aliases    []string
+			DNSNames   []string
 		}
 		Ports map[string][]binding
 	}
@@ -250,7 +255,7 @@ func (i inspect) container(env []string, drivers map[string]string) Container {
 	}
 	for _, name := range slices.Sorted(maps.Keys(i.NetworkSettings.Networks)) {
 		n := i.NetworkSettings.Networks[name]
-		network := Network{Name: name, Driver: drivers[name], Address: n.IPAddress}
+		network := Network{Name: name, Driver: drivers[name], Address: n.IPAddress, Fixed: n.IPAMConfig.IPv4Address}
 		// Docker gives no names on these.
 		if !slices.Contains([]string{"bridge", "host", "none"}, name) {
 			network.Names = slices.Compact(slices.Sorted(slices.Values(slices.Concat([]string{c.Name}, n.Aliases, n.DNSNames))))
