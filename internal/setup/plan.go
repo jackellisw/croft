@@ -85,7 +85,7 @@ func (s Stack) finish(apps []pack.Pack) ([]string, error) {
 		all = slices.DeleteFunc(all, func(a pack.Account) bool { return a.Finish != "" })
 		// A scraper is one more place to search, so without one nothing is left to do.
 		if len(all) > 0 && !slices.ContainsFunc(all, func(a pack.Account) bool {
-			return a.Ask != pack.ScraperSite && !s.answered(a.Ask) && (a.Session == nil || !s.openTo(p))
+			return a.Ask != pack.ScraperSite && !s.answered(a.Ask) && (a.Session == nil && !a.Opens || !s.openTo(p))
 		}) {
 			say = p.Run.Left
 		}
@@ -105,8 +105,35 @@ func (s Stack) finish(apps []pack.Pack) ([]string, error) {
 		if text != "" {
 			list = append(list, text)
 		}
+		if text, err = s.cantConnect(p); err != nil {
+			return nil, err
+		}
+		if text != "" {
+			list = append(list, text)
+		}
 	}
 	return append(list, s.cantStream(apps)...), nil
+}
+
+// cantConnect says which apps Croft would connect p to, if it could get into them.
+// It says nothing while p itself waits for a login, because that sentence has it.
+func (s Stack) cantConnect(p pack.Pack) (string, error) {
+	mine := slices.ContainsFunc(s.accountsOf(p), func(a pack.Account) bool { return a.Ask == pack.Login && !s.answered(a.Ask) })
+	if mine || !s.openTo(p) || s.helps(p) || p.KeepsQuality() || p.API == nil {
+		return "", nil
+	}
+	closed := slices.DeleteFunc(s.peers(p), func(peer pack.Pack) bool {
+		l, _ := link(p, peer)
+		return l == nil || s.openTo(peer)
+	})
+	if len(closed) == 0 {
+		return "", nil
+	}
+	them := "it"
+	if len(closed) > 1 {
+		them = "them"
+	}
+	return s.finishOf(p, fmt.Sprintf("Add %s in %s, at {page}, once you have made your login for %s.", names(closed), p.Name, them))
 }
 
 // cantStream says which download client an app needs that can't open films from
@@ -286,7 +313,7 @@ func (s Stack) connections() ([]engine.Step, error) {
 			if err != nil {
 				return nil, err
 			}
-			if slices.Contains(s.paused, peer.ID) {
+			if slices.Contains(s.paused, peer.ID) && l.Hold != nil {
 				tag, err := s.entry(p, l.Hold.Call, "", l.Hold.What, l.Hold.List, l.Hold.Each, l.Hold.Same, nil)
 				if err != nil {
 					return nil, err
@@ -323,6 +350,17 @@ func (s Stack) connection(p, peer pack.Pack, l pack.Link, connect pack.Connect, 
 	e.Named = &pack.Test{At: l.Name, Is: peer.Name}
 	if l.Each == "" && connect.Kind != nil {
 		e.One, e.Named = true, connect.Kind
+	}
+	if e.Chosen = connect.Chosen; len(e.Chosen) > 0 && l.Each == "" {
+		e.One, e.Named = false, nil // These tests say more.
+	}
+	e.Extra = p.Job == pack.Helper || p.Job == pack.LibraryCleaner
+	for _, name := range connect.Before {
+		r, err := s.request(p, name, &peer)
+		if err != nil {
+			return engine.Step{}, err
+		}
+		e.Before = append(e.Before, r)
 	}
 	if undo := p.Calls[connect.Undo]; undo.Post != "" {
 		body, err := s.body(p, connect.Undo, &peer)

@@ -7,8 +7,12 @@
 #   Image     https://github.com/Maintainerr/Maintainerr/blob/c64d1d45a7d47836d6c8af327f324ec457964f2c/Dockerfile
 #             https://github.com/Maintainerr/Maintainerr/blob/c64d1d45a7d47836d6c8af327f324ec457964f2c/docker/start.sh
 #
+# Connections, read 23 December 2026, at the same release:
+#   https://github.com/Maintainerr/Maintainerr/blob/c64d1d45a7d47836d6c8af327f324ec457964f2c/apps/server/src/modules/settings/settings-operations.service.ts
+#   https://github.com/Maintainerr/Maintainerr/blob/c64d1d45a7d47836d6c8af327f324ec457964f2c/packages/contracts/src/settings/settings.ts
+#
 # Maintainerr deletes films and shows by rules that a person makes. Croft never
-# makes or starts a rule, and no call here changes a setting.
+# makes or starts a rule. It only tells Maintainerr about the other apps.
 format: 1
 id: maintainerr
 name: Maintainerr
@@ -29,7 +33,7 @@ run:
   any_user: true
   ports: {web: 6246}
   folders: {config: /opt/data}
-  finish: "Open Maintainerr at {page} to connect it to your media server. It deletes nothing until you make a rule, and a rule can delete films and shows for good. Maintainerr has no login, so everyone who can open its page can do that."
+  finish: "Maintainerr deletes nothing until you make a rule at {page}. A rule can delete films and shows for good. Maintainerr has no login, so everyone who can open its page can make one."
 
 needs:
   - job: media-server
@@ -56,6 +60,25 @@ calls:
   settings: {get: /api/settings, effect: none}
   radarr: {get: /api/settings/radarr, effect: none}
   sonarr: {get: /api/settings/sonarr, effect: none}
+  # Maintainerr tries a media server before it saves it, and answers 201 with a
+  # sentence if that goes wrong. So Croft reads all of these back.
+  add-jellyfin: {post: /api/settings/jellyfin, body: {jellyfin_url: "http://{peer.host}:{peer.port}", jellyfin_api_key: "{peer.key}"}, effect: change, why: Lets Maintainerr see what is in Jellyfin. It deletes nothing without a rule.}
+  remove-jellyfin: {delete: /api/settings/jellyfin, effect: change, why: Makes Maintainerr forget Jellyfin.}
+  # For Emby, Maintainerr wants to know which manager of the server it acts for.
+  emby-people: {post: /api/settings/emby/test, body: {emby_url: "http://{peer.host}:{peer.port}", emby_api_key: "{peer.key}"}, effect: none}
+  add-emby: {post: /api/settings/emby, body: {emby_url: "http://{peer.host}:{peer.port}", emby_api_key: "{peer.key}", emby_user_id: "{found id}"}, effect: change, why: Lets Maintainerr see what is in Emby. It deletes nothing without a rule.}
+  remove-emby: {delete: /api/settings/emby, effect: change, why: Makes Maintainerr forget Emby.}
+  # Maintainerr takes the address of a Plex only after its token.
+  give-plex-token: {post: /api/settings/plex/token, body: {plex_auth_token: "{peer.key}"}, effect: change, why: Lets Maintainerr into Plex.}
+  add-plex: {post: /api/settings, body: {media_server_type: plex, plex_name: "{peer.name}", plex_hostname: "{peer.host}", plex_port: "{peer.port}", plex_ssl: 0}, effect: change, why: Lets Maintainerr see what is in Plex. It deletes nothing without a rule.}
+  # The other way to forget a Plex ends its token, and Croft uses that one too.
+  remove-plex: {post: /api/settings, body: {plex_name: "", plex_hostname: ""}, effect: change, why: Makes Maintainerr forget where Plex is.}
+  add-seerr: {post: /api/settings/seerr, body: {url: "http://{peer.host}:{peer.port}", api_key: "{peer.key}"}, effect: change, why: Lets Maintainerr see who asked for what.}
+  remove-seerr: {delete: /api/settings/seerr, effect: change, why: Makes Maintainerr forget Seerr.}
+  add-radarr: {post: /api/settings/radarr, body: &manager {serverName: "{peer.name}", url: "http://{peer.host}:{peer.port}", apiKey: "{peer.key}"}, effect: change, why: Tells Maintainerr where Radarr is. It deletes nothing without a rule.}
+  remove-radarr: {delete: "/api/settings/radarr/{id}", effect: change, why: Makes Maintainerr forget Radarr.}
+  add-sonarr: {post: /api/settings/sonarr, body: *manager, effect: change, why: Tells Maintainerr where Sonarr is. It deletes nothing without a rule.}
+  remove-sonarr: {delete: "/api/settings/sonarr/{id}", effect: change, why: Makes Maintainerr forget Sonarr.}
   # Maintainerr asks the media server for the names of its libraries, and for
   # nothing in them. It answers 503 if the media server doesn't answer.
   libraries: {get: /api/media-server/libraries, effect: none, faults: [503], none: {at: statusCode, is: 503}}
@@ -124,6 +147,30 @@ links:
     url: url
     key: apiKey
   - {<<: *finder, job: series-manager, call: sonarr}
+
+# Maintainerr has room for one media server and one Seerr. A server that somebody
+# chose stays. A Plex without an address is one that Croft didn't get to finish.
+connect:
+  jellyfin:
+    call: add-jellyfin
+    undo: remove-jellyfin
+    link: jellyfin-server
+    kind: {at: media_server_type, is: jellyfin}
+    chosen: &chosen
+      - {at: jellyfin_url, not_in: [null, ""]}
+      - {at: emby_url, not_in: [null, ""]}
+      - {at: plex_hostname, not_in: [null, ""]}
+  emby:
+    call: add-emby
+    undo: remove-emby
+    link: emby-server
+    kind: {at: media_server_type, is: emby}
+    look: {call: emby-people, each: users, only: [{at: id, exists: true}], or_first: true}
+    chosen: *chosen
+  plex: {call: add-plex, undo: remove-plex, before: [give-plex-token], kind: {at: media_server_type, is: plex}, chosen: *chosen}
+  seerr: {call: add-seerr, undo: remove-seerr, chosen: [{at: seerr_url, not_in: [null, ""]}]}
+  radarr: {call: add-radarr, undo: remove-radarr}
+  sonarr: {call: add-sonarr, undo: remove-sonarr}
 
 backup:
   include: [/opt/data]

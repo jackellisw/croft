@@ -270,7 +270,7 @@ func TestNewStackWithWatchState(t *testing.T) {
 	if len(got) != 1 || got[0].Post != "/v1/api/system/auth/signup" || string(got[0].Body) != `{"password":"{typed login.password}","username":"sam"}` || !got[0].Blank {
 		t.Errorf("Croft would add %+v", got)
 	}
-	says(typed, "Open WatchState at http://localhost:8080 to add your media servers")
+	says(typed, "WatchState copies nothing yet. Choose at http://localhost:8080 which server it may change")
 	compose := composeOf(t, typed)
 	if part := compose[strings.Index(compose, "\n  watchstate:"):]; !strings.Contains(part, `user: 1000:1000`) || !strings.Contains(part, `"127.0.0.1:8080:8080"`) || strings.Contains(part, ":/data") {
 		t.Errorf("Croft writes %s", part)

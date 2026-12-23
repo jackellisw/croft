@@ -167,7 +167,10 @@ func (w world) config(t *testing.T) engine.Config {
 			return connection.Close()
 		},
 		ReadKey: func(_ context.Context, root, _ string, source pack.KeySource) (string, appkey.State) {
-			if key := w.files[filepath.Base(root)]; key != "" && !strings.Contains(source.At, "Port") {
+			if code := w.files[filepath.Base(root)+" code"]; source.Format == "text" && code != "" {
+				return code, appkey.Found
+			}
+			if key := w.files[filepath.Base(root)]; source.Format != "text" && key != "" && !strings.Contains(strings.ToLower(source.At), "port") {
 				return key, appkey.Found
 			}
 			return "", appkey.Missing

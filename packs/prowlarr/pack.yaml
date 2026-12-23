@@ -216,7 +216,7 @@ calls:
         - {name: torrentBaseSettings.appMinimumSeeders, value: 0}
     effect: change
     why: Lets Prowlarr search StremThru, once it is switched on there.
-  # The same goes for a new Comet, until somebody has searched once. Its password
+  # The same goes for a new Comet, until something has been searched once. Its password
   # goes in the path and not in the address, because Croft looks at the address to
   # find the entry again.
   add-comet:
@@ -233,7 +233,7 @@ calls:
         - {name: apiPath, value: "/s/{peer.key}/torznab/api"}
         - {name: torrentBaseSettings.appMinimumSeeders, value: 0}
     effect: change
-    why: Lets Prowlarr search Comet, once a person switches it on there.
+    why: "Lets Prowlarr search Comet, once Comet has found something."
   # A scraper that somebody else runs. Prowlarr tries it before it saves it, and
   # says so if the key is wrong. Croft has the address in packs/scrapers.yaml.
   add-scraper:
@@ -429,7 +429,7 @@ connect:
   lidarr: {call: add-lidarr, undo: remove-application}
   lazylibrarian: {call: add-lazylibrarian, undo: remove-application}
   stremthru: {call: add-stremthru, undo: remove-indexer, on: {call: save-indexer, at: enable}}
-  comet: {call: add-comet, undo: remove-indexer}
+  comet: {call: add-comet, undo: remove-indexer, on: {call: save-indexer, at: enable}}
 
 backup:
   include: [/config]

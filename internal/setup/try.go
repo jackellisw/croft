@@ -571,8 +571,8 @@ func (s Stack) history() ([]engine.Step, error) {
 	if err := add(&steps, to, err); err != nil {
 		return nil, err
 	}
-	if start := with.Run.Ready.Start; start != "" {
-		send, err := s.requests(with, []string{start}, nil)
+	if start := with.Run.Ready.Start; len(start) > 0 {
+		send, err := s.requests(with, start, nil)
 		if err != nil {
 			return nil, err
 		}

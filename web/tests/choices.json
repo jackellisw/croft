@@ -118,6 +118,7 @@
 			"usual": false,
 			"takes": null,
 			"accounts": [
+				"login",
 				"debrid-account"
 			]
 		},
@@ -271,7 +272,9 @@
 			"say": "",
 			"usual": false,
 			"takes": null,
-			"accounts": []
+			"accounts": [
+				"login"
+			]
 		},
 		{
 			"id": "plex",

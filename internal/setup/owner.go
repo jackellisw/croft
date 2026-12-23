@@ -202,7 +202,7 @@ func (s Stack) OwnerParts(steps []engine.Step) []string {
 		return s.Apps[i]
 	}
 	var owner pack.Pack
-	var tellers []pack.Pack
+	var tellers []string
 	with := map[string][]string{}
 	for _, step := range steps {
 		p, e := app(step.Container), step.Entry
@@ -214,8 +214,8 @@ func (s Stack) OwnerParts(steps []engine.Step) []string {
 			if peer := app(e.KeyOf).Name; !slices.Contains(with[p.ID], peer) {
 				with[p.ID] = append(with[p.ID], peer)
 			}
-		case e.KeyOf == s.container(owner) && !slices.ContainsFunc(tellers, func(t pack.Pack) bool { return t.ID == p.ID }):
-			tellers = append(tellers, p)
+		case e.KeyOf == s.container(owner) && !slices.Contains(tellers, p.Name):
+			tellers = append(tellers, p.Name)
 		}
 	}
 	parts := make([]string, len(steps))
@@ -239,7 +239,7 @@ func (s Stack) OwnerParts(steps []engine.Step) []string {
 		case s.byOwner(p):
 			parts[i] = "Set up " + p.Name + " with " + inWords(with[p.ID])
 		case e != nil && e.KeyOf != "" && e.KeyOf == s.container(owner):
-			parts[i] = "Connect " + names(tellers) + " to " + owner.Name
+			parts[i] = "Connect " + inWords(tellers) + " to " + owner.Name
 		case step.Do == engine.WaitFor:
 			parts[i] = "Wait for " + p.Name + " to " + step.Wait.Until
 		default:

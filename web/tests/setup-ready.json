@@ -188,7 +188,7 @@
 		"Open Sonarr at http://localhost:8989 to choose a login.",
 		"Open Prowlarr at http://localhost:9696 to choose a login.",
 		"Open Prowlarr at http://localhost:9696 to add any other sites that you search.",
-		"Open InfiniDysk at http://localhost:3000 to make your account, and then add your usenet provider. Films can't play before that.",
+		"Open InfiniDysk at http://localhost:3000 to make your account.",
 		"Open qBittorrent at http://localhost:8080 to choose a login. Its first password is in its log."
 	]
 }

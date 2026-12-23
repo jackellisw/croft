@@ -94,6 +94,9 @@ func (c Changer) sendOnce(ctx context.Context, client http.Client, container str
 
 // round makes one call of a round. An app that says it is doing this already is fine.
 func (v *visit) round(ctx context.Context, door engine.Door, call engine.Request, item any) (again bool, err error) {
+	if call, err = call.WithKey(door.Key); err != nil {
+		return true, err
+	}
 	if call, err = call.On(item); err != nil {
 		return false, err
 	}

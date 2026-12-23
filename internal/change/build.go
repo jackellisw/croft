@@ -237,7 +237,7 @@ type tried struct{ error }
 
 // asked returns err as a refusal if the step is about such an account.
 func asked(step engine.Step, err error) error {
-	if step.Entry.Asked || len(step.Entry.Needs) > 0 {
+	if step.Entry.Asked || step.Entry.Extra || len(step.Entry.Needs) > 0 {
 		return refused{fmt.Errorf("croft couldn't add %s to %s: %w", step.Entry.What, step.Entry.App, err)}
 	}
 	return err
@@ -309,7 +309,7 @@ func (c Changer) no(e engine.Entry, res *http.Response, door engine.Door, more .
 
 // keys lists what must never be in a message.
 func (c Changer) keys(e engine.Entry, door engine.Door) []string {
-	keys := []string{door.Key, door.Value}
+	keys := []string{door.Key, door.Value, door.Code}
 	for _, name := range e.Secrets() {
 		keys = append(keys, c.Typed[name])
 	}
@@ -433,6 +433,12 @@ func (c Changer) entryOnce(ctx context.Context, step engine.Step) error {
 			c.Tell(fmt.Sprintf("%s has another address for %s. Croft leaves it as it is.", e.App, e.What))
 			return nil // The app would refuse a second one with that name.
 		}
+		if chose, err := e.Chose(answer); err != nil || chose {
+			if chose {
+				c.Tell(fmt.Sprintf("Somebody set up %s without %s already. Croft leaves it as it is.", e.App, e.What))
+			}
+			return err
+		}
 		if e.Look != nil {
 			body, err = c.look(ctx, client, door, app, *e, body, key)
 		}
@@ -441,6 +447,14 @@ func (c Changer) entryOnce(ctx context.Context, step engine.Step) error {
 		return err
 	}
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	if step.Do == engine.Add {
+		in := visit{c: c, client: client, app: app, e: *e, key: key, hide: append(c.keys(*e, door), key)}
+		for _, r := range e.Before {
+			if err := in.must(ctx, door, r); err != nil {
+				return err
+			}
+		}
+	}
 	made, err := send(ctx, client, door, method, app+address, body, form)
 	if err == nil {
 		defer func() { _ = made.Body.Close() }()
@@ -454,7 +468,7 @@ func (c Changer) entryOnce(ctx context.Context, step engine.Step) error {
 	if err != nil {
 		return err
 	}
-	if step.Do == engine.Add && (e.Asked || e.Form || e.Set) {
+	if step.Do == engine.Add && (e.Asked || e.Form || e.Set || e.Extra) {
 		return c.kept(ctx, client, door, *e, made)
 	}
 	if step.Do == engine.Add && e.On != "" {

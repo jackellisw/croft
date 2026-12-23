@@ -215,15 +215,15 @@ func (s *stack) neutarrKnows(t *testing.T, key string) {
 	})
 }
 
-// Croft builds a stack with these apps, connects none of them, and takes it away
-// again. Nothing in it can delete or search yet.
+// Croft builds a stack with these apps without a login, and takes it away again.
+// Nothing in it can delete or search yet.
 func TestHelpersSetup(t *testing.T) {
 	s, home := building(t)
 	s.vpn = vpn{"none", "none"} // The rig's own Compose file wants a value, but nothing here uses the VPN.
 	s.must(t, "go", "build", "-o", s.croft, "../cmd/croft")
 	s.setPassword(t)
 	out := s.setUp(t, home, "jellyfin, radarr, prowlarr, sabnzbd, whisparr, cleanuparr, maintainerr, profilarr, neutarr", "")
-	for app, port := range map[string]int{"Whisparr": 6969, "Cleanuparr": 11011, "Maintainerr": 6246, "Profilarr": 6868, "NeutArr": 9705} {
+	for app, port := range map[string]int{"Whisparr": 6969, "Cleanuparr": 11011, "Profilarr": 6868, "NeutArr": 9705} {
 		if want := fmt.Sprintf("Open %s at http://localhost:%d", app, port); !strings.Contains(out, want) {
 			t.Errorf("Croft doesn't say %q", want)
 		}
@@ -235,5 +235,65 @@ func TestHelpersSetup(t *testing.T) {
 	if out, err := s.terminal(rigCroftPassword+"\n", "undo"); err != nil || !strings.Contains(out, "The apps are gone.") {
 		t.Errorf("croft undo: %v\n%s", err, out)
 	}
+	s.allGone(t)
+}
+
+// With a login, Croft connects each helper to the others. After that none of them
+// may delete or search by itself. This hasn't run yet.
+//
+// Sources, read 23 December 2026:
+//
+//	https://github.com/Cleanuparr/Cleanuparr/tree/651a6eb6a69a9dfca5b1e743726d8d14a9797f62/code/backend/Cleanuparr.Api/Features
+//	https://github.com/I-am-PUID-0/NeutArr/blob/fd4e0838f3fd1ce7899203b96698ddba88a74af8/src/primary/settings_manager.py
+//	https://github.com/Maintainerr/Maintainerr/blob/c64d1d45a7d47836d6c8af327f324ec457964f2c/apps/server/src/modules/rules/rules.controller.ts
+func TestHelpersSetupConnects(t *testing.T) {
+	s, _ := building(t)
+	s.vpn = noVPN
+	s.must(t, "go", "build", "-o", s.croft, "../cmd/croft")
+	s.setPassword(t)
+	p := s.opens(t)
+	folder := s.dir + "/media/page"
+	s.takesDown(t, folder)
+	p.carriesOut(t, p.planFor(t, object{"kind": "setup", "setup": object{
+		"folder": folder, "apps": []string{"jellyfin", "seerr", "radarr", "sonarr", "prowlarr", "sabnzbd", "cleanuparr", "maintainerr", "neutarr"},
+		"typed": object{"login.name": rigUser, "login.password": rigPassword},
+	}}))
+	_, job := p.ask(t, "GET", "/api/job", "", "")
+	s.keepsNoPassword(t, folder, job)
+	s.expect(t, "the helpers to reach the others", []string{
+		"croft-cleanuparr/set-up", "croft-cleanuparr/reaches-film-manager@croft-radarr", "croft-cleanuparr/reaches-series-manager@croft-sonarr", "croft-cleanuparr/reaches-download-client@croft-sabnzbd",
+		"croft-maintainerr/set-up", "croft-maintainerr/reaches-jellyfin-server@croft-jellyfin", "croft-maintainerr/reaches-film-manager@croft-radarr",
+		"croft-neutarr/set-up", "croft-neutarr/reaches-film-manager@croft-radarr",
+	}, nil)
+
+	cleaner := service{url: "http://127.0.0.1:11011/api"}
+	var session struct {
+		Tokens struct{ AccessToken string }
+	}
+	cleaner.must(t, "POST", "/auth/login", object{"username": rigUser, "password": rigPassword}, &session)
+	cleaner.header, cleaner.login = "Authorization", "Bearer "+session.Tokens.AccessToken
+	for _, job := range []string{"queue_cleaner", "malware_blocker", "download_cleaner", "seeker"} {
+		var now struct{ Enabled, ProactiveSearchEnabled bool } // Its other search only replaces what it removed.
+		cleaner.must(t, "GET", "/configuration/"+job, nil, &now)
+		if now.Enabled || now.ProactiveSearchEnabled {
+			t.Errorf("Cleanuparr has its %s on: %+v", job, now)
+		}
+	}
+
+	text, err := os.ReadFile(folder + "/settings/neutarr/config/radarr.json") //nolint:gosec // It is in the folder of this test.
+	if err != nil {
+		t.Fatal(err)
+	}
+	var hunts object
+	if err := json.Unmarshal(text, &hunts); err != nil || hunts["hunt_missing_movies"] != 0.0 || hunts["hunt_upgrade_movies"] != 0.0 {
+		t.Errorf("NeutArr would look for films: %v", err)
+	}
+	var rules []object
+	service{url: "http://127.0.0.1:6246/api"}.must(t, "GET", "/rules", nil, &rules)
+	if len(rules) != 0 {
+		t.Errorf("Maintainerr has %d rules", len(rules))
+	}
+
+	p.does(t, "undo", "")
 	s.allGone(t)
 }

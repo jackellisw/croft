@@ -27,7 +27,10 @@ run:
   digest: sha256:371ce5509884dc7da3bfc7f5e18f58a3bb6efdbd4e9766cc72ce8d927e6343ca
   # Its settings are normally next to its data folder. In there, one share holds both.
   command: ["-c", /app/data/config.yml]
-  finish: "The free Zurg shows what is in your Real-Debrid account already, and can't add new films. Your films are in {streams}/zurg/movies, and your shows in {streams}/zurg/shows. Add these two to your media server."
+  # These two folders come only after Zurg has loaded its library, and an account
+  # without films looks the same as one that is still loading. So Croft can't tell
+  # when they are there, and leaves this to the person.
+  finish: "The free Zurg can't add new films. Once it has loaded yours, add {streams}/zurg/movies and {streams}/zurg/shows to your media server."
   asks:
     - ask: real-debrid
       name: Your Real-Debrid account

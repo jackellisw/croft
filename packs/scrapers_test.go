@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/jackellisw/croft/internal/engine"
+	"github.com/jackellisw/croft/internal/history"
 	"github.com/jackellisw/croft/internal/pack"
 	"github.com/jackellisw/croft/internal/setup"
 	"github.com/jackellisw/croft/packs"
@@ -406,8 +407,93 @@ func TestNewStackWithComet(t *testing.T) {
 			t.Errorf("Croft would add it again: %v", err)
 		}
 	}
-	if !slices.ContainsFunc(work.Finish, func(say string) bool { return strings.Contains(say, "switch Comet on, and press Save twice") }) {
+	if slices.ContainsFunc(work.Finish, func(say string) bool { return strings.Contains(say, "Comet") }) {
 		t.Errorf("left to do: %q", work.Finish)
+	}
+}
+
+// Prowlarr takes a Comet only once it has found something. So Croft lets it search
+// for two things that anybody may share, and switches it on after that.
+func TestCometFindsSomethingFirst(t *testing.T) {
+	t.Parallel()
+	const token = "made-up-key-of-comet" //nolint:gosec // It is made up.
+	for i, finds := range []bool{true, false} {
+		t.Run(fmt.Sprint("it finds something: ", finds), func(t *testing.T) {
+			t.Parallel()
+			s := emptyFresh()
+			var searched []string
+			var indexers []m
+			s.world.files["croft-prowlarr"] = "prowlarr-key"
+			s.start(t, 80+i, []pretendApp{
+				{"comet", "ghcr.io/g0ldyy/comet", func(w http.ResponseWriter, r *http.Request, _ m) {
+					if !strings.HasPrefix(r.URL.Path, "/s/"+token+"/torznab/api") {
+						t.Errorf("Croft did %s %s in Comet", r.Method, r.URL.Path)
+					}
+					searched = append(searched, r.URL.RawQuery)
+					_, _ = w.Write([]byte(`<?xml version="1.0"?><rss/>`)) // It says the same if a search goes wrong.
+				}},
+				{"prowlarr", "ghcr.io/linuxserver/prowlarr", func(w http.ResponseWriter, r *http.Request, body m) {
+					switch r.Method + " " + r.URL.Path {
+					case "GET /api/v1/indexer":
+						reply(w, 200, append([]m{}, indexers...))
+					case "POST /api/v1/indexer":
+						body["id"] = 7
+						indexers = append(indexers, body)
+						reply(w, 201, body)
+					case "PUT /api/v1/indexer/7":
+						if r.URL.RawQuery != "" {
+							t.Error("Croft skips Prowlarr's own test")
+						}
+						if !finds || len(searched) < 2 {
+							reply(w, 400, []m{{"errorMessage": "Query successful, but no results were returned from your indexer."}})
+							return
+						}
+						indexers[0] = body
+						reply(w, 202, body)
+					default:
+						t.Errorf("Croft did %s %s in Prowlarr", r.Method, r.URL.Path)
+						reply(w, 404, nil)
+					}
+				}},
+			})
+			s.world.boxes[0] = box("croft-comet", "ghcr.io/g0ldyy/comet:latest", "media", fmt.Sprintf("127.44.%d.1", 80+i), "PUBLIC_API_TOKEN="+token)
+			s.look = s.world.config(t)
+			_, work := s.work(t, "radarr, sonarr, prowlarr, qbittorrent, comet", nil, nil)
+			work.Steps = slices.DeleteFunc(work.Steps, func(step engine.Step) bool {
+				return step.Container != "croft-comet" && (step.Entry == nil || step.Entry.What != "Comet") || step.Do == engine.WriteFile
+			})
+			plan := ""
+			for _, step := range work.Steps {
+				plan += step.Say() + "\n" + step.Command() + "\n"
+			}
+			for _, want := range []string{
+				"Let Comet look for something now, because Prowlarr takes no app that finds nothing.",
+				"GET /s/{key}/torznab/api?imdbid=tt0063350&t=movie\n", "GET /s/{key}/torznab/api?ep=1&imdbid=tt1748166&season=1&t=tvsearch\n",
+			} {
+				if !strings.Contains(plan, want) {
+					t.Errorf("the plan doesn't say %q:\n%s", want, plan)
+				}
+			}
+			out := s.carryAll(t, work, map[string]string{})
+			said := fmt.Sprintf("%+v %q", out, s.told)
+			if strings.Contains(plan+said, token) {
+				t.Error("Croft shows Comet's key")
+			}
+			if want := []string{"imdbid=tt0063350&t=movie", "ep=1&imdbid=tt1748166&season=1&t=tvsearch"}; !slices.Equal(searched, want) {
+				t.Errorf("Comet searched for %q", searched)
+			}
+			if len(indexers) != 1 || indexers[0]["enable"] != finds {
+				t.Errorf("Prowlarr has %v", indexers)
+			}
+			if finds && out.Result != history.Worked || !finds && (out.Result != history.Unfinished || len(out.Rest) != 1 || out.Rest[0].Do != engine.SwitchOn) {
+				t.Errorf("got %+v", out)
+			}
+			if !finds {
+				if left := engine.Instructions(out.Rest); !strings.Contains(fmt.Sprint(left), "Comet") {
+					t.Errorf("the person has to do %v", left)
+				}
+			}
+		})
 	}
 }
 

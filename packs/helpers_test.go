@@ -121,9 +121,9 @@ func guarded(t *testing.T, key string, open, keyed map[string]string) http.Handl
 	}
 }
 
-// Some of these apps can delete films and downloads, so Croft hands them nothing. A
-// new one has no folder with films, no key of another app and no page that other
-// machines can open. What it can delete is in what is left to do.
+// Some of these apps can delete films and downloads. A new one has no folder with
+// films and no page that other machines can open. What it can delete is in what is
+// left to do. TestHelpersAreConnected shows what Croft tells them.
 func TestNewStackWithHelpers(t *testing.T) {
 	s, _ := readerStack(t, "jellyfin, radarr, sonarr, prowlarr, sabnzbd, whisparr, cleanuparr, maintainerr, profilarr, neutarr")
 	work, err := s.Work(nil, setup.Now{Used: func(string) bool { return false }})
@@ -141,9 +141,9 @@ func TestNewStackWithHelpers(t *testing.T) {
 	}
 	for app, warning := range map[string]string{
 		"cleanuparr":  "What you switch on there can remove downloads together with their files.",
-		"maintainerr": "a rule can delete films and shows for good. Maintainerr has no login, so everyone who can open its page can do that.",
+		"maintainerr": "A rule can delete films and shows for good. Maintainerr has no login, so everyone who can open its page can make one.",
 		"profilarr":   "After that it replaces the quality settings that you choose.",
-		"neutarr":     "Its Swaparr part can remove downloads, and is off.",
+		"neutarr":     "It searches for nothing yet.",
 	} {
 		service, ok := file.Services[app]
 		if !ok {
@@ -164,8 +164,8 @@ func TestNewStackWithHelpers(t *testing.T) {
 			t.Errorf("nothing says about %s that %q", app, warning)
 		}
 		for _, step := range work.Steps {
-			if step.Do == engine.Add && step.Container == "croft-"+app {
-				t.Errorf("Croft would tell %s: %s", app, step.Say())
+			if step.Do == engine.Add && step.Container == "croft-"+app && (step.Entry.KeyOf == "" || !step.Entry.Extra) {
+				t.Errorf("Croft would do more in %s than connect it: %s", app, step.Say())
 			}
 		}
 	}

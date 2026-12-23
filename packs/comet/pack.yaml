@@ -10,6 +10,8 @@
 #   Log       https://github.com/g0ldyy/comet/blob/a3b75ecbefc494747c30ab484ff86c07c61585f0/comet/core/logger.py
 #   Tags      https://github.com/g0ldyy/comet/blob/a3b75ecbefc494747c30ab484ff86c07c61585f0/.github/workflows/docker-build-push.yml
 #   Image     https://github.com/g0ldyy/comet/blob/a3b75ecbefc494747c30ab484ff86c07c61585f0/deployment/docker-compose.yml
+#   Searches  https://github.com/g0ldyy/comet/blob/a3b75ecbefc494747c30ab484ff86c07c61585f0/comet/api/endpoints/torznab.py
+#             https://github.com/g0ldyy/comet/blob/a3b75ecbefc494747c30ab484ff86c07c61585f0/comet/services/media_search.py
 #
 # The rig tests how Croft checks a Comet with PostgreSQL. It has a test for the
 # Comet that croft setup starts, with SQLite, and that one hasn't run yet.
@@ -29,7 +31,10 @@ run:
   version: latest
   digest: sha256:3dcb2b1802bcc45ea9c1f1206088985baa88a8321ab3cb3408976356bfa8bbb3
   choice: {short: "Many scrapers in one, such as Torrentio", say: "It runs on your server, and asks Torrentio and other scrapers for you. They don't get your debrid key.", only_films: true}
-  finish: "Open Prowlarr's indexers, switch Comet on, and press Save twice. Prowlarr refuses a new Comet the first time, because it has found nothing yet. The password for Comet's own page is in settings/comet/data/croft.env."
+  # Prowlarr, Sonarr and Radarr refuse a Comet that has found nothing. So each new
+  # one looks once for a film and an episode that anybody may share: Night of the
+  # Living Dead, and the first one of Pioneer One. Sonarr wants to see an episode.
+  ready: {call: health, must: {at: status, is: ok}, until: start, start: [first-film, first-episode]}
   any_user: true
   ports: {web: 8000}
   folders: {data: /app/data}
@@ -62,10 +67,13 @@ api:
   key: [{env: PUBLIC_API_TOKEN}]
   port_in: [{env: FASTAPI_PORT}]
 
-# Croft never sends a search, because Comet would ask other servers for the
-# answer. It also has /torznab/api?t=caps, but that can need the password.
+# Comet asks other servers for the answer to a search. So Croft sends one only for
+# a new Comet, in a plan that somebody approved, and no check does. It also has
+# /torznab/api?t=caps, but that can need the password.
 calls:
   health: {get: /health, effect: none}
+  first-film: {get: "/s/{key}/torznab/api", query: {t: movie, imdbid: tt0063350}, effect: change, why: Makes Comet search its scrapers for one film.}
+  first-episode: {get: "/s/{key}/torznab/api", query: {t: tvsearch, imdbid: tt1748166, season: "1", ep: "1"}, effect: change, why: Makes Comet search its scrapers for one episode.}
 
 checks:
   # Comet says this without a look at its database. It needs one to start.

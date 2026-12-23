@@ -72,6 +72,10 @@ func locks() map[string]lock {
 			list: "/api/auth/status", before: `{"setupCompleted":false}`, after: `{"setupCompleted":true}`,
 			sets: []string{"POST /api/auth/setup/account " + twoFields, "POST /api/auth/setup/complete "}, try: "/api/configuration/sonarr", taken: 409,
 		},
+		"neutarr": {
+			list: "/api/auth/status", before: `{"has_users":false}`, after: `{"has_users":true}`, try: "/api/settings",
+			sets: []string{`POST /api/auth/setup {"confirm_password":"made-up-password-1","password":"made-up-password-1","setup_token":"` + neutarrs + `","username":"sam"}`},
+		},
 		"infinidysk-v2": {list: "/api/v1/auth", before: `{"setup_required":true}`, after: `{"setup_required":false}`, sets: []string{"POST /api/v1/auth/setup " + twoFields}, try: "/api/v1/settings"},
 		"watchstate":    {list: "/v1/api/system/auth/has_user", after: `{"oidc_available":false}`, sets: []string{"POST /v1/api/system/auth/signup " + twoFields}, try: "/v1/api/backends"},
 	}
@@ -212,7 +216,7 @@ func TestOneLogin(t *testing.T) {
 				app := apps[container]
 				app.mu.Lock()
 				defer app.mu.Unlock()
-				return engine.Door{URL: doors[container], Header: "X-Test-Key", Value: app.key}, nil
+				return engine.Door{URL: doors[container], Header: "X-Test-Key", Value: app.key, Code: neutarrs}, nil
 			},
 			Tell: func(string) {}, Typed: firstTyped(), Log: log, Settle: 5 * time.Second, Pause: time.Millisecond, Down: time.Hour,
 		}.Apply(t.Context(), plan.ID, func(context.Context) (change.Plan, error) { return plan, nil }, yes)
@@ -254,7 +258,7 @@ func TestWhichAppsTakeTheLogin(t *testing.T) {
 		takes[id] = lock{}
 	}
 	stays := []string{
-		"comet", "decypharr", "gluetun", "infinidysk-v1", "lazylibrarian", "maintainerr", "neutarr", "plex",
+		"comet", "decypharr", "gluetun", "infinidysk-v1", "lazylibrarian", "maintainerr", "plex",
 		"stremthru", "zurg", "zurg-free",
 	}
 	for _, p := range all {

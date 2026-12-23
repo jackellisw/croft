@@ -10,8 +10,13 @@
 # One login, read 23 December 2026, at the same release:
 #   https://github.com/Cleanuparr/Cleanuparr/blob/651a6eb6a69a9dfca5b1e743726d8d14a9797f62/code/backend/Cleanuparr.Api/Features/Auth/Controllers/AuthController.cs
 #
+# Connections, read 23 December 2026, at the same release:
+#   https://github.com/Cleanuparr/Cleanuparr/blob/651a6eb6a69a9dfca5b1e743726d8d14a9797f62/code/backend/Cleanuparr.Api/Features/Arr/Contracts/Requests/ArrInstanceRequest.cs
+#   https://github.com/Cleanuparr/Cleanuparr/blob/651a6eb6a69a9dfca5b1e743726d8d14a9797f62/code/backend/Cleanuparr.Api/Features/DownloadClient/Contracts/Requests/CreateDownloadClientRequest.cs
+#   https://github.com/Cleanuparr/Cleanuparr/tree/651a6eb6a69a9dfca5b1e743726d8d14a9797f62/code/backend/Cleanuparr.Persistence/Models/Configuration
+#
 # Cleanuparr can remove downloads together with their files. Croft never switches
-# any of that on. The only thing that it sets here is the login.
+# any of that on. It makes the login, and tells Cleanuparr about the other apps.
 format: 1
 id: cleanuparr
 name: Cleanuparr
@@ -22,8 +27,8 @@ recognise:
   images: ["*/cleanuparr"]
 
 # A new Cleanuparr removes nothing. Every job that can remove something is off in
-# its first settings, and it knows no other app. It gets no folder with films or
-# downloads.
+# its first settings, and stays off when it knows the other apps. It gets no folder
+# with films or downloads.
 run:
   image: ghcr.io/cleanuparr/cleanuparr
   version: 2.11.5
@@ -40,9 +45,10 @@ run:
       list: status
       each: .
       same: [{at: setupCompleted, is: true}]
+      opens: true
       refuses: {call: sonarr}
   finish: "Open Cleanuparr at {page} to make your account and connect your apps. It removes nothing yet. What you switch on there can remove downloads together with their files."
-  left: "Open Cleanuparr at {page} to connect your apps. It removes nothing yet. What you switch on there can remove downloads together with their files."
+  left: "Cleanuparr removes nothing yet. Choose at {page} what it may remove. That can take away downloads together with their files."
 
 needs:
   - job: series-manager
@@ -89,6 +95,30 @@ calls:
   chaptarr: {get: /api/configuration/chaptarr, effect: none}
   lazylibrarian: {get: /api/configuration/lazylibrarian, effect: none}
   download-clients: {get: /api/configuration/download_client, effect: none}
+  # Cleanuparr doesn't try these before it saves them. The version says how to talk
+  # to the app, and is the one that Croft starts.
+  add-sonarr:
+    post: /api/configuration/sonarr/instances
+    body: &manager {enabled: true, name: "{peer.name}", url: "http://{peer.host}:{peer.port}", apiKey: "{peer.key}", version: 4}
+    effect: change
+    why: Tells Cleanuparr where Sonarr is. It removes nothing.
+  add-radarr: {post: /api/configuration/radarr/instances, body: {<<: *manager, version: 6}, effect: change, why: Tells Cleanuparr where Radarr is. It removes nothing.}
+  add-lidarr: {post: /api/configuration/lidarr/instances, body: {<<: *manager, version: 3}, effect: change, why: Tells Cleanuparr where Lidarr is. It removes nothing.}
+  add-whisparr: {post: /api/configuration/whisparr/instances, body: {<<: *manager, version: 2}, effect: change, why: Tells Cleanuparr where Whisparr is. It removes nothing.}
+  add-chaptarr: {post: /api/configuration/chaptarr/instances, body: {<<: *manager, version: 0.9}, effect: change, why: Tells Cleanuparr where Chaptarr is. It removes nothing.}
+  remove-sonarr: {delete: "/api/configuration/sonarr/instances/{id}", effect: change, why: Makes Cleanuparr forget Sonarr.}
+  remove-radarr: {delete: "/api/configuration/radarr/instances/{id}", effect: change, why: Makes Cleanuparr forget Radarr.}
+  remove-lidarr: {delete: "/api/configuration/lidarr/instances/{id}", effect: change, why: Makes Cleanuparr forget Lidarr.}
+  remove-whisparr: {delete: "/api/configuration/whisparr/instances/{id}", effect: change, why: Makes Cleanuparr forget Whisparr.}
+  remove-chaptarr: {delete: "/api/configuration/chaptarr/instances/{id}", effect: change, why: Makes Cleanuparr forget Chaptarr.}
+  # An API key is enough, and Cleanuparr refuses one next to a name and password.
+  add-qbittorrent:
+    post: /api/configuration/download_client
+    body: &client {enabled: true, name: "{peer.name}", typeName: qBittorrent, host: "http://{peer.host}:{peer.port}", apiKey: "{peer.key}"}
+    effect: change
+    why: Tells Cleanuparr where the download client is. It removes nothing.
+  add-sabnzbd: {post: /api/configuration/download_client, body: {<<: *client, typeName: Sabnzbd}, effect: change, why: Tells Cleanuparr where the download client is. It removes nothing.}
+  remove-client: {delete: "/api/configuration/download_client/{id}", effect: change, why: Makes Cleanuparr forget a download client.}
 
 checks:
   - id: answers
@@ -150,6 +180,16 @@ links:
     only: [{at: enabled, is: true}]
     name: name
     url: host
+
+# LazyLibrarian isn't here, because a new one has its API switched off.
+connect:
+  sonarr: {call: add-sonarr, undo: remove-sonarr}
+  radarr: {call: add-radarr, undo: remove-radarr}
+  lidarr: {call: add-lidarr, undo: remove-lidarr}
+  whisparr: {call: add-whisparr, undo: remove-whisparr}
+  chaptarr: {call: add-chaptarr, undo: remove-chaptarr}
+  qbittorrent: {call: add-qbittorrent, undo: remove-client, kind: {at: typeName, is: qBittorrent}}
+  sabnzbd: {call: add-sabnzbd, undo: remove-client, kind: {at: typeName, is: Sabnzbd}}
 
 backup:
   include: [/config]

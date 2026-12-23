@@ -140,3 +140,29 @@ func TestKnownServices(t *testing.T) {
 		}
 	}
 }
+
+// Without a provider the streaming app still gets its login. What is left then
+// is only the provider.
+func TestInfiniDyskWithoutAProvider(t *testing.T) {
+	const login, provider = "Open InfiniDysk at http://localhost:3000 to make your account.", "Add your usenet provider in InfiniDysk, at http://localhost:3000. Films can't play before that."
+	for _, tt := range []struct {
+		name  string
+		typed map[string]string
+		want  []string
+	}{
+		{"neither", nil, []string{login, provider}},
+		{"a login", map[string]string{"login.name": ownerName, "login.password": ownerPassword}, []string{provider}},
+		{"both", map[string]string{"login.name": ownerName, "login.password": ownerPassword, "usenet-provider@frugal.name": "sam", "usenet-provider@frugal.password": "secret-one", "usenet-provider@frugal.connections": "8"}, nil},
+	} {
+		_, work := usenet(t, tt.typed)
+		var got []string
+		for _, say := range work.Finish {
+			if strings.Contains(say, "InfiniDysk") {
+				got = append(got, say)
+			}
+		}
+		if !slices.Equal(got, tt.want) {
+			t.Errorf("%s: left to do in InfiniDysk: %q", tt.name, got)
+		}
+	}
+}

@@ -36,7 +36,7 @@ run:
   folders: {config: /config}
   makes: [library/films, library/tv]
   ready:
-    start: scan
+    start: [scan]
     call: jobs
     each: .
     only: [{at: Key, is: RefreshLibrary}]

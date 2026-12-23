@@ -354,9 +354,12 @@ func TestScrapersSetupComet(t *testing.T) {
 	s.must(t, "go", "build", "-overlay", quiet, "-o", s.croft, "../cmd/croft")
 	s.setPassword(t)
 	s.setUp(t, home, "prowlarr", "")
-	out := s.setUp(t, home, "prowlarr, comet", "")
-	if !strings.Contains(strings.Join(strings.Fields(out), " "), "switch Comet on, and press Save twice") {
-		t.Error("Croft doesn't say that a person has to switch Comet on")
+	// Croft lets Comet look for something, but this one finds nothing. So Prowlarr
+	// refuses it, and Croft leaves that step for later.
+	s.want(t, home, "prowlarr, comet", "")
+	out, err := s.terminal(rigCroftPassword+"\n", "setup", s.dir+"/croft.yaml")
+	if err == nil || !strings.Contains(strings.Join(strings.Fields(out), " "), "In Prowlarr, switch Comet on.") {
+		t.Errorf("Croft doesn't say that Comet is still off: %v\n%s", err, out)
 	}
 
 	file := home + "/settings/comet/data/croft.env"
@@ -405,10 +408,10 @@ func TestScrapersSetupComet(t *testing.T) {
 	if values := valuesOf(first[0]); values["baseUrl"] != "http://comet:8000" || values["apiPath"] != "/s/"+token+"/torznab/api" {
 		t.Error("Prowlarr has another address for Comet")
 	}
-	// Prowlarr's page sends the second Save with forceSave, as switchOn does.
+	// A person has to press Save twice. The second one has forceSave, as switchOn does.
 	first[0]["enable"] = true
 	if err := app.call(t, "PUT", fmt.Sprintf("/indexer/%v", first[0]["id"]), first[0], nil); err == nil {
-		t.Error("Prowlarr takes a new Comet at once, so nobody has to press Save twice")
+		t.Error("Prowlarr takes a Comet that finds nothing, so Croft doesn't have to let it look first")
 	}
 	switchOn(t, app, first[0])
 	const link = "croft-prowlarr/reaches-scraper@croft-comet"

@@ -2,6 +2,7 @@ package packs_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -102,8 +103,14 @@ func emptyFresh() *freshStack {
 
 func (s *freshStack) start(t *testing.T, n int, apps []pretendApp) {
 	t.Helper()
+	s.startAt(t, n, 1, apps)
+}
+
+// startAt starts apps next to the ones that run. The first gets this address.
+func (s *freshStack) startAt(t *testing.T, n, first int, apps []pretendApp) {
+	t.Helper()
 	for i, app := range apps {
-		ip := fmt.Sprintf("127.44.%d.%d", n, i+1)
+		ip := fmt.Sprintf("127.44.%d.%d", n, first+i)
 		s.world.ports[app.id] = fake(t, ip, 0, false, func(w http.ResponseWriter, r *http.Request) {
 			s.mu.Lock()
 			defer s.mu.Unlock()
@@ -123,7 +130,7 @@ func (s *freshStack) start(t *testing.T, n int, apps []pretendApp) {
 			app.serve(w, r, body)
 		})
 		c := box("croft-"+app.id, app.image+":1", "media", ip)
-		c["Mounts"] = []m{{"Source": "/nowhere/croft-" + app.id, "Destination": map[bool]string{true: "/app/config", false: "/config"}[app.id == "seerr"]}}
+		c["Mounts"] = []m{{"Source": "/nowhere/croft-" + app.id, "Destination": cmp.Or(map[string]string{"seerr": "/app/config", "decypharr": "/app"}[app.id], "/config")}}
 		s.world.boxes = append(s.world.boxes, c)
 	}
 	s.look = s.world.config(t)
@@ -392,9 +399,16 @@ func (s *freshStack) work(t *testing.T, apps string, typed map[string]string, ol
 // carry does the steps that are about the apps. Docker is only pretend.
 func (s *freshStack) carry(t *testing.T, work setup.Work, typed map[string]string) change.Outcome {
 	t.Helper()
-	plan := change.Build(change.Plan{Title: "Build a new stack.", Done: "Your apps are running.", Steps: slices.DeleteFunc(slices.Clone(work.Steps), func(step engine.Step) bool {
+	work.Steps = slices.DeleteFunc(slices.Clone(work.Steps), func(step engine.Step) bool {
 		return step.Do != engine.WaitFor && step.Do != engine.MakeInMount && (step.Do != engine.Add && step.Do != engine.ShareQuality || !s.has(step.Container) || step.Entry.KeyOf != "" && !s.has(step.Entry.KeyOf))
-	})})
+	})
+	return s.carryAll(t, work, typed)
+}
+
+// carryAll does every step, for a test that has only the ones it wants.
+func (s *freshStack) carryAll(t *testing.T, work setup.Work, typed map[string]string) change.Outcome {
+	t.Helper()
+	plan := change.Build(change.Plan{Title: "Build a new stack.", Done: "Your apps are running.", Steps: work.Steps})
 	for _, step := range plan.Steps {
 		if strings.Contains(step.Say()+step.Command(), ownerPassword) {
 			t.Errorf("the plan shows the password: %s", step.Command())

@@ -7,8 +7,9 @@
 #   Port      https://github.com/I-am-PUID-0/NeutArr/blob/fd4e0838f3fd1ce7899203b96698ddba88a74af8/main.py
 #   Image     https://github.com/I-am-PUID-0/NeutArr/blob/fd4e0838f3fd1ce7899203b96698ddba88a74af8/Dockerfile
 #
-# NeutArr makes the other apps search again for what is missing. Croft never
-# starts a search with it, and no call here changes a setting.
+# NeutArr makes the other apps search again for what is missing. It starts with
+# that as soon as it knows an app, so Croft sets how much it searches for to
+# nothing in the same call that connects the app.
 format: 1
 id: neutarr
 name: NeutArr
@@ -18,8 +19,8 @@ job: helper
 recognise:
   images: ["*/neutarr"]
 
-# A new NeutArr knows no other app, so it searches for nothing. Its part that
-# removes stuck downloads is off.
+# After setup, NeutArr knows the other apps and searches for nothing. Its part that
+# removes stuck downloads is off, and Croft never switches it on.
 run:
   image: iampuid0/neutarr
   version: 1.12.0
@@ -27,7 +28,18 @@ run:
   user_env: [PUID, PGID]
   ports: {web: 9705}
   folders: {config: /config}
-  finish: "Open NeutArr at {page} to make your account. It asks for a setup token, which is in .setup-token, in the folder settings/neutarr/config of your stack. For each app that you connect, it starts a search for one missing film or episode every 15 minutes. Its Swaparr part can remove downloads, and is off."
+  # A new NeutArr belongs to whoever has the code in its settings folder. It throws
+  # that away with the first login.
+  accounts:
+    - ask: login
+      call: make-account
+      code: {file: /config/.setup-token, format: text}
+      list: account
+      each: .
+      same: [{at: has_users, is: true}]
+      refuses: {call: settings}
+  finish: "Open NeutArr at {page} to make your account. It asks for a setup token, which is in .setup-token, in the folder settings/neutarr/config of your stack. It searches for nothing yet."
+  left: "NeutArr searches for nothing yet. Choose at {page} how many missing films and episodes it may look for."
 
 needs:
   - job: series-manager
@@ -54,6 +66,129 @@ calls:
   health: {get: /api/health, effect: none, open: true}
   account: {get: /api/auth/status, effect: none, open: true}
   settings: {get: /api/settings, effect: none}
+  make-account:
+    post: /api/auth/setup
+    body: {username: "{login.name}", password: "{login.password}", confirm_password: "{login.password}", setup_token: "{setup.code}"}
+    effect: change
+    why: Makes the one account that can open NeutArr.
+  # Each of these replaces all that NeutArr knows about an app. What isn't in it goes
+  # back to its first setting, and that searches. So all of it is here.
+  add-sonarr:
+    post: /api/settings/sonarr
+    body:
+      instances: [{name: "{peer.name}", api_url: "http://{peer.host}:{peer.port}", api_key: "{peer.key}", enabled: true}]
+      hunt_missing_items: 0
+      hunt_upgrade_items: 0
+      upgrade_mode: "{answer sonarr.upgrade_mode}"
+      hunt_missing_mode: "{answer sonarr.hunt_missing_mode}"
+      sleep_duration: "{answer sonarr.sleep_duration}"
+      missing_search_interval: "{answer sonarr.missing_search_interval}"
+      upgrade_search_interval: "{answer sonarr.upgrade_search_interval}"
+      monitored_only: "{answer sonarr.monitored_only}"
+      skip_future_episodes: "{answer sonarr.skip_future_episodes}"
+      hourly_cap: "{answer sonarr.hourly_cap}"
+    effect: change
+    why: Tells NeutArr where Sonarr is, and that it may search for nothing.
+  forget-sonarr:
+    post: /api/settings/sonarr
+    body:
+      instances: [{name: Default, api_url: "", api_key: "", enabled: false}]
+      hunt_missing_items: 0
+      hunt_upgrade_items: 0
+      upgrade_mode: "{answer sonarr.upgrade_mode}"
+      hunt_missing_mode: "{answer sonarr.hunt_missing_mode}"
+      sleep_duration: "{answer sonarr.sleep_duration}"
+      missing_search_interval: "{answer sonarr.missing_search_interval}"
+      upgrade_search_interval: "{answer sonarr.upgrade_search_interval}"
+      monitored_only: "{answer sonarr.monitored_only}"
+      skip_future_episodes: "{answer sonarr.skip_future_episodes}"
+      hourly_cap: "{answer sonarr.hourly_cap}"
+    effect: change
+    why: Makes NeutArr forget Sonarr.
+  add-radarr:
+    post: /api/settings/radarr
+    body:
+      instances: [{name: "{peer.name}", api_url: "http://{peer.host}:{peer.port}", api_key: "{peer.key}", enabled: true}]
+      hunt_missing_movies: 0
+      hunt_upgrade_movies: 0
+      sleep_duration: "{answer radarr.sleep_duration}"
+      missing_search_interval: "{answer radarr.missing_search_interval}"
+      upgrade_search_interval: "{answer radarr.upgrade_search_interval}"
+      monitored_only: "{answer radarr.monitored_only}"
+      skip_future_releases: "{answer radarr.skip_future_releases}"
+      respect_minimum_availability: "{answer radarr.respect_minimum_availability}"
+      release_types: "{answer radarr.release_types}"
+      release_type: "{answer radarr.release_type}"
+      hourly_cap: "{answer radarr.hourly_cap}"
+    effect: change
+    why: Tells NeutArr where Radarr is, and that it may search for nothing.
+  forget-radarr:
+    post: /api/settings/radarr
+    body:
+      instances: [{name: Default, api_url: "", api_key: "", enabled: false}]
+      hunt_missing_movies: 0
+      hunt_upgrade_movies: 0
+      sleep_duration: "{answer radarr.sleep_duration}"
+      missing_search_interval: "{answer radarr.missing_search_interval}"
+      upgrade_search_interval: "{answer radarr.upgrade_search_interval}"
+      monitored_only: "{answer radarr.monitored_only}"
+      skip_future_releases: "{answer radarr.skip_future_releases}"
+      respect_minimum_availability: "{answer radarr.respect_minimum_availability}"
+      release_types: "{answer radarr.release_types}"
+      release_type: "{answer radarr.release_type}"
+      hourly_cap: "{answer radarr.hourly_cap}"
+    effect: change
+    why: Makes NeutArr forget Radarr.
+  add-lidarr:
+    post: /api/settings/lidarr
+    body:
+      instances: [{name: "{peer.name}", api_url: "http://{peer.host}:{peer.port}", api_key: "{peer.key}", enabled: true}]
+      hunt_missing_items: 0
+      hunt_upgrade_items: 0
+      hunt_missing_mode: "{answer lidarr.hunt_missing_mode}"
+      sleep_duration: "{answer lidarr.sleep_duration}"
+      monitored_only: "{answer lidarr.monitored_only}"
+      skip_future_releases: "{answer lidarr.skip_future_releases}"
+      hourly_cap: "{answer lidarr.hourly_cap}"
+    effect: change
+    why: Tells NeutArr where Lidarr is, and that it may search for nothing.
+  forget-lidarr:
+    post: /api/settings/lidarr
+    body:
+      instances: [{name: Default, api_url: "", api_key: "", enabled: false}]
+      hunt_missing_items: 0
+      hunt_upgrade_items: 0
+      hunt_missing_mode: "{answer lidarr.hunt_missing_mode}"
+      sleep_duration: "{answer lidarr.sleep_duration}"
+      monitored_only: "{answer lidarr.monitored_only}"
+      skip_future_releases: "{answer lidarr.skip_future_releases}"
+      hourly_cap: "{answer lidarr.hourly_cap}"
+    effect: change
+    why: Makes NeutArr forget Lidarr.
+  add-whisparr:
+    post: /api/settings/whisparr
+    body:
+      instances: [{name: "{peer.name}", api_url: "http://{peer.host}:{peer.port}", api_key: "{peer.key}", enabled: true}]
+      hunt_missing_items: 0
+      hunt_upgrade_items: 0
+      sleep_duration: "{answer whisparr.sleep_duration}"
+      monitored_only: "{answer whisparr.monitored_only}"
+      skip_future_releases: "{answer whisparr.skip_future_releases}"
+      hourly_cap: "{answer whisparr.hourly_cap}"
+    effect: change
+    why: Tells NeutArr where Whisparr is, and that it may search for nothing.
+  forget-whisparr:
+    post: /api/settings/whisparr
+    body:
+      instances: [{name: Default, api_url: "", api_key: "", enabled: false}]
+      hunt_missing_items: 0
+      hunt_upgrade_items: 0
+      sleep_duration: "{answer whisparr.sleep_duration}"
+      monitored_only: "{answer whisparr.monitored_only}"
+      skip_future_releases: "{answer whisparr.skip_future_releases}"
+      hourly_cap: "{answer whisparr.hourly_cap}"
+    effect: change
+    why: Makes NeutArr forget Whisparr.
 
 checks:
   - id: answers
@@ -86,6 +221,13 @@ links:
   - {<<: *app, job: music-manager, each: lidarr.instances}
   - {<<: *app, job: adult-manager, each: whisparr.instances}
   - {<<: *app, job: adult-manager, as: whisparr-3, each: eros.instances}
+
+# A list with an address in it is one that a person made.
+connect:
+  sonarr: {call: add-sonarr, undo: forget-sonarr, chosen: &chosen [{at: api_url, not_in: [null, ""]}]}
+  radarr: {call: add-radarr, undo: forget-radarr, chosen: *chosen}
+  lidarr: {call: add-lidarr, undo: forget-lidarr, chosen: *chosen}
+  whisparr: {call: add-whisparr, undo: forget-whisparr, chosen: *chosen}
 
 backup:
   include: [/config]

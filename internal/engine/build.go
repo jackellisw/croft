@@ -169,6 +169,13 @@ type Entry struct {
 	// Set means that the call is a PUT which changes a setting of the app. Croft
 	// then reads the setting back.
 	Set bool `json:"set,omitempty"`
+	// Extra means that the app only helps the others, so the stack works without
+	// the entry. Croft reads it back, and an error is no reason to stop.
+	Extra bool `json:"extra,omitempty"`
+	// Before are the calls that the app wants right before this one.
+	Before []Request `json:"before,omitempty"`
+	// Chosen finds what somebody chose already. Croft then leaves the app as it is.
+	Chosen []pack.Test `json:"chosen,omitempty"`
 	// Note is a sentence about what else the call sets off.
 	Note string `json:"note,omitempty"`
 	// Sure means that Croft reads the entry back once the app has taken it. Then is
@@ -225,6 +232,13 @@ type Label struct {
 }
 
 const peerKey = "{peer.key}"
+
+// setupCode stands for the code that a new app keeps in its settings and asks for
+// before it takes a login.
+const setupCode = "{setup.code}"
+
+// ownKey stands for the app's own key, in a path.
+const ownKey = "{key}"
 
 var errNotUnderstood = errors.New("croft doesn't understand the answer")
 
@@ -323,6 +337,9 @@ func (e Entry) command(container string) string {
 		key += " Then POST " + e.Then + ", with the number that " + e.App + " gave it."
 	}
 	try := ""
+	if e.Extra && bytes.Contains(e.Body, []byte("{answer ")) {
+		key += " Croft fills in {answer ...} from what GET " + e.List + " gives, so those settings stay as they are."
+	}
 	if e.Asked {
 		key = " Croft fills in the passwords and keys that you typed. It doesn't show them, or keep them in its history."
 	}
@@ -331,6 +348,9 @@ func (e Entry) command(container string) string {
 	}
 	if e.Look != nil {
 		try = fmt.Sprintf("POST %s to container %s, with %s. This changes nothing. Croft takes {found ...} from the answer.\n   ", e.Look.Post, container, e.Look.Body)
+	}
+	for _, r := range e.Before {
+		try += r.String() + ", to container " + container + "\n   "
 	}
 	if len(e.Body) == 0 || string(e.Body) == "null" {
 		return fmt.Sprintf("%s%s %s to container %s.%s", try, e.Method(), e.Address(), container, key)
@@ -591,10 +611,40 @@ func (e Entry) WithKey(text []byte, key string) ([]byte, error) {
 // into a body that has placeholders for them. The app can refuse an empty value
 // itself, but one that Croft doesn't have must not get that far.
 func (e Entry) Fill(body []byte, typed map[string]string, answer any) ([]byte, error) {
-	if !e.Asked {
+	if !e.Asked && !e.Extra {
 		return body, nil
 	}
 	return e.fill(body, typed, answer, e.Same)
+}
+
+// Chose reports whether somebody chose something else already.
+func (e Entry) Chose(answer any) (bool, error) {
+	for _, t := range e.Chosen {
+		if there, err := e.find(answer, []pack.Test{t}); err != nil || there != nil {
+			return there != nil, err
+		}
+	}
+	return false, nil
+}
+
+// WithCode fills in the app's setup code in the body of the call that makes its login.
+func (e Entry) WithCode(body []byte, code string) ([]byte, error) {
+	if !bytes.Contains(body, []byte(setupCode)) {
+		return body, nil
+	}
+	if code == "" {
+		return nil, fmt.Errorf("croft can't read the setup code of %s", e.App)
+	}
+	var decoded any
+	if err := json.Unmarshal(body, &decoded); err != nil {
+		return nil, err
+	}
+	return json.Marshal(replaceIn(decoded, func(text string) any {
+		if text == setupCode {
+			return code
+		}
+		return text
+	}))
 }
 
 // fill does what Fill says. this finds the entry that isn't one of the others.
@@ -685,7 +735,7 @@ func Fill(body any, values map[string]any) (any, error) {
 	var bad error
 	value := func(name string) (any, bool) {
 		v, ok := values[name]
-		if !ok && "{"+name+"}" != peerKey && "{"+name+"}" != theOthers && !strings.HasPrefix(name, "random ") && !strings.HasPrefix(name, "answer ") && !strings.HasPrefix(name, "found ") {
+		if !ok && "{"+name+"}" != peerKey && "{"+name+"}" != theOthers && "{"+name+"}" != setupCode && !strings.HasPrefix(name, "random ") && !strings.HasPrefix(name, "answer ") && !strings.HasPrefix(name, "found ") {
 			bad = fmt.Errorf("there is no value for {%s}. There is %v", name, slices.Sorted(maps.Keys(values)))
 		}
 		return v, ok

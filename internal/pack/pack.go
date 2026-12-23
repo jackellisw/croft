@@ -328,8 +328,9 @@ type Ready struct {
 	Only  []Test `yaml:"only"`
 	Must  *Test  `yaml:"must"`
 	Until string `yaml:"until"`
-	// Start is a call that makes the app begin now, if it would otherwise take its time.
-	Start string `yaml:"start"`
+	// Start are the calls that make the app look now for what the others need from
+	// it, if it would otherwise take its time. {key} in a path is the app's own key.
+	Start []string `yaml:"start"`
 }
 
 // Slow returns the call that shows whether the app is ready for the others, and
@@ -468,6 +469,12 @@ type Account struct {
 	Finish string `yaml:"finish"`
 	// Refuses is how Croft makes sure of a login before other devices can open the app.
 	Refuses *Refuses `yaml:"refuses"`
+	// Code is where a new app keeps the code that it asks for before it takes a
+	// login. Croft reads it like a key, and fills it in for {setup.code}.
+	Code *KeySource `yaml:"code"`
+	// Opens means that nobody gets into the app before it has this login, because
+	// it makes its key at the same moment. A session always means that.
+	Opens bool `yaml:"opens"`
 }
 
 // Refuses is a call that Croft makes as a stranger, without a key. An app that has
@@ -694,6 +701,20 @@ type KeySource struct {
 	Inside string `yaml:"inside"`
 	Env    string `yaml:"env"`
 	Flag   string `yaml:"flag"`
+}
+
+// SetupCode returns where p keeps the code for its first login. It is nil for
+// an app that asks for none.
+func (p Pack) SetupCode() *KeySource {
+	if p.Run == nil {
+		return nil
+	}
+	for _, a := range p.Run.Accounts {
+		if a.Code != nil {
+			return a.Code
+		}
+	}
+	return nil
 }
 
 // Effect is what a call does to the app.
@@ -1399,6 +1420,14 @@ type Connect struct {
 	// other one until that is ready.
 	On   *SwitchOn `yaml:"on"`
 	Look *Look     `yaml:"look"`
+	// Link is the name of the link that shows the entry, for an app that has more
+	// than one link for a job.
+	Link string `yaml:"link"`
+	// Before are calls that the app wants right before Call.
+	Before []string `yaml:"before"`
+	// Chosen finds what a person chose already, for an app that would lose it. The
+	// entry passes one of these tests, and Croft then leaves the app as it is.
+	Chosen []Test `yaml:"chosen"`
 }
 
 // SwitchOn says how to switch on an entry that is there. Call replaces the whole

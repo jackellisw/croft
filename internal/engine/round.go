@@ -1,7 +1,9 @@
 package engine
 
 import (
+	"errors"
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -87,6 +89,18 @@ func (r Request) On(item any) (Request, error) {
 	return r, err
 }
 
+// WithKey fills in the app's own key, for an app that wants it in the path.
+func (r Request) WithKey(key string) (Request, error) {
+	if !strings.Contains(r.Path, ownKey) {
+		return r, nil
+	}
+	if key == "" {
+		return r, errors.New("croft can't read the key of the app")
+	}
+	r.Path = strings.ReplaceAll(r.Path, ownKey, url.PathEscape(key))
+	return r, nil
+}
+
 func (r Round) command(container string) string {
 	if len(r.Send) == 0 {
 		return "Croft looks for the key of container " + container + ". This changes nothing."
@@ -99,6 +113,9 @@ func (r Round) command(container string) string {
 		lines = append(lines, call.String())
 	}
 	say := "To container " + container + ":\n   " + strings.Join(lines, "\n   ")
+	if slices.ContainsFunc(r.Send, func(call Request) bool { return strings.Contains(call.Path, ownKey) }) {
+		say += "\n   Croft fills in the key from the app's own settings."
+	}
 	if len(r.Others) > 0 {
 		say += "\n   Croft looks first whether " + r.App + " writes to any other server, and stops if it does."
 	}

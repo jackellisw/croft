@@ -35,8 +35,8 @@ run:
   any_user: true
   ports: {web: 8080}
   folders: {config: /config}
-  finish: "Open WatchState at {page} to make your login and add your media servers. What it copies to a server replaces what that one has, so turn on export only for a server that may change. Its import and export jobs are off until you turn them on."
-  left: "Open WatchState at {page} to add your media servers, if one is missing there. What it copies to a server replaces what that one has, so turn on export only for a server that may change. Its import and export jobs are off until you turn them on."
+  finish: "Open WatchState at {page} to make your login and add your media servers. It copies nothing yet. What it copies to a server replaces what that one has."
+  left: "WatchState copies nothing yet. Choose at {page} which server it may change, because what it copies there replaces what that one has."
   # Until somebody makes the login, anyone who can open the page can do it. The
   # name can have only small letters, numbers and _.
   accounts:

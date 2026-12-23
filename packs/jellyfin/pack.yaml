@@ -46,7 +46,7 @@ run:
   makes: [library/films, library/tv]
   # It would look by itself too, but only an hour after its first start.
   ready:
-    start: scan
+    start: [scan]
     call: jobs
     each: .
     only: [{at: Key, is: RefreshLibrary}]

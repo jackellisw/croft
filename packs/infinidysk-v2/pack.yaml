@@ -26,11 +26,17 @@ run:
   version: v2.3.0
   digest: sha256:fdcdf2c3e5a14c641a71cf327e242701931e1ee7d66bc10c6ab9019db93a87b2
   choice: {short: "Watch without filling your disk", say: "Films play straight from your provider. They take up no room, but need your provider every time.", usual: true}
-  finish: "Open InfiniDysk at {page} to make your account, and then add your usenet provider. Films can't play before that."
   # Until somebody makes the account, anyone who can open the page can do it.
   accounts:
-    - {ask: login, call: make-account, list: account, each: ., same: [{at: setup_required, is: false}], refuses: {call: settings}}
+    - ask: login
+      call: make-account
+      list: account
+      each: .
+      same: [{at: setup_required, is: false}]
+      refuses: {call: settings}
+      finish: "Open InfiniDysk at {page} to make your account."
     - ask: usenet-provider
+      finish: "Add your usenet provider in InfiniDysk, at {page}. Films can't play before that."
       call: add-provider
       list: settings
       each: settings.providers

@@ -11,7 +11,7 @@ import (
 var coded = strings.NewReplacer(
 	"  folders: {config: /config}\n", `  folders: {config: /config}
   choice: {short: Easy, say: Easy to share., try: {line: On every TV, logins: Everyone gets a new one}}
-  ready: {call: items, each: ., only: [{at: kind, is: job}], must: {at: state, is: done}, until: look, start: add}
+  ready: {call: items, each: ., only: [{at: kind, is: job}], must: {at: state, is: done}, until: look, start: [add]}
   takes: {name: A code, say: Get one., file: code, format: code, pattern: '^c-[a-z]+$', link: https://example.org/code, late: Too old., path: /config/code, env: {CODE: /config/code}}
 `,
 	"backup:", "people: {call: items, each: ., name: name, owner: [{at: id, is: 1}]}\nbackup:",
@@ -50,7 +50,7 @@ func TestParseWhatATrialNeeds(t *testing.T) {
 	}
 	for name, tt := range map[string]struct{ pack, old, new, want string }{
 		"no words for the logins":         {coded, ", logins: Everyone gets a new one", "", "choice.try needs line and logins"},
-		"a start that changes nothing":    {coded, "start: add", "start: status", `"status" must have effect change`},
+		"a start that changes nothing":    {coded, "start: [add]", "start: [status]", `"status" must have effect change`},
 		"a filter without a list":         {coded, "each: ., only: [{at: kind", "only: [{at: kind", "only needs each"},
 		"a code of any kind":              {coded, "'^c-[a-z]+$'", "'c-'", "a code needs a whole pattern"},
 		"a code from an unsafe page":      {coded, "https://example.org/code", "http://example.org/code", "a code needs"},

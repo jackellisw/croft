@@ -34,7 +34,9 @@ run:
     note: "Zurg needs a classic token with read:packages and repo. That token can open and change all your private code, so give it an end date."
     ended: your sponsorship has ended
   choice: {short: "Streams from your debrid service", say: "Films play straight from your debrid service, and Zurg adds new ones itself. It is for sponsors, and needs a GitHub sign-in.", usual: true}
-  finish: "Films that were in your debrid account before are in {streams}/zurg/movies, and shows in {streams}/zurg/shows. Your media server finds everything twice if you add these next to the other two."
+  # {streams}/zurg/movies and shows have what was in the debrid account before. But
+  # they also show everything new, which is in __magic__ too. A media server with
+  # both would have each new film twice, so Croft adds only the folders below.
   asks:
     - ask: debrid
       name: Your debrid service

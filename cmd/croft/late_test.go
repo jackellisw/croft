@@ -72,7 +72,7 @@ func TestCtrlCDuringTheWait(t *testing.T) {
 	list, containers, slow := halfDone(t, filepath.Join(dir, "croft"), dir+"/media")
 	tty, said, done := terminal(t, dir, `exec "$DIR/real-croft" setup `+list, "#!/bin/sh\necho \"$@\" >> \"$DIR/ran\"\n", serveSocket(t, containers...))
 	waitFor(t, "the question", func() bool { return strings.Contains(said(), "password: ") })
-	if plan := said(); !strings.Contains(plan, "Finish the setup of the stack in "+dir+"/media.") || !strings.Contains(plan, "1. Wait for "+slow) || !strings.Contains(plan, "2. Switch "+slow+" on") || strings.Contains(plan, "\n3. ") {
+	if plan := said(); !strings.Contains(plan, "Finish the setup of the stack in "+dir+"/media.") || !strings.Contains(plan, "1. Wait for "+slow) || !strings.Contains(plan, "2. Let "+slow+" look for something now") || !strings.Contains(plan, "3. Switch "+slow+" on") || strings.Contains(plan, "\n4. ") {
 		t.Errorf("the plan is\n%s", plan)
 	}
 	time.Sleep(200 * time.Millisecond)

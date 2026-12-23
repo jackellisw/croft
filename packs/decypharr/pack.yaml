@@ -3,6 +3,8 @@
 #   Login     https://github.com/sirrobot01/decypharr/blob/d6f8df094dfe58eff16932f64c5e13bc24ae1d3a/pkg/server/middlewares.go
 #   Settings  https://github.com/sirrobot01/decypharr/blob/d6f8df094dfe58eff16932f64c5e13bc24ae1d3a/internal/config/config.go
 #             https://github.com/sirrobot01/decypharr/blob/d6f8df094dfe58eff16932f64c5e13bc24ae1d3a/internal/config/env.go
+#             https://github.com/sirrobot01/decypharr/blob/d6f8df094dfe58eff16932f64c5e13bc24ae1d3a/pkg/server/api.go
+#             https://github.com/sirrobot01/decypharr/blob/d6f8df094dfe58eff16932f64c5e13bc24ae1d3a/internal/config/auth.go
 #   Services  https://github.com/sirrobot01/decypharr/blob/d6f8df094dfe58eff16932f64c5e13bc24ae1d3a/pkg/stats/stats.go
 #             https://github.com/sirrobot01/decypharr/blob/d6f8df094dfe58eff16932f64c5e13bc24ae1d3a/pkg/debrid/types/torrent.go
 #   Mount     https://github.com/sirrobot01/decypharr/blob/d6f8df094dfe58eff16932f64c5e13bc24ae1d3a/pkg/mount/dfs/backend/hanwen/backend.go
@@ -35,7 +37,16 @@ run:
   version: v2.7.2
   digest: sha256:1fb75ea43e4f47b3f8c387178e880d79b1d73c7aab4ba6f7e1f4fa484711e450
   choice: {short: "Streams too, and its code is open", say: "Films play straight from your debrid service, and Decypharr adds new ones itself. It is free, and needs no sign-in."}
-  finish: "Decypharr's page at {page} asks for a key. It is api_token in auth.json, in the folder settings/decypharr/config of your stack."
+  # The page asks for a key until it has a login. The apps that send downloads keep
+  # their key either way. Its folder of files (WebDAV) asks nobody for anything, so
+  # Croft doesn't open Decypharr to other machines, and there is no "refuses" here.
+  accounts:
+    - ask: login
+      call: set-login
+      list: login
+      each: .
+      same: [{at: auth_username, not_in: [""]}]
+      finish: "Decypharr's page at {page} asks for a key. It is api_token in auth.json, in the folder settings/decypharr/config of your stack."
   asks:
     - ask: debrid-account
       name: Your debrid service
@@ -111,9 +122,17 @@ api:
     - {file: /app/config.json, format: json, at: port}
   ask: Open Decypharr's settings and copy its API token. It isn't the key for your debrid service.
 
-# /api/config and /api/arrs answer with the keys of other services, so Croft
-# never calls them. A speed test downloads from the debrid service.
+# /api/arrs answers with the keys of other services, so Croft never calls it. The
+# settings have such keys too. Croft reads those only to see whether there is a
+# login, when it sets one, and keeps nothing else of them. A speed test downloads
+# from the debrid service.
 calls:
+  login: {get: /api/config, effect: none}
+  set-login:
+    post: /api/update-auth
+    body: {username: "{login.name}", password: "{login.password}", confirm_password: "{login.password}", token_only: false}
+    effect: change
+    why: Lets you sign in to Decypharr with your login, next to its key.
   version: {get: /version, effect: none, open: true}
   # Decypharr makes this every five seconds, whether anybody asks or not.
   stats: {get: /debug/stats, effect: none}

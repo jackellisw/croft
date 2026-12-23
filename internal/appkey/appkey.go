@@ -117,6 +117,8 @@ func (p place) read() (string, error) {
 		return fromEnv(data, p.Source.At), nil
 	case "ini":
 		return fromINI(data, p.Source.At), nil
+	case "text":
+		return strings.TrimSpace(string(data)), nil
 	default:
 		return "", fmt.Errorf("unknown format %q", p.Source.Format)
 	}

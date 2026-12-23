@@ -125,3 +125,32 @@ func TestParseALoginInTheSettings(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// A new app can ask for a code from its own settings before it takes a login, and
+// keep everybody out until then.
+func TestParseALoginWithACode(t *testing.T) {
+	const old = "      call: set-login\n"
+	with := func(more string) (pack.Pack, error) {
+		return pack.Parse([]byte(strings.Replace(guarded, old, old+more, 1)))
+	}
+	p, err := with("      opens: true\n      code: {file: /config/code, format: text}\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code := p.SetupCode(); code == nil || code.File != "/config/code" || !p.LoginFirst() || p.Claims() {
+		t.Errorf("got the code %v, and a login first: %t", code, p.LoginFirst())
+	}
+	if p, err := with(""); err != nil || p.SetupCode() != nil || p.LoginFirst() {
+		t.Errorf("an ordinary login needs a code: %v", err)
+	}
+	for more, want := range map[string]string{
+		"      code: {env: CODE}\n":                          "code is a file",
+		"      code: {file: /etc/shadow, format: text}\n":    "not inside run.folders",
+		"      code: {file: /config/code, format: json}\n":   "at is missing",
+		"      code: {file: /config/code, format: teapot}\n": "format must be one of",
+	} {
+		if _, err := with(more); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: got %v, want %q", more, err, want)
+		}
+	}
+}

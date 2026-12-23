@@ -36,14 +36,14 @@ func (s Stack) accountsOf(p pack.Pack) []pack.Account {
 
 // claims reports whether Croft can make p's first login in this stack.
 func (s Stack) claims(p pack.Pack) bool {
-	return slices.ContainsFunc(s.accountsOf(p), func(a pack.Account) bool { return a.Session != nil })
+	return slices.ContainsFunc(s.accountsOf(p), func(a pack.Account) bool { return a.Session != nil || a.Opens })
 }
 
 // openTo reports whether Croft can get into p. It can't get into an app whose first
 // login the person makes. The Compose file remembers which ones Croft makes, or
 // an app would lose what depends on it in the next plan.
 func (s Stack) openTo(p pack.Pack) bool {
-	return !p.Claims() && !p.TakesCode() || slices.Contains(s.logins, p.ID) || s.hasOwner(p)
+	return !p.LoginFirst() && !p.TakesCode() || slices.Contains(s.logins, p.ID) || s.hasOwner(p)
 }
 
 // addLogins notes the apps that get their first login from what the person typed.
@@ -61,7 +61,7 @@ func (s *Stack) addLogins(old *Stack) {
 // something. peer is the other app that it is about, if there is one.
 func (s Stack) needs(p pack.Pack, peer *pack.Pack) []string {
 	var list []string
-	if p.Claims() {
+	if p.LoginFirst() {
 		list = append(list, s.container(p))
 	}
 	if s.hasOwner(p) {

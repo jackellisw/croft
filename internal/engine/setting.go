@@ -222,6 +222,9 @@ type Door struct {
 	// Key is the key that other apps send to this one, from its own settings. It
 	// is empty if Croft can't read it.
 	Key string
+	// Code is what a new app asks for before it takes its first login. It is empty
+	// for most apps, and after that login.
+	Code string
 }
 
 // Open finds the way in to the app in a container. It changes nothing.
@@ -243,6 +246,9 @@ func Open(ctx context.Context, cfg Config, container string) (Door, error) {
 	door := Door{URL: "http://" + address, Host: a.calledBy(), Key: p.keyForApps(ctx, a)}
 	if a.pack.API.Header != "" && key.key != "" {
 		door.Header, door.Value = a.pack.API.Header, strings.ReplaceAll(a.pack.API.Value, "{key}", key.key)
+	}
+	if from := a.pack.SetupCode(); from != nil {
+		door.Code = p.readKey(ctx, a, []pack.KeySource{*from}).key
 	}
 	if a.pack.API.Param != "" {
 		door.Param, door.Value = a.pack.API.Param, key.key

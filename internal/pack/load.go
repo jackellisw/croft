@@ -68,7 +68,7 @@ var (
 	envPattern    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 	namesOnly     = regexp.MustCompile(`^[^.\[]+(\.[^.\[]+)*$`)
 	digestPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
-	keyFormats    = []string{"xml", "ini", "json", "yaml", "env", "sqlite"}
+	keyFormats    = []string{"xml", "ini", "json", "yaml", "env", "sqlite", "text"}
 )
 
 // taken lists the results that the engine gives itself.
@@ -148,7 +148,8 @@ func (c *checker) run() {
 			c.first(where+".hold", l.Hold.First)
 			c.require(l.Hold.At != "" && l.Hold.ID != "", "%s.hold needs at and id", where)
 		}
-		c.require(l.Job != DownloadClient || len(p.Connect) == 0 || l.Hold != nil && l.Save != nil, "%s: an app that Croft connects to download clients needs hold and save, or no_new_downloads can't work", where)
+		sends := p.Job != Helper && p.Job != LibraryCleaner // Those only look at what the others download.
+		c.require(l.Job != DownloadClient || len(p.Connect) == 0 || !sends || l.Hold != nil && l.Save != nil, "%s: an app that Croft connects to download clients needs hold and save, or no_new_downloads can't work", where)
 	}
 	c.follow()
 	if p.Playing != nil {
@@ -166,6 +167,13 @@ func (c *checker) run() {
 		}
 		c.test("connect."+api+".kind", p.Connect[api].Kind)
 		c.on("connect."+api, p.Connect[api].On)
+		c.tests("connect."+api+".chosen", p.Connect[api].Chosen)
+		as := p.Connect[api].Link
+		c.require(as == "" || slices.ContainsFunc(p.Links, func(l Link) bool { return l.As == as }), "connect.%s: no link has the name %q", api, as)
+		for _, name := range p.Connect[api].Before {
+			c.uses("connect."+api+".before", name, Change)
+			c.require(p.Calls[name].Post != "", "connect.%s.before: %s must be a post call", api, name)
+		}
 		if l := p.Connect[api].Look; l != nil {
 			where := "connect." + api + ".look"
 			c.uses(where, l.Call, None)
@@ -317,9 +325,9 @@ func (c *checker) runSection() {
 		c.tests("run.ready.only", a.Only)
 		c.require(a.Each != "" || len(a.Only) == 0, "run.ready: only needs each")
 		c.require(a.Must != nil && a.Until != "" && !c.pack.Calls[a.Call].ReadsMedia, "run.ready needs must and until, and a call that reads no media")
-		if a.Start != "" {
-			c.uses("run.ready.start", a.Start, Change)
-			c.require(c.pack.Calls[a.Start].Post != "", "run.ready.start must be a post call")
+		for _, name := range a.Start {
+			c.uses("run.ready.start", name, Change)
+			c.require(c.pack.Calls[name].Get+c.pack.Calls[name].Post != "", "run.ready.start takes get and post calls")
 		}
 	}
 	if r.Also != nil {
@@ -477,7 +485,7 @@ func (c *checker) source(where string, k KeySource) {
 	}
 	c.require(c.inFolders(k.File), "%s: %q is not inside run.folders", where, k.File)
 	c.require(slices.Contains(keyFormats, k.Format), "%s: format must be one of %v", where, keyFormats)
-	c.require(k.At != "", "%s: at is missing", where)
+	c.require((k.At == "") == (k.Format == "text"), "%s: at is missing, or the whole file is the key and at says nothing", where)
 	c.require((k.Format == "sqlite") == (k.Table != ""), "%s: table is required for sqlite, and only for sqlite", where)
 	c.require(k.Inside == "" || k.Format == "sqlite", "%s: inside is only for sqlite", where)
 }

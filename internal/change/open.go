@@ -42,8 +42,11 @@ func (c Changer) setLogin(ctx context.Context, client http.Client, door engine.D
 			return err
 		}
 	}
-	body, err := e.Fill(e.Body, c.Typed, nil)
+	body, err := e.WithCode(e.Body, door.Code)
 	if err != nil {
+		return err
+	}
+	if body, err = e.Fill(body, c.Typed, nil); err != nil {
 		return refused{err}
 	}
 	if e.Method() == http.MethodPut {

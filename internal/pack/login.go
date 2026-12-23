@@ -58,6 +58,11 @@ func (p Pack) Claims() bool {
 	return p.Run != nil && slices.ContainsFunc(p.Run.Accounts, func(a Account) bool { return a.Session != nil })
 }
 
+// LoginFirst reports whether Croft can't get into p before it has a login.
+func (p Pack) LoginFirst() bool {
+	return p.Claims() || p.Run != nil && slices.ContainsFunc(p.Run.Accounts, func(a Account) bool { return a.Opens })
+}
+
 // TakesCode reports whether p starts with a code that only a person can get.
 func (p Pack) TakesCode() bool {
 	return p.Run != nil && p.Run.Takes != nil && p.Run.Takes.Format == Code
@@ -71,8 +76,12 @@ func (p Pack) Triable() bool {
 // claim checks the parts of an account that belong to the first login of an app.
 func (c *checker) claim(where string, a Account) {
 	s := a.Session
-	c.require(a.Ask == Login || a.Taken == 0 && len(a.Now) == 0 && a.Refuses == nil, "%s: taken, now and refuses are for a login", where)
+	c.require(a.Ask == Login || a.Taken == 0 && len(a.Now) == 0 && a.Refuses == nil && !a.Opens, "%s: taken, now, refuses and opens are for a login", where)
 	c.tests(where+".now", a.Now)
+	if a.Code != nil {
+		c.require(a.Ask == Login && s == nil && a.Code.File != "", "%s: code is a file, for a login without a session", where)
+		c.source(where+".code", *a.Code)
+	}
 	if r := a.Refuses; r != nil {
 		c.uses(where+".refuses", r.Call, None)
 		c.require(c.pack.Calls[r.Call].Get != "" && !c.pack.Calls[r.Call].ReadsMedia && (r.To == "" || strings.HasPrefix(r.To, "/")), "%s.refuses needs a get call that reads no media, and to is a path", where)

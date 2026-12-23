@@ -60,14 +60,18 @@ func (s Stack) late(done []engine.Step) ([]engine.Step, error) {
 	}
 	for i, peer := range s.Apps {
 		var on []engine.Step
+		var others []string
 		for _, p := range s.Apps {
 			step, err := s.switchOn(p, peer)
 			if err != nil {
 				return nil, err
 			}
 			if step != nil && !same(done, *step) {
-				on = append(on, *step)
+				on, others = append(on, *step), append(others, p.Name)
 			}
+		}
+		if on, err = s.begun(peer, others, on); err != nil {
+			return nil, err
 		}
 		on, err := s.after(&s.Apps[i], "", on)
 		if err != nil {
@@ -89,6 +93,22 @@ func (s Stack) after(p *pack.Pack, holds string, steps []engine.Step) ([]engine.
 	}
 	wait := engine.Step{Do: engine.WaitFor, Container: s.container(*p), Wait: &engine.Wait{App: p.Name, Until: until, Holds: holds, Call: p.Calls[call].Address()}}
 	return slices.Insert(steps, 0, wait), nil
+}
+
+// begun lets p look for something first, if the others refuse it until it has
+// found anything.
+func (s Stack) begun(p pack.Pack, others []string, steps []engine.Step) ([]engine.Step, error) {
+	if len(steps) == 0 || p.Run.Ready == nil || len(p.Run.Ready.Start) == 0 {
+		return steps, nil
+	}
+	send, err := s.requests(p, p.Run.Ready.Start, nil)
+	if err != nil {
+		return nil, err
+	}
+	begin := engine.Step{Do: engine.Send, Container: s.container(p), Round: &engine.Round{
+		App: p.Name, Text: fmt.Sprintf("Let %s look for something now, because %s takes no app that finds nothing.", p.Name, engine.Names(others)), Send: send,
+	}}
+	return slices.Insert(steps, 0, begin), nil
 }
 
 // switchOn returns the step that switches peer on in p. It is nil if p doesn't
@@ -113,9 +133,13 @@ func (s Stack) switchOn(p, peer pack.Pack) (*engine.Step, error) {
 // link says how p uses peer: the list that it keeps, and which of peer's APIs it
 // can talk to. There is no link if it can't use it.
 func link(p, peer pack.Pack) (*pack.Link, string) {
-	i := slices.IndexFunc(p.Links, func(l pack.Link) bool { return l.Job == peer.Job })
 	offer := slices.IndexFunc(peer.Offers, func(api string) bool { return p.Connect[api].Call != "" })
-	if i < 0 || offer < 0 {
+	if offer < 0 {
+		return nil, ""
+	}
+	as := p.Connect[peer.Offers[offer]].Link
+	i := slices.IndexFunc(p.Links, func(l pack.Link) bool { return l.Job == peer.Job && (as == "" || l.As == as) })
+	if i < 0 {
 		return nil, ""
 	}
 	return &p.Links[i], peer.Offers[offer]
