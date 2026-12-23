@@ -143,7 +143,7 @@ func (s Stack) new(step engine.Step) bool {
 func (s Stack) Tells(server string) ([]engine.Step, error) {
 	var steps []engine.Step
 	for _, late := range []bool{false, true} {
-		list, err := s.withs(late)
+		list, err := s.withs(late, "")
 		if err != nil {
 			return nil, err
 		}

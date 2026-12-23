@@ -394,7 +394,7 @@ func (s Stack) typedAccounts() ([]engine.Step, error) {
 	for _, a := range s.typedIn {
 		takers := s.takers(a.ask)
 		for i, p := range takers {
-			for _, how := range p.Run.Accounts {
+			for _, how := range s.accountsOf(p) {
 				if how.Ask != a.ask || how.Session != nil || how.Refuses != nil { // firstLogins has those.
 					continue
 				}
@@ -431,7 +431,24 @@ func (s Stack) with(a account, app, apps int) Stack {
 			values["priority"] = 0
 		}
 	}
+	if a.ask == pack.UsenetIndexer || a.ask == pack.ScraperSite {
+		values["label"] = s.label(a)
+	}
 	return s.filling(a.ask, values)
+}
+
+// label is a name for a site that no other one in the stack has. That is its host,
+// or the whole address if an earlier one has the same host.
+func (s Stack) label(a account) any {
+	for _, at := range s.listed[a.ask] {
+		if at == a.at {
+			break
+		}
+		if _, host, _ := readIndexer(at); host == a.values["host"] {
+			return a.at
+		}
+	}
+	return a.values["host"]
 }
 
 // filling returns the stack with these values for what a pack can fill in.
@@ -444,9 +461,17 @@ func (s Stack) filling(ask pack.Ask, values map[string]any) Stack {
 }
 
 func (s Stack) accountEntry(p pack.Pack, how pack.Account, what string) (engine.Entry, error) {
-	e, err := s.entry(p, how.Call, "", what, how.List, how.Each, how.Same, nil)
+	var peer *pack.Pack
+	if how.Through != "" {
+		peer = s.offering(p, how.Through)
+		what = peer.Name
+	}
+	e, err := s.entry(p, how.Call, "", what, how.List, how.Each, how.Same, peer)
 	if err != nil {
 		return e, err
+	}
+	if peer != nil {
+		e.KeyOf, e.Needs = "", append(e.Needs, s.container(*peer)) // It takes the login, and no key.
 	}
 	e.Asked, e.Patch, e.Form = true, p.Calls[how.Call].Patch, p.Calls[how.Call].Form
 	if how.Try != nil {

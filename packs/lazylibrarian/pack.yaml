@@ -6,6 +6,10 @@
 #   Settings  https://gitlab.com/LazyLibrarian/LazyLibrarian/-/blob/e953b36ba40d2babb90b06a91dd5b5f47ae00299/lazylibrarian/configdefs.py
 #             https://gitlab.com/LazyLibrarian/LazyLibrarian/-/blob/e953b36ba40d2babb90b06a91dd5b5f47ae00299/lazylibrarian/config2.py
 #   Database  https://gitlab.com/LazyLibrarian/LazyLibrarian/-/blob/e953b36ba40d2babb90b06a91dd5b5f47ae00299/lazylibrarian/dbupgrade.py
+# SABnzbd, read 23 December 2026, at the same commit:
+#   Page      https://gitlab.com/LazyLibrarian/LazyLibrarian/-/blob/e953b36ba40d2babb90b06a91dd5b5f47ae00299/lazylibrarian/webServe.py
+#   Test      https://gitlab.com/LazyLibrarian/LazyLibrarian/-/blob/e953b36ba40d2babb90b06a91dd5b5f47ae00299/lazylibrarian/sabnzbd.py
+#   API log   https://gitlab.com/LazyLibrarian/LazyLibrarian/-/blob/e953b36ba40d2babb90b06a91dd5b5f47ae00299/lazylibrarian/configtypes.py
 format: 1
 id: lazylibrarian
 name: LazyLibrarian
@@ -19,14 +23,14 @@ run:
   image: ghcr.io/linuxserver/lazylibrarian
   version: e953b36b-ls426
   digest: sha256:124d4b7e0f8e0b965a02c0f04f9711c45233bd65d8cb754801109d64f5416674
-  choice: {short: "The oldest, also for magazines", say: "It also finds magazines and comics. You add your download client on its own page."}
-  finish: "Open LazyLibrarian at {page} to choose a login and add your download client."
+  choice: {short: "The oldest, also for magazines", say: "It also finds magazines and comics. It has no login until you choose one on its own page."}
+  finish: "Open LazyLibrarian at {page} to choose a login. If you download with qBittorrent, add it there too."
   user_env: [PUID, PGID]
   ports: {web: 5299}
   folders: {config: /config}
   makes: [library/books, library/audiobooks]
   # Prowlarr needs the API, which is off until somebody turns it on. LazyLibrarian
-  # takes only a key of 32 characters.
+  # takes only a key of 32 characters. It uses SABnzbd once it also has an address.
   files:
     - path: /config/config.ini
       text: |
@@ -38,6 +42,8 @@ run:
         [API]
         api_enabled = True
         api_key = {random 32}
+        [USENET]
+        nzb_downloader_sabnzbd = True
 
 needs:
   - job: indexer-manager
@@ -50,11 +56,12 @@ needs:
 
 offers: [lazylibrarian]
 
-# LazyLibrarian takes its key only as a part of the address, where it ends up in
-# logs. So Croft doesn't send it, and makes one call that works without. The key
-# is for Prowlarr.
+# LazyLibrarian takes its key only as a part of the address. So the checks don't
+# send it, and make one call that works without. The key is for Prowlarr, and for
+# Croft when it connects SABnzbd.
 api:
   port: web
+  param: apikey
   key: [{file: /config/config.ini, format: ini, at: API/api_key}]
   port_in: [{file: /config/config.ini, format: ini, at: WebServer/http_port}]
 
@@ -62,6 +69,23 @@ api:
 # that the API is off.
 calls:
   alive: {get: /api, effect: none, open: true}
+  # The answer is the key between square brackets. Croft compares it, and shows it
+  # to nobody.
+  sabnzbd-key: {get: /api, query: {cmd: readCFG, group: SABnzbd, name: SAB_API}, text: true, effect: none}
+  # This is the Test button on its settings page. It keeps what it got if SABnzbd
+  # answers. The API has writeCFG for this, but that writes the value in the log.
+  add-sabnzbd:
+    post: /test_sabnzbd
+    form: true
+    body: {host: "{peer.host}", port: "{peer.port}", api: "{peer.key}", cat: lazylibrarian}
+    effect: change
+    why: Adds the download client to LazyLibrarian.
+  remove-sabnzbd:
+    post: /test_sabnzbd
+    form: true
+    body: {host: "", port: "0", api: "", cat: ""}
+    effect: change
+    why: Removes a download client that Croft added.
 
 checks:
   - id: answers
@@ -84,8 +108,20 @@ checks:
 # There is no link here. LazyLibrarian shows its download clients only one value
 # at a time, and only to a caller with the key.
 
-# There is no "follow" for the same reason. Its lists of books and downloads need
-# the key in the address.
+# qBittorrent is for the person. Its Test button takes no key, and the API would
+# write the key or the password in the log.
+first:
+  - call: add-sabnzbd
+    undo: remove-sabnzbd
+    what: SABnzbd
+    list: sabnzbd-key
+    each: .
+    same: [{at: ., is: "[{peer.key}]"}]
+    chosen: {at: ., not_in: ["[]"]}
+    says: '\d+\.\d+' # Only the good answer names a version, in every language.
+    with: sabnzbd
+
+# There is no "follow". Its lists of books and downloads need the key in the address.
 
 backup:
   include: [/config]

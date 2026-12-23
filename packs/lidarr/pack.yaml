@@ -19,6 +19,9 @@
 #           https://github.com/Lidarr/Lidarr/blob/da7b4dfb1a9e7e1d6625c2dbc3fff96971ab26bd/src/Lidarr.Api.V1/Commands/CommandController.cs
 #           https://github.com/Lidarr/Lidarr/blob/da7b4dfb1a9e7e1d6625c2dbc3fff96971ab26bd/src/NzbDrone.Core/Download/RedownloadFailedDownloadService.cs
 #           https://github.com/Lidarr/Lidarr/blob/da7b4dfb1a9e7e1d6625c2dbc3fff96971ab26bd/src/NzbDrone.Core/DecisionEngine/Specifications/QueueSpecification.cs
+# Media servers, read 23 December 2026, at the same release:
+#   https://github.com/Lidarr/Lidarr/blob/da7b4dfb1a9e7e1d6625c2dbc3fff96971ab26bd/src/NzbDrone.Core/Notifications/Plex/Server/PlexServerService.cs
+#   https://github.com/Lidarr/Lidarr/blob/da7b4dfb1a9e7e1d6625c2dbc3fff96971ab26bd/src/NzbDrone.Core/Notifications/MediaBrowser/MediaBrowserProxy.cs
 # One login, read 23 December 2026, at the same release:
 #   https://github.com/Lidarr/Lidarr/blob/da7b4dfb1a9e7e1d6625c2dbc3fff96971ab26bd/src/Lidarr.Api.V1/Config/HostConfigController.cs
 #   https://github.com/Lidarr/Lidarr/blob/da7b4dfb1a9e7e1d6625c2dbc3fff96971ab26bd/src/Lidarr.Http/Authentication/UiAuthorizationHandler.cs
@@ -44,8 +47,7 @@ run:
       same: [{at: authenticationMethod, not_in: [none]}]
       now: [{at: authenticationMethod, not_in: [none]}, {at: username, is: "{login.name}"}]
       refuses: {call: page, to: /login}
-  finish: "Open Lidarr at {page} to choose a login. Its music goes in {library}/music. If your media server doesn't have that folder yet, add it there."
-  left: "Lidarr's music goes in {library}/music. If your media server doesn't have that folder yet, add it there."
+  finish: "Open Lidarr at {page} to choose a login."
   user_env: [PUID, PGID]
   ports: {web: 8686}
   folders: {config: /config}
@@ -194,6 +196,31 @@ calls:
     delete: /api/v1/downloadclient/{id}
     effect: change
     why: Removes a download client that Croft added.
+  media-servers: {get: /api/v1/notification, effect: none}
+  # Plex sees new files by itself only if somebody switches that on. Jellyfin and
+  # Emby do it on their own, and Lidarr's call to them doesn't name the folder that
+  # changed, so Croft doesn't add those.
+  add-plex:
+    post: /api/v1/notification
+    body:
+      name: "{peer.name}"
+      onReleaseImport: true
+      onUpgrade: true
+      onRename: true
+      onArtistDelete: true
+      onAlbumDelete: true
+      onTrackRetag: true
+      implementation: PlexServer
+      configContract: PlexServerSettings
+      fields:
+        - {name: host, value: "{peer.host}"}
+        - {name: port, value: "{peer.port}"}
+        - {name: useSsl, value: false}
+        - {name: authToken, value: "{peer.key}"}
+        - {name: updateLibrary, value: true}
+    effect: change
+    why: Makes Lidarr tell Plex about new files.
+  remove-media-server: {delete: "/api/v1/notification/{id}", effect: change, why: Stops Lidarr from telling a media server about new files.}
   tags: {get: /api/v1/tag, effect: none}
   add-tag:
     post: /api/v1/tag
@@ -436,6 +463,7 @@ connect:
 
 first:
   - {call: add-root-folder, what: its library folder, list: root-folders, each: ., same: [{at: path, is: "{library}/music"}]}
+  - {call: add-plex, undo: remove-media-server, what: Plex, list: media-servers, each: ., same: [{at: "fields[name=host].value", is: "{peer.host}"}, {at: "fields[name=port].value", is: "{peer.port}"}], with: plex}
 
 backup:
   include: [/config]

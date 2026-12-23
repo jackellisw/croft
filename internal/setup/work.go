@@ -233,7 +233,7 @@ func (s Stack) Work(old *Stack, now Now) (Work, error) {
 		w.Title, w.Say = s.differs(*old, text)
 	}
 	w.Title = cmp.Or(s.title, w.Title)
-	notes := slices.Concat(s.dangers(), s.older(old, now), s.aboutAccounts(runs), s.aboutOpening())
+	notes := slices.Concat(s.dangers(), s.older(old, now), s.aboutAccounts(runs), s.aboutOpening(), s.aboutUnheld(old, links))
 	if old != nil && old.wanted.pace() != s.wanted.pace() {
 		notes = append(notes, "The new speed is only for apps that you add. For the others, choose it on the Performance page.")
 	}
@@ -390,7 +390,7 @@ func (s Stack) Work(old *Stack, now Now) (Work, error) {
 		if same(before, step) || moved[pair(step)] {
 			step.Entry.Again = true
 		}
-		if was := earlier(before, step); step.Do == engine.Hold && (was == nil || was.Do != engine.Hold) {
+		if was := earlier(before, step); step.Do == engine.Hold && (was == nil || was.Do != engine.Hold) || s.unheld(step) {
 			continue // It has the tag now, or was never there.
 		}
 		do(step)
@@ -592,7 +592,7 @@ func leaves(container string, a, b Stack) bool {
 // beside lists the entries that Croft can take out again and that entries()
 // leaves out: those that wait for an app, and the ones of a trial.
 func (s Stack) beside() ([]engine.Step, error) {
-	list, err := s.withs(true)
+	list, err := s.withs(true, "")
 	if err != nil || s.wanted.Trial == nil {
 		return list, err
 	}

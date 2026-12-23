@@ -163,7 +163,7 @@ func composeOf(t *testing.T, work setup.Work) string {
 	return work.Steps[i].File.Text
 }
 
-// Croft gives Bindery its folders. A person connects it to the other apps.
+// Croft gives Bindery its folders, SABnzbd and Prowlarr. ready_test.go carries it out.
 func TestNewStackWithBindery(t *testing.T) {
 	work := bookStack(t, "bindery")
 	compose := composeOf(t, work)
@@ -175,17 +175,27 @@ func TestNewStackWithBindery(t *testing.T) {
 			t.Errorf("%q isn't in\n%s", want, compose)
 		}
 	}
-	var folders []string
+	var folders, others []string
 	for _, step := range work.Steps {
-		if step.Do == engine.Add && step.Container == "croft-bindery" {
+		if step.Do != engine.Add || step.Container != "croft-bindery" {
+			continue
+		}
+		if strings.Contains(string(step.Entry.Body), `{"path"`) {
 			folders = append(folders, string(step.Entry.Body))
+		} else {
+			others = append(others, step.Entry.What)
 		}
 	}
 	if want := []string{`{"path":"/data/library/books"}`, `{"path":"/data/library/audiobooks"}`}; !slices.Equal(folders, want) {
 		t.Errorf("Croft adds %q, want %q", folders, want)
 	}
-	if !slices.Contains(work.Finish, "Open Bindery at http://localhost:8787 to make your login. Then add your download client and Prowlarr in its settings.") {
-		t.Errorf("left to do: %q", work.Finish)
+	if want := []string{"Prowlarr", "SABnzbd", "the search sites from Prowlarr"}; !slices.Equal(others, want) {
+		t.Errorf("Croft adds %q, want %q", others, want)
+	}
+	for _, want := range []string{"Open Bindery at http://localhost:8787 to make your login.", "Open Bindery at http://localhost:8787 to add qBittorrent in its settings."} {
+		if !slices.Contains(work.Finish, want) {
+			t.Errorf("%q isn't left to do: %q", want, work.Finish)
+		}
 	}
 }
 
@@ -341,8 +351,8 @@ func TestNoUpdateOfChaptarrInADatabase(t *testing.T) {
 	}
 }
 
-// Croft gives Chaptarr its folders. A person connects it to the other apps, after
-// the login that changes its key.
+// Croft gives Chaptarr its folders and its download clients. Without a login, a
+// person adds it to Prowlarr, because their login changes its key.
 func TestNewStackWithChaptarr(t *testing.T) {
 	work := bookStack(t, "chaptarr")
 	compose := composeOf(t, work)
@@ -353,7 +363,7 @@ func TestNewStackWithChaptarr(t *testing.T) {
 	}
 	var folders []string
 	for _, step := range work.Steps {
-		if step.Do == engine.Add && step.Container == "croft-chaptarr" {
+		if step.Do == engine.Add && step.Container == "croft-chaptarr" && strings.Contains(string(step.Entry.Body), `"path"`) {
 			folders = append(folders, string(step.Entry.Body))
 		}
 		if step.Entry != nil && step.Entry.KeyOf == "croft-chaptarr" {
@@ -363,7 +373,7 @@ func TestNewStackWithChaptarr(t *testing.T) {
 	if len(folders) != 2 || !strings.Contains(folders[0], `"path":"/data/library/books"`) || !strings.Contains(folders[1], `"path":"/data/library/audiobooks"`) {
 		t.Errorf("Croft adds %q, want a folder for books and one for audiobooks", folders)
 	}
-	if !slices.Contains(work.Finish, "Open Chaptarr at http://localhost:8789 to choose a login first, because that changes its key. Then add your download client there, and add Chaptarr to Prowlarr as Readarr.") {
+	if !slices.Contains(work.Finish, "Open Chaptarr at http://localhost:8789 to choose a login first, because that changes its key. Then add Chaptarr to Prowlarr as Readarr.") {
 		t.Errorf("left to do: %q", work.Finish)
 	}
 }
@@ -414,8 +424,8 @@ func TestProwlarrAndBooks(t *testing.T) {
 	}
 }
 
-// Croft gives LazyLibrarian a key, and hands it to Prowlarr. A person adds the
-// download clients.
+// Croft gives LazyLibrarian a key, and hands it to Prowlarr. A person adds
+// qBittorrent. ready_test.go adds SABnzbd.
 func TestNewStackWithLazyLibrarian(t *testing.T) {
 	work := bookStack(t, "lazylibrarian")
 	var settings, linked string
@@ -427,7 +437,7 @@ func TestNewStackWithLazyLibrarian(t *testing.T) {
 			linked = string(step.Entry.Body)
 		}
 	}
-	for _, want := range []string{"ebook_dir = /data/library/books\n", "audio_dir = /data/library/audiobooks\n", "download_dir = /data/downloads\n", "api_enabled = True\n"} {
+	for _, want := range []string{"ebook_dir = /data/library/books\n", "audio_dir = /data/library/audiobooks\n", "download_dir = /data/downloads\n", "api_enabled = True\n", "nzb_downloader_sabnzbd = True\n"} {
 		if !strings.Contains(settings, want) {
 			t.Errorf("%q isn't in\n%s", want, settings)
 		}
@@ -437,7 +447,7 @@ func TestNewStackWithLazyLibrarian(t *testing.T) {
 			t.Errorf("Prowlarr gets %s, without %s", linked, want)
 		}
 	}
-	if !slices.Contains(work.Finish, "Open LazyLibrarian at http://localhost:5299 to choose a login and add your download client.") {
+	if !slices.Contains(work.Finish, "Open LazyLibrarian at http://localhost:5299 to choose a login. If you download with qBittorrent, add it there too.") {
 		t.Errorf("left to do: %q", work.Finish)
 	}
 }

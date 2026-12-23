@@ -105,7 +105,7 @@
 		},
 		{
 			"say": "Add Jellyfin to WatchState, once both answer",
-			"command": "POST /v1/api/backends/users/jellyfin to container croft-watchstate, with {\"token\":\"{peer.key}\",\"url\":\"http://jellyfin:8096\"}. This changes nothing. Croft takes {found ...} from the answer.\n   POST /v1/api/backends to container croft-watchstate, with {\"export\":{\"enabled\":false},\"import\":{\"enabled\":true},\"name\":\"jellyfin\",\"token\":\"{peer.key}\",\"type\":\"jellyfin\",\"url\":\"http://jellyfin:8096\",\"user\":\"{found id}\"}. Croft fills in the key that it made in container croft-jellyfin.",
+			"command": "POST /v1/api/backends/users/jellyfin to container croft-watchstate, with {\"token\":\"{peer.key}\",\"url\":\"http://jellyfin:8096\"}. This changes nothing. Croft takes {found ...} from the answer.\n   POST /v1/api/backends to container croft-watchstate, with {\"export\":{\"enabled\":false},\"import\":{\"enabled\":true},\"name\":\"jellyfin\",\"token\":\"{peer.key}\",\"type\":\"jellyfin\",\"url\":\"http://jellyfin:8096\",\"user\":\"{found id}\"}. Croft fills in the key that container croft-jellyfin has by then.",
 			"effect": "",
 			"state": "todo",
 			"part": "Read the watch history of Jellyfin with WatchState"

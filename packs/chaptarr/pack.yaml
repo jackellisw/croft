@@ -15,6 +15,10 @@
 #           https://github.com/Chaptarr/chaptarr/blob/04c1ed1fba2ba08b72ea5e80f85578eaa076ffe3/src/Chaptarr.Api.V1/Commands/CommandController.cs
 #           https://github.com/Chaptarr/chaptarr/blob/04c1ed1fba2ba08b72ea5e80f85578eaa076ffe3/src/NzbDrone.Core/Download/RedownloadFailedDownloadService.cs
 #           https://github.com/Chaptarr/chaptarr/blob/04c1ed1fba2ba08b72ea5e80f85578eaa076ffe3/src/NzbDrone.Core/DecisionEngine/Specifications/QueueSpecification.cs
+# Its download clients, read 23 December 2026, at the same release:
+#   https://github.com/Chaptarr/chaptarr/blob/04c1ed1fba2ba08b72ea5e80f85578eaa076ffe3/src/NzbDrone.Core/Download/Clients/Sabnzbd/Sabnzbd.cs
+#   https://github.com/Chaptarr/chaptarr/blob/04c1ed1fba2ba08b72ea5e80f85578eaa076ffe3/src/NzbDrone.Core/Download/Clients/QBittorrent/QBittorrentSettings.cs
+#   https://github.com/Chaptarr/chaptarr/blob/04c1ed1fba2ba08b72ea5e80f85578eaa076ffe3/src/Chaptarr.Api.V1/ProviderControllerBase.cs
 # One login, read 23 December 2026, at the same release:
 #   https://github.com/Chaptarr/chaptarr/blob/04c1ed1fba2ba08b72ea5e80f85578eaa076ffe3/src/Chaptarr.Api.V1/Config/HostConfigController.cs
 #   https://github.com/Chaptarr/chaptarr/blob/04c1ed1fba2ba08b72ea5e80f85578eaa076ffe3/src/Chaptarr.Http/Authentication/UiAuthorizationHandler.cs
@@ -41,8 +45,8 @@ run:
       same: [{at: authenticationMethod, not_in: [none]}]
       now: [{at: authenticationMethod, not_in: [none]}, {at: username, is: "{login.name}"}]
       refuses: {call: page, to: /login}
-  finish: "Open Chaptarr at {page} to choose a login first, because that changes its key. Then add your download client there, and add Chaptarr to Prowlarr as Readarr."
-  left: "Open Chaptarr at {page} to add your download client, and add Chaptarr to Prowlarr as Readarr."
+      new_key: true
+  finish: "Open Chaptarr at {page} to choose a login first, because that changes its key. Then add Chaptarr to Prowlarr as Readarr."
   user_env: [PUID, PGID]
   ports: {web: 8789}
   folders: {config: /config}
@@ -135,6 +139,54 @@ calls:
     body: {name: Audiobooks, path: "{library}/audiobooks", folderType: 1, audiobookQualityProfileId: 2, audiobookMetadataProfileId: 1}
     effect: change
     why: Tells Chaptarr where to keep its audiobooks.
+  # Chaptarr refuses a category that the client doesn't have, so SABnzbd gets this
+  # one first. qBittorrent makes it by itself.
+  add-sabnzbd:
+    post: /api/v1/downloadclient
+    body:
+      name: "{peer.name}"
+      enable: true
+      protocol: usenet
+      priority: 1
+      implementation: Sabnzbd
+      configContract: SabnzbdSettings
+      fields:
+        - {name: host, value: "{peer.host}"}
+        - {name: port, value: "{peer.port}"}
+        - {name: apiKey, value: "{peer.key}"}
+        - {name: audiobookCategory, value: chaptarr}
+        - {name: ebookCategory, value: chaptarr}
+    effect: change
+    why: Adds the download client to Chaptarr.
+  add-qbittorrent:
+    post: /api/v1/downloadclient
+    body:
+      name: "{peer.name}"
+      enable: true
+      protocol: torrent
+      priority: 1
+      implementation: QBittorrent
+      configContract: QBittorrentSettings
+      fields:
+        - {name: host, value: "{peer.host}"}
+        - {name: port, value: "{peer.port}"}
+        - {name: apiKey, value: "{peer.key}"}
+        - {name: audiobookCategory, value: chaptarr}
+        - {name: ebookCategory, value: chaptarr}
+    effect: change
+    why: Adds the download client to Chaptarr.
+  # Without forceSave, Chaptarr refuses a client that doesn't answer yet, and then
+  # Croft couldn't undo a change. A key comes back from the GET as asterisks, and
+  # Chaptarr takes those to mean the key it has.
+  save-download-client:
+    put: /api/v1/downloadclient/{id}
+    query: {forceSave: "true"}
+    effect: change
+    why: Changes how Chaptarr connects to the download client.
+  remove-download-client:
+    delete: /api/v1/downloadclient/{id}
+    effect: change
+    why: Removes a download client that Croft added.
 
 checks:
   - id: answers
@@ -257,10 +309,6 @@ checks:
     ok: Chaptarr has a warning, but it still works.
     broken: Chaptarr has a warning.
 
-# There is no "connect". Chaptarr gives the downloads of an author without tags to
-# every client, also to one with a tag, so Croft couldn't keep new downloads away
-# from a client. Prowlarr doesn't get Chaptarr's key either, because Chaptarr makes
-# a new one when a person chooses the first login.
 links:
   # Chaptarr keeps its data in a file of its own unless its settings name a
   # PostgreSQL server. This is read from the settings, and never the login. The
@@ -284,6 +332,10 @@ links:
     name: name
     host: "fields[name=host].value"
     port: "fields[name=port].value"
+    save: {call: save-download-client}
+    # Chaptarr gives the downloads of an author without tags to every client, also
+    # to one with a tag. It forgets the downloads of a client that is switched off.
+    no_hold: true
   # People also add indexers directly, so an address can lead to the internet.
   - job: indexer-manager
     call: indexers
@@ -372,6 +424,10 @@ follow:
         say: "Chaptarr is looking for {item}, but hasn't found a download yet."
         after: [indexers, download-clients]
       - {short: Chaptarr isn't looking for it, say: "Chaptarr isn't looking for {item}, because its author isn't monitored."}
+
+connect:
+  sabnzbd: {call: add-sabnzbd, undo: remove-download-client, kind: {at: protocol, is: usenet}}
+  qbittorrent: {call: add-qbittorrent, undo: remove-download-client, kind: {at: protocol, is: torrent}}
 
 first:
   - {call: add-books, what: its folder for books, list: root-folders, each: ., same: [{at: path, is: "{library}/books"}]}

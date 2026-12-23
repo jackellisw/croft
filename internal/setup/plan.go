@@ -124,7 +124,7 @@ func (s Stack) cantConnect(p pack.Pack) (string, error) {
 	}
 	closed := slices.DeleteFunc(s.peers(p), func(peer pack.Pack) bool {
 		l, _ := link(p, peer)
-		return l == nil || s.openTo(peer)
+		return l == nil || s.openTo(peer) && s.givesKey(peer)
 	})
 	if len(closed) == 0 {
 		return "", nil
@@ -147,7 +147,7 @@ func (s Stack) cantStream(apps []pack.Pack) []string {
 		loads := slices.ContainsFunc(p.Needs, func(n pack.Need) bool { return n.Job == pack.DownloadClient })
 		opens := slices.ContainsFunc(p.Needs, func(n pack.Need) bool { return n.Folder == pack.Streams })
 		switch {
-		case !loads || opens || len(streams) == 0:
+		case !loads || opens || len(streams) == 0 || s.fills(p, saves):
 		case len(saves) == 0:
 			list = append(list, fmt.Sprintf("%s can't open what %s streams. It gets nothing new before you add an app that saves.", p.Name, names(streams)))
 		default:
@@ -155,6 +155,14 @@ func (s Stack) cantStream(apps []pack.Pack) []string {
 		}
 	}
 	return list
+}
+
+// fills reports whether Croft gives p one of these download clients.
+func (s Stack) fills(p pack.Pack, clients []pack.Pack) bool {
+	return slices.ContainsFunc(clients, func(c pack.Pack) bool {
+		l, _ := link(p, c)
+		return l != nil || slices.ContainsFunc(p.First, func(f pack.First) bool { return slices.Contains(c.Offers, f.With) })
+	})
 }
 
 // ownLibrary returns the app that keeps the library in its mount, if there is one.
@@ -277,17 +285,25 @@ func (s Stack) entries() ([]engine.Step, error) {
 			}
 		}
 	}
+	early, err := s.withs(false, pack.Early)
+	if err != nil {
+		return nil, err
+	}
 	links, err := s.connections()
 	if err != nil {
 		return nil, err
 	}
-	more, err := s.withs(false)
+	more, err := s.withs(false, "")
 	if err != nil {
 		return nil, err
 	}
 	// The apps are connected by now, so they pass an account on to each other.
 	accounts, err := s.typedAccounts()
-	return slices.Concat(steps, links, more, accounts), err
+	if err != nil {
+		return nil, err
+	}
+	last, err := s.withs(false, pack.Last)
+	return slices.Concat(steps, early, links, more, accounts, last), err
 }
 
 // connections lists what tells the apps about each other.
@@ -302,7 +318,7 @@ func (s Stack) connections() ([]engine.Step, error) {
 			if l == nil {
 				continue
 			}
-			if s.helps(p) || !s.openTo(p) || !s.openTo(peer) {
+			if s.helps(p) || !s.openTo(p) || !s.openTo(peer) || !s.givesKey(peer) {
 				continue // A trial needs its connections in an order of their own.
 			}
 			connect, same := p.Connect[offer], s.findsBy(*l, peer)
@@ -362,12 +378,8 @@ func (s Stack) connection(p, peer pack.Pack, l pack.Link, connect pack.Connect, 
 		}
 		e.Before = append(e.Before, r)
 	}
-	if undo := p.Calls[connect.Undo]; undo.Post != "" {
-		body, err := s.body(p, connect.Undo, &peer)
-		if err != nil {
-			return engine.Step{}, err
-		}
-		e.Drop = &engine.Drop{Method: http.MethodPost, Path: undo.Address(), Body: body, Form: undo.Form}
+	if e.Drop, err = s.drop(p, connect.Undo, &peer); err != nil {
+		return engine.Step{}, err
 	}
 	if l.Save != nil {
 		save := p.Calls[l.Save.Call]
@@ -376,12 +388,42 @@ func (s Stack) connection(p, peer pack.Pack, l pack.Link, connect pack.Connect, 
 	return engine.Step{Do: engine.Add, Container: s.container(p), Entry: &e}, nil
 }
 
+// drop is the call that takes an entry for peer out of p, if that is a post.
+func (s Stack) drop(p pack.Pack, undo string, peer *pack.Pack) (*engine.Drop, error) {
+	call := p.Calls[undo]
+	if call.Post == "" {
+		return nil, nil
+	}
+	body, err := s.body(p, undo, peer)
+	return &engine.Drop{Method: http.MethodPost, Path: call.Address(), Body: body, Form: call.Form}, err
+}
+
+// unheld reports whether a step is about a download client that gets nothing new,
+// in an app that can't keep new downloads away from it. Croft adds none like that,
+// and leaves one that is there.
+func (s Stack) unheld(step engine.Step) bool {
+	return step.Do == engine.Add && step.Entry.KeyOf != "" && slices.ContainsFunc(s.Apps, func(p pack.Pack) bool {
+		return slices.Contains(s.paused, p.ID) && s.container(p) == step.Entry.KeyOf
+	})
+}
+
+// aboutUnheld says which apps go on with a client that gets nothing new.
+func (s Stack) aboutUnheld(old *Stack, links []engine.Step) []string {
+	var notes []string
+	for _, step := range links {
+		if old != nil && s.unheld(step) && slices.Contains(old.Containers(), step.Container) && !old.unheld(step) {
+			notes = append(notes, fmt.Sprintf("Croft can't stop %[1]s from sending new downloads to %[2]s. Take %[2]s out of %[1]s's settings, once nothing from it is left in the queue there.", step.Entry.App, step.Entry.What))
+		}
+	}
+	return notes
+}
+
 // peers lists the apps that p can use, as p sees them.
 func (s Stack) peers(p pack.Pack) []pack.Pack {
 	var list []pack.Pack
 	clients := s.clients(p)
 	for _, peer := range s.Apps {
-		if !s.uses(p, peer) {
+		if !s.uses(p, peer) || !s.takesFrom(p, peer) {
 			continue
 		}
 		if peer.Job != pack.DownloadClient || slices.ContainsFunc(clients, func(c pack.Pack) bool { return c.ID == peer.ID }) {
@@ -432,6 +474,13 @@ func (s Stack) tests(p pack.Pack, tests []pack.Test, peer *pack.Pack) ([]pack.Te
 		var err error
 		if t.Is, err = engine.Fill(t.Is, s.values(p, peer)); err != nil {
 			return nil, fmt.Errorf("%s: %w", p.Name, err)
+		}
+		if t.In != nil {
+			several, err := engine.Fill(t.In, s.values(p, peer))
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", p.Name, err)
+			}
+			t.In = several.([]any) // It has the form that it had.
 		}
 		filled = append(filled, t)
 	}

@@ -77,6 +77,7 @@ func (p Pack) Triable() bool {
 func (c *checker) claim(where string, a Account) {
 	s := a.Session
 	c.require(a.Ask == Login || a.Taken == 0 && len(a.Now) == 0 && a.Refuses == nil && !a.Opens, "%s: taken, now, refuses and opens are for a login", where)
+	c.require(!a.NewKey || a.Ask == Login && a.Refuses != nil, "%s: new_key is for a login with refuses", where)
 	c.tests(where+".now", a.Now)
 	if a.Code != nil {
 		c.require(a.Ask == Login && s == nil && a.Code.File != "", "%s: code is a file, for a login without a session", where)
@@ -91,7 +92,8 @@ func (c *checker) claim(where string, a Account) {
 		c.require(c.pack.Calls[name].Get+c.pack.Calls[name].Post != "", "%s: before and then take get and post calls", where)
 	}
 	if s == nil {
-		c.require(a.Key == nil && a.Through == "" && (a.Ask == Login || len(a.Before)+len(a.Then) == 0), "%s: before, then, key and through need session", where)
+		c.require(a.Key == nil && (a.Ask == Login || a.Through == "" && len(a.Before)+len(a.Then) == 0), "%s: before, then, key and through need session", where)
+		c.require(a.Through == "" || a.Refuses == nil && a.Taken == 0, "%s: a login for another app has no refuses and no taken", where)
 		c.require(a.Taken == 0 || a.Taken >= 400 && a.Taken < 500, "%s: taken must be an HTTP status from 400 to 499", where)
 		return
 	}

@@ -18,6 +18,9 @@
 #
 # There is no "follow". The Requests page has films, series, music and books, and
 # nothing here is one of those.
+# Its download clients, read 23 December 2026, at the same release:
+#   https://github.com/Whisparr/Whisparr/blob/e624306505d56dbabf38f80ef893ff04331b11f8/src/NzbDrone.Core/Download/Clients/Sabnzbd/Sabnzbd.cs
+#   https://github.com/Whisparr/Whisparr/blob/e624306505d56dbabf38f80ef893ff04331b11f8/src/NzbDrone.Core/Download/Clients/QBittorrent/QBittorrentSettings.cs
 # One login, read 23 December 2026, at the same release:
 #   https://github.com/Whisparr/Whisparr/blob/e624306505d56dbabf38f80ef893ff04331b11f8/src/Whisparr.Api.V3/Config/HostConfigController.cs
 #   https://github.com/Whisparr/Whisparr/blob/e624306505d56dbabf38f80ef893ff04331b11f8/src/Whisparr.Http/Authentication/UiAuthorizationHandler.cs
@@ -35,8 +38,6 @@ run:
   image: ghcr.io/hotio/whisparr
   version: v2-2.3.0-release.455
   digest: sha256:65726841231a149882da9199cc4afaa651c1f05ea4f35f10e16625b84c534e99
-  # Croft doesn't connect a new one. Whisparr refuses a SABnzbd that has no category
-  # for it, and the ones that Croft sets up have none.
   accounts:
     - ask: login
       call: set-login
@@ -45,8 +46,8 @@ run:
       same: [{at: authenticationMethod, not_in: [none]}]
       now: [{at: authenticationMethod, not_in: [none]}, {at: username, is: "{login.name}"}]
       refuses: {call: page, to: /login}
-  finish: "Open Whisparr at {page} to choose a login. Make a category for it in your download client, and add that client in Whisparr. Then add Whisparr to Prowlarr. Its videos go in {library}/adult, and anyone who can see your whole library can see that folder."
-  left: "Make a category for Whisparr in your download client, and add that client in Whisparr at {page}. Then add Whisparr to Prowlarr. Its videos go in {library}/adult, and anyone who can see your whole library can see that folder."
+  finish: "Open Whisparr at {page} to choose a login. Its videos go in {library}/adult, and anyone who can see your whole library can see that folder."
+  left: "Whisparr's videos go in {library}/adult, and anyone who can see your whole library can see that folder."
   user_env: [PUID, PGID]
   ports: {web: 6969}
   folders: {config: /config}
@@ -123,6 +124,40 @@ calls:
     body: {path: "{library}/adult"}
     effect: change
     why: Tells Whisparr where to keep its videos.
+  # Whisparr refuses a category that the client doesn't have, so SABnzbd and the apps
+  # that copy its API get this one first. qBittorrent makes it by itself.
+  add-sabnzbd:
+    post: /api/v3/downloadclient
+    body:
+      name: "{peer.name}"
+      enable: true
+      protocol: usenet
+      priority: 1
+      implementation: Sabnzbd
+      configContract: SabnzbdSettings
+      fields:
+        - {name: host, value: "{peer.host}"}
+        - {name: port, value: "{peer.port}"}
+        - {name: apiKey, value: "{peer.key}"}
+        - {name: tvCategory, value: whisparr}
+    effect: change
+    why: Adds the download client to Whisparr.
+  add-qbittorrent:
+    post: /api/v3/downloadclient
+    body:
+      name: "{peer.name}"
+      enable: true
+      protocol: torrent
+      priority: 1
+      implementation: QBittorrent
+      configContract: QBittorrentSettings
+      fields:
+        - {name: host, value: "{peer.host}"}
+        - {name: port, value: "{peer.port}"}
+        - {name: apiKey, value: "{peer.key}"}
+        - {name: tvCategory, value: whisparr}
+    effect: change
+    why: Adds the download client to Whisparr.
   # Without forceSave, Whisparr refuses a client that doesn't answer yet, and then
   # Croft couldn't undo a change. Croft checks the connection itself. A key comes
   # back from the GET as asterisks, and Whisparr takes those to mean the key it has.
@@ -131,6 +166,10 @@ calls:
     query: {forceSave: "true"}
     effect: change
     why: Changes how Whisparr connects to the download client.
+  remove-download-client:
+    delete: /api/v3/downloadclient/{id}
+    effect: change
+    why: Removes a download client that Croft added.
   tags: {get: /api/v3/tag, effect: none}
   add-tag:
     post: /api/v3/tag
@@ -294,6 +333,10 @@ links:
     name: name
     url: "fields[name=baseUrl].value"
     elsewhere: true
+
+connect:
+  sabnzbd: {call: add-sabnzbd, undo: remove-download-client, kind: {at: protocol, is: usenet}}
+  qbittorrent: {call: add-qbittorrent, undo: remove-download-client, kind: {at: protocol, is: torrent}}
 
 first:
   - {call: add-root-folder, what: its library folder, list: root-folders, each: ., same: [{at: path, is: "{library}/adult"}]}

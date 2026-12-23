@@ -237,7 +237,7 @@ type tried struct{ error }
 
 // asked returns err as a refusal if the step is about such an account.
 func asked(step engine.Step, err error) error {
-	if step.Entry.Asked || step.Entry.Extra || len(step.Entry.Needs) > 0 {
+	if step.Entry.Asked || step.Entry.Extra || step.Entry.Says != "" || len(step.Entry.Needs) > 0 {
 		return refused{fmt.Errorf("croft couldn't add %s to %s: %w", step.Entry.What, step.Entry.App, err)}
 	}
 	return err
@@ -317,7 +317,7 @@ func (c Changer) keys(e engine.Entry, door engine.Door) []string {
 }
 
 func (c Changer) entryOnce(ctx context.Context, step engine.Step) error {
-	e := step.Entry
+	e := *step.Entry
 	ctx, cancel := context.WithTimeout(ctx, settingTime)
 	defer cancel()
 	transport := &http.Transport{} // Without a proxy: the app is on this machine.
@@ -333,19 +333,22 @@ func (c Changer) entryOnce(ctx context.Context, step engine.Step) error {
 	}
 	key := ""
 	var body []byte
-	if step.Do == engine.Add && e.KeyOf != "" {
+	if (step.Do == engine.Add || e.KnowsKey()) && e.KeyOf != "" {
 		other, err := c.Open(ctx, e.KeyOf)
 		if err != nil {
 			return err
 		}
 		key = other.Key
 	}
+	if e, err = e.Knowing(key); err != nil {
+		return err
+	}
 	if step.Do == engine.Add {
 		if body, err = e.Request(key); err != nil {
 			return err
 		}
 	}
-	answer, app, err := list(ctx, client, door, *e)
+	answer, app, err := list(ctx, client, door, e)
 	if err != nil {
 		return err
 	}
@@ -414,16 +417,19 @@ func (c Changer) entryOnce(ctx context.Context, step engine.Step) error {
 		}
 	default:
 		if there != nil && e.On != "" {
-			return c.switched(ctx, client, door, *e)
+			return c.switched(ctx, client, door, e)
 		}
-		if there != nil {
+		if there != nil && !e.Anew {
 			return nil // It is there already.
+		}
+		if address, err = e.About(answer); err != nil {
+			return refused{err}
 		}
 		if body, err = e.Fill(body, c.Typed, answer); err != nil {
 			return refused{err}
 		}
 		if e.Try != nil {
-			if err := c.try(ctx, client, door, app, *e, answer); err != nil {
+			if err := c.try(ctx, client, door, app, e, answer); err != nil {
 				return err
 			}
 		}
@@ -440,7 +446,7 @@ func (c Changer) entryOnce(ctx context.Context, step engine.Step) error {
 			return err
 		}
 		if e.Look != nil {
-			body, err = c.look(ctx, client, door, app, *e, body, key)
+			body, err = c.look(ctx, client, door, app, e, body, key)
 		}
 	}
 	if err != nil {
@@ -448,7 +454,7 @@ func (c Changer) entryOnce(ctx context.Context, step engine.Step) error {
 	}
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	if step.Do == engine.Add {
-		in := visit{c: c, client: client, app: app, e: *e, key: key, hide: append(c.keys(*e, door), key)}
+		in := visit{c: c, client: client, app: app, e: e, key: key, hide: append(c.keys(e, door), key)}
 		for _, r := range e.Before {
 			if err := in.must(ctx, door, r); err != nil {
 				return err
@@ -459,32 +465,64 @@ func (c Changer) entryOnce(ctx context.Context, step engine.Step) error {
 	if err == nil {
 		defer func() { _ = made.Body.Close() }()
 		if made.StatusCode < 200 || made.StatusCode > 299 {
-			err = c.no(*e, made, door, key)
+			err = c.no(e, made, door, key)
+		}
+	}
+	if step.Do == engine.Add && e.Says != "" {
+		if err == nil {
+			err = c.agreed(e, made, door, key)
+		}
+		if err != nil {
+			return errors.Join(err, takeBack(ctx, client, door, app, e))
 		}
 	}
 	if err != nil && step.Do == engine.SwitchOn {
 		return tried{err}
 	}
+	if err != nil && len(e.Of) > 0 {
+		return refused{fmt.Errorf("croft couldn't add %s to %s: %w", e.What, e.App, err)}
+	}
 	if err != nil {
 		return err
 	}
-	if step.Do == engine.Add && (e.Asked || e.Form || e.Set || e.Extra) {
-		return c.kept(ctx, client, door, *e, made)
+	if step.Do != engine.Add {
+		return nil
 	}
-	if step.Do == engine.Add && e.On != "" {
-		return c.switched(ctx, client, door, *e)
+	if e.On != "" {
+		return c.switched(ctx, client, door, e)
 	}
-	if step.Do == engine.Add && e.Sure {
-		return c.kept(ctx, client, door, *e, made)
-	}
-	return nil
+	return c.kept(ctx, client, door, e, made, key)
 }
 
-// kept makes sure that an app has an account that it accepted. Some apps answer
+// agreed reads in the answer whether a call worked.
+func (c Changer) agreed(e engine.Entry, made *http.Response, door engine.Door, key string) error {
+	said, err := io.ReadAll(io.LimitReader(made.Body, maxAnswer))
+	if err != nil {
+		return err
+	}
+	if works, err := regexp.Match(e.Says, said); works || err != nil {
+		return err
+	}
+	return fmt.Errorf("%s didn't accept it, and said %s", e.App, quote(string(said), append(c.keys(e, door), key)...))
+}
+
+// takeBack undoes a call that didn't work, also when the time is up. The app may
+// still hold what it got, and that would look right the next time.
+func takeBack(ctx context.Context, client http.Client, door engine.Door, app string, e engine.Entry) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), settingTime)
+	defer cancel()
+	res, err := send(ctx, client, door, e.Drop.Method, app+e.Drop.Path, e.Drop.Body, e.Drop.Form)
+	if err != nil {
+		return err
+	}
+	return res.Body.Close()
+}
+
+// kept makes sure that an app has what it accepted. Some apps answer
 // a call that did nothing as if it worked, and say so only in words. One that
 // takes a web form drops a field that it doesn't know.
-func (c Changer) kept(ctx context.Context, client http.Client, door engine.Door, e engine.Entry, made *http.Response) error {
-	said := complaint(made.Body, c.keys(e, door)...)
+func (c Changer) kept(ctx context.Context, client http.Client, door engine.Door, e engine.Entry, made *http.Response, more ...string) error {
+	said := complaint(made.Body, append(c.keys(e, door), more...)...)
 	client.CheckRedirect = engine.SameApp
 	answer, app, err := list(ctx, client, door, e)
 	if err != nil {
@@ -540,6 +578,10 @@ func list(ctx context.Context, client http.Client, door engine.Door, e engine.En
 	}
 	if res.StatusCode != http.StatusOK {
 		return nil, "", fmt.Errorf("%s answered with HTTP status %d", e.App, res.StatusCode)
+	}
+	if e.Text {
+		text, err := io.ReadAll(io.LimitReader(res.Body, maxAnswer))
+		return string(text), base(res, e.List), err
 	}
 	numbers := json.NewDecoder(io.LimitReader(res.Body, maxAnswer))
 	numbers.UseNumber() // A large ID must not turn into 1e+06.

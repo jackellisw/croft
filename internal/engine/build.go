@@ -178,14 +178,20 @@ type Entry struct {
 	Chosen []pack.Test `json:"chosen,omitempty"`
 	// Note is a sentence about what else the call sets off.
 	Note string `json:"note,omitempty"`
-	// Sure means that Croft reads the entry back once the app has taken it. Then is
-	// a post call to make after that. The entry fills its placeholder.
-	Sure bool   `json:"sure,omitempty"`
+	// Then is a post call to make once the app has the entry, which fills its placeholder.
 	Then string `json:"then,omitempty"`
 	// Sheet, Headers and Basic are those of a Request. Only a Login can have them.
 	Sheet   string            `json:"sheet,omitempty"`
 	Headers map[string]string `json:"headers,omitempty"`
 	Basic   *pack.Basic       `json:"basic,omitempty"`
+	// Text means that the answer to List is plain text.
+	Text bool `json:"text,omitempty"`
+	// Of finds the entry that the call is about. It fills the placeholder in Post.
+	Of []pack.Test `json:"of,omitempty"`
+	// Says is a pattern in the answer to Post when it worked. Drop undoes one that didn't.
+	Says string `json:"says,omitempty"`
+	// Anew makes the call even if Same finds the entry.
+	Anew bool `json:"anew,omitempty"`
 }
 
 // A Drop is a call that removes an entry. Its body can have placeholders for
@@ -326,7 +332,7 @@ func (e Entry) command(container string) string {
 	key := ""
 	switch {
 	case e.sendsKey() && slices.Contains(e.Needs, e.KeyOf):
-		key = " Croft fills in the key that it made in container " + e.KeyOf + "."
+		key = " Croft fills in the key that container " + e.KeyOf + " has by then."
 	case e.sendsKey():
 		key = " Croft fills in the key from the settings of container " + e.KeyOf + "."
 	}
@@ -351,6 +357,9 @@ func (e Entry) command(container string) string {
 	}
 	for _, r := range e.Before {
 		try += r.String() + ", to container " + container + "\n   "
+	}
+	if e.KnowsKey() {
+		key += " Croft compares the key that is there, and doesn't show it."
 	}
 	if len(e.Body) == 0 || string(e.Body) == "null" {
 		return fmt.Sprintf("%s%s %s to container %s.%s", try, e.Method(), e.Address(), container, key)
@@ -424,10 +433,13 @@ func (e Entry) find(answer any, same []pack.Test) (any, error) {
 	}
 	items, ok := list(answer, e.Each)
 	if one, _ := lookup(answer, e.Each); !ok {
+		_, text := one.(string)
 		switch one.(type) {
 		case map[string]any, bool: // An app can also answer with only yes or no.
 		default:
-			return nil, errNotUnderstood
+			if !e.Text || !text {
+				return nil, errNotUnderstood
+			}
 		}
 		items = []any{one} // An app can have room for only one, such as its first login.
 	}
@@ -583,6 +595,44 @@ func (e Entry) With(body []byte, item any) ([]byte, error) {
 	return json.Marshal(filled)
 }
 
+// KnowsKey reports whether Croft finds the entry by the other app's key.
+func (e Entry) KnowsKey() bool {
+	return e.KeyOf != "" && slices.ContainsFunc(e.Same, func(t pack.Test) bool { return strings.Contains(fmt.Sprint(t.Is), peerKey) })
+}
+
+// Knowing fills in the key in the tests that find the entry.
+func (e Entry) Knowing(key string) (Entry, error) {
+	if !e.KnowsKey() {
+		return e, nil
+	}
+	if key == "" {
+		return e, fmt.Errorf("croft can't read the key of container %s", e.KeyOf)
+	}
+	e.Same = slices.Clone(e.Same)
+	for i, t := range e.Same {
+		if text, ok := t.Is.(string); ok {
+			e.Same[i].Is = strings.ReplaceAll(text, peerKey, key)
+		}
+	}
+	return e, nil
+}
+
+// About is the call for the entry that Of finds in the app's answer to List.
+func (e Entry) About(answer any) (string, error) {
+	if len(e.Of) == 0 {
+		return e.Address(), nil
+	}
+	item, err := e.find(answer, e.Of)
+	if err != nil {
+		return "", err
+	}
+	if item == nil {
+		return "", fmt.Errorf("%s doesn't have what it needs for %s", e.App, e.What)
+	}
+	path, err := fillPath(e.Post, item)
+	return withQuery(path, e.Query), err
+}
+
 // Asking returns the body of the entry's Look, with the key filled in.
 func (e Entry) Asking(key string) ([]byte, error) {
 	e.Body = e.Look.Body
@@ -611,7 +661,7 @@ func (e Entry) WithKey(text []byte, key string) ([]byte, error) {
 // into a body that has placeholders for them. The app can refuse an empty value
 // itself, but one that Croft doesn't have must not get that far.
 func (e Entry) Fill(body []byte, typed map[string]string, answer any) ([]byte, error) {
-	if !e.Asked && !e.Extra {
+	if !e.Asked && !bytes.Contains(body, []byte(theOthers)) && !bytes.Contains(body, []byte("{answer ")) {
 		return body, nil
 	}
 	return e.fill(body, typed, answer, e.Same)

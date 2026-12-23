@@ -1,5 +1,5 @@
 {
-	"plan": "a35835c4565f",
+	"plan": "5630dc2a18b9",
 	"kind": "setup",
 	"of": "",
 	"title": "Build a new stack in /srv/media.",
@@ -168,13 +168,13 @@
 		},
 		{
 			"say": "Add Plex to Radarr, once both answer",
-			"command": "POST /api/v3/notification to container croft-radarr, with {\"configContract\":\"PlexServerSettings\",\"fields\":[{\"name\":\"host\",\"value\":\"plex\"},{\"name\":\"port\",\"value\":32400},{\"name\":\"useSsl\",\"value\":false},{\"name\":\"authToken\",\"value\":\"{peer.key}\"},{\"name\":\"updateLibrary\",\"value\":true}],\"implementation\":\"PlexServer\",\"name\":\"Plex\",\"onDownload\":true,\"onMovieDelete\":true,\"onMovieFileDelete\":true,\"onRename\":true,\"onUpgrade\":true}. Croft fills in the key that it made in container croft-plex.",
+			"command": "POST /api/v3/notification to container croft-radarr, with {\"configContract\":\"PlexServerSettings\",\"fields\":[{\"name\":\"host\",\"value\":\"plex\"},{\"name\":\"port\",\"value\":32400},{\"name\":\"useSsl\",\"value\":false},{\"name\":\"authToken\",\"value\":\"{peer.key}\"},{\"name\":\"updateLibrary\",\"value\":true}],\"implementation\":\"PlexServer\",\"name\":\"Plex\",\"onDownload\":true,\"onMovieDelete\":true,\"onMovieFileDelete\":true,\"onRename\":true,\"onUpgrade\":true}. Croft fills in the key that container croft-plex has by then.",
 			"effect": "",
 			"state": "todo"
 		},
 		{
 			"say": "Add Plex to Sonarr, once both answer",
-			"command": "POST /api/v3/notification to container croft-sonarr, with {\"configContract\":\"PlexServerSettings\",\"fields\":[{\"name\":\"host\",\"value\":\"plex\"},{\"name\":\"port\",\"value\":32400},{\"name\":\"useSsl\",\"value\":false},{\"name\":\"authToken\",\"value\":\"{peer.key}\"},{\"name\":\"updateLibrary\",\"value\":true}],\"implementation\":\"PlexServer\",\"name\":\"Plex\",\"onDownload\":true,\"onEpisodeFileDelete\":true,\"onImportComplete\":true,\"onRename\":true,\"onSeriesDelete\":true,\"onUpgrade\":true}. Croft fills in the key that it made in container croft-plex.",
+			"command": "POST /api/v3/notification to container croft-sonarr, with {\"configContract\":\"PlexServerSettings\",\"fields\":[{\"name\":\"host\",\"value\":\"plex\"},{\"name\":\"port\",\"value\":32400},{\"name\":\"useSsl\",\"value\":false},{\"name\":\"authToken\",\"value\":\"{peer.key}\"},{\"name\":\"updateLibrary\",\"value\":true}],\"implementation\":\"PlexServer\",\"name\":\"Plex\",\"onDownload\":true,\"onEpisodeFileDelete\":true,\"onImportComplete\":true,\"onRename\":true,\"onSeriesDelete\":true,\"onUpgrade\":true}. Croft fills in the key that container croft-plex has by then.",
 			"effect": "",
 			"state": "todo"
 		},

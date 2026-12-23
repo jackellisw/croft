@@ -149,7 +149,8 @@ func (c *checker) run() {
 			c.require(l.Hold.At != "" && l.Hold.ID != "", "%s.hold needs at and id", where)
 		}
 		sends := p.Job != Helper && p.Job != LibraryCleaner // Those only look at what the others download.
-		c.require(l.Job != DownloadClient || len(p.Connect) == 0 || !sends || l.Hold != nil && l.Save != nil, "%s: an app that Croft connects to download clients needs hold and save, or no_new_downloads can't work", where)
+		c.require(l.Job != DownloadClient || len(p.Connect) == 0 || !sends || l.NoHold || l.Hold != nil && l.Save != nil, "%s: an app that Croft connects to download clients needs hold and save, or no_new_downloads can't work. One that can't do it needs no_hold", where)
+		c.require(!l.NoHold || l.Job == DownloadClient && l.Hold == nil, "%s: no_hold is only for a download client, and takes the place of hold", where)
 	}
 	c.follow()
 	if p.Playing != nil {
@@ -244,7 +245,7 @@ func (c *checker) first(where string, f First) {
 	c.uses(where+".call", f.Call, Change)
 	c.uses(where+".list", f.List, None)
 	call := c.pack.Calls[f.Call]
-	c.require(call.Post+call.Put != "" && !strings.Contains(call.Put, "{") && f.What != "" && f.Each != "" && len(f.Same) > 0, "%s needs a post call, or a put call without placeholders in its path, and what, each and same", where)
+	c.require(call.Post+call.Put+call.Patch != "" && !strings.Contains(call.Put+call.Patch, "{") && f.What != "" && f.Each != "" && len(f.Same) > 0, "%s needs a post call, or a put or patch call without placeholders in its path, and what, each and same", where)
 	c.tests(where+".same", f.Same)
 	c.test(where+".chosen", f.Chosen)
 	c.require(call.Put == "" || c.pack.HasOwner() && f.With == "", "%s: a put call is only for an app with run.owner, and not after another app", where)
@@ -255,9 +256,15 @@ func (c *checker) first(where string, f First) {
 		then := c.pack.Calls[f.Then]
 		c.require(strings.Count(then.Post, "{") == 1 && then.Body == nil && f.On == nil && call.Put == "", "%s: then must be a post call with one placeholder and no body, after a post call without on", where)
 	}
+	c.require(f.When == "" || f.With != "" && (f.When == Early || f.When == Last), "%s: when must be early or last, and needs with", where)
+	c.require((len(f.Of) > 0) == strings.Contains(call.Post, "{"), "%s: of goes with a post call that has a placeholder", where)
+	c.tests(where+".of", f.Of)
+	_, err := regexp.Compile(f.Says)
+	c.require(err == nil && (f.Says == "" || c.pack.Calls[f.Undo].Post != ""), "%s: says must be a pattern, and needs an undo with a post call", where)
 	if f.Undo != "" {
 		c.uses(where+".undo", f.Undo, Change)
-		c.require(strings.Count(c.pack.Calls[f.Undo].Delete, "{") == 1, "%s: undo must be a delete call with one placeholder", where)
+		undo := c.pack.Calls[f.Undo]
+		c.require(strings.Count(undo.Delete, "{") == 1 || undo.Post != "" && !strings.Contains(undo.Post, "{"), "%s: undo must be a delete call with one placeholder, or a post call without", where)
 	}
 }
 

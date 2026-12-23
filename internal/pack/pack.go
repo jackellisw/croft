@@ -464,6 +464,9 @@ type Account struct {
 	Taken int `yaml:"taken"`
 	// Now is what the entry passes once it has the person's login, if Same can't tell.
 	Now []Test `yaml:"now"`
+	// NewKey means that the app makes itself another key when it gets this login. No
+	// other app gets the key before that.
+	NewKey bool `yaml:"new_key"`
 	// Finish is what the person does without this account, if that isn't in the
 	// app's own Finish. Its placeholders are the same.
 	Finish string `yaml:"finish"`
@@ -995,8 +998,10 @@ type Link struct {
 	Key string `yaml:"key"`
 	// Save says how to change an entry. Without it, only the user can.
 	Save *Save `yaml:"save"`
-	// Hold says how the app keeps an entry and gives it nothing new to do.
-	Hold *Hold `yaml:"hold"`
+	// Hold says how the app keeps an entry and gives it nothing new to do. NoHold
+	// is for an app that has no way to do that. The plan then says so.
+	Hold   *Hold `yaml:"hold"`
+	NoHold bool  `yaml:"no_hold"`
 	// Elsewhere is true when an entry can rightly lead away from this machine.
 	Elsewhere bool `yaml:"elsewhere"`
 }
@@ -1472,6 +1477,15 @@ type First struct {
 	// Then is a post call for once the entry is there, such as the one that looks
 	// for books in a new library. The entry fills its placeholders.
 	Then string `yaml:"then"`
+	// When is for a call with With that has a place of its own: before the apps are
+	// connected, or after the accounts that a person typed. If the other app gets
+	// one of those, Croft makes the last ones again.
+	When When `yaml:"when"`
+	// Of finds the entry that Call is about, for a post with a placeholder.
+	Of []Test `yaml:"of"`
+	// Says is a pattern in the answer to Call when it worked. It is for an app that
+	// always answers with 200, and keeps what it got either way. Croft then undoes it.
+	Says string `yaml:"says"`
 	// On is for an entry that Call adds switched off.
 	On *SwitchOn `yaml:"on"`
 	// InMount is for what a stack needs only if its library is in a mount, or if a
@@ -1485,6 +1499,15 @@ type First struct {
 	// one only. Croft then leaves it.
 	Chosen *Test `yaml:"chosen"`
 }
+
+// When says where a First comes. Without it, that is right after the connections.
+type When string
+
+// The places for a First.
+const (
+	Early When = "early"
+	Last  When = "last"
+)
 
 // People says who uses a media server. Owner finds the people who manage it.
 type People struct {

@@ -15,7 +15,9 @@ import (
 
 // offering returns the app in the stack that offers an API to p.
 func (s Stack) offering(p pack.Pack, api string) *pack.Pack {
-	i := slices.IndexFunc(s.Apps, func(peer pack.Pack) bool { return slices.Contains(peer.Offers, api) && s.uses(p, peer) })
+	i := slices.IndexFunc(s.Apps, func(peer pack.Pack) bool {
+		return slices.Contains(peer.Offers, api) && s.uses(p, peer) && s.takesFrom(p, peer)
+	})
 	if i < 0 {
 		return nil
 	}
@@ -30,6 +32,9 @@ func (s Stack) accountsOf(p pack.Pack) []pack.Account {
 			return false
 		}
 		peer := s.offering(p, a.Through)
+		if a.Session == nil { // p only needs to know the login that the other one gets.
+			return peer == nil || slices.Contains(s.paused, peer.ID) || !s.takesAccount(*peer, a.Ask)
+		}
 		return peer == nil || !peer.Claims() && !s.hasOwner(*peer)
 	})
 }
@@ -44,6 +49,17 @@ func (s Stack) claims(p pack.Pack) bool {
 // an app would lose what depends on it in the next plan.
 func (s Stack) openTo(p pack.Pack) bool {
 	return !p.LoginFirst() && !p.TakesCode() || slices.Contains(s.logins, p.ID) || s.hasOwner(p)
+}
+
+// givesKey reports whether other apps can have p's key. One that makes itself a
+// new key with its login needs that login first. Croft can't see in a plan whether
+// an app from before has one, and then the checks tell if its key changes later.
+func (s Stack) givesKey(p pack.Pack) bool {
+	return !newKey(p) || s.images[p.ID] != "" || s.answered(pack.Login) && s.takesAccount(p, pack.Login)
+}
+
+func newKey(p pack.Pack) bool {
+	return slices.ContainsFunc(p.Run.Accounts, func(a pack.Account) bool { return a.NewKey })
 }
 
 // addLogins notes the apps that get their first login from what the person typed.
@@ -67,7 +83,7 @@ func (s Stack) needs(p pack.Pack, peer *pack.Pack) []string {
 	if s.hasOwner(p) {
 		list = append(list, s.container(p))
 	}
-	if peer != nil && (peer.MakesKey() || s.hasOwner(*peer)) {
+	if peer != nil && (peer.MakesKey() || newKey(*peer) || s.hasOwner(*peer)) {
 		list = append(list, s.container(*peer))
 	}
 	return list
@@ -298,12 +314,20 @@ func (s Stack) firstsOf(p pack.Pack, with bool) ([]engine.Step, error) {
 		if err != nil {
 			return nil, err
 		}
-		if !bytes.Contains(e.Body, []byte("{peer.key}")) {
+		if !bytes.Contains(e.Body, []byte("{peer.key}")) && !e.KnowsKey() {
 			e.KeyOf = "" // It is about p alone.
 		}
-		if e.Sure = p.Claims(); f.Then != "" {
+		if f.Then != "" {
 			e.Then = p.Calls[f.Then].Post
 		}
+		e.Patch, e.Text, e.Says = p.Calls[f.Call].Patch, p.Calls[f.List].Text, f.Says
+		if e.Of, err = s.tests(p, f.Of, peer); err != nil {
+			return nil, err
+		}
+		if e.Drop, err = s.drop(p, f.Undo, peer); err != nil {
+			return nil, err
+		}
+		e.Anew = f.When == pack.Last && s.typedInto(*peer)
 		if e.Note = f.Note; f.Chosen != nil {
 			e.One, e.Named = true, f.Chosen
 		}
@@ -330,14 +354,20 @@ func (s Stack) waits(p pack.Pack) (bool, error) {
 	return slices.ContainsFunc(steps, func(step engine.Step) bool { return s.later(*step.Entry) != "" }), err
 }
 
+// typedInto reports whether p gets an account that a person typed now, other than
+// its own login.
+func (s Stack) typedInto(p pack.Pack) bool {
+	return slices.ContainsFunc(s.typedIn, func(a account) bool { return a.ask != pack.Login && s.takesAccount(p, a.ask) })
+}
+
 // withs lists what comes after another app: what has to wait because that app
-// waits, or the rest.
-func (s Stack) withs(late bool) ([]engine.Step, error) {
+// waits, or those of the rest that have their place at when.
+func (s Stack) withs(late bool, when pack.When) ([]engine.Step, error) {
 	var list []engine.Step
 	for _, p := range s.Apps {
 		for _, f := range p.First {
 			peer := s.offering(p, f.With)
-			if f.With == "" || peer == nil {
+			if f.With == "" || peer == nil || !late && f.When != when {
 				continue
 			}
 			waits, err := s.waits(*peer)

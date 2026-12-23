@@ -308,7 +308,7 @@ func TestMusicInANewStack(t *testing.T) {
 				`{"name":"musicCategory","value":"audio"}`,
 				`{"name":"musicCategory","value":"music"}`,
 				`{"name":"baseUrl","value":"http://lidarr:8686"}`,
-				"Open Lidarr at http://localhost:8686 to choose a login. Its music goes in /data/library/music.",
+				"Open Lidarr at http://localhost:8686 to choose a login.",
 				"Open Navidrome at http://localhost:4533 to make your account.",
 			} {
 				if !strings.Contains(text, want) {

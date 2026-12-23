@@ -126,6 +126,15 @@ calls:
     body: {value: "{names}"}
     effect: change
     why: Lets SABnzbd answer to one more name.
+  # The downloads go where the others go, each in a folder of its own. SABnzbd
+  # writes the name in small letters.
+  add-category:
+    post: /api
+    query: {mode: set_config, section: categories, output: json}
+    form: true
+    body: {keyword: "{peer.id}"}
+    effect: change
+    why: Makes a category for the downloads of one app.
   # It hides the passwords.
   servers:
     get: /api
@@ -182,6 +191,14 @@ calls:
     why: Changes how many connections SABnzbd opens to a provider.
 
 connections: {call: servers, each: config.servers, only: [{at: enable, is: 1}], which: name, title: displayname, host: host, at: connections, save: share-connections}
+
+# These apps have no category in the file above. They refuse a SABnzbd without
+# theirs, so it comes before the connection.
+first:
+  - &category {call: add-category, what: a category for Whisparr, list: category-folders, each: config.categories, same: [{at: name, is: "{peer.id}"}], with: whisparr, when: early}
+  - {<<: *category, what: a category for Chaptarr, with: chaptarr}
+  - {<<: *category, what: a category for Bindery, with: bindery}
+  - {<<: *category, what: a category for LazyLibrarian, with: lazylibrarian}
 
 checks:
   - id: answers

@@ -37,7 +37,7 @@
 			"job": "book-manager",
 			"source": "",
 			"short": "Follows authors, ebooks and audiobooks",
-			"say": "It finds books and audiobooks. You connect it to your other apps on its own page.",
+			"say": "It finds books and audiobooks, and follows the authors that you choose.",
 			"usual": true,
 			"takes": null,
 			"accounts": [
@@ -221,7 +221,7 @@
 			"job": "book-manager",
 			"source": "",
 			"short": "The oldest, also for magazines",
-			"say": "It also finds magazines and comics. You add your download client on its own page.",
+			"say": "It also finds magazines and comics. It has no login until you choose one on its own page.",
 			"usual": false,
 			"takes": null,
 			"accounts": []

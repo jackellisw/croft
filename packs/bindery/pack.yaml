@@ -17,6 +17,10 @@
 #            https://github.com/vavallee/bindery/blob/eb9392980b8d61126219481ca8aa59e2d9c34b8d/internal/scheduler/wanted.go
 #            https://github.com/vavallee/bindery/blob/eb9392980b8d61126219481ca8aa59e2d9c34b8d/internal/scheduler/regrab.go
 #            https://github.com/vavallee/bindery/blob/eb9392980b8d61126219481ca8aa59e2d9c34b8d/internal/importer/scanner_poll.go
+# Its connections, read 23 December 2026, at the same release:
+#   https://github.com/vavallee/bindery/blob/eb9392980b8d61126219481ca8aa59e2d9c34b8d/internal/api/download_clients.go
+#   https://github.com/vavallee/bindery/blob/eb9392980b8d61126219481ca8aa59e2d9c34b8d/internal/api/prowlarr.go
+#   https://github.com/vavallee/bindery/blob/eb9392980b8d61126219481ca8aa59e2d9c34b8d/internal/prowlarr/syncer.go
 # One login, read 23 December 2026, at the same release:
 #   https://github.com/vavallee/bindery/blob/eb9392980b8d61126219481ca8aa59e2d9c34b8d/internal/api/auth.go
 #   https://github.com/vavallee/bindery/blob/eb9392980b8d61126219481ca8aa59e2d9c34b8d/internal/auth/middleware.go
@@ -33,7 +37,7 @@ run:
   image: ghcr.io/vavallee/bindery
   version: 1.57.0
   digest: sha256:6f07142bec247e27bcbfb764e3f10068f13ba80a879791e3119550e062fd247a
-  choice: {short: "Follows authors, ebooks and audiobooks", say: "It finds books and audiobooks. You connect it to your other apps on its own page.", usual: true}
+  choice: {short: "Follows authors, ebooks and audiobooks", say: "It finds books and audiobooks, and follows the authors that you choose.", usual: true}
   # A new Bindery belongs to whoever opens it first.
   accounts:
     - ask: login
@@ -42,8 +46,15 @@ run:
       each: .
       same: [{at: setupRequired, is: false}]
       refuses: {call: root-folders}
-  finish: "Open Bindery at {page} to make your login. Then add your download client and Prowlarr in its settings."
-  left: "Open Bindery at {page} to add your download client and Prowlarr in its settings."
+      finish: "Open Bindery at {page} to make your login."
+    # Bindery signs in to qBittorrent with a name and a password. It takes no key.
+    - ask: login
+      through: qbittorrent
+      call: add-qbittorrent
+      list: download-clients
+      each: .
+      same: [{at: host, is: "{peer.host}"}, {at: port, is: "{peer.port}"}]
+      finish: "Open Bindery at {page} to add qBittorrent in its settings."
   any_user: true
   env:
     BINDERY_LIBRARY_DIR: "{library}/books"
@@ -91,6 +102,51 @@ calls:
   download-clients: {get: /api/v1/downloadclient, effect: none}
   indexers: {get: /api/v1/indexer, effect: none}
   prowlarrs: {get: /api/v1/prowlarr, effect: none}
+  add-sabnzbd:
+    post: /api/v1/downloadclient
+    body:
+      name: "{peer.name}"
+      type: sabnzbd
+      host: "{peer.host}"
+      port: "{peer.port}"
+      apiKey: "{peer.key}"
+      category: bindery
+      categoryAudiobook: bindery
+      enabled: true
+    effect: change
+    why: Adds the download client to Bindery.
+  add-qbittorrent:
+    post: /api/v1/downloadclient
+    body:
+      name: "{peer.name}"
+      type: qbittorrent
+      host: "{peer.host}"
+      port: "{peer.port}"
+      username: "{login.name}"
+      password: "{login.password}"
+      category: bindery
+      categoryAudiobook: bindery
+      enabled: true
+    effect: change
+    why: Adds the download client to Bindery.
+  remove-download-client:
+    delete: /api/v1/downloadclient/{id}
+    effect: change
+    why: Removes a download client that Croft added.
+  add-prowlarr:
+    post: /api/v1/prowlarr
+    body: {name: "{peer.name}", url: "http://{peer.host}:{peer.port}", apiKey: "{peer.key}", enabled: true, syncOnStartup: true}
+    effect: change
+    why: Lets Bindery fetch its search sites from Prowlarr.
+  remove-prowlarr:
+    delete: /api/v1/prowlarr/{id}
+    effect: change
+    why: Removes a Prowlarr that Croft added, and the search sites that came from it.
+  # Bindery looks at Prowlarr again only when it starts.
+  sync-prowlarr:
+    post: /api/v1/prowlarr/{id}/sync
+    effect: change
+    why: Makes Bindery fetch the search sites that Prowlarr has now.
   # Bindery gives at most 500 books in one answer, at about 3 kB each, so Croft
   # can't list a whole library in one call. The Requests page gets the newest 500
   # that are still to come. To follow one book, Croft searches the library for it.
@@ -206,9 +262,7 @@ checks:
     broken: "Bindery says: {message}"
 
 # There is no "save": Bindery hides the keys that it holds, and forgets a client's
-# key when its address changes. There is no "connect" either. Bindery has no tags,
-# so Croft couldn't keep new downloads away from a client, and qBittorrent needs a
-# login that only the person knows.
+# key when its address changes.
 links:
   - job: download-client
     call: download-clients
@@ -217,6 +271,7 @@ links:
     name: name
     host: host
     port: port
+    no_hold: true # Bindery has no tags, and gives a client that is off nothing at all.
   # Bindery fetches its indexers from Prowlarr. Prowlarr doesn't know Bindery.
   - job: indexer-manager
     call: prowlarrs
@@ -282,9 +337,21 @@ follow:
         after: [indexers, download-clients]
       - {search: true, short: Nothing found yet, say: "Bindery hasn't found a download for {item} yet. It searches by itself only if the author is monitored.", after: [indexers, download-clients]}
 
+connect:
+  sabnzbd: {call: add-sabnzbd, undo: remove-download-client, kind: {at: type, is: sabnzbd}}
+  prowlarr: {call: add-prowlarr, undo: remove-prowlarr}
+
 first:
   - {call: add-books, what: its folder for books, list: root-folders, each: ., same: [{at: path, is: "{library}/books"}]}
   - {call: add-audiobooks, what: its folder for audiobooks, list: root-folders, each: ., same: [{at: path, is: "{library}/audiobooks"}]}
+  - call: sync-prowlarr
+    what: the search sites from Prowlarr
+    list: prowlarrs
+    each: .
+    of: [{at: url, is: "http://{peer.host}:{peer.port}"}]
+    same: [{at: url, is: "http://{peer.host}:{peer.port}"}, {at: lastSyncAt, exists: true}]
+    with: prowlarr
+    when: last
 
 # Bindery refuses to start on a database that a newer release has changed, and
 # nearly every release changes it. So an undo needs the copy of /config.

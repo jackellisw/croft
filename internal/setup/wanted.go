@@ -277,7 +277,7 @@ func (s Stack) missing(packs []pack.Pack) []error {
 // download client.
 func (s Stack) savesToo() bool {
 	own := slices.DeleteFunc(slices.Clone(s.Apps), func(p pack.Pack) bool { return p.Run.Library == nil })
-	return len(own) == 1 && len(s.doing(pack.BookManager))+len(s.doing(pack.MusicManager)) > 0
+	return len(own) == 1 && len(s.doing(pack.BookManager))+len(s.doing(pack.MusicManager))+len(s.doing(pack.AdultManager)) > 0
 }
 
 // clients returns the download clients that an app can use. Films and shows that
@@ -287,6 +287,19 @@ func (s Stack) clients(p pack.Pack) []pack.Pack {
 	return slices.DeleteFunc(s.doing(pack.DownloadClient), func(c pack.Pack) bool {
 		return own != nil && c.ID != own.ID && (p.Job == pack.FilmManager || p.Job == pack.SeriesManager)
 	})
+}
+
+// takesFrom reports whether p can use what peer downloads. An app that can't open a
+// mount can't use one that streams. A client with the library in its own mount has
+// no place there for the videos of an adult manager.
+func (s Stack) takesFrom(p, peer pack.Pack) bool {
+	if peer.Job != pack.DownloadClient {
+		return true
+	}
+	if own := s.ownLibrary(); own != nil && own.ID == peer.ID && p.Job == pack.AdultManager {
+		return false
+	}
+	return len(streaming([]pack.Pack{peer})) == 0 || slices.ContainsFunc(p.Needs, func(n pack.Need) bool { return n.Folder == pack.Streams })
 }
 
 // doing returns the apps that do a job.

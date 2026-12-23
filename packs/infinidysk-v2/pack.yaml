@@ -131,7 +131,14 @@ calls:
       changes: {providers: ["{others}"]}
     effect: change
     why: Removes a provider that Croft added.
-
+  # An app may only use a category that is in this list.
+  add-category:
+    patch: /api/v1/settings
+    body:
+      revision: "{answer revision}"
+      changes: {sab: {categories: ["{others}", "{peer.id}"]}}
+    effect: change
+    why: Makes a category for the downloads of one app.
   # It checks the revision, so a change that somebody else just made stays.
   tune:
     patch: /api/v1/settings
@@ -182,6 +189,10 @@ speed:
   - {<<: *own, id: own-mount-requests, name: number of requests of the mount, row: Requests of the mount, at: settings.performance.fuse_max_background, restart: true}
 
 connections: {call: settings, each: settings.providers, only: [{at: enabled, is: true}], which: id, title: name, host: hostname, at: max_connections, save: share-connections, locked: locked}
+
+# InfiniDysk starts with the categories of the other apps that can open a mount.
+first:
+  - {call: add-category, what: a category for Whisparr, list: settings, each: settings.sab.categories, same: [{at: ., is: "{peer.id}"}], with: whisparr, when: early}
 
 checks:
   - id: answers

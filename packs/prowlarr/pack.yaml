@@ -9,6 +9,10 @@
 #           https://github.com/Prowlarr/Prowlarr/blob/b0b5774bf3bd594d0fb2dcd151495b5d034920ef/src/Prowlarr.Api.V1/ProviderControllerBase.cs
 #   Presets https://github.com/Prowlarr/Prowlarr/blob/b0b5774bf3bd594d0fb2dcd151495b5d034920ef/src/NzbDrone.Core/Indexers/Definitions/Newznab/Newznab.cs
 #   Sites   https://github.com/Prowlarr/Prowlarr/blob/b0b5774bf3bd594d0fb2dcd151495b5d034920ef/src/Prowlarr.Api.V1/Indexers/IndexerController.cs
+# More apps, and one name for each site, read 23 December 2026, at the same release:
+#   https://github.com/Prowlarr/Prowlarr/blob/b0b5774bf3bd594d0fb2dcd151495b5d034920ef/src/NzbDrone.Core/Applications/Whisparr/WhisparrSettings.cs
+#   https://github.com/Prowlarr/Prowlarr/blob/b0b5774bf3bd594d0fb2dcd151495b5d034920ef/src/NzbDrone.Core/Applications/Readarr/ReadarrSettings.cs
+#   https://github.com/Prowlarr/Prowlarr/blob/b0b5774bf3bd594d0fb2dcd151495b5d034920ef/src/Prowlarr.Api.V1/ProviderControllerBase.cs
 # One login, read 23 December 2026, at the same release:
 #   https://github.com/Prowlarr/Prowlarr/blob/b0b5774bf3bd594d0fb2dcd151495b5d034920ef/src/Prowlarr.Api.V1/Config/HostConfigController.cs
 #   https://github.com/Prowlarr/Prowlarr/blob/b0b5774bf3bd594d0fb2dcd151495b5d034920ef/src/Prowlarr.Http/Authentication/UiAuthorizationHandler.cs
@@ -34,14 +38,14 @@ run:
       each: .
       same: [{at: "fields[name=baseUrl].value", is: "{usenet-indexer.address}"}]
       undo: remove-indexer
-      ours: [{at: name, is: "{usenet-indexer.host}"}]
+      ours: [{at: name, in: ["{usenet-indexer.host}", "{usenet-indexer.address}"]}]
     - ask: scraper
       call: add-scraper
       list: indexers
       each: .
       same: [{at: "fields[name=baseUrl].value", is: "{scraper.address}"}]
       undo: remove-indexer
-      ours: [{at: name, is: "{scraper.host}"}]
+      ours: [{at: name, in: ["{scraper.host}", "{scraper.address}"]}]
     - ask: login
       call: set-login
       list: host
@@ -66,6 +70,9 @@ needs:
     many: true
     optional: true
   - job: book-manager
+    many: true
+    optional: true
+  - job: adult-manager
     many: true
     optional: true
   - job: challenge-solver
@@ -176,14 +183,43 @@ calls:
         - {name: apiKey, value: "{peer.key}"}
     effect: change
     why: Lets Prowlarr pass its indexers on to LazyLibrarian.
+  add-whisparr:
+    post: /api/v1/applications
+    body:
+      name: "{peer.name}"
+      syncLevel: fullSync
+      implementation: Whisparr
+      configContract: WhisparrSettings
+      fields:
+        - {name: prowlarrUrl, value: "http://{self.host}:{self.port}"}
+        - {name: baseUrl, value: "http://{peer.host}:{peer.port}"}
+        - {name: apiKey, value: "{peer.key}"}
+    effect: change
+    why: Lets Prowlarr pass its indexers on to Whisparr.
+  # Chaptarr comes from Readarr and has the same calls. Prowlarr knows only that name.
+  add-chaptarr:
+    post: /api/v1/applications
+    body:
+      name: "{peer.name}"
+      syncLevel: fullSync
+      implementation: Readarr
+      configContract: ReadarrSettings
+      fields:
+        - {name: prowlarrUrl, value: "http://{self.host}:{self.port}"}
+        - {name: baseUrl, value: "http://{peer.host}:{peer.port}"}
+        - {name: apiKey, value: "{peer.key}"}
+    effect: change
+    why: Lets Prowlarr pass its indexers on to Chaptarr.
   # Prowlarr's presets for usenet indexers are this same Newznab, with only the
   # address filled in. Croft has those addresses in packs/usenet.yaml.
   # Prowlarr tries the indexer before it saves it. 1 is the profile that Prowlarr
-  # makes itself. Prowlarr refuses a usenet indexer without redirect.
+  # makes itself. Prowlarr refuses a usenet indexer without redirect, and a second
+  # one with the same name. The label is the host, or the whole address if the host
+  # is taken.
   add-newznab:
     post: /api/v1/indexer
     body:
-      name: "{usenet-indexer.host}"
+      name: "{usenet-indexer.label}"
       enable: true
       redirect: true
       priority: 25
@@ -239,7 +275,7 @@ calls:
   add-scraper:
     post: /api/v1/indexer
     body:
-      name: "{scraper.host}"
+      name: "{scraper.label}"
       enable: true
       priority: 25
       appProfileId: 1
@@ -307,7 +343,7 @@ checks:
     ok: Prowlarr has a warning about its indexers.
     broken: "Prowlarr says: {message}"
   - id: applications
-    after: [answers, reaches-film-manager, reaches-series-manager, reaches-music-manager, reaches-book-manager]
+    after: [answers, reaches-film-manager, reaches-series-manager, reaches-music-manager, reaches-book-manager, reaches-adult-manager]
     call: health
     refresh: check-health
     each: .
@@ -397,6 +433,13 @@ links:
     name: name
     url: "fields[name=baseUrl].value"
     elsewhere: true
+  - job: adult-manager
+    call: applications
+    each: .
+    only: [{at: implementation, is: Whisparr}, {at: syncLevel, not_in: [disabled]}]
+    name: name
+    url: "fields[name=baseUrl].value"
+    elsewhere: true
   # Prowlarr uses a proxy only for indexers with the same tag, so one without a
   # tag does nothing. There is no "save", because Prowlarr tests an entry when it
   # changes, and that makes the solver open a website. The solver can be another
@@ -427,6 +470,8 @@ connect:
   radarr: {call: add-radarr, undo: remove-application}
   sonarr: {call: add-sonarr, undo: remove-application}
   lidarr: {call: add-lidarr, undo: remove-application}
+  whisparr: {call: add-whisparr, undo: remove-application}
+  chaptarr: {call: add-chaptarr, undo: remove-application}
   lazylibrarian: {call: add-lazylibrarian, undo: remove-application}
   stremthru: {call: add-stremthru, undo: remove-indexer, on: {call: save-indexer, at: enable}}
   comet: {call: add-comet, undo: remove-indexer, on: {call: save-indexer, at: enable}}
