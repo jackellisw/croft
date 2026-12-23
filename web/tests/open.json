@@ -1,0 +1,38 @@
+{
+	"why": "",
+	"apps": [
+		{
+			"container": "croft-radarr",
+			"pack": "radarr",
+			"name": "Radarr"
+		},
+		{
+			"container": "croft-sonarr",
+			"pack": "sonarr",
+			"name": "Sonarr"
+		},
+		{
+			"container": "croft-prowlarr",
+			"pack": "prowlarr",
+			"name": "Prowlarr"
+		},
+		{
+			"container": "croft-sabnzbd",
+			"pack": "sabnzbd",
+			"name": "SABnzbd"
+		},
+		{
+			"container": "croft-bazarr",
+			"pack": "bazarr",
+			"name": "Bazarr"
+		}
+	],
+	"stay": [
+		{
+			"container": "croft-maintainerr",
+			"pack": "maintainerr",
+			"name": "Maintainerr",
+			"why": "Croft can't set a login in Maintainerr, so it stays on the server."
+		}
+	]
+}

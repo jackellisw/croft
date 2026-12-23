@@ -23,6 +23,7 @@ import {
 	useAnswer,
 	useApp,
 	useNames,
+	usePage,
 	useStore,
 	useWorld,
 } from "@/lib/store";
@@ -65,6 +66,7 @@ const buttons: Record<Kind, string> = {
 	"try-back": "Switch back",
 	"try-stop": "Stop trying",
 	owner: "Go on",
+	open: "Open them",
 };
 
 const isTrial = (kind: Kind) => kind.startsWith("try");
@@ -118,7 +120,10 @@ function Plan({
 			typed={typed}
 			open={open}
 			onClose={onClose}
-			onApproved={() => setApproved(true)}
+			onApproved={() => {
+				setApproved(true);
+				if (ask.typed) show({ kind: "job" }); // The page forgets the login with the question.
+			}}
 		/>
 	) : (
 		<Running app={app} open={open} onClose={onClose} />
@@ -179,6 +184,8 @@ function undoOf(plan: Planned, commands: boolean) {
 	if (commands) return plan.undo;
 	if (plan.kind === "move") return "Croft starts the old one again";
 	if (plan.kind === "move-back") return "You can move again";
+	if (plan.kind === "open")
+		return "Only the server opens them again. The login stays.";
 	if (plan.kind !== "remove") return plan.undo;
 	return plan.finishes
 		? "Croft sends it new downloads again"
@@ -191,6 +198,7 @@ const wipes = (plan: Planned) =>
 
 function lineOf(plan: Planned) {
 	if (plan.kind === "try") return "Nobody notices until you tell them.";
+	if (plan.kind === "open") return "Every one asks for a login first.";
 	if (plan.kind === "try-stop")
 		return "Your films and your other server stay as they are.";
 	return plan.why;
@@ -575,12 +583,19 @@ export function Progress({ job, lost }: { job: Job; lost: string }) {
 
 /** What else a person should know, or still has to do. */
 export function Left({ lines }: { lines: string[] }) {
+	const page = usePage();
 	if (!lines.length) return null;
+	// Croft writes these for somebody on the server. An address that works from here says more.
+	const placed = (line: string) =>
+		line.replace(
+			/http:\/\/localhost:(\d+)/g,
+			(at, port) => page(Number(port)) || at,
+		);
 	return (
 		<ul className="mt-5 divide-y divide-line rounded-card border border-line text-sm">
 			{lines.map((line) => (
 				<li key={line} className="break-words px-3.5 py-3">
-					{line}
+					{placed(line)}
 				</li>
 			))}
 		</ul>

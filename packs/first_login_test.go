@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -56,11 +57,13 @@ type freshStack struct {
 	profiles map[string][]string
 	delay    map[string]int
 	// The film and series managers.
-	roots, tells map[string][]any
+	roots, tells, loads map[string][]any
 	// folders are the ones that the apps can see.
 	folders []string
 	// answer replaces what an app says to a call such as "POST /Startup/User".
 	answer map[string]int
+	// hosts are the settings of the managers that have the login.
+	hosts  map[string]m
 	calls  []string
 	told   []string
 	points []change.Point
@@ -87,7 +90,7 @@ func newFresh(t *testing.T, n int) *freshStack {
 
 func emptyFresh() *freshStack {
 	s := &freshStack{
-		managers: map[string][]m{"radarr": {}, "sonarr": {}}, roots: map[string][]any{}, tells: map[string][]any{}, answer: map[string]int{},
+		managers: map[string][]m{"radarr": {}, "sonarr": {}}, roots: map[string][]any{}, tells: map[string][]any{}, loads: map[string][]any{}, answer: map[string]int{}, hosts: map[string]m{},
 		folders:  []string{"/data/library/films", "/data/library/tv", "/data/library/music"},
 		profiles: map[string][]string{"radarr": {"Any", "SD", "HD-720p", "HD-1080p"}, "sonarr": {"Any", "SD", "HD-720p", "HD-1080p"}}, delay: map[string]int{},
 	}
@@ -295,12 +298,32 @@ func (s *freshStack) hasProfiles(id string) []m {
 }
 
 func (s *freshStack) manager(id string) func(http.ResponseWriter, *http.Request, m) {
+	host := m{"id": 1, "authenticationMethod": "none", "authenticationRequired": "enabled", "username": "", "password": "", "branch": "main"}
+	s.hosts[id] = host
 	return func(w http.ResponseWriter, r *http.Request, body m) {
-		lists := map[string]map[string][]any{"/api/v3/rootfolder": s.roots, "/api/v3/notification": s.tells}
+		if r.URL.Path == "/" {
+			if host["authenticationMethod"] == "none" {
+				reply(w, 200, nil)
+				return
+			}
+			w.Header().Set("Location", "/login?returnUrl=%2F")
+			reply(w, 302, nil)
+			return
+		}
+		lists := map[string]map[string][]any{"/api/v3/rootfolder": s.roots, "/api/v3/notification": s.tells, "/api/v3/downloadclient": s.loads}
 		list := lists[r.URL.Path]
 		switch {
 		case r.Header.Get("X-Api-Key") != id+"-key":
 			reply(w, 401, nil)
+		case r.Method+r.URL.Path == "GET/api/v3/config/host":
+			reply(w, 200, host)
+		case r.Method+r.URL.Path == "PUT/api/v3/config/host/1":
+			if body["password"] != body["passwordConfirmation"] || body["branch"] != "main" || body["authenticationRequired"] != "enabled" {
+				reply(w, 400, []m{{"errorMessage": "Must match"}})
+				return
+			}
+			maps.Copy(host, body)
+			reply(w, 202, m{"id": 1})
 		case r.Method+r.URL.Path == "GET/api/v3/qualityprofile":
 			reply(w, 200, s.hasProfiles(id))
 		case r.Method+r.URL.Path == "GET/api/v3/delayprofile":

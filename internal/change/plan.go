@@ -256,7 +256,7 @@ func TakeBack(entries []history.Entry, now time.Time) (Plan, error) {
 		}
 		if at := slices.IndexFunc(p.Steps, writesCompose); p.New && at >= 0 {
 			switch file := p.Steps[at].File.Text; {
-			case p.Undoes == 0 && len(p.Back) == 0:
+			case p.Undoes == 0 && (len(p.Back) == 0 || p.Steps[at].File.Old == file && !takesAway(p.Back)):
 				resumed[file] = true
 			case resumed[file] && started > at:
 				started = len(p.Steps) // The newer run did what was left.
@@ -315,6 +315,11 @@ func TakeBack(entries []history.Entry, now time.Time) (Plan, error) {
 		return sign(undo), nil
 	}
 	return Plan{}, engine.Refusal("There is nothing that Croft can undo")
+}
+
+// takesAway reports whether these steps remove the whole stack.
+func takesAway(back []engine.Return) bool {
+	return slices.ContainsFunc(back, func(b engine.Return) bool { return b.Do == engine.ComposeDown })
 }
 
 // didAll reports whether every step of a plan was done. Croft may have been
@@ -394,7 +399,7 @@ func (p Plan) Ready() error {
 			if err != nil {
 				return err
 			}
-			if string(now) != f.Old && string(now) != f.Text {
+			if !f.Has(string(now), f.Old) && !f.Has(string(now), f.Text) {
 				return engine.Refusal("Someone has changed " + f.Path + " since Croft wrote it")
 			}
 		}

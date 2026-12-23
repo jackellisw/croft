@@ -5,6 +5,8 @@
 #   Image    https://github.com/advplyr/audiobookshelf/blob/b92e7516cdc9c865a2ba6d8b19b3042155ae3fda/Dockerfile
 #            https://github.com/advplyr/audiobookshelf/blob/b92e7516cdc9c865a2ba6d8b19b3042155ae3fda/docker-compose.yml
 #   3.0.0    https://github.com/advplyr/audiobookshelf/releases/tag/v3.0.0
+# One login, read 23 December 2026, at the same release:
+#   https://github.com/advplyr/audiobookshelf/blob/b92e7516cdc9c865a2ba6d8b19b3042155ae3fda/server/Server.js
 format: 1
 id: audiobookshelf
 name: Audiobookshelf
@@ -19,7 +21,16 @@ run:
   version: 3.0.0
   digest: sha256:fa87af8f53744247b52ccefbfa7a99e825eb561acad2012e41fe562387db97ef
   choice: {short: "Audiobooks and podcasts, and ebooks too", say: "It remembers where you stopped, on every device. You make your own login on your own server.", usual: true}
+  # A new Audiobookshelf belongs to whoever opens it first.
+  accounts:
+    - ask: login
+      call: make-account
+      list: status
+      each: .
+      same: [{at: isInit, is: true}]
+      refuses: {call: libraries}
   finish: "Open Audiobookshelf at {page} to make your account. Add {library}/audiobooks as a library."
+  left: "Add {library}/audiobooks as a library in Audiobookshelf, at {page}."
   # The image uses port 80, which not every user may open.
   env: {PORT: "13378"}
   any_user: true
@@ -44,6 +55,11 @@ api:
 calls:
   status: {get: /status, effect: none, open: true}
   libraries: {get: /api/libraries, effect: none}
+  make-account:
+    post: /init
+    body: {newRoot: {username: "{login.name}", password: "{login.password}"}}
+    effect: change
+    why: Makes the first account of a new Audiobookshelf.
 
 checks:
   - id: answers

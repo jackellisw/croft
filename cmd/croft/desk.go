@@ -178,6 +178,8 @@ func makeWork(ctx context.Context, keysFile string, ask api.Ask) (desk.Work, err
 		return planSwitch(ctx, keysFile, ask.Kind == api.KindTryMain)
 	case api.KindTryStop:
 		return planStop(ctx, keysFile, ask.Wipe)
+	case api.KindOpen:
+		return planOpen(ctx, keysFile, ask)
 	default:
 		return desk.Work{}, api.Refusal("Croft doesn't know how to do that.")
 	}

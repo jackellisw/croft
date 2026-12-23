@@ -8,6 +8,9 @@
 #   Sources   https://github.com/morpheus65535/bazarr/blob/63233e50926eee5386efdf1e179bc594b4214727/frontend/src/pages/Settings/Providers/list.tsx
 #   Health    https://github.com/morpheus65535/bazarr/blob/63233e50926eee5386efdf1e179bc594b4214727/bazarr/utilities/health.py
 #   Status    https://github.com/morpheus65535/bazarr/blob/63233e50926eee5386efdf1e179bc594b4214727/bazarr/api/system/status.py
+# One login, read 23 December 2026, at the same release:
+#   https://github.com/morpheus65535/bazarr/blob/63233e50926eee5386efdf1e179bc594b4214727/bazarr/app/ui.py
+#   https://github.com/morpheus65535/bazarr/blob/63233e50926eee5386efdf1e179bc594b4214727/bazarr/api/system/settings.py
 format: 1
 id: bazarr
 name: Bazarr
@@ -27,6 +30,14 @@ run:
   # Bazarr's own codes for these two.
   languages: {pt-BR: pb, zh-TW: zt}
   shortcut: {say: Change language, path: /settings/languages}
+  accounts:
+    - ask: login
+      call: set-login
+      list: settings
+      each: auth
+      same: [{at: type, in: [form, basic, oidc]}]
+      now: [{at: type, in: [form, basic, oidc]}, {at: username, is: "{login.name}"}]
+      refuses: {call: log-file}
 
 needs:
   - job: series-manager
@@ -57,6 +68,16 @@ calls:
   ping: {get: /api/system/ping, effect: none, open: true}
   settings: {get: /api/system/settings, effect: none}
   health: {get: /api/system/health, effect: none}
+  # Without a login, Bazarr's page gives its key to whoever opens it. Bazarr keeps
+  # the password as a hash.
+  set-login:
+    post: /api/system/settings
+    form: true
+    body: {settings-auth-type: form, settings-auth-username: "{login.name}", settings-auth-password: "{login.password}"}
+    effect: change
+    why: Sets the login that Bazarr's page asks for.
+  # Bazarr's pages answer 401 to a stranger, and this is a small one.
+  log-file: {get: /bazarr.log, effect: none, text: true}
   profiles: {get: /api/system/languages/profiles, effect: none}
   # Bazarr takes a web form, in which yes is the word "true".
   add-sonarr:

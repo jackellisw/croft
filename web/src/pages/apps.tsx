@@ -8,12 +8,13 @@ import { Segmented } from "@/components/ui/controls";
 import { SearchField } from "@/components/ui/field";
 import { UpdateList } from "@/components/updates";
 import { groups } from "@/lib/groups";
-import { linkTo, pageOf } from "@/lib/router";
-import { useAnswer, useWorld } from "@/lib/store";
+import { linkTo } from "@/lib/router";
+import { useAnswer, usePage, useWorld } from "@/lib/store";
 import type { App } from "@/model";
 import { No } from "@/work";
 
 function AppRow({ app }: { app: App }) {
+	const href = usePage()(app.port);
 	return (
 		<div className="relative grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3.5 px-4 py-3 transition-colors hover:bg-raised/40 sm:grid-cols-[auto_minmax(0,5fr)_minmax(0,4fr)_5.5rem] xl:grid-cols-[auto_minmax(0,5fr)_minmax(0,4fr)_minmax(0,2fr)_5.5rem]">
 			<Logo app={app} />
@@ -32,10 +33,10 @@ function AppRow({ app }: { app: App }) {
 			<span className="truncate text-faint text-sm tabular-nums max-xl:hidden">
 				{app.version.split(".").slice(0, 3).join(".")}
 			</span>
-			{app.port ? (
+			{href ? (
 				<Button size="sm" asChild className="relative z-1 justify-self-end">
 					<a
-						href={pageOf(app.port)}
+						href={href}
 						target="_blank"
 						rel="noreferrer"
 						aria-label={`Open ${app.name}`}
@@ -46,7 +47,7 @@ function AppRow({ app }: { app: App }) {
 				</Button>
 			) : (
 				<span className="justify-self-end pr-3 text-faint text-sm">
-					No page
+					{app.port ? "Server only" : "No page"}
 				</span>
 			)}
 		</div>

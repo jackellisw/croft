@@ -229,7 +229,9 @@ func (p *progress) miss(c Changer, at int, m missed) {
 		p.left = append(p.left, m.say)
 		c.Tell(m.say)
 	}
-	c.reach(Point{Stage: Doing, Step: at, Say: m.todo, Missed: true})
+	if !m.fine {
+		c.reach(Point{Stage: Doing, Step: at, Say: m.todo, Missed: true})
+	}
 }
 
 // unchanged is an error of a step that certainly changed nothing.
@@ -252,7 +254,7 @@ func (c Changer) run(ctx, whole context.Context, entry int64, plan Plan, end int
 		c.Tell(step.Say())
 		c.reach(Point{Stage: Doing, Step: i})
 		left, err := c.attempt(whole, step, p.shut)
-		if left != nil && plan.Whole {
+		if left != nil && plan.Whole && !left.fine {
 			return stop(i+1, i, cmp.Or(left.say, "Croft couldn't do step "+strconv.Itoa(i+1)+"."))
 		}
 		if left != nil {

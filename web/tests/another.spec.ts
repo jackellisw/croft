@@ -378,8 +378,16 @@ test("an empty form is no reason to stop", async ({ page }) => {
 test("without anything else to ask, there is no accounts step", async ({
 	page,
 }) => {
-	// The app that brings the quality would want a login.
-	const asked = await open(page, "Plex", { ...knowing(), quality: null });
+	// The app that brings the quality would want a login, and so would most others. Here
+	// only the one that streams does.
+	const found = knowing();
+	const apps = found.apps.map((a) => ({
+		...a,
+		accounts: a.accounts.filter(
+			(id) => id !== "login" || a.id === "infinidysk-v2",
+		),
+	}));
+	const asked = await open(page, "Plex", { ...found, apps, quality: null });
 	const names = () => page.locator("header li").allTextContents();
 	await add(page, "news.example.com");
 	await addIndexer(page, "indexer.example.com");

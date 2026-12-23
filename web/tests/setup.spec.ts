@@ -119,11 +119,13 @@ test("a new server goes from Home to running apps", async ({ page }) => {
 	await expect(page.getByText("Croft has home.conf")).toBeVisible();
 	await expect(page.getByText("a-secret")).toHaveCount(0);
 	// Half an account is no use, and an empty one is fine.
-	await button(page, "Add your login").click();
-	await page.getByLabel("Name", { exact: true }).fill("sam");
-	await expect(page.getByText("Fill in the rest too")).toBeVisible();
+	const name = page.getByLabel("Name", { exact: true });
+	await name.fill("sam");
+	await expect(
+		page.getByText("Fill in both, or leave both empty."),
+	).toBeVisible();
 	await expect(button(page, "Continue")).toBeDisabled();
-	await button(page, "Cancel").click();
+	await name.fill("");
 	await button(page, "Skip the rest").click();
 
 	await choice(page, "Another folder");
@@ -448,7 +450,14 @@ test("a person with their own books needs no source", async ({ page }) => {
 	await choice(page, "Books");
 	await onTo(page, "Books");
 	await choice(page, "None");
-	expect(await steps(page)).toEqual(["Library", "Books", "Server", "Review"]);
+	// There is no service to sign in to, only the login that they make up.
+	expect(await steps(page)).toEqual([
+		"Library",
+		"Books",
+		"Accounts",
+		"Server",
+		"Review",
+	]);
 	await onTo(page, "Review");
 	await expect(page.getByText("What Croft will do")).toBeVisible();
 	expect(asks(asked)[0]).toMatchObject({
@@ -483,7 +492,7 @@ test("a person picks their usenet services by name", async ({ page }) => {
 	await onTo(page, "Accounts");
 
 	await expect(page.getByRole("heading", { level: 2 })).toHaveText([
-		...["Your login", "Bravo", "Alpha", "Charlie", "Foxtrot"],
+		...["One login for your apps", "Bravo", "Alpha", "Charlie", "Foxtrot"],
 		"Your setup",
 	]);
 	// The first one is the main one, and Croft knows its address.
@@ -639,7 +648,7 @@ test("Zurg takes usenet too, so nothing else has to", async ({ page }) => {
 	await button(page, "Add your usenet provider").click();
 	await page.getByLabel("Server address").fill("news.example.com");
 	await page.getByLabel("Username").fill("sam");
-	await page.getByLabel("Password").fill("a-secret");
+	await page.getByLabel("Password", { exact: true }).fill("a-secret");
 	await button(page, "Add account").click();
 	await onTo(page, "Review");
 	await expect(page.getByText("What Croft will do")).toBeVisible();

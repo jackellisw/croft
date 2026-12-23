@@ -1,5 +1,3 @@
-import { pageOf } from "@/lib/router";
-
 /** list joins names the way a person would say them. */
 export const list = (names: string[]) =>
 	new Intl.ListFormat("en-GB", { type: "conjunction" }).format(names);
@@ -66,7 +64,8 @@ export function taskOf(line: string) {
 	if (!app || !what) return { line, more };
 	return {
 		app,
-		href: `${pageOf(Number(port))}${path}`,
+		port: Number(port),
+		path,
 		line: what.charAt(0).toUpperCase() + what.slice(1),
 		more,
 	};

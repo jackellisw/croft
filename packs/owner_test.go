@@ -49,6 +49,8 @@ type plexStack struct {
 	// for the first plan.
 	apps, quality string
 	login         func() map[string]string
+	// home is a stack in a real folder, in which every app answers. See one_login_order_test.go.
+	home *household
 }
 
 func newPlexStack(t *testing.T, n int) *plexStack {
@@ -184,6 +186,9 @@ const plexApps = "seerr, sonarr, radarr, prowlarr, sabnzbd, plex"
 func (s *plexStack) plan(t *testing.T, signedIn bool) change.Plan {
 	t.Helper()
 	stack, err := zurgStack(t, s.apps)
+	if s.home != nil {
+		stack, err = s.home.wants(t, s.apps)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,6 +231,9 @@ func (s *plexStack) plan(t *testing.T, signedIn bool) change.Plan {
 
 func (s *plexStack) compose(t *testing.T) string {
 	t.Helper()
+	if s.home != nil {
+		return s.home.compose(t)
+	}
 	for _, step := range s.whole.Steps {
 		if step.File != nil && strings.HasSuffix(step.File.Path, "compose.yaml") {
 			return step.File.Text
@@ -246,7 +254,7 @@ func (s *plexStack) carry(t *testing.T, plan change.Plan, yes *approval.Approval
 	s.calls, s.told, s.points = nil, nil, nil
 	out, err := change.Changer{
 		Look:   func(context.Context, bool) (engine.Report, error) { return engine.Report{}, nil },
-		Docker: func(context.Context, ...string) (string, error) { return "", nil },
+		Docker: func(_ context.Context, args ...string) (string, error) { return "", s.home.docker(t, args) },
 		Open: func(ctx context.Context, container string) (engine.Door, error) {
 			return engine.Open(ctx, s.look, container)
 		},
@@ -277,6 +285,9 @@ func (s *plexStack) history(t *testing.T) []history.Entry {
 
 // only leaves out the steps that a test can't do.
 func (s *plexStack) only(plan change.Plan) change.Plan {
+	if s.home != nil {
+		return plan
+	}
 	plan.Steps = slices.DeleteFunc(slices.Clone(plan.Steps), func(step engine.Step) bool {
 		return step.Claim == nil && (step.Entry == nil || !s.has(step.Container) || step.Entry.KeyOf != "" && !s.has(step.Entry.KeyOf))
 	})

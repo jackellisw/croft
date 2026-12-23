@@ -69,7 +69,7 @@ func (s *Stack) At(home []string) { s.home = home }
 // homeOf is where other devices at home find p, such as "http://192.168.1.20:8096".
 // It is empty if they can't, or if Croft can't tell.
 func (s Stack) homeOf(p pack.Pack) string {
-	if !slices.Contains(s.open, p.ID) || p.API == nil {
+	if !s.mayOpen(p) || p.API == nil {
 		return ""
 	}
 	var list []string
@@ -106,8 +106,9 @@ func (s Stack) claim(p pack.Pack) (engine.Step, error) {
 
 // afterOwner puts what needs a sign-in after the step that waits for it, at the end.
 // The rest of the setup doesn't wait for that. Once the person has signed in, it
-// comes first, because a code from the app's maker is soon too old.
-func (s Stack) afterOwner(logins, links, late []engine.Step, now Now) (first, then, last []engine.Step, err error) {
+// comes first, because a code from the app's maker is soon too old. opens lets other
+// devices open the apps that got their login from it.
+func (s Stack) afterOwner(logins, links, late, opens []engine.Step, now Now) (first, then, last []engine.Step, err error) {
 	if len(s.unsigned) == 0 {
 		return logins, links, late, nil
 	}
@@ -137,7 +138,7 @@ func (s Stack) afterOwner(logins, links, late []engine.Step, now Now) (first, th
 	// An app's own settings come before what other apps want from it.
 	others, theirs := split(own, func(step engine.Step) bool { return needs[step.Container] && !s.byOwnerIn(step.Container) })
 	tell, use := split(others, func(step engine.Step) bool { return s.byOwnerIn(step.Container) })
-	own = slices.Concat(claims, theirs, tell, use, home)
+	own = slices.Concat(claims, theirs, tell, use, opens, home)
 	if now.Unfinished && s.signs {
 		return first, then, slices.Concat(own, rest, slow), nil
 	}
@@ -218,7 +219,15 @@ func (s Stack) OwnerParts(steps []engine.Step) []string {
 		}
 	}
 	parts := make([]string, len(steps))
+	opens := ""
 	for i, step := range steps {
+		switch { // Opening an app, and the start after it, are the last part of setting it up.
+		case step.Opening != nil:
+			opens = step.Opening.Gates[0].Container
+			step.Container = opens
+		case step.Do == engine.ComposeAll:
+			step.Container = opens
+		}
 		p, e := app(step.Container), step.Entry
 		switch {
 		case step.Claim != nil:

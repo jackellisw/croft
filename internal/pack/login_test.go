@@ -78,3 +78,50 @@ func TestParseLook(t *testing.T) {
 		}
 	}
 }
+
+// guarded is an app whose login Croft sets through its settings, and that sends
+// a stranger to a page.
+var guarded = strings.NewReplacer(
+	`    - {ask: login, call: add-login, list: items, each: ., same: [{at: name, is: "{login.name}"}], undo: remove, ours: [{at: made, is: croft}]}`,
+	`    - ask: login
+      call: set-login
+      list: status
+      each: .
+      same: [{at: method, not_in: [none]}]
+      now: [{at: name, is: "{login.name}"}]
+      refuses: {call: front, to: /login}
+      finish: Open it at {page} to choose a login.`,
+	"  add: {post: /links", `  set-login: {put: /host, body: {password: "{login.password}"}, effect: change, why: Sets the login.}
+  front: {get: /, effect: none}
+  add: {post: /links`,
+).Replace(good)
+
+func TestParseALoginInTheSettings(t *testing.T) {
+	p, err := pack.Parse([]byte(guarded))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Claims() {
+		t.Error("Croft would take this for the first login of an app")
+	}
+	for name, tt := range map[string]struct{ old, new, want string }{
+		"nothing to change":            {"      list: status\n", "", "list"},
+		"a put for something else":     {"ask: login\n      call: set-login", "ask: usenet_provider\n      call: set-login", "Only a login without a session can have put"},
+		"a proof that changes the app": {"refuses: {call: front", "refuses: {call: set-login", "effect none"},
+		"a page that isn't a path":     {"to: /login", "to: login", "to is a path"},
+		"a status that is fine":        {"      each: .\n      same: [{at: method", "      each: .\n      taken: 200\n      same: [{at: method", "from 400 to 499"},
+		"a body in another put":        {"call: set-login", "call: add", "only post and patch can have a body"},
+	} {
+		if !strings.Contains(guarded, tt.old) {
+			t.Fatalf("%s: the pack has no %q", name, tt.old)
+		}
+		if _, err := pack.Parse([]byte(strings.Replace(guarded, tt.old, tt.new, 1))); err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("%s: got %v, want %q", name, err, tt.want)
+		}
+	}
+	// An app can also say only with a status that it has a login.
+	silent := strings.NewReplacer("      list: status\n      each: .\n      same: [{at: method, not_in: [none]}]\n      now: [{at: name, is: \"{login.name}\"}]\n", "      taken: 403\n", "set-login: {put:", "set-login: {post:").Replace(guarded)
+	if _, err := pack.Parse([]byte(silent)); err != nil {
+		t.Error(err)
+	}
+}

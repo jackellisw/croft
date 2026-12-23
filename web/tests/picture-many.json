@@ -126,6 +126,8 @@
 			"health": "ok",
 			"line": "Working",
 			"port": 5055,
+			"everywhere": false,
+			"at": "",
 			"version": "3.5.2",
 			"checks": [
 				{
@@ -202,6 +204,8 @@
 			"health": "warning",
 			"line": "Has a failing search site",
 			"port": 7878,
+			"everywhere": false,
+			"at": "",
 			"version": "7.0.2.10733",
 			"checks": [
 				{
@@ -356,6 +360,8 @@
 			"health": "warning",
 			"line": "Has a failing search site",
 			"port": 8989,
+			"everywhere": false,
+			"at": "",
 			"version": "4.0.17.2952",
 			"checks": [
 				{
@@ -510,6 +516,8 @@
 			"health": "warning",
 			"line": "Has a failing search site",
 			"port": 9696,
+			"everywhere": false,
+			"at": "",
 			"version": "3.1.0.5799",
 			"checks": [
 				{
@@ -623,6 +631,8 @@
 			"health": "ok",
 			"line": "Working",
 			"port": 3000,
+			"everywhere": false,
+			"at": "",
 			"version": "1.9.2",
 			"checks": [
 				{
@@ -667,6 +677,8 @@
 			"health": "broken",
 			"line": "Stopped",
 			"port": 8080,
+			"everywhere": false,
+			"at": "",
 			"version": "4.5.5",
 			"checks": [
 				{
@@ -710,6 +722,8 @@
 			"health": "broken",
 			"line": "Stopped",
 			"port": 0,
+			"everywhere": false,
+			"at": "",
 			"version": "1.72.0",
 			"checks": [
 				{
@@ -755,6 +769,8 @@
 			"health": "unknown",
 			"line": "Needs an API key",
 			"port": 8096,
+			"everywhere": false,
+			"at": "",
 			"version": "10.11.4",
 			"checks": [
 				{
@@ -839,6 +855,8 @@
 			"health": "warning",
 			"line": "Has a warning",
 			"port": 6767,
+			"everywhere": false,
+			"at": "",
 			"version": "1.5.4",
 			"checks": [
 				{

@@ -13,6 +13,9 @@ type Wanted struct {
 	Quality string `json:"quality,omitempty"`
 	// Language is what the browser calls the person's language, such as "de-AT".
 	Language string `json:"language"`
+	// Open says whether other devices at home can open the apps that get the
+	// person's login. They can, unless it is false.
+	Open *bool `json:"open"`
 	// Typed holds the files that the person hands over, by app, and the accounts,
 	// by a name such as "login.password". They hold keys and passwords. So they
 	// must not get into a log, a plan or an answer.
@@ -157,7 +160,10 @@ type Review struct {
 	// Accounts says which app gets which account.
 	Accounts []string `json:"accounts"`
 	Access   []string `json:"access"`
-	Open     []string `json:"open"`
+	// Open names the apps that other devices at home can open, and Shut those that
+	// stay on the server because Croft can't give them a login.
+	Open []string `json:"open"`
+	Shut []string `json:"shut"`
 	// Ports says where each app answers on this machine.
 	Ports []Port `json:"ports"`
 	// WarmUp means that Croft reads the start of what's next in this stack.

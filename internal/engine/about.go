@@ -15,9 +15,14 @@ import (
 type About struct {
 	What  string     `json:"what"`
 	Group pack.Group `json:"group"`
-	// Port is where its page is on this machine. It is 0 without one.
-	Port    int      `json:"port,omitempty"`
-	Folders []Shared `json:"folders,omitempty"`
+	// Port is where its page is on this machine. It is 0 without one, and while
+	// the app is stopped.
+	Port int `json:"port,omitempty"`
+	// Everywhere means that other devices at home can open that page too. At is
+	// the one address of this machine that it answers on, if it isn't all of them.
+	Everywhere bool     `json:"everywhere,omitempty"`
+	At         string   `json:"at,omitempty"`
+	Folders    []Shared `json:"folders,omitempty"`
 	// Restart are the steps that restart the app, and every container that
 	// would lose its network by that. Without any, NoRestart says why.
 	Restart   []Step  `json:"-"`
@@ -35,39 +40,41 @@ type Shared struct {
 func (p planner) about(a app, found func(id string) Result) About {
 	about := About{
 		What: a.pack.What, Group: a.pack.Group(),
-		Port: p.page(a), Folders: p.folderNames(a),
+		Folders: p.folderNames(a),
 	}
+	about.Port, about.At = p.page(a)
+	about.Everywhere = about.Port != 0 && about.At == ""
 	about.Restart, about.NoRestart = p.restartAll(a.container, found, nil)
 	return about
 }
 
-// page returns the port on this machine that leads to a's own page.
-func (p planner) page(a app) int {
-	if a.pack.Run == nil {
-		return 0
+// page returns the port on this machine that leads to a's own page, and the
+// address if only one leads there.
+func (p planner) page(a app) (port int, at string) {
+	home := p.home(a.container)
+	if a.pack.Run == nil || !a.container.State.Running || !home.State.Running {
+		return 0, ""
 	}
 	inside, ok := a.pack.Run.Ports[pack.Page]
 	if !ok {
-		return 0
+		return 0, ""
 	}
 	if a.pack.API != nil && a.pack.API.Port == pack.Page {
 		inside = a.port // Its settings can have another one.
 	}
-	home := p.home(a.container)
 	if home.HostNetwork {
-		return inside
+		return inside, ""
 	}
-	found := 0
 	for _, o := range home.Published {
-		// An address of its own can be one that only this machine can use.
-		if o.Inside == inside && (found == 0 || o.IP == "") {
-			found = o.Outside
-			if o.IP == "" {
-				break
-			}
+		switch {
+		case o.Inside != inside:
+		case o.IP == "":
+			return o.Outside, ""
+		case port == 0:
+			port, at = o.Outside, o.IP
 		}
 	}
-	return found
+	return port, at
 }
 
 // system lists folders of the machine itself. An app that has a file from there,

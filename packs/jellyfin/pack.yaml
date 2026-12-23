@@ -62,6 +62,7 @@ run:
       list: info
       each: .
       same: [{at: StartupWizardCompleted, is: true}]
+      refuses: {call: first-pages}
       session:
         call: sign-in
         value: 'MediaBrowser Client="Croft", Device="Croft", DeviceId="croft", Version="1"'
@@ -94,6 +95,8 @@ calls:
   users: {get: /Users, effect: none}
   jobs: {get: /ScheduledTasks, effect: none}
   scan: {post: /Library/Refresh, effect: change, why: Makes Jellyfin look through its libraries. It reads a little of each new film.}
+  # Open to everybody until the first pages are closed.
+  first-pages: {get: /Startup/Configuration, effect: none, open: true}
   first-user: {get: /Startup/User, effect: change, why: Makes the first user of a new Jellyfin.}
   make-account:
     post: /Startup/User

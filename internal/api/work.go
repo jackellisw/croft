@@ -63,6 +63,8 @@ const (
 	KindTryStop = "try-stop"
 	// KindOwner does what waited for a person to sign in at an app's maker.
 	KindOwner = "owner"
+	// KindOpen opens the apps to the home network, with a login from Typed.
+	KindOpen = "open"
 )
 
 // An Ask names the plan that a person wants to see.
@@ -82,7 +84,7 @@ type Ask struct {
 	Wipe bool `json:"wipe"`
 	// Setup is the stack to build.
 	Setup *Wanted `json:"setup"`
-	// Typed holds the sign-in for an update, by a name such as "login.password".
+	// Typed holds the sign-in for an update, or the login for KindOpen, by a name such as "login.password".
 	// It must not get into a log, a plan or an answer.
 	Typed map[string]string `json:"typed"`
 }

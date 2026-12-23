@@ -42,13 +42,15 @@ run:
   folders: {config: /config}
   finish: "Open Profilarr at {page} to make your account and connect Radarr and Sonarr. Until then, those two keep their own quality profiles. After that it replaces the quality settings that you choose."
   # Whoever comes first makes the only login. Until then, Profilarr sends every
-  # caller to the page for that. Later, it sends whoever opens that page away.
+  # caller to the page for that. Later, it sends whoever opens that page away, and
+  # its API answers 401 without a key.
   accounts:
     - ask: login
       call: make-owner
       list: status
       each: .
       session: {call: sign-in, cookie: session, end: sign-out, closed: true, first_page: /auth/setup, taken: 303}
+      refuses: {call: status}
       # The key can only read. Profilarr shows it once, so a second one needs another name.
       key: {call: make-key, at: created.key}
 

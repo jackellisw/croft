@@ -35,6 +35,10 @@ func (s shelf) Connected(context.Context) ([]api.Connected, error) {
 	return []api.Connected{{App: "films", To: []string{"finder"}, Missing: []string{}, Added: []string{}}}, s.fails
 }
 
+func (s shelf) Open(context.Context) (api.Opening, error) {
+	return api.Opening{Apps: []api.OpenApp{{Container: "films", Name: "Films"}}, Stay: []api.OpenApp{}}, s.fails
+}
+
 func (s shelf) TryFilm(context.Context) error { return s.fails }
 
 func (s shelf) Activity(context.Context) ([]api.Event, error) {
@@ -192,6 +196,7 @@ func TestPages(t *testing.T) {
 		{name: "a sign-in for another website", method: "POST", path: "/api/owner/open", body: `{}`, site: "cross-site", status: 403},
 		{name: "a sign-in through a link", method: "GET", path: "/api/owner/open", status: 404},
 		{name: "the connections", method: "GET", path: "/api/connected", status: 200, want: `{"app":"films","to":["finder"],"missing":[],"added":[],"shortcut":null}`},
+		{name: "who can open the apps", method: "GET", path: "/api/open", status: 200, want: `{"why":"","apps":[{"container":"films","pack":"","name":"Films"}],"stay":[]}`},
 		{name: "a trial by looking", method: "POST", path: "/api/try", status: 405},
 		{name: "a fault", method: "GET", path: "/api/activity", fails: errors.New("the disk is broken"), status: 500, want: `"error":"the disk is broken"`},
 	}

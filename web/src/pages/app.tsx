@@ -17,6 +17,7 @@ import {
 import { Collapsible } from "radix-ui";
 import { LinkMap, linksOf } from "@/components/link-map";
 import { Logo } from "@/components/logo";
+import { OpenAtHome } from "@/components/open-home";
 import { OwnerRow } from "@/components/owner";
 import { ProblemList } from "@/components/problems";
 import { Status, StatusIcon } from "@/components/status";
@@ -24,8 +25,8 @@ import { TryAnother } from "@/components/try-rows";
 import { Button } from "@/components/ui/button";
 import { Card, Empty, Section } from "@/components/ui/card";
 import { newOf, updateOf } from "@/components/updates";
-import { linkTo, pageOf } from "@/lib/router";
-import { useAnswer, useStore, useWorld } from "@/lib/store";
+import { linkTo } from "@/lib/router";
+import { useAnswer, usePage, useStore, useWorld } from "@/lib/store";
 import type { Check, Topic } from "@/model";
 import { No } from "@/work";
 
@@ -108,6 +109,7 @@ function Checks({ checks }: { checks: Check[] }) {
 }
 
 export function AppPage({ id }: { id: string }) {
+	const page = usePage();
 	const { scope, show } = useStore();
 	const world = useWorld();
 	const updates = useAnswer("updates");
@@ -131,7 +133,7 @@ export function AppPage({ id }: { id: string }) {
 			? undefined
 			: updates?.find((u) => u.container === id);
 	const update = news?.newer ? news : undefined;
-	const address = app.port ? pageOf(app.port) : "";
+	const address = page(app.port);
 	const problems = world.problems.filter((p) => p.apps.includes(id));
 	const { from, to } = linksOf(app, world.apps);
 	return (
@@ -216,6 +218,7 @@ export function AppPage({ id }: { id: string }) {
 						</Section>
 					)}
 					<OwnerRow container={app.id} />
+					<OpenAtHome key={app.id} app={app} />
 					<Checks checks={app.checks} />
 				</div>
 				<div className="grid min-w-0 items-start gap-x-6 gap-y-8 max-xl:md:grid-cols-2 xl:col-span-5">

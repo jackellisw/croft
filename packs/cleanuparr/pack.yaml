@@ -7,9 +7,11 @@
 #   Health    https://github.com/Cleanuparr/Cleanuparr/blob/651a6eb6a69a9dfca5b1e743726d8d14a9797f62/code/backend/Cleanuparr.Api/Controllers/HealthController.cs
 #   Settings  https://github.com/Cleanuparr/Cleanuparr/blob/651a6eb6a69a9dfca5b1e743726d8d14a9797f62/code/backend/Cleanuparr.Shared/Configuration/ConfigurationKeys.cs
 #   Image     https://github.com/Cleanuparr/Cleanuparr/blob/651a6eb6a69a9dfca5b1e743726d8d14a9797f62/code/Dockerfile
+# One login, read 23 December 2026, at the same release:
+#   https://github.com/Cleanuparr/Cleanuparr/blob/651a6eb6a69a9dfca5b1e743726d8d14a9797f62/code/backend/Cleanuparr.Api/Features/Auth/Controllers/AuthController.cs
 #
 # Cleanuparr can remove downloads together with their files. Croft never switches
-# any of that on, and no call here changes a setting.
+# any of that on. The only thing that it sets here is the login.
 format: 1
 id: cleanuparr
 name: Cleanuparr
@@ -29,7 +31,18 @@ run:
   user_env: [PUID, PGID]
   ports: {web: 11011}
   folders: {config: /config}
+  # A new Cleanuparr belongs to whoever opens it first.
+  accounts:
+    - ask: login
+      call: make-account
+      then: [finish-setup]
+      taken: 409
+      list: status
+      each: .
+      same: [{at: setupCompleted, is: true}]
+      refuses: {call: sonarr}
   finish: "Open Cleanuparr at {page} to make your account and connect your apps. It removes nothing yet. What you switch on there can remove downloads together with their files."
+  left: "Open Cleanuparr at {page} to connect your apps. It removes nothing yet. What you switch on there can remove downloads together with their files."
 
 needs:
   - job: series-manager
@@ -62,6 +75,12 @@ api:
 # passwords come back as dots.
 calls:
   status: {get: /api/auth/status, effect: none, open: true}
+  make-account:
+    post: /api/auth/setup/account
+    body: {username: "{login.name}", password: "{login.password}"}
+    effect: change
+    why: Makes the one account that can open Cleanuparr.
+  finish-setup: {post: /api/auth/setup/complete, effect: change, why: "Closes Cleanuparr's first pages, on which anyone can make the account."}
   health: {get: /health/detailed, effect: none, faults: [503]}
   sonarr: {get: /api/configuration/sonarr, effect: none}
   radarr: {get: /api/configuration/radarr, effect: none}

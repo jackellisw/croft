@@ -455,6 +455,23 @@ type Account struct {
 	// calls can then have the placeholders of a peer. Without such an app in the
 	// stack, Croft doesn't make the login.
 	Through string `yaml:"through"`
+	// Taken is the HTTP status of Call if the app has a login already, for one
+	// without a session. List can be missing for an app that says it only in this way.
+	Taken int `yaml:"taken"`
+	// Now is what the entry passes once it has the person's login, if Same can't tell.
+	Now []Test `yaml:"now"`
+	// Finish is what the person does without this account, if that isn't in the
+	// app's own Finish. Its placeholders are the same.
+	Finish string `yaml:"finish"`
+	// Refuses is how Croft makes sure of a login before other devices can open the app.
+	Refuses *Refuses `yaml:"refuses"`
+}
+
+// Refuses is a call that Croft makes as a stranger, without a key. An app that has
+// a login answers with 401 or 403, or sends the caller to the page at To.
+type Refuses struct {
+	Call string `yaml:"call"`
+	To   string `yaml:"to"`
 }
 
 // A Try is a call whose answer has something at Wrong if the account doesn't
@@ -689,10 +706,13 @@ type Call struct {
 	Patch  string            `yaml:"patch"`
 	Delete string            `yaml:"delete"`
 	Query  map[string]string `yaml:"query"`
-	Body   map[string]any    `yaml:"body"`
+	// Body is what to send. A put for a login sends all that the account's List
+	// gave, with only these fields changed.
+	Body map[string]any `yaml:"body"`
 	// Items take the place of Body for an app that wants a list.
 	Items []any `yaml:"items"`
 	// Form sends the body as a web form, for an app that doesn't take JSON.
+	// An object in it goes as JSON.
 	Form bool `yaml:"form"`
 	// Page marks a call that the page of an app built with SvelteKit makes itself,
 	// for an app whose API can't do it. A get reads what the page shows, and a post

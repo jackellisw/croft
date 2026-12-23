@@ -44,12 +44,12 @@ func (s Stack) keepList(now Now, do func(engine.Step)) error {
 	if err != nil {
 		return err
 	}
-	list := string(seal(append([]byte("# What Croft built this stack from. To change the stack, edit this file and run\n# croft setup with it.\n"), text...)))
+	list := string(engine.Seal(append([]byte("# What Croft built this stack from. To change the stack, edit this file and run\n# croft setup with it.\n"), text...)))
 	there, err := now.Read(s.List())
 	if err != nil {
 		return err
 	}
-	if there != nil && !sealed(there) {
+	if there != nil && !engine.Sealed(there) {
 		return fmt.Errorf("there is a file at %s already, and Croft didn't write it. Use it with croft setup, or move it away", s.List())
 	}
 	do(engine.Step{Do: engine.WriteFile, File: &engine.File{Path: s.List(), Old: string(there), Text: list, UID: s.UID, GID: s.GID}})
@@ -66,8 +66,9 @@ type Summary struct {
 	Accounts []string
 	// Access says which apps get more than an ordinary container, and why.
 	Access []string
-	// Open names the apps that other devices at home can reach.
-	Open []string
+	// Open names the apps that other devices at home can reach, and Shut those
+	// that stay on this machine because Croft can't give them a login.
+	Open, Shut []string
 	// Ports says where each app answers on this machine.
 	Ports []Port
 	// WarmUp means that reading the start of a film makes it start sooner here.
@@ -104,8 +105,11 @@ func (s Stack) Summary() (Summary, error) {
 			gets := slices.Concat(m.Capabilities, m.Devices, m.Security)
 			sum.Access = append(sum.Access, fmt.Sprintf("%s gets %s. %s", p.Name, strings.Join(gets, ", "), m.Why))
 		}
-		if slices.Contains(s.open, p.ID) {
+		switch {
+		case s.mayOpen(p):
 			sum.Open = append(sum.Open, p.Name)
+		case s.wanted.OpenWithLogin && p.Run.Ports[pack.Page] != 0:
+			sum.Shut = append(sum.Shut, p.Name)
 		}
 	}
 	in := s.Folder + shared + "/"

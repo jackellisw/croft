@@ -3,6 +3,8 @@ package engine
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
+	"net/http"
 	"slices"
 	"strings"
 
@@ -19,10 +21,14 @@ type Login struct {
 	// Enter signs in with the login. Only the person's own gets in. As is what
 	// goes in Header for that, and Taken the HTTP status of the entry's call if
 	// there is a login already.
-	Enter  Request `json:"enter"`
+	// Without Enter, Croft can't see whose login is there, and leaves it alone.
+	Enter  Request `json:"enter,omitzero"`
 	Header string  `json:"header"`
 	As     string  `json:"as,omitempty"`
 	Taken  int     `json:"taken"`
+	// Now is what the app's answer to List passes once it has a login with the
+	// person's name, if the entry's Same can't tell.
+	Now []pack.Test `json:"now,omitempty"`
 	// AsHeader takes the place of Header for As.
 	AsHeader string `json:"as_header,omitempty"`
 	// Closed means that the app shuts strangers out of the entry's List once it has a login.
@@ -50,6 +56,8 @@ type Request struct {
 	Body   json.RawMessage `json:"body,omitempty"`
 	// Page means that the page of the app makes this call. See page.go.
 	Page bool `json:"page,omitempty"`
+	// Form sends the body as a web form.
+	Form bool `json:"form,omitempty"`
 }
 
 func (r Request) String() string {
@@ -89,9 +97,35 @@ func TextAt(answer any, at string) (string, error) {
 	return text, nil
 }
 
+// FindNow looks for a login with the person's own name in the app's answer to List.
+func (e Entry) FindNow(answer any) (any, error) {
+	if len(e.Login.Now) > 0 {
+		return e.find(answer, e.Login.Now)
+	}
+	return e.Find(answer)
+}
+
+// Over returns the app's answer to List, with the fields of body in their places.
+func Over(answer any, body []byte) ([]byte, error) {
+	all, ok := answer.(map[string]any)
+	if !ok {
+		return nil, errNotUnderstood
+	}
+	var fields map[string]any
+	if err := json.Unmarshal(body, &fields); err != nil {
+		return nil, err
+	}
+	all = maps.Clone(all)
+	maps.Copy(all, fields)
+	return json.Marshal(all)
+}
+
 func (l Login) say(e Entry) string {
 	if l.Key != nil {
 		return fmt.Sprintf("Make your login in %s as soon as it answers, and a key for Croft.", e.App)
+	}
+	if l.Enter.Path == "" {
+		return fmt.Sprintf("Set your login in %s as soon as it answers.", e.App)
 	}
 	return fmt.Sprintf("Make your login in %s as soon as it answers.", e.App)
 }
@@ -108,6 +142,9 @@ func (l Login) command(e Entry, container string) string {
 		calls = append(calls, l.Leave.String())
 	}
 	say := "To container " + container + ":\n   " + strings.Join(calls, "\n   ")
+	if e.Method() == http.MethodPut {
+		say += "\n   This sends back everything that GET " + e.List + " gives, with only these fields changed."
+	}
 	if e.KeyOf != "" {
 		return say + "\n   Croft fills in the key from the settings of container " + e.KeyOf + ". If somebody else made a login first, Croft leaves that alone."
 	}

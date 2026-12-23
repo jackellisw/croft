@@ -18,6 +18,10 @@
 #
 # There is no "follow". The Requests page has films, series, music and books, and
 # nothing here is one of those.
+# One login, read 23 December 2026, at the same release:
+#   https://github.com/Whisparr/Whisparr/blob/e624306505d56dbabf38f80ef893ff04331b11f8/src/Whisparr.Api.V3/Config/HostConfigController.cs
+#   https://github.com/Whisparr/Whisparr/blob/e624306505d56dbabf38f80ef893ff04331b11f8/src/Whisparr.Http/Authentication/UiAuthorizationHandler.cs
+#   https://github.com/Whisparr/Whisparr/blob/e624306505d56dbabf38f80ef893ff04331b11f8/src/Whisparr.Http/Authentication/AuthenticationBuilderExtensions.cs
 format: 1
 id: whisparr
 name: Whisparr
@@ -33,7 +37,16 @@ run:
   digest: sha256:65726841231a149882da9199cc4afaa651c1f05ea4f35f10e16625b84c534e99
   # Croft doesn't connect a new one. Whisparr refuses a SABnzbd that has no category
   # for it, and the ones that Croft sets up have none.
+  accounts:
+    - ask: login
+      call: set-login
+      list: host
+      each: .
+      same: [{at: authenticationMethod, not_in: [none]}]
+      now: [{at: authenticationMethod, not_in: [none]}, {at: username, is: "{login.name}"}]
+      refuses: {call: page, to: /login}
   finish: "Open Whisparr at {page} to choose a login. Make a category for it in your download client, and add that client in Whisparr. Then add Whisparr to Prowlarr. Its videos go in {library}/adult, and anyone who can see your whole library can see that folder."
+  left: "Make a category for Whisparr in your download client, and add that client in Whisparr at {page}. Then add Whisparr to Prowlarr. Its videos go in {library}/adult, and anyone who can see your whole library can see that folder."
   user_env: [PUID, PGID]
   ports: {web: 6969}
   folders: {config: /config}
@@ -75,6 +88,22 @@ api:
 calls:
   status: {get: /api/v3/system/status, effect: none}
   health: {get: /api/v3/health, effect: none}
+  # "enabled" asks for the login at home too. The other choice lets in every
+  # device with a private address. Whisparr's key keeps working next to the
+  # login.
+  host: {get: /api/v3/config/host, effect: none}
+  set-login:
+    put: /api/v3/config/host/1
+    body:
+      authenticationMethod: forms
+      authenticationRequired: enabled
+      username: "{login.name}"
+      password: "{login.password}"
+      passwordConfirmation: "{login.password}"
+    effect: change
+    why: Sets the login that Whisparr's page asks for.
+  # Whisparr sends a stranger to its login page.
+  page: {get: /, effect: none, open: true, redirect: true}
   # This also makes Whisparr list the names in each library folder. It reads no
   # files, and Croft sends it only when a person asks for a check.
   root-folders: {get: /api/v3/rootfolder, effect: none}

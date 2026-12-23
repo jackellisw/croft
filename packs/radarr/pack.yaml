@@ -18,6 +18,10 @@
 #   https://github.com/Radarr/Radarr/blob/af772b051ac27a0615c7f8b7f78622b6dc183be0/src/NzbDrone.Core/Notifications/MediaBrowser/MediaBrowser.cs
 #   https://github.com/Radarr/Radarr/blob/af772b051ac27a0615c7f8b7f78622b6dc183be0/src/NzbDrone.Core/Notifications/MediaBrowser/MediaBrowserProxy.cs
 #   https://github.com/Radarr/Radarr/blob/af772b051ac27a0615c7f8b7f78622b6dc183be0/src/NzbDrone.Core/Notifications/MediaBrowser/MediaBrowserSettings.cs
+# One login, read 23 December 2026, at the same release:
+#   https://github.com/Radarr/Radarr/blob/af772b051ac27a0615c7f8b7f78622b6dc183be0/src/Radarr.Api.V3/Config/HostConfigController.cs
+#   https://github.com/Radarr/Radarr/blob/af772b051ac27a0615c7f8b7f78622b6dc183be0/src/Radarr.Http/Authentication/UiAuthorizationHandler.cs
+#   https://github.com/Radarr/Radarr/blob/af772b051ac27a0615c7f8b7f78622b6dc183be0/src/Radarr.Http/Authentication/AuthenticationBuilderExtensions.cs
 format: 1
 id: radarr
 name: Radarr
@@ -31,6 +35,14 @@ run:
   image: ghcr.io/linuxserver/radarr
   version: 7.0.3.10918-ls331
   digest: sha256:07d984c203ea7f124d7382cf8155b3a84737f2d7877447259c9d20b69702d994
+  accounts:
+    - ask: login
+      call: set-login
+      list: host
+      each: .
+      same: [{at: authenticationMethod, not_in: [none]}]
+      now: [{at: authenticationMethod, not_in: [none]}, {at: username, is: "{login.name}"}]
+      refuses: {call: page, to: /login}
   finish: "Open Radarr at {page} to choose a login."
   user_env: [PUID, PGID]
   ports: {web: 7878}
@@ -73,6 +85,22 @@ api:
 calls:
   status: {get: /api/v3/system/status, effect: none}
   health: {get: /api/v3/health, effect: none}
+  # "enabled" asks for the login at home too. The other choice lets in every
+  # device with a private address. Radarr's key keeps working next to the
+  # login.
+  host: {get: /api/v3/config/host, effect: none}
+  set-login:
+    put: /api/v3/config/host/1
+    body:
+      authenticationMethod: forms
+      authenticationRequired: enabled
+      username: "{login.name}"
+      password: "{login.password}"
+      passwordConfirmation: "{login.password}"
+    effect: change
+    why: Sets the login that Radarr's page asks for.
+  # Radarr sends a stranger to its login page.
+  page: {get: /, effect: none, open: true, redirect: true}
   # Only for the folder where Radarr puts what somebody deletes.
   media-management: {get: /api/v3/config/mediamanagement, effect: none}
   # This also makes Radarr list the names in each library folder. It reads no

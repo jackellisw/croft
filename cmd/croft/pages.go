@@ -33,6 +33,7 @@ func newPages(keysFile string, warmer pages.Warmer, visits *owner.Desk) (pages.P
 		Mover:     mover{keysFile},
 		Trier:     trier{keysFile},
 		Owners:    owners{keysFile, visits},
+		Opener:    opener{keysFile},
 		Reference: reference,
 		Machine:   hardware.Read,
 		Reading: func() (engine.Config, error) {

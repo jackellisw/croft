@@ -17,6 +17,9 @@
 #            https://github.com/vavallee/bindery/blob/eb9392980b8d61126219481ca8aa59e2d9c34b8d/internal/scheduler/wanted.go
 #            https://github.com/vavallee/bindery/blob/eb9392980b8d61126219481ca8aa59e2d9c34b8d/internal/scheduler/regrab.go
 #            https://github.com/vavallee/bindery/blob/eb9392980b8d61126219481ca8aa59e2d9c34b8d/internal/importer/scanner_poll.go
+# One login, read 23 December 2026, at the same release:
+#   https://github.com/vavallee/bindery/blob/eb9392980b8d61126219481ca8aa59e2d9c34b8d/internal/api/auth.go
+#   https://github.com/vavallee/bindery/blob/eb9392980b8d61126219481ca8aa59e2d9c34b8d/internal/auth/middleware.go
 format: 1
 id: bindery
 name: Bindery
@@ -31,7 +34,16 @@ run:
   version: 1.57.0
   digest: sha256:6f07142bec247e27bcbfb764e3f10068f13ba80a879791e3119550e062fd247a
   choice: {short: "Follows authors, ebooks and audiobooks", say: "It finds books and audiobooks. You connect it to your other apps on its own page.", usual: true}
+  # A new Bindery belongs to whoever opens it first.
+  accounts:
+    - ask: login
+      call: make-account
+      list: login
+      each: .
+      same: [{at: setupRequired, is: false}]
+      refuses: {call: root-folders}
   finish: "Open Bindery at {page} to make your login. Then add your download client and Prowlarr in its settings."
+  left: "Open Bindery at {page} to add your download client and Prowlarr in its settings."
   any_user: true
   env:
     BINDERY_LIBRARY_DIR: "{library}/books"
@@ -67,6 +79,12 @@ api:
 # writes a test file into each folder.
 calls:
   alive: {get: /api/v1/health, effect: none, open: true}
+  login: {get: /api/v1/auth/status, effect: none, open: true}
+  make-account:
+    post: /api/v1/auth/setup
+    body: {username: "{login.name}", password: "{login.password}"}
+    effect: change
+    why: Makes the first login of a new Bindery.
   # Bindery answers this from what it knows. It asks no other app.
   health: {get: /api/v1/system/health, effect: none}
   root-folders: {get: /api/v1/rootfolder, effect: none}

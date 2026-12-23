@@ -1,5 +1,6 @@
 import { Check } from "lucide-react";
 import { type ReactNode, useState } from "react";
+import { LogoRow } from "@/components/logo";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Switch } from "@/components/ui/controls";
@@ -16,6 +17,7 @@ import {
 	entries,
 	filled,
 	has,
+	login,
 	type Role,
 	roleOf,
 	stackOf,
@@ -27,7 +29,6 @@ import type { StepProps } from "./pick";
 /** What each account is for, in fewer words than Croft's own. A service has a name of its own, so
     its line says what it is. */
 const why: Record<string, string> = {
-	login: "One login for the apps that need one",
 	"usenet-provider": "Where the files come from",
 	"usenet-indexer": "Where your apps look for files",
 	"usenet-provider@": "Usenet provider",
@@ -100,9 +101,13 @@ export function Accounts(props: StepProps) {
 			{takersOf(found, draft).map((a) => (
 				<Handing key={a.id} app={a} {...props} />
 			))}
-			{asked(found, draft).map((a) => (
-				<Typing key={a.id} account={a} {...props} />
-			))}
+			{asked(found, draft).map((a) =>
+				a.of === login ? (
+					<OneLogin key={a.id} account={a} {...props} />
+				) : (
+					<Typing key={a.id} account={a} {...props} />
+				),
+			)}
 			{rest.length > 0 && (
 				<p className="mt-1 pl-0.5 text-soft text-sm">
 					You add {list(rest)} in the apps, once they run.
@@ -163,6 +168,66 @@ function Item({
 					{children}
 				</div>
 			)}
+		</Card>
+	);
+}
+
+/** OneLogin is the login that a person makes up. Croft puts it in all of these apps. */
+function OneLogin({
+	account,
+	found,
+	draft,
+	change,
+}: StepProps & { account: Entry }) {
+	const users = stackOf(found, draft).filter((a) =>
+		a.accounts.includes(account.of),
+	);
+	return (
+		<Card className="divide-y divide-line">
+			<div className="p-4">
+				<h2 className="font-medium text-lg">{account.name}</h2>
+				<LogoRow
+					apps={users.map(({ id, name }) => ({ id, pack: id, name }))}
+					className="mt-2 flex-wrap"
+				/>
+			</div>
+			<div className="grid gap-4 p-4 sm:grid-cols-2">
+				{answer(draft, account).map(([id, value], i) => {
+					const field = account.fields[i];
+					return (
+						field && (
+							<Answer
+								key={id}
+								field={field}
+								value={value}
+								onValue={(next) =>
+									change({ answers: { ...draft.answers, [id]: next } })
+								}
+							/>
+						)
+					);
+				})}
+				<p
+					role="status"
+					className="text-sm text-soft empty:hidden sm:col-span-2"
+				>
+					{filled(draft, account) === "some" &&
+						"Fill in both, or leave both empty."}
+				</p>
+			</div>
+			<div className="flex items-center justify-between gap-4 p-4">
+				<div>
+					<p className="font-medium">Open on your home network</p>
+					<p className="text-soft text-sm">
+						From your phone or laptop, with this login
+					</p>
+				</div>
+				<Switch
+					label="Open on your home network"
+					checked={draft.home}
+					onChange={(home) => change({ home })}
+				/>
+			</div>
 		</Card>
 	);
 }

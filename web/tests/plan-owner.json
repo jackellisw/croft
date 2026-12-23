@@ -1,5 +1,5 @@
 {
-	"id": "bfdbff8c408b",
+	"id": "b3d3b179709d",
 	"kind": "owner",
 	"of": "",
 	"title": "Finish the setup of the stack in /srv/media.",
@@ -78,6 +78,20 @@
 		{
 			"say": "Add your library of shows to Seerr, once it answers",
 			"command": "POST /api/v1/settings/plex/library/sync to container croft-seerr, with {}. Then PUT /api/v1/settings/plex/library/{id}, with \"enabled\" changed to true.",
+			"effect": "",
+			"state": "todo",
+			"part": "Set up Seerr with Plex, Radarr and Sonarr"
+		},
+		{
+			"say": "Let your other devices at home open Seerr, if it asks for a login",
+			"command": "GET /api/v1/settings/radarr to container croft-seerr, without a key. If it refuses, in /srv/media/compose.yaml:\n     - - \"127.0.0.1:5055:5055\"\n     + - \"5055:5055\"",
+			"effect": "",
+			"state": "todo",
+			"part": "Set up Seerr with Plex, Radarr and Sonarr"
+		},
+		{
+			"say": "Start all the apps in the Compose file, and remove the containers of any others that it had",
+			"command": "docker compose --project-name croft --project-directory /srv/media --file /srv/media/compose.yaml up --detach --no-build --pull missing --remove-orphans",
 			"effect": "",
 			"state": "todo",
 			"part": "Set up Seerr with Plex, Radarr and Sonarr"

@@ -25,11 +25,11 @@ func (s Stack) Newer(container string, packs []pack.Pack) (engine.Pinned, error)
 	if compareVersions(version(next), version(has)) < 0 {
 		return engine.Pinned{}, engine.Refusal(packs[i].Name + " is newer than this Croft knows. Get a newer Croft first")
 	}
-	text := s.text[:strings.LastIndex(s.text, sum)]
+	text := engine.Unsealed(s.text)
 	if strings.Count(text, has) != 1 {
 		return engine.Pinned{}, engine.Refusal("Croft can't find the image of " + packs[i].Name + " in the Compose file")
 	}
-	text = string(seal([]byte(strings.Replace(text, has, next, 1))))
+	text = string(engine.Seal([]byte(strings.Replace(text, has, next, 1))))
 	return engine.Pinned{Image: next, File: engine.File{Path: s.File(), Old: s.text, Text: text, UID: s.UID, GID: s.GID}}, nil
 }
 

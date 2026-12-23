@@ -8,6 +8,7 @@ import { Left } from "@/components/plan-dialog";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { go } from "@/lib/router";
+import { usePage } from "@/lib/store";
 import type { Choices } from "@/setup";
 import { taskOf } from "@/words";
 import type { Job } from "@/work";
@@ -21,7 +22,8 @@ function Task({
 	text: string;
 	found?: Choices;
 }) {
-	const { app, href, line, more } = taskOf(text);
+	const { app, port, path, line, more } = taskOf(text);
+	const href = usePage()(port, path);
 	const pack = found?.apps.find((a) => a.name === app)?.id;
 	return (
 		<Collapsible.Root className="p-4">
@@ -47,6 +49,9 @@ function Task({
 						</Collapsible.Trigger>
 					)}
 				</div>
+				{app && !href && (
+					<span className="text-faint text-sm">On the server only</span>
+				)}
 				{href && (
 					<Button asChild>
 						<a

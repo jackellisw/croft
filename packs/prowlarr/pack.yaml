@@ -9,6 +9,10 @@
 #           https://github.com/Prowlarr/Prowlarr/blob/b0b5774bf3bd594d0fb2dcd151495b5d034920ef/src/Prowlarr.Api.V1/ProviderControllerBase.cs
 #   Presets https://github.com/Prowlarr/Prowlarr/blob/b0b5774bf3bd594d0fb2dcd151495b5d034920ef/src/NzbDrone.Core/Indexers/Definitions/Newznab/Newznab.cs
 #   Sites   https://github.com/Prowlarr/Prowlarr/blob/b0b5774bf3bd594d0fb2dcd151495b5d034920ef/src/Prowlarr.Api.V1/Indexers/IndexerController.cs
+# One login, read 23 December 2026, at the same release:
+#   https://github.com/Prowlarr/Prowlarr/blob/b0b5774bf3bd594d0fb2dcd151495b5d034920ef/src/Prowlarr.Api.V1/Config/HostConfigController.cs
+#   https://github.com/Prowlarr/Prowlarr/blob/b0b5774bf3bd594d0fb2dcd151495b5d034920ef/src/Prowlarr.Http/Authentication/UiAuthorizationHandler.cs
+#   https://github.com/Prowlarr/Prowlarr/blob/b0b5774bf3bd594d0fb2dcd151495b5d034920ef/src/Prowlarr.Http/Authentication/AuthenticationBuilderExtensions.cs
 format: 1
 id: prowlarr
 name: Prowlarr
@@ -22,7 +26,7 @@ run:
   image: ghcr.io/linuxserver/prowlarr
   version: 3.1.0.5799-ls173
   digest: sha256:1aa1afd6c10534389d0659d61108d9a5a983dff0e7e03e39c93b53a64c2df0e0
-  finish: "Open Prowlarr at {page} to choose a login and add your indexers."
+  finish: "Open Prowlarr at {page} to add your indexers."
   accounts:
     - ask: usenet-indexer
       call: add-newznab
@@ -38,7 +42,15 @@ run:
       same: [{at: "fields[name=baseUrl].value", is: "{scraper.address}"}]
       undo: remove-indexer
       ours: [{at: name, is: "{scraper.host}"}]
-  left: "Open Prowlarr at {page} to choose a login. Add any other sites that you search there too."
+    - ask: login
+      call: set-login
+      list: host
+      each: .
+      same: [{at: authenticationMethod, not_in: [none]}]
+      now: [{at: authenticationMethod, not_in: [none]}, {at: username, is: "{login.name}"}]
+      refuses: {call: page, to: /login}
+      finish: "Open Prowlarr at {page} to choose a login."
+  left: "Open Prowlarr at {page} to add any other sites that you search."
   user_env: [PUID, PGID]
   ports: {web: 9696}
   folders: {config: /config}
@@ -86,6 +98,22 @@ api:
 calls:
   status: {get: /api/v1/system/status, effect: none}
   health: {get: /api/v1/health, effect: none}
+  # "enabled" asks for the login at home too. The other choice lets in every
+  # device with a private address. Prowlarr's key keeps working next to the
+  # login.
+  host: {get: /api/v1/config/host, effect: none}
+  set-login:
+    put: /api/v1/config/host/1
+    body:
+      authenticationMethod: forms
+      authenticationRequired: enabled
+      username: "{login.name}"
+      password: "{login.password}"
+      passwordConfirmation: "{login.password}"
+    effect: change
+    why: Sets the login that Prowlarr's page asks for.
+  # Prowlarr sends a stranger to its login page.
+  page: {get: /, effect: none, open: true, redirect: true}
   applications: {get: /api/v1/applications, effect: none}
   indexers: {get: /api/v1/indexer, effect: none}
   proxies: {get: /api/v1/indexerproxy, effect: none}

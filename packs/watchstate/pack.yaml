@@ -40,7 +40,7 @@ run:
   # Until somebody makes the login, anyone who can open the page can do it. The
   # name can have only small letters, numbers and _.
   accounts:
-    - {ask: login, call: make-login, list: login, each: ., same: [{at: oidc_available, exists: true}]}
+    - {ask: login, call: make-login, list: login, each: ., same: [{at: oidc_available, exists: true}], refuses: {call: servers}}
 
 needs:
   - job: media-server

@@ -79,8 +79,8 @@ func (s Stack) Compose() ([]byte, error) {
 				services[i].Environment[p.Run.PortEnv] = strconv.Itoa(at.inside)
 			}
 			published := fmt.Sprintf("%d:%d", at.outside, at.inside)
-			if !slices.Contains(s.open, p.ID) {
-				published = "127.0.0.1:" + published
+			if !s.isOpen(p) {
+				published = engine.OnlyHere + published
 			}
 			services[home].Ports = append(services[home].Ports, quoted(published))
 		}
@@ -112,7 +112,7 @@ func (s Stack) Compose() ([]byte, error) {
 		{Kind: yaml.ScalarNode, Value: "x-croft"}, &croft,
 	}}
 	text, err := yaml.Dump(file, yaml.WithIndent(2), yaml.WithCompactSeqIndent(false))
-	return seal(text), err
+	return engine.Seal(text), err
 }
 
 // A port is where an app answers, in its container and on this machine.

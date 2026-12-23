@@ -43,6 +43,7 @@ run:
       list: public
       each: .
       same: [{at: initialized, is: true}]
+      refuses: {call: radarr}
       session: {call: sign-in, taken: 500} # The same number as for any other mistake.
     # Plex itself says who owns it, so nobody types anything for this.
     - ask: login
@@ -53,6 +54,7 @@ run:
       each: .
       same: [{at: initialized, is: true}]
       session: {call: sign-in-with-plex, taken: 500}
+      refuses: {call: radarr}
 
 needs:
   - job: series-manager

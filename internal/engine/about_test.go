@@ -76,10 +76,10 @@ func TestPagePort(t *testing.T) {
 		t.Errorf("a VPN has no page, but Croft says port %d", got)
 	}
 	s.forwarded = true // On the VPN's container, because that has the network.
-	if got := appOf(t, s.check(t), "sharer").Port; got == 0 {
-		t.Error("Croft doesn't find the port that leads to its page")
+	if got := appOf(t, s.check(t), "sharer"); got.Port == 0 || got.Everywhere || got.At != "127.0.0.2" {
+		t.Errorf("a port at one address of this machine: %+v", got.About)
 	}
-	if got := appOf(t, healthy().check(t), "films"); got.Port == 0 || got.Pack != "player" || got.Group != pack.Watch {
+	if got := appOf(t, healthy().check(t), "films"); got.Port == 0 || !got.Everywhere || got.At != "" || got.Pack != "player" || got.Group != pack.Watch {
 		t.Errorf("an app in this machine's network: %+v", got.About)
 	}
 }

@@ -4,6 +4,9 @@
 #   Account   https://github.com/navidrome/navidrome/blob/b2debbb31c4c75cfede0c9f757c1abd03de476d4/server/auth.go
 #   Settings  https://github.com/navidrome/navidrome/blob/b2debbb31c4c75cfede0c9f757c1abd03de476d4/conf/configuration.go
 #   Image     https://github.com/navidrome/navidrome/blob/b2debbb31c4c75cfede0c9f757c1abd03de476d4/Dockerfile
+# One login, read 23 December 2026, at the same release:
+#   https://github.com/navidrome/navidrome/blob/b2debbb31c4c75cfede0c9f757c1abd03de476d4/server/auth.go
+#   https://github.com/navidrome/navidrome/blob/b2debbb31c4c75cfede0c9f757c1abd03de476d4/server/server.go
 format: 1
 id: navidrome
 name: Navidrome
@@ -20,6 +23,13 @@ run:
   version: 0.65.0
   digest: sha256:9e53a54af883627d7c4ca54a7a11c804e4b89844544eb715656fa93badce0ce4
   choice: {short: "Made for music, with many phone apps", say: "It plays your music on every device. You make your own login on your own server.", usual: true}
+  # A new Navidrome belongs to whoever opens it first. It doesn't say whether
+  # somebody did, except when somebody tries to make that account.
+  accounts:
+    - ask: login
+      call: make-account
+      taken: 403
+      refuses: {call: people}
   finish: "Open Navidrome at {page} to make your account. Do it soon, because the first person to open the page becomes its owner."
   any_user: true
   env: {ND_MUSICFOLDER: "{library}/music"}
@@ -47,6 +57,12 @@ api:
 # call lists what its API can do.
 calls:
   about: {get: /rest/getOpenSubsonicExtensions, query: {f: json}, effect: none, open: true}
+  make-account:
+    post: /auth/createAdmin
+    body: {username: "{login.name}", password: "{login.password}"}
+    effect: change
+    why: Makes the first account of a new Navidrome.
+  people: {get: /api/user, effect: none}
 
 checks:
   - id: answers

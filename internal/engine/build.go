@@ -65,6 +65,8 @@ type File struct {
 	// another one, which goes away.
 	Typed string `json:"typed,omitempty"`
 	Over  bool   `json:"over,omitempty"`
+	// Ports are the ports in the text that OpenUp may have opened since then.
+	Ports []string `json:"ports,omitempty"`
 }
 
 // change shows the whole new text, and the lines that go away.
@@ -320,7 +322,7 @@ func (e Entry) Address() string { return withQuery(e.Post+e.Patch, e.Query) } //
 
 // Call is the call that adds the entry.
 func (e Entry) Call() Request {
-	return Request{Method: e.Method(), Path: e.Address(), Body: e.Body, Page: e.Page}
+	return Request{Method: e.Method(), Path: e.Address(), Body: e.Body, Form: e.Form, Page: e.Page}
 }
 
 // Method goes with Address.
@@ -381,7 +383,9 @@ func (e Entry) find(answer any, same []pack.Test) (any, error) {
 	}
 	items, ok := list(answer, e.Each)
 	if one, _ := lookup(answer, e.Each); !ok {
-		if _, ok = one.(map[string]any); !ok {
+		switch one.(type) {
+		case map[string]any, bool: // An app can also answer with only yes or no.
+		default:
 			return nil, errNotUnderstood
 		}
 		items = []any{one} // An app can have room for only one, such as its first login.
@@ -619,7 +623,7 @@ func (t Try) Fault(answer any) (why string, bad bool) {
 }
 
 // WebForm turns a JSON object into the body of a web form. Yes is 1, and no is 0.
-// A list gives a field for each of its items.
+// A list gives a field for each of its items, and an object in it goes as JSON.
 func WebForm(body []byte) ([]byte, error) {
 	var fields map[string]any
 	if err := json.Unmarshal(body, &fields); err != nil {
@@ -637,6 +641,13 @@ func WebForm(body []byte) ([]byte, error) {
 				one = 1
 			case false:
 				one = 0
+			}
+			if inner, ok := one.(map[string]any); ok {
+				text, err := json.Marshal(inner)
+				if err != nil {
+					return nil, err
+				}
+				one = string(text)
 			}
 			form.Add(name, fmt.Sprint(one))
 		}

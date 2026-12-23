@@ -442,7 +442,7 @@ func (d *Desk) reach(p change.Point) {
 	}
 	d.job.Finish = append(slices.Clone(d.todo), d.doing.work.Finish...) // The person needn't wait with that.
 	for id, plan := range d.plans {
-		if plan.view.Kind == api.KindSetup {
+		if plan.view.Kind == api.KindSetup || plan.view.Kind == api.KindOpen {
 			delete(d.plans, id) // These have what the person typed.
 		}
 	}

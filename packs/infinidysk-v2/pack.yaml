@@ -29,7 +29,7 @@ run:
   finish: "Open InfiniDysk at {page} to make your account, and then add your usenet provider. Films can't play before that."
   # Until somebody makes the account, anyone who can open the page can do it.
   accounts:
-    - {ask: login, call: make-account, list: account, each: ., same: [{at: setup_required, is: false}]}
+    - {ask: login, call: make-account, list: account, each: ., same: [{at: setup_required, is: false}], refuses: {call: settings}}
     - ask: usenet-provider
       call: add-provider
       list: settings

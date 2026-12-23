@@ -7,6 +7,7 @@ import type {
 	Journey,
 	Kind as MediaKind,
 	Move,
+	Opening,
 	Owner,
 	OwnerVisit,
 	Performance,
@@ -69,7 +70,8 @@ export type Kind =
 	| "try-main"
 	| "try-back"
 	| "try-stop"
-	| "owner";
+	| "owner"
+	| "open";
 export type State = "todo" | "now" | "done" | "failed" | "put back";
 
 export type Ask = {
@@ -84,6 +86,8 @@ export type Ask = {
 	now?: boolean;
 	/** Whether the settings of an app go too when a person stops trying it. */
 	wipe?: boolean;
+	/** The login for the apps that open to the home network. */
+	typed?: Record<string, string>;
 	setup?: {
 		folder: string;
 		apps: string[];
@@ -93,6 +97,8 @@ export type Ask = {
 		quality?: string;
 		/** What the browser calls the person's language, for the subtitles. */
 		language?: string;
+		/** Whether other devices at home can open the apps that get the login. */
+		open?: boolean;
 		typed: Record<string, string>;
 	};
 };
@@ -265,6 +271,7 @@ export const croft = {
 	several: () => call<Several>("several"),
 	move: () => call<Move>("move"),
 	try: () => call<Try>("try"),
+	open: () => call<Opening>("open"),
 	/** Plays the start of a film with the server that somebody tries. */
 	tryFilm: () => call<Try>("try/film", { read_media: true }),
 	/** The app that waits for the person to sign in at its maker. */

@@ -14,7 +14,8 @@ import (
 	"github.com/jackellisw/croft/internal/engine"
 )
 
-// shut are the containers in which Croft got no login.
+// shut are the containers in which Croft got no login. One with false in it is
+// an app that surely has one.
 type shut map[string]bool
 
 // blocks reports whether a step needs a login that Croft didn't get.
@@ -24,7 +25,11 @@ func (s shut) blocks(step engine.Step) bool {
 
 // A missed is a step that the rest of the stack works without. say is why it
 // didn't work, and todo what the person does now. Both can be empty.
-type missed struct{ say, todo string }
+type missed struct {
+	say, todo string
+	// fine means that there is only something to say.
+	fine bool
+}
 
 // attempt does a step, unless it needs a login that Croft didn't get. It returns
 // what is left if the rest of the stack works without the step.
@@ -32,12 +37,25 @@ func (c Changer) attempt(ctx context.Context, step engine.Step, closed shut) (*m
 	if closed.blocks(step) {
 		return new(closed.skip(step)), nil
 	}
+	if step.Do == engine.OpenUp {
+		return c.openUp(ctx, step, closed)
+	}
 	err := c.do(ctx, step)
+	if there, ok := errors.AsType[already](err); ok {
+		closed[step.Container] = false
+		return &missed{say: there.Error() + ".", fine: true}, nil
+	}
 	if no, ok := errors.AsType[refused](err); ok {
 		return new(closed.miss(step, no)), nil
 	}
+	if err == nil && step.Entry != nil && step.Entry.Login != nil {
+		closed[step.Container] = false
+	}
 	return nil, err
 }
+
+// already is an error about an app that has a login which Croft can't try out.
+type already struct{ error }
 
 // miss says what a step that didn't work leaves to the person. It also
 // remembers a login that Croft didn't get.
@@ -47,16 +65,16 @@ func (s shut) miss(step engine.Step, no refused) missed {
 	say := strings.ToUpper(said[:1]) + strings.TrimSuffix(said[1:], ".") + "."
 	if step.Claim != nil {
 		s[step.Container] = true
-		return missed{say, step.Claim.SignInFirst()}
+		return missed{say: say, todo: step.Claim.SignInFirst()}
 	}
 	if e.Login != nil {
 		s[step.Container] = true
-		return missed{say, e.Login.Else}
+		return missed{say: say, todo: e.Login.Else}
 	}
 	if step.Sharing != nil {
 		return missed{say: say} // It says already what a person can do.
 	}
-	return missed{say + " You can still add it in " + e.App + " yourself.", ""}
+	return missed{say: say + " You can still add it in " + e.App + " yourself."}
 }
 
 // skip is miss for a step that Croft doesn't even try. What a person does about
@@ -85,6 +103,9 @@ func (c Changer) login(ctx context.Context, client http.Client, door engine.Door
 	there, app, err := hasLogin(ctx, client, door, e)
 	if err != nil {
 		return err
+	}
+	if l.Enter.Path == "" {
+		return c.setLogin(ctx, client, door, step, there, app)
 	}
 	if there && l.Key != nil && keyed.Header != "" {
 		if keys, _, err := list(ctx, client, keyed, engine.Entry{App: e.App, List: cmp.Or(l.Key.List, e.List)}); err == nil && keys != nil {
@@ -122,6 +143,9 @@ func (c Changer) login(ctx context.Context, client http.Client, door engine.Door
 
 // hasLogin reports whether an app has a login. It also returns the app's address.
 func hasLogin(ctx context.Context, client http.Client, door engine.Door, e engine.Entry) (there bool, app string, err error) {
+	if e.List == "" {
+		return false, door.URL, nil // Only the call that makes one can tell.
+	}
 	if !e.Login.Closed {
 		answer, app, err := list(ctx, client, door, e)
 		if err != nil {
@@ -173,7 +197,12 @@ func (v *visit) call(ctx context.Context, door engine.Door, r engine.Request) (s
 	if r.Page {
 		return v.page(ctx, door, r, body)
 	}
-	res, err := send(ctx, v.client, door, r.Method, v.app+r.Path, body, false)
+	return v.send(ctx, door, r, body)
+}
+
+// send is call for a request that is filled in.
+func (v *visit) send(ctx context.Context, door engine.Door, r engine.Request, body []byte) (status int, answer any, said string, err error) {
+	res, err := send(ctx, v.client, door, r.Method, v.app+r.Path, body, r.Form)
 	if err != nil {
 		return 0, nil, "", err
 	}

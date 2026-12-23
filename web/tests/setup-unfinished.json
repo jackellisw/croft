@@ -180,7 +180,8 @@
 		"Open Seerr at http://localhost:5055 to connect it to your media server, Sonarr and Radarr.",
 		"Open Radarr at http://localhost:7878 to choose a login.",
 		"Open Sonarr at http://localhost:8989 to choose a login.",
-		"Open Prowlarr at http://localhost:9696 to choose a login and add your indexers.",
+		"Open Prowlarr at http://localhost:9696 to choose a login.",
+		"Open Prowlarr at http://localhost:9696 to add your indexers.",
 		"Films that were in your debrid account before are in /data/streams/zurg/movies, and shows in /data/streams/zurg/shows. Your media server finds everything twice if you add these next to the other two."
 	]
 }

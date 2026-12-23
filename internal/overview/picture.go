@@ -47,7 +47,10 @@ type App struct {
 	Health Health     `json:"health"`
 	Line   string     `json:"line"`
 	// Port is where its page is on this machine, or 0.
-	Port       int             `json:"port"`
+	Port int `json:"port"`
+	// Everywhere and At say who can open it, as in engine.About.
+	Everywhere bool            `json:"everywhere"`
+	At         string          `json:"at"`
 	Version    string          `json:"version"`
 	Checks     []Check         `json:"checks"`
 	Links      []Link          `json:"links"`
@@ -127,7 +130,7 @@ func (p painter) resultsOf(a engine.App) []engine.Result {
 func (p painter) app(a engine.App) App {
 	results := p.resultsOf(a)
 	shown := App{
-		ID: a.Container, Pack: a.Pack, Name: a.Name, What: a.What, Group: a.Group, Port: a.Port, Version: a.Version,
+		ID: a.Container, Pack: a.Pack, Name: a.Name, What: a.What, Group: a.Group, Port: a.Port, Everywhere: a.Everywhere, At: a.At, Version: a.Version,
 		Checks: []Check{}, Links: p.links(a, results), Folders: append([]engine.Shared{}, a.Folders...), CanRestart: len(a.Restart) > 0,
 	}
 	for _, res := range results {

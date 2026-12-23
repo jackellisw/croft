@@ -21,6 +21,10 @@
 #   https://github.com/Sonarr/Sonarr/blob/cab419ade8ac7fcab5bf80394ee492abd35d5f5a/src/NzbDrone.Core/Notifications/MediaBrowser/MediaBrowser.cs
 #   https://github.com/Sonarr/Sonarr/blob/cab419ade8ac7fcab5bf80394ee492abd35d5f5a/src/NzbDrone.Core/Notifications/MediaBrowser/MediaBrowserProxy.cs
 #   https://github.com/Sonarr/Sonarr/blob/cab419ade8ac7fcab5bf80394ee492abd35d5f5a/src/NzbDrone.Core/Notifications/MediaBrowser/MediaBrowserSettings.cs
+# One login, read 23 December 2026, at the same release:
+#   https://github.com/Sonarr/Sonarr/blob/v4.0.20.3014/src/Sonarr.Api.V3/Config/HostConfigController.cs
+#   https://github.com/Sonarr/Sonarr/blob/v4.0.20.3014/src/Sonarr.Http/Authentication/UiAuthorizationHandler.cs
+#   https://github.com/Sonarr/Sonarr/blob/v4.0.20.3014/src/Sonarr.Http/Authentication/AuthenticationBuilderExtensions.cs
 format: 1
 id: sonarr
 name: Sonarr
@@ -34,6 +38,14 @@ run:
   image: ghcr.io/linuxserver/sonarr
   version: 4.0.20.3014-ls10
   digest: sha256:cc6192b35a9e29b784f7ea5f5d0aed048efbecc31289283c502814c51cb56ec7
+  accounts:
+    - ask: login
+      call: set-login
+      list: host
+      each: .
+      same: [{at: authenticationMethod, not_in: [none]}]
+      now: [{at: authenticationMethod, not_in: [none]}, {at: username, is: "{login.name}"}]
+      refuses: {call: page, to: /login}
   finish: "Open Sonarr at {page} to choose a login."
   user_env: [PUID, PGID]
   ports: {web: 8989}
@@ -76,6 +88,22 @@ api:
 calls:
   status: {get: /api/v3/system/status, effect: none}
   health: {get: /api/v3/health, effect: none}
+  # "enabled" asks for the login at home too. The other choice lets in every
+  # device with a private address. Sonarr's key keeps working next to the
+  # login.
+  host: {get: /api/v3/config/host, effect: none}
+  set-login:
+    put: /api/v3/config/host/1
+    body:
+      authenticationMethod: forms
+      authenticationRequired: enabled
+      username: "{login.name}"
+      password: "{login.password}"
+      passwordConfirmation: "{login.password}"
+    effect: change
+    why: Sets the login that Sonarr's page asks for.
+  # Sonarr sends a stranger to its login page.
+  page: {get: /, effect: none, open: true, redirect: true}
   # Only for the folder where Sonarr puts what somebody deletes.
   media-management: {get: /api/v3/config/mediamanagement, effect: none}
   # This also makes Sonarr list the names in each library folder. It reads no

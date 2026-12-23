@@ -8,12 +8,14 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { pageOf } from "@/lib/router";
 import type {
 	App,
 	CatalogApp,
 	Connected,
 	Event,
 	Move,
+	Opening,
 	Owner,
 	Performance,
 	Picture,
@@ -73,6 +75,7 @@ type Answers = {
 	try: Try;
 	owner: Owner | null;
 	connected: Connected[];
+	open: Opening;
 	settings: Settings;
 	access: Access;
 };
@@ -137,6 +140,7 @@ const nothing: Partial<Answers> = {
 		unfinished: false,
 		copied: "unknown",
 	},
+	open: { why: "", apps: [], stay: [] },
 };
 const nothingFound: Picture = {
 	server: "This server",
@@ -414,6 +418,19 @@ export function useAnswer<K extends Name>(name: K): Answered[K] {
 export function useWorld(): Picture {
 	const { picture } = useStore();
 	return picture instanceof No || !picture ? nothingFound : picture;
+}
+
+/** usePage finds the address of an app's page, if that opens from here. No other part of the page
+    makes such a link. */
+export function usePage() {
+	const { apps } = useWorld();
+	return useCallback(
+		(port = 0, path = "") => {
+			const at = pageOf(port, apps);
+			return at && at + path;
+		},
+		[apps],
+	);
 }
 
 /** In the stack that Croft builds, every container has the name of its app with this in front. */

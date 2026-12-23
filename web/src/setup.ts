@@ -99,7 +99,10 @@ export type Review = {
 	links: string[] | null;
 	accounts: string[] | null;
 	access: string[] | null;
+	/** open and shut name the apps that other devices at home can open, and those that stay on
+	    the server because Croft can't give them a login. */
 	open: string[] | null;
+	shut: string[] | null;
 	/** ports says where an app answers on this machine. */
 	ports: { app: string; port: number }[] | null;
 	/** True if warm up starts on in this stack. */
@@ -154,6 +157,8 @@ export type Draft = {
 	answers: Record<string, string>;
 	/** forms are open for a service that Croft doesn't know, by account. */
 	forms: Record<string, Form>;
+	/** home says whether other devices at home can open the apps that get the login. */
+	home: boolean;
 };
 
 export const empty: Draft = {
@@ -164,6 +169,7 @@ export const empty: Draft = {
 	typed: {},
 	answers: {},
 	forms: {},
+	home: true,
 };
 
 /** wants says whether the library holds one of these. */
@@ -356,7 +362,7 @@ export function qualityLacks(found: Choices, draft: Draft): string[] {
 	const app = found.apps.find((a) => a.id === found.quality?.app);
 	return entries(found, draft)
 		.filter((e) => app?.accounts.includes(e.of) && filled(draft, e) !== "all")
-		.map((e) => e.name);
+		.map((e) => (e.of === login ? "your login" : e.name));
 }
 
 export type Extra = {
@@ -448,6 +454,9 @@ function scraperKeys(found: Choices, draft: Draft): Entry[] {
 	});
 }
 
+/** login is the one that a person makes up for all the apps. */
+export const login = "login";
+
 /** entries are all the accounts of these choices. */
 export function entries(found: Choices, draft: Draft): Entry[] {
 	const keys = scraperKeys(found, draft);
@@ -470,9 +479,9 @@ export function entries(found: Choices, draft: Draft): Entry[] {
 			};
 		});
 	});
-	// What can't wait goes first, and the usenet services last.
+	// The one login goes first, then what can't wait, and the usenet services last.
 	const rank = (e: Entry) =>
-		e.needed ? 0 : e.of.startsWith("usenet-") ? 2 : 1;
+		e.of === login ? -1 : e.needed ? 0 : e.of.startsWith("usenet-") ? 2 : 1;
 	return [...all, ...keys].sort((a, b) => rank(a) - rank(b));
 }
 
@@ -563,6 +572,8 @@ export function askFor(found: Choices, draft: Draft): Ask {
 			speed: hasPace(found, draft) ? paceOf(found, draft) : undefined,
 			quality: qualityOf(found, draft)?.id,
 			language: navigator.language,
+			// Without a login there is nothing to open with.
+			open: typed["login.password"] ? draft.home : undefined,
 			typed,
 		},
 	};
@@ -623,6 +634,16 @@ export function rowOf(found: Choices, draft: Draft): AppRef[] {
 	return refs.filter((a, i) => refs.findIndex((b) => b.id === a.id) === i);
 }
 
+/** opened names what a step opens to the home network. The apps start again right after it. */
+const opened = (step?: Step) => {
+	const apps = step?.say.match(
+		/^Let your other devices at home open (.+)/,
+	)?.[1];
+	return apps?.includes(", if it ")
+		? apps.split(", if it ")[0]
+		: apps && "them";
+};
+
 /** partsOf puts the many steps of a setup into the few that a person follows. The steps
     keep their order, and each one is still there with its command. */
 export function partsOf(steps: Step[]): Part[] {
@@ -632,11 +653,14 @@ export function partsOf(steps: Step[]): Part[] {
 	const waits = steps.findIndex((s) => s.waits);
 	const nameOf = (step: Step, i: number) => {
 		if (!step.command || step.waits) return step.say;
+		const open = opened(step) ?? (i > 0 ? opened(steps[i - 1]) : undefined);
+		if (open) return `Open ${open} on your home network`;
 		if (waits >= 0 && i > waits) return "Link it to the others";
 		if (isPull(step)) return `Download ${pulls} ${pulls > 1 ? "apps" : "app"}`;
 		if (i === 0) return "Make the folders";
 		if (starts < 0 || i < starts) return "Write their first settings";
 		if (i === starts) return "Start them";
+		if (/^(Make|Set) your login in /.test(step.say)) return "Set your login";
 		return /^docker restart |goes back as it was\.$/.test(step.command)
 			? "Set their speed"
 			: "Link them to each other";

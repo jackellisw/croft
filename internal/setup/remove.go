@@ -141,6 +141,7 @@ func (l Leaving) Parts(steps []engine.Step) []string {
 // Restarts names the containers that are in both stacks, and that Docker Compose
 // makes again because something about them changes. The stack has to be settled.
 func (s Stack) Restarts(old Stack) ([]string, error) {
+	s.closed = nil // They are open at the end.
 	file, err := s.Compose()
 	if err != nil {
 		return nil, err

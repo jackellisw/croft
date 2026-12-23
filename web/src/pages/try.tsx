@@ -19,8 +19,8 @@ import { Loading, Trouble } from "@/components/trouble";
 import { Button } from "@/components/ui/button";
 import { Card, Empty, Section } from "@/components/ui/card";
 import { useNow } from "@/lib/hooks";
-import { linkTo, pageOf } from "@/lib/router";
-import { type AppRef, useAnswer, useStore } from "@/lib/store";
+import { linkTo } from "@/lib/router";
+import { type AppRef, useAnswer, usePage, useStore } from "@/lib/store";
 import type { Try as Found, Health, TryServer } from "@/model";
 import { when } from "@/words";
 import { croft, type Kind, No, or } from "@/work";
@@ -303,6 +303,7 @@ function playsOf(s: TryServer, now: Date): [Health, string] {
 }
 
 function SideBySide({ found }: { found: Trial }) {
+	const page = usePage();
 	const { renew, checking } = useStore();
 	const { of, with: to, main, requests } = found;
 	const now = useNow();
@@ -376,9 +377,9 @@ function SideBySide({ found }: { found: Trial }) {
 				>
 					Test a film
 				</Button>
-				{!!to.port && (
+				{page(to.port) && (
 					<Button size="sm" asChild>
-						<a href={pageOf(to.port)} target="_blank" rel="noreferrer">
+						<a href={page(to.port)} target="_blank" rel="noreferrer">
 							{`Open ${to.name}`}
 							<ArrowUpRight />
 						</a>

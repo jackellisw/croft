@@ -4,6 +4,9 @@
 #   Settings  https://github.com/sabnzbd/sabnzbd/blob/12237bd1914b0beedf1cbd4a57d46dace3f9e5fd/sabnzbd/cfg.py
 #   Servers   https://github.com/sabnzbd/sabnzbd/blob/12237bd1914b0beedf1cbd4a57d46dace3f9e5fd/sabnzbd/config.py
 #   Priority  https://github.com/sabnzbd/sabnzbd/blob/12237bd1914b0beedf1cbd4a57d46dace3f9e5fd/sabnzbd/nzb/article.py
+# One login, read 23 December 2026, at the same release:
+#   https://github.com/sabnzbd/sabnzbd/blob/12237bd1914b0beedf1cbd4a57d46dace3f9e5fd/sabnzbd/interface.py
+#   https://github.com/sabnzbd/sabnzbd/blob/12237bd1914b0beedf1cbd4a57d46dace3f9e5fd/sabnzbd/api.py
 format: 1
 id: sabnzbd
 name: SABnzbd
@@ -21,6 +24,16 @@ run:
   choice: {short: "Saves to your disk", say: "Films are saved on your disk. They still play if you leave your provider."}
   finish: "Open SABnzbd at {page} to add your usenet provider."
   accounts:
+    # SABnzbd asks for a login only once it has both, and it can set one at a time.
+    - ask: login
+      before: [set-name]
+      call: set-password
+      list: folders
+      each: config.misc
+      same: [{at: username, not_in: [""]}, {at: password, not_in: [""]}]
+      now: [{at: username, is: "{login.name}"}, {at: password, not_in: [""]}]
+      refuses: {call: page, to: /login}
+      finish: "Open SABnzbd at {page} to choose a login."
     - ask: usenet-provider
       call: add-server
       list: servers
@@ -87,6 +100,23 @@ calls:
   version: {get: /api, query: {mode: version, output: json}, effect: none, open: true}
   # The answer also holds SABnzbd's own keys. Croft takes only the folders from it.
   folders: {get: /api, query: {mode: get_config, section: misc, output: json}, effect: none}
+  set-name:
+    post: /api
+    query: {mode: set_config, section: misc, keyword: username, output: json}
+    form: true
+    body: {value: "{login.name}"}
+    effect: change
+    why: Sets the name that SABnzbd's page asks for.
+  set-password:
+    post: /api
+    query: {mode: set_config, section: misc, keyword: password, output: json}
+    form: true
+    body: {value: "{login.password}"}
+    effect: change
+    why: Sets the password that SABnzbd's page asks for.
+  # SABnzbd sends a stranger to its login page. Before there is a login, it sends
+  # everybody to its first pages.
+  page: {get: /, effect: none, open: true, redirect: true}
   category-folders: {get: /api, query: {mode: get_config, section: categories, output: json}, effect: none}
   names: {get: /api, query: {mode: get_config, section: misc, keyword: host_whitelist, output: json}, effect: none}
   add-name:

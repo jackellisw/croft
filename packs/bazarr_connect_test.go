@@ -18,6 +18,7 @@ import (
 // source that its pack links does.
 type subtitler struct {
 	general, sonarr, radarr m
+	auth                    m
 	profiles                []any
 	languages               []string
 	posts                   []url.Values
@@ -32,6 +33,7 @@ func (s *freshStack) subtitles(t *testing.T, ip string) *subtitler {
 		general:  m{"use_sonarr": false, "use_radarr": false, "enabled_providers": []any{}, "movie_default_enabled": false, "serie_default_enabled": false},
 		sonarr:   m{"ip": "127.0.0.1", "port": 8989, "base_url": "/", "ssl": false, "apikey": ""},
 		radarr:   m{"ip": "127.0.0.1", "port": 7878, "base_url": "/", "ssl": false, "apikey": ""},
+		auth:     m{"type": nil, "username": "", "password": "", "apikey": "bazarr-key"},
 		profiles: []any{},
 	}
 	s.world.files["croft-bazarr"] = "bazarr-key"
@@ -39,6 +41,9 @@ func (s *freshStack) subtitles(t *testing.T, ip string) *subtitler {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		s.calls = append(s.calls, "bazarr "+r.Method+" "+r.URL.Path)
+		if r.URL.Path == "/bazarr.log" && b.auth["type"] == nil {
+			return
+		}
 		if r.Header.Get("X-API-KEY") != "bazarr-key" {
 			reply(w, 401, nil)
 			return
@@ -47,7 +52,7 @@ func (s *freshStack) subtitles(t *testing.T, ip string) *subtitler {
 		case "GET /api/system/languages/profiles":
 			reply(w, 200, b.profiles)
 		case "GET /api/system/settings":
-			reply(w, 200, m{"general": b.general, "sonarr": b.sonarr, "radarr": b.radarr})
+			reply(w, 200, m{"general": b.general, "sonarr": b.sonarr, "radarr": b.radarr, "auth": b.auth})
 		case "POST /api/system/settings":
 			if err := r.ParseForm(); err != nil || len(r.PostForm) == 0 {
 				t.Errorf("Bazarr got no web form: %v", err)
@@ -83,7 +88,7 @@ func (b *subtitler) save(t *testing.T, form url.Values) {
 		if parts[0] != "settings" {
 			continue
 		}
-		section := map[string]m{"general": b.general, "sonarr": b.sonarr, "radarr": b.radarr}[parts[1]]
+		section := map[string]m{"general": b.general, "sonarr": b.sonarr, "radarr": b.radarr, "auth": b.auth}[parts[1]]
 		if _, known := section[parts[2]]; !known && !strings.HasSuffix(parts[2], "_profile") {
 			t.Errorf("Bazarr has no setting %s", name)
 		}

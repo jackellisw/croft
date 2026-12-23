@@ -44,10 +44,8 @@ async function walk(page: Page, step: string) {
 }
 
 async function addLogin(page: Page) {
-	await button(page, "Add your login").click();
 	await page.getByLabel("Name", { exact: true }).fill("sam");
 	await page.getByLabel("New password").fill("not for you");
-	await button(page, "Add account").click();
 }
 
 /** row is the line about the quality on the last step. */
@@ -117,11 +115,12 @@ test("Croft promises no quality without the login that it needs", async ({
 }, info) => {
 	const asked = await pretend(page, all);
 	await page.goto("/#/setup");
-	// With Plex, no other app would ask for a login.
 	await onTo(page, "Watch");
 	await pick(page, "Plex");
 	await walk(page, "Accounts");
-	await expect(button(page, "Add your login")).toBeVisible();
+	await expect(
+		page.getByRole("heading", { name: "One login for your apps" }),
+	).toBeVisible();
 	await onTo(page, "Review");
 	await expect(row(page)).toContainText("4K best, but it needs your login");
 	await expect(page.getByText("What Croft will do")).toBeVisible();

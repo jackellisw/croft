@@ -234,6 +234,7 @@
 			"Jellyfin",
 			"Seerr"
 		],
+		"shut": null,
 		"ports": [
 			{
 				"app": "Jellyfin",

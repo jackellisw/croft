@@ -1,7 +1,7 @@
 import { ArrowUpRight, LoaderCircle } from "lucide-react";
 import { useEffect, useState } from "react";
-import { linkTo, pageOf } from "@/lib/router";
-import { useStore, useWorld } from "@/lib/store";
+import { linkTo } from "@/lib/router";
+import { usePage, useStore, useWorld } from "@/lib/store";
 import type { Health, Journey, Kind } from "@/model";
 import { croft, No, or } from "@/work";
 import { kinds, pickOf } from "./kinds";
@@ -104,6 +104,7 @@ function Missing({ missing, missing_total }: Journey) {
 
 /** Where one film, show, album or book is on its way, and where it is stuck. */
 export function JourneyOf({ kind, title }: { kind: Kind | ""; title: string }) {
+	const page = usePage();
 	const world = useWorld();
 	const { show } = useStore();
 	const [journey, again] = useJourney(kind, title);
@@ -132,6 +133,7 @@ export function JourneyOf({ kind, title }: { kind: Kind | ""; title: string }) {
 		(s) => s.health === "warning" || s.health === "broken",
 	);
 	const target = world.apps.find((a) => a.id === journey.app);
+	const href = page(target?.port);
 	const related = world.problems.filter((p) => p.id === journey.problem);
 	return (
 		<div className="@container flex flex-col gap-6">
@@ -155,9 +157,9 @@ export function JourneyOf({ kind, title }: { kind: Kind | ""; title: string }) {
 					)}
 				</div>
 				<div className="flex gap-2 empty:hidden @max-lg:w-full @max-lg:*:flex-1">
-					{!!target?.port && (
+					{target && href && (
 						<Button look={journey.search ? "secondary" : "primary"} asChild>
-							<a href={pageOf(target.port)} target="_blank" rel="noreferrer">
+							<a href={href} target="_blank" rel="noreferrer">
 								Open {target.name}
 								<ArrowUpRight />
 							</a>

@@ -1,6 +1,5 @@
 import { LoaderCircle } from "lucide-react";
-import { pageOf } from "@/lib/router";
-import { useAnswer, useApp, useStore, useWorld } from "@/lib/store";
+import { useAnswer, useApp, usePage, useStore, useWorld } from "@/lib/store";
 import type { App, Connected } from "@/model";
 import { list, taskOf } from "@/words";
 import { type Job, No } from "@/work";
@@ -83,6 +82,7 @@ export function Ready({
 	rows: Row[] | undefined;
 	quiet?: boolean;
 }) {
+	const page = usePage();
 	if (!rows)
 		return (
 			<Card className="flex items-center gap-3 p-4 text-soft">
@@ -105,23 +105,29 @@ export function Ready({
 							{line}
 						</Status>
 					</div>
-					<Button
-						look={quiet ? "ghost" : i === 0 && ok ? "primary" : "secondary"}
-						className="max-sm:ml-13.5"
-						asChild
-					>
-						<a
-							href={`${pageOf(app.port)}${shortcut?.path ?? ""}`}
-							target="_blank"
-							rel="noreferrer"
-							aria-label={`${shortcut?.say ?? "Open"} in ${app.name}`.replace(
-								/^Open in /,
-								"Open ",
-							)}
+					{page(app.port) ? (
+						<Button
+							look={quiet ? "ghost" : i === 0 && ok ? "primary" : "secondary"}
+							className="max-sm:ml-13.5"
+							asChild
 						>
-							{shortcut?.say ?? "Open"}
-						</a>
-					</Button>
+							<a
+								href={page(app.port, shortcut?.path)}
+								target="_blank"
+								rel="noreferrer"
+								aria-label={`${shortcut?.say ?? "Open"} in ${app.name}`.replace(
+									/^Open in /,
+									"Open ",
+								)}
+							>
+								{shortcut?.say ?? "Open"}
+							</a>
+						</Button>
+					) : (
+						<span className="text-faint text-sm max-sm:ml-13.5">
+							On the server only
+						</span>
+					)}
 				</div>
 			))}
 		</Card>

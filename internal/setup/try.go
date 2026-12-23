@@ -199,6 +199,8 @@ func (s Stack) TryParts(steps []engine.Step) []string {
 			parts[i] = "Let " + with.Name + " look through the library"
 		case step.Container == s.container(helper) && waited:
 			parts[i] = "Copy the watch history to " + with.Name
+		case step.Entry != nil && step.Entry.Login != nil: // It belongs to the start, like the code of a server.
+			parts[i] = "Start " + with.Name + " with the same library"
 		case step.Container == s.container(helper) && (step.Entry != nil || step.Round != nil):
 			parts[i] = "Read the watch history of " + of.Name + " with " + helper.Name
 		case step.Entry != nil && step.Container != s.container(with):

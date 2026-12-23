@@ -82,6 +82,9 @@ func planNew(ctx context.Context, keysFile string, wanted api.Wanted) (desk.Work
 				Folder: wanted.Folder, User: fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()), Timezone: timezone(), Apps: apps, Speed: pack.Pace(wanted.Speed), Quality: quality,
 			}, cfg.Packs)
 		}
+		if err == nil && opens(wanted) {
+			stack, err = stack.Opens(cfg.Packs)
+		}
 		if err != nil {
 			return change.Plan{}, no(err)
 		}
@@ -113,6 +116,12 @@ func planNew(ctx context.Context, keysFile string, wanted api.Wanted) (desk.Work
 	}
 	work.Plan, work.Title, work.Why = plan, plan.Title, plan.Say
 	return work, nil
+}
+
+// opens reports whether the person gave a login, and lets their other devices
+// open the apps with it.
+func opens(wanted api.Wanted) bool {
+	return wanted.Typed["login.password"] != "" && (wanted.Open == nil || *wanted.Open)
 }
 
 // planRemove plans to take an app out of the stack that Croft built.

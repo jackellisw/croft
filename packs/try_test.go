@@ -592,6 +592,14 @@ func (s *trialStack) try(t *testing.T) (change.Plan, map[string]string) {
 	if parts := next.TryParts(work.Steps); len(parts) != len(work.Steps) || slices.Contains(parts, "") {
 		t.Errorf("the lines are %q", parts)
 	}
+	// Clearing old settings has to come in the middle of the start. Nothing else may split a line.
+	lines := slices.DeleteFunc(next.TryParts(work.Steps), func(part string) bool { return strings.HasPrefix(part, "Clear the settings") })
+	lines = slices.Compact(lines)
+	for i, line := range lines {
+		if slices.Contains(lines[:i], line) {
+			t.Errorf("a person reads %q twice", line)
+		}
+	}
 	return planOf(work), typed
 }
 

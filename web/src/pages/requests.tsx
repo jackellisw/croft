@@ -10,8 +10,8 @@ import { Button } from "@/components/ui/button";
 import { Card, Empty, PageHead } from "@/components/ui/card";
 import { Segmented } from "@/components/ui/controls";
 import { SearchField } from "@/components/ui/field";
-import { go, pageOf } from "@/lib/router";
-import { useAnswer, useStore, useWorld } from "@/lib/store";
+import { go } from "@/lib/router";
+import { useAnswer, usePage, useStore, useWorld } from "@/lib/store";
 import type { Health, Kind, Requests as Listed, Request } from "@/model";
 import { No } from "@/work";
 
@@ -41,6 +41,7 @@ function Count({ of, n }: { of: string; n: number }) {
 
 /** Requests that Croft can count but not name. Their app has the names. */
 function UnnamedRow({ of }: { of: Listed["unnamed"][number] }) {
+	const page = usePage();
 	const app = useWorld().apps.find((a) => a.id === of.app);
 	const { one, many } = kinds[of.kind];
 	const row = "flex min-h-14 items-center gap-3 px-3 py-2.5";
@@ -52,10 +53,11 @@ function UnnamedRow({ of }: { of: Listed["unnamed"][number] }) {
 			<Status health={of.health}>{of.line}</Status>
 		</span>
 	);
-	if (!app?.port) return <div className={row}>{what}</div>;
+	const href = page(app?.port);
+	if (!app || !href) return <div className={row}>{what}</div>;
 	return (
 		<a
-			href={pageOf(app.port)}
+			href={href}
 			target="_blank"
 			rel="noreferrer"
 			className={`${row} rounded-[0.5625rem] transition-colors hover:bg-raised/50`}
@@ -226,7 +228,10 @@ function Nothing({
 	why: string;
 	search: string;
 }) {
-	const request = useWorld().apps.find((a) => a.group === "Request" && a.port);
+	const page = usePage();
+	const request = useWorld().apps.find(
+		(a) => a.group === "Request" && page(a.port),
+	);
 	const calm = [
 		every ? "Everything you asked for is" : "All of these are",
 		// Only an app that shows it can say that it arrived.
@@ -257,7 +262,7 @@ function Nothing({
 				)}
 				{request && (
 					<Button asChild>
-						<a href={pageOf(request.port)} target="_blank" rel="noreferrer">
+						<a href={page(request.port)} target="_blank" rel="noreferrer">
 							Ask in {request.name}
 							<ArrowUpRight />
 						</a>

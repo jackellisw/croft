@@ -51,6 +51,7 @@ const usual: Record<string, () => unknown> = {
 	owner: () => null,
 	connected: () => [],
 	settings: () => read("settings"),
+	open: () => ({ why: "", apps: [], stay: [] }),
 	access: () => ({ on: false, address: "", problem: "" }),
 	setup: () => read("choices"),
 	plan: () => read("plan"),

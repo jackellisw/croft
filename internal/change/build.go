@@ -94,7 +94,7 @@ func writeFile(f engine.File) error {
 			return unchanged{err}
 		case string(now) == f.Text:
 			return nil
-		case string(now) != f.Old:
+		case !f.Has(string(now), f.Old):
 			return unchanged{fmt.Errorf("someone changed %s in the meantime", f.Path)}
 		}
 		return replace(f, 0o644)
@@ -188,6 +188,9 @@ func (c Changer) entry(ctx context.Context, step engine.Step) error {
 	if _, no := errors.AsType[refused](err); no {
 		return err
 	}
+	if _, there := errors.AsType[already](err); there {
+		return err
+	}
 	if once, sent := errors.AsType[tried](err); sent {
 		return once.error
 	}
@@ -204,6 +207,9 @@ func (c Changer) until(ctx context.Context, try func() error) error {
 			return nil
 		}
 		if _, no := errors.AsType[refused](err); no {
+			return err
+		}
+		if _, there := errors.AsType[already](err); there {
 			return err
 		}
 		if _, sent := errors.AsType[tried](err); sent {

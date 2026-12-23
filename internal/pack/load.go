@@ -358,9 +358,12 @@ func (c *checker) runSection() {
 		where := fmt.Sprintf("run.accounts[%d]", i)
 		c.require(slices.Contains(Asks, a.Ask), "%s: ask must be one of %v", where, Asks)
 		c.uses(where+".call", a.Call, Change)
-		c.uses(where+".list", a.List, None)
 		call := c.pack.Calls[a.Call]
-		c.require(call.Post+call.Patch != "" && a.Each != "", "%s needs a post or patch call, and each", where)
+		if a.List != "" || a.Taken == 0 { // Otherwise the app says only in this way that it has a login.
+			c.uses(where+".list", a.List, None)
+			c.require(a.Each != "", "%s needs each", where)
+		}
+		c.require(call.Post+call.Patch != "" || call.Put != "" && a.Ask == Login && a.Session == nil && a.List != "", "%s needs a post or patch call. Only a login without a session can have put", where)
 		c.tests(where+".same", a.Same)
 		if a.Try != nil {
 			c.uses(where+".try", a.Try.Call, None)
@@ -379,7 +382,7 @@ func (c *checker) runSection() {
 		c.question(fmt.Sprintf("run.asks[%d]", i), q)
 	}
 	c.require(r.Left == "" || len(r.Accounts) > 0 || r.Takes != nil, "run.left is only for an app with accounts or takes")
-	c.require(r.Finish == "" || c.pack.API != nil, "run.finish needs an api section, which says which port has the page")
+	c.require(r.Finish == "" && !slices.ContainsFunc(r.Accounts, func(a Account) bool { return a.Finish != "" }) || c.pack.API != nil, "run.finish needs an api section, which says which port has the page")
 	c.require(r.PortEnv == "" || c.pack.API != nil, "run.port_env needs an api section, which says which port it moves")
 	c.require(!r.AnyUser || len(r.UserEnv) == 0, "run: set user_env or any_user, not both")
 	if m := r.Permissions; m != nil {
@@ -479,7 +482,7 @@ func (c *checker) call(name string, call Call) {
 	for _, p := range paths {
 		c.require(strings.HasPrefix(p, "/") && !strings.ContainsAny(p, "?#"), "%s: the path must start with / and leave parameters to query", where)
 	}
-	c.require(call.Body == nil || call.Post+call.Patch != "", "%s: only post and patch can have a body", where)
+	c.require(call.Body == nil || call.Post+call.Patch != "" || c.pack.Run != nil && slices.ContainsFunc(c.pack.Run.Accounts, func(a Account) bool { return a.Call == name && call.Put != "" }), "%s: only post and patch can have a body, and the put for a login", where)
 	c.require(call.Items == nil || call.Body == nil && call.Post+call.Patch != "", "%s: only post and patch can have items, and not with a body", where)
 	c.require(!call.Form || call.Body != nil && call.Post != "", "%s: form needs post and a body", where)
 	c.require(!call.Page || call.Get+call.Post != "" && !call.Form && !call.Text && !call.Redirect && !call.Blank && !call.ReadsMedia && call.Items == nil, "%s: page is only for a get or post, and takes the place of form", where)

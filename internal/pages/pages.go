@@ -36,6 +36,8 @@ type Pages struct {
 	api.Trier
 	// Owners lets a person sign in at an app's maker.
 	api.Owners
+	// Opener says which apps other devices at home can open.
+	api.Opener
 	// Warmer warms up what somebody is likely to play next.
 	Warmer Warmer
 	// Speeds looks at the settings that decide how fast films are, and Allowances

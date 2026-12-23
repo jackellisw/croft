@@ -19,6 +19,10 @@
 #           https://github.com/Lidarr/Lidarr/blob/da7b4dfb1a9e7e1d6625c2dbc3fff96971ab26bd/src/Lidarr.Api.V1/Commands/CommandController.cs
 #           https://github.com/Lidarr/Lidarr/blob/da7b4dfb1a9e7e1d6625c2dbc3fff96971ab26bd/src/NzbDrone.Core/Download/RedownloadFailedDownloadService.cs
 #           https://github.com/Lidarr/Lidarr/blob/da7b4dfb1a9e7e1d6625c2dbc3fff96971ab26bd/src/NzbDrone.Core/DecisionEngine/Specifications/QueueSpecification.cs
+# One login, read 23 December 2026, at the same release:
+#   https://github.com/Lidarr/Lidarr/blob/da7b4dfb1a9e7e1d6625c2dbc3fff96971ab26bd/src/Lidarr.Api.V1/Config/HostConfigController.cs
+#   https://github.com/Lidarr/Lidarr/blob/da7b4dfb1a9e7e1d6625c2dbc3fff96971ab26bd/src/Lidarr.Http/Authentication/UiAuthorizationHandler.cs
+#   https://github.com/Lidarr/Lidarr/blob/da7b4dfb1a9e7e1d6625c2dbc3fff96971ab26bd/src/Lidarr.Http/Authentication/AuthenticationBuilderExtensions.cs
 format: 1
 id: lidarr
 name: Lidarr
@@ -32,7 +36,16 @@ run:
   image: ghcr.io/linuxserver/lidarr
   version: 3.1.6.5079-ls53
   digest: sha256:840da67c4cb3994238e3d05002851a0ff8f311eb0a37e622720b1e909ee987c9
+  accounts:
+    - ask: login
+      call: set-login
+      list: host
+      each: .
+      same: [{at: authenticationMethod, not_in: [none]}]
+      now: [{at: authenticationMethod, not_in: [none]}, {at: username, is: "{login.name}"}]
+      refuses: {call: page, to: /login}
   finish: "Open Lidarr at {page} to choose a login. Its music goes in {library}/music. If your media server doesn't have that folder yet, add it there."
+  left: "Lidarr's music goes in {library}/music. If your media server doesn't have that folder yet, add it there."
   user_env: [PUID, PGID]
   ports: {web: 8686}
   folders: {config: /config}
@@ -74,6 +87,22 @@ api:
 calls:
   status: {get: /api/v1/system/status, effect: none}
   health: {get: /api/v1/health, effect: none}
+  # "enabled" asks for the login at home too. The other choice lets in every
+  # device with a private address. Lidarr's key keeps working next to the
+  # login.
+  host: {get: /api/v1/config/host, effect: none}
+  set-login:
+    put: /api/v1/config/host/1
+    body:
+      authenticationMethod: forms
+      authenticationRequired: enabled
+      username: "{login.name}"
+      password: "{login.password}"
+      passwordConfirmation: "{login.password}"
+    effect: change
+    why: Sets the login that Lidarr's page asks for.
+  # Lidarr sends a stranger to its login page.
+  page: {get: /, effect: none, open: true, redirect: true}
   # Only for the folder where Lidarr puts what somebody deletes.
   media-management: {get: /api/v1/config/mediamanagement, effect: none}
   root-folders: {get: /api/v1/rootfolder, effect: none}

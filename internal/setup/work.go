@@ -2,8 +2,6 @@ package setup
 
 import (
 	"cmp"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"maps"
@@ -29,33 +27,20 @@ type written struct {
 	Owners []string `yaml:"owners,omitempty"`
 }
 
-// sum starts the last line of the file. It holds a checksum of the rest.
-const sum = "# Croft checks with this that it wrote the file: "
-
-func seal(text []byte) []byte {
-	hash := sha256.Sum256(text)
-	return append(text, sum+hex.EncodeToString(hash[:])+"\n"...)
-}
-
-// sealed reports whether Croft wrote the file, and nobody has changed it since.
-func sealed(file []byte) bool {
-	at := strings.LastIndex(string(file), sum)
-	return at >= 0 && string(seal(slices.Clone(file[:at]))) == string(file)
-}
-
 // ErrNotOurs means that Croft can't build on a Compose file.
 var ErrNotOurs = errors.New("croft didn't write it, or someone has changed it since")
 
 // Written reads a stack back from the Compose file that Croft wrote for it.
 func Written(file []byte, packs []pack.Pack) (Stack, error) {
-	if !sealed(file) {
+	if !engine.Sealed(file) {
 		return Stack{}, ErrNotOurs
 	}
 	var all struct {
 		Croft    written `yaml:"x-croft"`
 		Services map[string]struct {
-			Image     string `yaml:"image"`
-			Container string `yaml:"container_name"`
+			Image     string   `yaml:"image"`
+			Container string   `yaml:"container_name"`
+			Ports     []string `yaml:"ports"`
 		} `yaml:"services"`
 	}
 	if err := yaml.Load(file, &all); err != nil {
@@ -67,9 +52,12 @@ func Written(file []byte, packs []pack.Pack) (Stack, error) {
 	}
 	s.text, s.outside, s.images, s.names = string(file), all.Croft.Ports, map[string]string{}, map[string]string{}
 	s.logins, s.owners = all.Croft.Logins, all.Croft.Owners
+	var ports []string
 	for id, service := range all.Services {
 		s.images[id], s.names[id] = service.Image, service.Container
+		ports = append(ports, service.Ports...)
 	}
+	s.readOpen(ports)
 	return s, nil
 }
 
@@ -132,6 +120,7 @@ func (s *Stack) Settle(old *Stack, now Now) {
 	s.addOwners(old, now)
 	s.addLogins(old)
 	s.addJoins(old)
+	s.wait(old, old.runs(now))
 	if old == nil {
 		return
 	}
@@ -211,14 +200,25 @@ func (s Stack) Work(old *Stack, now Now) (Work, error) {
 		}
 		late = append(late, more...)
 	}
-	if s.stops {
+	if s.stops || s.opens && !now.Unfinished { // Nothing else about the apps changes.
 		links, late = nil, nil
 	}
-	logins, links, late, err = s.afterOwner(logins, links, late, now)
+	// The apps open after the steps that could be cut off by their restart, and
+	// before anything that can take long or waits for a person.
+	opening, err := s.opening(false)
 	if err != nil {
 		return Work{}, err
 	}
-	if was == text && now.Unfinished && old.allRun(now) && len(s.typedIn) == 0 && len(late) > 0 {
+	later, err := s.opening(true)
+	if err != nil {
+		return Work{}, err
+	}
+	logins, links, late, err = s.afterOwner(logins, links, late, s.opensUp(later), now)
+	if err != nil {
+		return Work{}, err
+	}
+	opens := slices.Concat(opening.Ports(), later.Ports())
+	if was == text && now.Unfinished && old.allRun(now) && len(s.typedIn) == 0 && len(late) > 0 && (s.signs || len(opening.Gates) == 0) {
 		return Work{
 			Title: "Finish the setup of the stack in " + s.Folder + ".", Steps: late, Done: "Your apps are running.", Ports: s.Ports(),
 			Undo: "There is nothing to undo here. To take the whole stack away, run: croft undo",
@@ -233,13 +233,13 @@ func (s Stack) Work(old *Stack, now Now) (Work, error) {
 		w.Title, w.Say = s.differs(*old, text)
 	}
 	w.Title = cmp.Or(s.title, w.Title)
-	notes := slices.Concat(s.dangers(), s.older(old, now), s.aboutAccounts(runs))
+	notes := slices.Concat(s.dangers(), s.older(old, now), s.aboutAccounts(runs), s.aboutOpening())
 	if old != nil && old.wanted.pace() != s.wanted.pace() {
 		notes = append(notes, "The new speed is only for apps that you add. For the others, choose it on the Performance page.")
 	}
 	do := func(step engine.Step) { w.Steps = append(w.Steps, step) }
 	added := without(s.Apps, old)
-	if was == text {
+	if was == text && (old == nil || !s.opens) {
 		added = s.Apps // The last try may have stopped halfway.
 	}
 	shares, err := s.sharings(added)
@@ -248,7 +248,11 @@ func (s Stack) Work(old *Stack, now Now) (Work, error) {
 	}
 	notes = append(notes, s.aboutQuality(old, shares)...)
 
-	do(engine.Step{Do: engine.MakeFolders, Folders: &engine.Folders{In: s.Folder, Paths: s.folders(), Private: []string{s.Folder + settings}, UID: s.UID, GID: s.GID}})
+	// Apps that run need nothing new to open, so one start at the end is enough.
+	onlyOpens := s.opens && !now.Unfinished && old.allRun(now)
+	if !onlyOpens {
+		do(engine.Step{Do: engine.MakeFolders, Folders: &engine.Folders{In: s.Folder, Paths: s.folders(), Private: []string{s.Folder + settings}, UID: s.UID, GID: s.GID}})
+	}
 	if err := s.unanswered(added, now); err != nil {
 		return Work{}, err
 	}
@@ -266,6 +270,9 @@ func (s Stack) Work(old *Stack, now Now) (Work, error) {
 		}
 	}
 	for _, p := range s.Apps {
+		if onlyOpens {
+			break
+		}
 		fresh, err := s.fresh(p, now)
 		if err != nil {
 			return Work{}, err
@@ -343,8 +350,8 @@ func (s Stack) Work(old *Stack, now Now) (Work, error) {
 			}
 		}
 	}
-	write := func(old, text string) engine.Step {
-		return engine.Step{Do: engine.WriteFile, File: &engine.File{Path: s.File(), Old: old, Text: text, UID: s.UID, GID: s.GID}}
+	write := func(old, text string, ports ...string) engine.Step {
+		return engine.Step{Do: engine.WriteFile, File: &engine.File{Path: s.File(), Old: old, Text: text, UID: s.UID, GID: s.GID, Ports: ports}}
 	}
 	if w.Whole {
 		w.Steps = append(w.Steps, s.cleared(now)...)
@@ -363,7 +370,9 @@ func (s Stack) Work(old *Stack, now Now) (Work, error) {
 	do(write(was, text))
 	replaced := len(w.Steps)
 	up := engine.Step{Do: engine.ComposeAll, Compose: s.compose()}
-	do(up)
+	if !onlyOpens {
+		do(up)
+	}
 	running := len(w.Steps)
 	w.Steps = append(w.Steps, logins...)
 	if old == nil || was != text { // Otherwise the apps ran before, and people may have chosen something else.
@@ -375,6 +384,8 @@ func (s Stack) Work(old *Stack, now Now) (Work, error) {
 	}
 	// The apps that ask for films pick one of these profiles when Croft connects them.
 	w.Steps = append(w.Steps, shares...)
+	w.Steps = append(w.Steps, s.opensUp(opening)...)
+	opened := len(w.Steps)
 	for _, step := range links {
 		if same(before, step) || moved[pair(step)] {
 			step.Entry.Again = true
@@ -390,9 +401,12 @@ func (s Stack) Work(old *Stack, now Now) (Work, error) {
 
 	switch {
 	case old == nil:
-		w.Back = []engine.Return{{Step: engine.Step{Do: engine.ComposeDown, Compose: s.compose(), File: &engine.File{Path: s.File(), Old: text, Text: text}}, From: running}}
+		w.Back = []engine.Return{{Step: engine.Step{Do: engine.ComposeDown, Compose: s.compose(), File: &engine.File{Path: s.File(), Old: text, Text: text, Ports: opens}}, From: running}}
 		w.Undo = "To take the stack away again, run: croft undo. Everything in " + s.Folder + " stays, with the settings and films in it."
 		w.Undone = "The apps are gone. Everything in " + s.Folder + " is still there."
+	case was == text && len(opening.Gates) > 0:
+		w.Back = []engine.Return{{Step: write(text, was, opens...), From: opened - 1}, {Step: up, From: opened - 1}}
+		w.Undo, w.Undone = closesAgain, "Only the server itself can open these apps again."
 	case was == text:
 		w.Undo = "There is nothing to undo. This only makes sure that everything is as croft.yaml says."
 	default:
@@ -402,7 +416,7 @@ func (s Stack) Work(old *Stack, now Now) (Work, error) {
 				w.Back = append(w.Back, engine.Return{Step: step, From: i + 1})
 			}
 		}
-		w.Back = append(w.Back, engine.Return{Step: write(text, was), From: replaced}, engine.Return{Step: up, From: replaced})
+		w.Back = append(w.Back, engine.Return{Step: write(text, was, opens...), From: replaced}, engine.Return{Step: up, From: replaced})
 		w.Back = append(w.Back, restore...)
 		w.Undo = "To go back, run: croft undo. Croft deletes no films, and no settings folder, not even that of an app that goes away."
 		if slices.ContainsFunc(w.Steps, func(step engine.Step) bool { return step.Do == engine.Remove }) {
@@ -414,14 +428,22 @@ func (s Stack) Work(old *Stack, now Now) (Work, error) {
 		if len(shares) > 0 {
 			w.Undo += " Quality profiles that an app got from " + s.keeper().Name + " stay in it."
 		}
+		if slices.ContainsFunc(logins, func(step engine.Step) bool { return step.Entry != nil }) {
+			w.Undo += " A login that Croft set stays in its app."
+		}
 		w.Costs = noFilms(streaming(without(s.Apps, old)))
 		w.Undone = "The stack is as it was. Your croft.yaml still asks for the change, so take it out there too."
 		if s.wanted.Trial != old.trial() {
 			w.Undone = "The stack is as it was."
 		}
+		if s.opens {
+			w.Undo, w.Undone = closesAgain, "Only the server itself can open these apps again. Your croft.yaml still asks for the change, so take it out there too."
+		}
 	}
 	return w, nil
 }
+
+const closesAgain = "To go back, run: croft undo. Only the server itself can open these apps then. A login that Croft set stays in its app."
 
 func (s Stack) compose() *docker.Compose {
 	return &docker.Compose{Project: Project, Dir: s.Folder, Files: []string{s.File()}}

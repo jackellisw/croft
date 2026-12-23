@@ -66,8 +66,20 @@ func (s Stack) finish(apps []pack.Pack) ([]string, error) {
 	apps = slices.DeleteFunc(slices.Clone(apps), s.cameOver) // Their settings are there already.
 	for _, p := range apps {
 		say := p.Run.Finish
+		all := s.accountsOf(p)
+		for _, a := range all {
+			if a.Finish == "" || s.answered(a.Ask) || s.helps(p) {
+				continue
+			}
+			text, err := s.finishOf(p, a.Finish)
+			if err != nil {
+				return nil, err
+			}
+			list = append(list, text)
+		}
+		all = slices.DeleteFunc(all, func(a pack.Account) bool { return a.Finish != "" })
 		// A scraper is one more place to search, so without one nothing is left to do.
-		if all := s.accountsOf(p); len(all) > 0 && !slices.ContainsFunc(all, func(a pack.Account) bool {
+		if len(all) > 0 && !slices.ContainsFunc(all, func(a pack.Account) bool {
 			return a.Ask != pack.ScraperSite && !s.answered(a.Ask) && (a.Session == nil || !s.openTo(p))
 		}) {
 			say = p.Run.Left

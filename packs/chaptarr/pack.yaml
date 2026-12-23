@@ -15,6 +15,10 @@
 #           https://github.com/Chaptarr/chaptarr/blob/04c1ed1fba2ba08b72ea5e80f85578eaa076ffe3/src/Chaptarr.Api.V1/Commands/CommandController.cs
 #           https://github.com/Chaptarr/chaptarr/blob/04c1ed1fba2ba08b72ea5e80f85578eaa076ffe3/src/NzbDrone.Core/Download/RedownloadFailedDownloadService.cs
 #           https://github.com/Chaptarr/chaptarr/blob/04c1ed1fba2ba08b72ea5e80f85578eaa076ffe3/src/NzbDrone.Core/DecisionEngine/Specifications/QueueSpecification.cs
+# One login, read 23 December 2026, at the same release:
+#   https://github.com/Chaptarr/chaptarr/blob/04c1ed1fba2ba08b72ea5e80f85578eaa076ffe3/src/Chaptarr.Api.V1/Config/HostConfigController.cs
+#   https://github.com/Chaptarr/chaptarr/blob/04c1ed1fba2ba08b72ea5e80f85578eaa076ffe3/src/Chaptarr.Http/Authentication/UiAuthorizationHandler.cs
+#   https://github.com/Chaptarr/chaptarr/blob/04c1ed1fba2ba08b72ea5e80f85578eaa076ffe3/src/Chaptarr.Http/Authentication/AuthenticationBuilderExtensions.cs
 format: 1
 id: chaptarr
 name: Chaptarr
@@ -29,7 +33,16 @@ run:
   version: 0.9.1000
   digest: sha256:bacb27cc04abe1900412df45ad5ad4e392368fe3e783012824b2ad768c72daa1
   choice: {short: "Beta, works like Radarr", say: "Its makers call it beta, so keep copies of your books. It works much like Radarr and Sonarr."}
+  accounts:
+    - ask: login
+      call: set-login
+      list: host
+      each: .
+      same: [{at: authenticationMethod, not_in: [none]}]
+      now: [{at: authenticationMethod, not_in: [none]}, {at: username, is: "{login.name}"}]
+      refuses: {call: page, to: /login}
   finish: "Open Chaptarr at {page} to choose a login first, because that changes its key. Then add your download client there, and add Chaptarr to Prowlarr as Readarr."
+  left: "Open Chaptarr at {page} to add your download client, and add Chaptarr to Prowlarr as Readarr."
   user_env: [PUID, PGID]
   ports: {web: 8789}
   folders: {config: /config}
@@ -67,6 +80,23 @@ api:
 calls:
   status: {get: /api/v1/system/status, effect: none}
   health: {get: /api/v1/health, effect: none}
+  # "enabled" asks for the login at home too. The other choice lets in every
+  # device with a private address. Chaptarr's key keeps working next to the
+  # login.
+  # It makes itself a new key at that moment, so Croft reads that again.
+  host: {get: /api/v1/config/host, effect: none}
+  set-login:
+    put: /api/v1/config/host/1
+    body:
+      authenticationMethod: forms
+      authenticationRequired: enabled
+      username: "{login.name}"
+      password: "{login.password}"
+      passwordConfirmation: "{login.password}"
+    effect: change
+    why: Sets the login that Chaptarr's page asks for.
+  # Chaptarr sends a stranger to its login page.
+  page: {get: /, effect: none, open: true, redirect: true}
   root-folders: {get: /api/v1/rootfolder, effect: none}
   download-clients: {get: /api/v1/downloadclient, effect: none}
   indexers: {get: /api/v1/indexer, effect: none}

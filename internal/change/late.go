@@ -39,8 +39,8 @@ func (c Changer) finish(ctx, whole context.Context, entry int64, plan Plan, befo
 	unsigned := ""
 	for i := late; i < len(plan.Steps); i++ {
 		step := plan.Steps[i]
-		if unsigned != "" && first.shut.blocks(step) {
-			if owed = append(owed, step); step.Entry.Login != nil {
+		if unsigned != "" && (first.shut.blocks(step) || first.shut.closes(plan.Steps, i)) {
+			if owed = append(owed, step); step.Entry != nil && step.Entry.Login != nil {
 				first.shut[step.Container] = true
 			}
 			continue

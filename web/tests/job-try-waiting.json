@@ -1,5 +1,5 @@
 {
-	"plan": "3202758c133e",
+	"plan": "6308658670fe",
 	"kind": "try",
 	"of": "plex",
 	"title": "Try Plex next to Jellyfin.",
@@ -74,6 +74,13 @@
 			"part": "Start Plex with the same library"
 		},
 		{
+			"say": "Set your login in WatchState as soon as it answers",
+			"command": "To container croft-watchstate:\n   POST /v1/api/system/auth/signup, with {\"password\":\"{typed login.password}\",\"username\":\"{typed login.name}\"}\n   Croft fills in the password that you typed. It doesn't show it, or keep it in its history. If somebody else made a login first, Croft leaves that alone.",
+			"effect": "",
+			"state": "done",
+			"part": "Start Plex with the same library"
+		},
+		{
 			"say": "Add your library of films to Plex, once it answers. Plex then reads a little of each file in it",
 			"command": "POST /library/sections?agent=tv.plex.agents.movie\u0026language=en-US\u0026location=%2Fdata%2Flibrary%2Ffilms\u0026name=Films\u0026scanner=Plex+Movie\u0026type=1 to container croft-plex, with {}.",
 			"effect": "",
@@ -100,13 +107,6 @@
 			"effect": "",
 			"state": "done",
 			"part": "Tell Radarr and Sonarr about Plex"
-		},
-		{
-			"say": "Add your login to WatchState, once it answers",
-			"command": "POST /v1/api/system/auth/signup to container croft-watchstate, with {\"password\":\"{typed login.password}\",\"username\":\"{typed login.name}\"}. Croft fills in the passwords and keys that you typed. It doesn't show them, or keep them in its history.",
-			"effect": "",
-			"state": "done",
-			"part": "Read the watch history of Jellyfin with WatchState"
 		},
 		{
 			"say": "Add Jellyfin to WatchState, once both answer",

@@ -2,6 +2,7 @@ package setup
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -73,14 +74,15 @@ func (s Stack) needs(p pack.Pack, peer *pack.Pack) []string {
 
 // firstLogins lists the steps that make the first login of each new app. They
 // come right after the apps start, because anyone who can open such an app can
-// make that login. One that goes through another app comes after that one.
+// make that login. One that goes through another app comes after that one, and
+// the logins that only close an app to strangers come last.
 func (s Stack) firstLogins() ([]engine.Step, error) {
-	var steps, through []engine.Step
+	var steps, through, rest []engine.Step
 	for _, a := range s.typedIn {
 		one := s.filling(a.ask, a.values)
 		for _, p := range s.takers(a.ask) {
 			for _, how := range s.accountsOf(p) {
-				if how.Ask != a.ask || how.Session == nil || s.ownerFor(p, how) != nil {
+				if how.Ask != a.ask || how.Session == nil && how.Refuses == nil || s.ownerFor(p, how) != nil || s.keepsLogin(p, how) {
 					continue
 				}
 				e, err := one.loginEntry(p, how, a.what)
@@ -88,10 +90,13 @@ func (s Stack) firstLogins() ([]engine.Step, error) {
 					return nil, err
 				}
 				step := engine.Step{Do: engine.Add, Container: s.container(p), Entry: &e}
-				if how.Through == "" {
-					steps = append(steps, step)
-				} else {
+				switch {
+				case how.Through != "":
 					through = append(through, step)
+				case how.Session != nil:
+					steps = append(steps, step)
+				default:
+					rest = append(rest, step)
 				}
 			}
 		}
@@ -116,7 +121,13 @@ func (s Stack) firstLogins() ([]engine.Step, error) {
 			through = append(through, engine.Step{Do: engine.Add, Container: s.container(p), Entry: &e})
 		}
 	}
-	return append(steps, through...), nil
+	return slices.Concat(steps, through, rest), nil
+}
+
+// keepsLogin reports whether p stays as it is about its login. An app that is open
+// has one, or its owner wants none.
+func (s Stack) keepsLogin(p pack.Pack, how pack.Account) bool {
+	return s.opened[p.ID] && (how.Session == nil || s.opens) || s.opens && slices.Contains(s.made, p.ID)
 }
 
 func (s Stack) loginEntry(p pack.Pack, how pack.Account, what string) (engine.Entry, error) {
@@ -128,14 +139,21 @@ func (s Stack) loginEntry(p pack.Pack, how pack.Account, what string) (engine.En
 	if err != nil {
 		return e, err
 	}
-	e.Page = p.Calls[how.Call].Page
+	call := p.Calls[how.Call]
+	e.Page, e.Patch = call.Page, call.Patch
 	if s.ownerFor(p, how) == nil {
 		e.KeyOf, e.Asked = "", true
 	}
 	if peer != nil {
 		e.Needs = []string{s.container(*peer)}
 	}
-	l := engine.Login{Header: p.API.Header, As: how.Session.Value, AsHeader: how.Session.Header, Closed: how.Session.Closed, FirstPage: how.Session.FirstPage, Cookie: how.Session.Cookie, Taken: how.Session.Taken, Token: how.Session.Token, Value: p.API.Value}
+	l := engine.Login{Header: p.API.Header, Value: p.API.Value, Taken: how.Taken}
+	if l.Now, err = s.tests(p, how.Now, peer); err != nil {
+		return e, err
+	}
+	if in := how.Session; in != nil {
+		l.As, l.AsHeader, l.Closed, l.FirstPage, l.Taken, l.Token, l.Cookie = in.Value, in.Header, in.Closed, in.FirstPage, in.Taken, in.Token, in.Cookie
+	}
 	if l.Cookie != "" {
 		l.Header, l.Value = "Cookie", l.Cookie+"={key}"
 	}
@@ -152,9 +170,11 @@ func (s Stack) loginEntry(p pack.Pack, how pack.Account, what string) (engine.En
 	for _, call := range how.Then {
 		l.Then = append(l.Then, request(call))
 	}
-	l.Enter = request(how.Session.Call)
-	if how.Session.End != "" {
-		l.Leave = new(request(how.Session.End))
+	if in := how.Session; in != nil {
+		l.Enter = request(in.Call)
+		if in.End != "" {
+			l.Leave = new(request(in.End))
+		}
 	}
 	if k := how.Key; k != nil {
 		l.Key = &engine.NewKey{Make: request(k.Call), Each: k.Each, Same: k.Same, At: k.At}
@@ -165,7 +185,7 @@ func (s Stack) loginEntry(p pack.Pack, how pack.Account, what string) (engine.En
 	if err != nil {
 		return e, err
 	}
-	l.Else, err = s.finishOf(p, p.Run.Finish)
+	l.Else, err = s.finishOf(p, cmp.Or(how.Finish, p.Run.Finish))
 	e.Login = &l
 	return e, err
 }
@@ -173,7 +193,7 @@ func (s Stack) loginEntry(p pack.Pack, how pack.Account, what string) (engine.En
 // request fills in one of p's calls.
 func (s Stack) request(p pack.Pack, name string, peer *pack.Pack) (engine.Request, error) {
 	call := p.Calls[name]
-	r := engine.Request{Method: http.MethodPost, Path: call.Address(), Page: call.Page}
+	r := engine.Request{Method: http.MethodPost, Path: call.Address(), Form: call.Form, Page: call.Page}
 	switch {
 	case call.Get != "" && call.Page:
 		r.Method, r.Path = http.MethodGet, engine.PagePath(call.Get)

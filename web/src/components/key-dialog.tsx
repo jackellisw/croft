@@ -1,8 +1,7 @@
 import { ArrowUpRight } from "lucide-react";
 import { type FormEvent, useRef, useState } from "react";
 import { useLast } from "@/lib/hooks";
-import { pageOf } from "@/lib/router";
-import { useAnswer, useApp, useStore, useWorld } from "@/lib/store";
+import { useAnswer, useApp, usePage, useStore, useWorld } from "@/lib/store";
 import { croft, No, or } from "@/work";
 import { Logo } from "./logo";
 import { Button } from "./ui/button";
@@ -24,7 +23,7 @@ function Ask({ id, open }: { id: string; open: boolean }) {
 	const [busy, setBusy] = useState(false);
 	const field = useRef<HTMLInputElement>(null);
 	const app = useApp()(id);
-	const port = useWorld().apps.find((a) => a.id === id)?.port;
+	const href = usePage()(useWorld().apps.find((a) => a.id === id)?.port);
 	const where =
 		settings instanceof No
 			? undefined
@@ -73,9 +72,9 @@ function Ask({ id, open }: { id: string; open: boolean }) {
 				<span className="min-w-0 break-words text-soft">
 					{where || `Copy the key from ${app.name}'s settings`}
 				</span>
-				{!!port && (
+				{href && (
 					<Button size="sm" asChild>
-						<a href={pageOf(port)} target="_blank" rel="noreferrer">
+						<a href={href} target="_blank" rel="noreferrer">
 							Open {app.name}
 							<ArrowUpRight />
 						</a>

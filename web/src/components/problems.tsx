@@ -1,7 +1,7 @@
 import { ArrowUpRight, ChevronRight } from "lucide-react";
 import { useLast } from "@/lib/hooks";
-import { linkTo, pageOf } from "@/lib/router";
-import { useApp, useStore, useWorld } from "@/lib/store";
+import { linkTo } from "@/lib/router";
+import { useApp, usePage, useStore, useWorld } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import type { Problem } from "@/model";
 import { CopyLine } from "./copy-line";
@@ -23,10 +23,11 @@ type Props = { problem: Problem } & Pick<
 function useAction({ id, apps, action }: Problem) {
 	const { show } = useStore();
 	const world = useWorld();
+	const page = usePage();
 	const app = useApp()(apps[0] ?? "");
 	if (action?.kind === "open") {
-		const port = world.apps.find((a) => a.id === action.app)?.port;
-		return port ? { href: pageOf(port) } : null;
+		const href = page(world.apps.find((a) => a.id === action.app)?.port);
+		return href ? { href } : null;
 	}
 	if (!action) return null;
 	return {

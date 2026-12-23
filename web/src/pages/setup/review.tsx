@@ -214,6 +214,7 @@ function Details({ plan }: { plan: Plan }) {
 	const open = review.open ?? [];
 	const links = [...(review.links ?? []), ...(review.accounts ?? [])];
 	const access = review.access ?? [];
+	const shut = review.shut ?? [];
 	return (
 		<Card className="divide-y divide-line overflow-hidden">
 			<Detail
@@ -249,7 +250,9 @@ function Details({ plan }: { plan: Plan }) {
 				value={open.length ? list(open) : "Nothing"}
 				lines={[
 					"Other devices at home can open these.",
-					"The other apps answer only on this server.",
+					shut.length
+						? `Only on this server, because Croft can't set a login: ${list(shut)}.`
+						: "Any other app answers only on this server.",
 					"Croft opens nothing to the internet.",
 				]}
 			/>

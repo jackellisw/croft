@@ -67,10 +67,22 @@ func (p Pack) Triable() bool {
 // claim checks the parts of an account that belong to the first login of an app.
 func (c *checker) claim(where string, a Account) {
 	s := a.Session
+	c.require(a.Ask == Login || a.Taken == 0 && len(a.Now) == 0 && a.Refuses == nil, "%s: taken, now and refuses are for a login", where)
+	c.tests(where+".now", a.Now)
+	if r := a.Refuses; r != nil {
+		c.uses(where+".refuses", r.Call, None)
+		c.require(c.pack.Calls[r.Call].Get != "" && !c.pack.Calls[r.Call].ReadsMedia && (r.To == "" || strings.HasPrefix(r.To, "/")), "%s.refuses needs a get call that reads no media, and to is a path", where)
+	}
+	for _, name := range slices.Concat(a.Before, a.Then) {
+		c.uses(where+".before or then", name, Change)
+		c.require(c.pack.Calls[name].Get+c.pack.Calls[name].Post != "", "%s: before and then take get and post calls", where)
+	}
 	if s == nil {
-		c.require(len(a.Before)+len(a.Then) == 0 && a.Key == nil && a.Through == "", "%s: before, then, key and through need session", where)
+		c.require(a.Key == nil && a.Through == "" && (a.Ask == Login || len(a.Before)+len(a.Then) == 0), "%s: before, then, key and through need session", where)
+		c.require(a.Taken == 0 || a.Taken >= 400 && a.Taken < 500, "%s: taken must be an HTTP status from 400 to 499", where)
 		return
 	}
+	c.require(a.Taken == 0 && len(a.Now) == 0, "%s: a session has its own taken, and no now", where)
 	c.require(a.Ask == Login && a.Try == nil && a.Undo == "" && (len(a.Same) > 0) != s.Closed && c.pack.API != nil && c.pack.API.Header != "", "%s: session is for a login with same, or closed in its place, and without try and undo, in an app with a header for its key", where)
 	c.uses(where+".session.call", s.Call, Change)
 	c.require(c.pack.Calls[s.Call].Post != "" && (s.Taken >= 400 || s.Taken >= 300 && s.FirstPage != "") && s.Taken < 600, "%s.session needs a post call, and the HTTP status that means taken", where)
@@ -80,10 +92,6 @@ func (c *checker) claim(where string, a Account) {
 	c.require(s.End == "" || s.Token+s.Cookie != "", "%s.session.end needs token or cookie", where)
 	if s.End != "" {
 		c.uses(where+".session.end", s.End, Change)
-	}
-	for _, name := range slices.Concat(a.Before, a.Then) {
-		c.uses(where+".before or then", name, Change)
-		c.require(c.pack.Calls[name].Get+c.pack.Calls[name].Post != "", "%s: before and then take get and post calls", where)
 	}
 	if k := a.Key; k != nil {
 		c.uses(where+".key.call", k.Call, Change)

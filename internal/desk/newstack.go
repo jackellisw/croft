@@ -105,7 +105,7 @@ func Review(stack setup.Stack) (*api.Review, error) {
 	if err != nil {
 		return nil, err
 	}
-	r := &api.Review{Apps: sum.Apps, Compose: string(file), Links: sum.Links, Accounts: sum.Accounts, Access: sum.Access, Open: sum.Open, WarmUp: sum.WarmUp}
+	r := &api.Review{Apps: sum.Apps, Compose: string(file), Links: sum.Links, Accounts: sum.Accounts, Access: sum.Access, Open: sum.Open, Shut: sum.Shut, WarmUp: sum.WarmUp}
 	for _, f := range sum.Folders {
 		r.Folders = append(r.Folders, api.Place(f))
 	}

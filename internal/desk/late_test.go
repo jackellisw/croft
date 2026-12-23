@@ -205,11 +205,14 @@ func TestTheWaitForgets(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Somebody made this one, and didn't approve it.
-	other := change.Build(change.Plan{Title: "Another one.", Steps: []engine.Step{start}})
+	others := map[string]change.Plan{}
 	usual := r.Make
-	r.Make = func(context.Context, api.Ask) (desk.Work, error) { return desk.Work{Plan: other}, nil }
-	if _, err := r.Plan(t.Context(), api.Ask{Kind: api.KindSetup}); err != nil {
-		t.Fatal(err)
+	for _, kind := range []string{api.KindSetup, api.KindOpen} {
+		others[kind] = change.Build(change.Plan{Title: "Another one to " + kind + ".", Steps: []engine.Step{start}})
+		r.Make = func(context.Context, api.Ask) (desk.Work, error) { return desk.Work{Plan: others[kind]}, nil }
+		if _, err := r.Plan(t.Context(), api.Ask{Kind: kind}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	r.Make = usual
 	if err := r.Approve(t.Context(), p.ID, password, nil); err != nil {
@@ -219,7 +222,9 @@ func TestTheWaitForgets(t *testing.T) {
 	if len(work.Typed) != 0 || len(typed) != 0 {
 		t.Errorf("Croft still has %v and %v", work.Typed, typed)
 	}
-	if err := r.Approve(t.Context(), other.ID, password, nil); err == nil || !strings.Contains(err.Error(), "too old") {
-		t.Errorf("Croft still has the other setup, with what was typed for it: %v", err)
+	for kind, other := range others {
+		if err := r.Approve(t.Context(), other.ID, password, nil); err == nil || !strings.Contains(err.Error(), "too old") {
+			t.Errorf("Croft still has another plan to %s, with what was typed for it: %v", kind, err)
+		}
 	}
 }

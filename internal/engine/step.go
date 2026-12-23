@@ -89,6 +89,8 @@ type Step struct {
 	Entry   *Entry   `json:"entry,omitempty"`
 	// Sharing is what to do, for ShareQuality. Entry then says between which apps.
 	Sharing *Sharing `json:"sharing,omitempty"`
+	// Opening is for OpenUp.
+	Opening *Opening `json:"opening,omitempty"`
 	// Wait and InMount are for what comes once a new app is ready.
 	Wait    *Wait        `json:"wait,omitempty"`
 	InMount *MountFolder `json:"in_mount,omitempty"`
@@ -210,6 +212,8 @@ func (s Step) Say() string {
 		return fmt.Sprintf("In %[1]s, give %[2]s %[3]s and no other. %[1]s then sends it nothing new, and still takes in what it has. Undo doesn't bring back other tags.", s.Entry.App, s.Entry.What, s.Entry.Hold.What)
 	case Release:
 		return fmt.Sprintf("In %s, take %s away from %s, so that it gets new downloads again.", s.Entry.App, s.Entry.Hold.What, s.Entry.What)
+	case OpenUp:
+		return s.Opening.say()
 	case WaitFor:
 		return s.Wait.say()
 	case MakeInMount:
@@ -356,6 +360,8 @@ func (s Step) Command() string {
 		return s.Entry.Hold.command(s.Container) + "\n   PUT " + withQuery(s.Entry.Put, s.Entry.PutQuery) + " to container " + s.Container + ". This sends the whole entry back, with only the tags changed. Croft skips what is done already."
 	case Release:
 		return "PUT " + withQuery(s.Entry.Put, s.Entry.PutQuery) + " to container " + s.Container + ". This sends the whole entry back, without that tag. Croft skips this if it doesn't have the tag."
+	case OpenUp:
+		return s.Opening.command()
 	case WaitFor:
 		return s.Wait.command(s.Container)
 	case SwitchOn:

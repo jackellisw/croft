@@ -50,8 +50,12 @@ export type App = {
 	health: Health;
 	/** A few words, such as "Working" or "Needs an API key". */
 	line: string;
-	/** The port of its page on this machine. 0 means that it has none. */
+	/** The port of its page on this machine. 0 means that it has none, or that it is stopped. */
 	port: number;
+	/** Whether other devices at home can open that page. If not, "at" is the one address where
+	    it answers. */
+	everywhere: boolean;
+	at: string;
 	version: string;
 	checks: Check[];
 	/** Containers that it uses, and whether it reaches them. */
@@ -59,6 +63,23 @@ export type App = {
 	folders: { path: string; what: string }[];
 	/** False if a restart would do harm, or if Croft can't do it. */
 	can_restart: boolean;
+};
+
+/** What Croft can do about the apps that open only on the server. */
+export type Opening = {
+	/** Why Croft can't open any. It is empty if it can. */
+	why: string;
+	/** These open together, once they have a login. */
+	apps: OpenApp[];
+	/** These stay on the server, each with its reason. */
+	stay: OpenApp[];
+};
+
+export type OpenApp = {
+	container: string;
+	pack: string;
+	name: string;
+	why?: string;
 };
 
 export type Check = {

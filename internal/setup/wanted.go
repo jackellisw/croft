@@ -36,6 +36,9 @@ type Wanted struct {
 	// Open names the apps that other devices at home can open. Without it,
 	// those are the apps that people use themselves.
 	Open *[]string `yaml:"open,omitempty"`
+	// OpenWithLogin also opens every other app that asks for a login which Croft
+	// set. Each stays on this machine until Croft is sure that it does.
+	OpenWithLogin bool `yaml:"open_with_login,omitempty"`
 	// NoNewDownloads names download clients that keep what they have and get
 	// nothing new. This is the step before removing one.
 	NoNewDownloads []string `yaml:"no_new_downloads,omitempty"`
@@ -115,6 +118,13 @@ type Stack struct {
 	// can't tell. signs means that the person has signed in, and Croft goes on.
 	home  []string
 	signs bool
+	// closed are the apps that open once they are sure to have a login. opened
+	// are those that other devices can open already.
+	closed, opened map[string]bool
+	// opens means that a login that the person typed is only for the others. made
+	// are the apps in the running stack whose first login Croft made before.
+	opens bool
+	made  []string
 	// busy holds the ports on this machine that the stack can't have.
 	busy map[int]bool
 }

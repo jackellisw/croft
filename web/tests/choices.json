@@ -14,7 +14,9 @@
 			"say": "It remembers where you stopped, on every device. You make your own login on your own server.",
 			"usual": true,
 			"takes": null,
-			"accounts": []
+			"accounts": [
+				"login"
+			]
 		},
 		{
 			"id": "bazarr",
@@ -25,7 +27,9 @@
 			"say": "",
 			"usual": false,
 			"takes": null,
-			"accounts": []
+			"accounts": [
+				"login"
+			]
 		},
 		{
 			"id": "bindery",
@@ -36,7 +40,9 @@
 			"say": "It finds books and audiobooks. You connect it to your other apps on its own page.",
 			"usual": true,
 			"takes": null,
-			"accounts": []
+			"accounts": [
+				"login"
+			]
 		},
 		{
 			"id": "calibre-web",
@@ -69,7 +75,9 @@
 			"say": "Its makers call it beta, so keep copies of your books. It works much like Radarr and Sonarr.",
 			"usual": false,
 			"takes": null,
-			"accounts": []
+			"accounts": [
+				"login"
+			]
 		},
 		{
 			"id": "cleanuparr",
@@ -80,7 +88,9 @@
 			"say": "",
 			"usual": false,
 			"takes": null,
-			"accounts": []
+			"accounts": [
+				"login"
+			]
 		},
 		{
 			"id": "comet",
@@ -183,7 +193,9 @@
 			"say": "You read in your browser. You make your own login on your own server.",
 			"usual": false,
 			"takes": null,
-			"accounts": []
+			"accounts": [
+				"login"
+			]
 		},
 		{
 			"id": "komga",
@@ -216,7 +228,9 @@
 			"say": "",
 			"usual": false,
 			"takes": null,
-			"accounts": []
+			"accounts": [
+				"login"
+			]
 		},
 		{
 			"id": "maintainerr",
@@ -238,7 +252,9 @@
 			"say": "It plays your music on every device. You make your own login on your own server.",
 			"usual": true,
 			"takes": null,
-			"accounts": []
+			"accounts": [
+				"login"
+			]
 		},
 		{
 			"id": "neutarr",
@@ -286,7 +302,8 @@
 			"takes": null,
 			"accounts": [
 				"usenet-indexer",
-				"scraper"
+				"scraper",
+				"login"
 			]
 		},
 		{
@@ -298,7 +315,9 @@
 			"say": "Films are saved on your disk, and shared from there.",
 			"usual": false,
 			"takes": null,
-			"accounts": []
+			"accounts": [
+				"login"
+			]
 		},
 		{
 			"id": "radarr",
@@ -309,7 +328,9 @@
 			"say": "",
 			"usual": false,
 			"takes": null,
-			"accounts": []
+			"accounts": [
+				"login"
+			]
 		},
 		{
 			"id": "sabnzbd",
@@ -321,6 +342,7 @@
 			"usual": false,
 			"takes": null,
 			"accounts": [
+				"login",
 				"usenet-provider"
 			]
 		},
@@ -344,7 +366,9 @@
 			"say": "",
 			"usual": false,
 			"takes": null,
-			"accounts": []
+			"accounts": [
+				"login"
+			]
 		},
 		{
 			"id": "stremthru",
@@ -379,7 +403,9 @@
 			"say": "",
 			"usual": false,
 			"takes": null,
-			"accounts": []
+			"accounts": [
+				"login"
+			]
 		},
 		{
 			"id": "zurg",
@@ -624,8 +650,8 @@
 		},
 		{
 			"id": "login",
-			"name": "Your login",
-			"say": "Make one up. Croft makes this account in the apps that need one before they work.",
+			"name": "One login for your apps",
+			"say": "Make one up. Croft sets it in every app that asks for one, and then forgets it.",
 			"fields": [
 				{
 					"id": "name",

@@ -37,6 +37,7 @@ type Pages interface {
 	Trier
 	Teller
 	Owners
+	Opener
 }
 
 // Health is how something is doing. Unknown means that Croft didn't check, and

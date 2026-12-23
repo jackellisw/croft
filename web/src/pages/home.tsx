@@ -13,8 +13,15 @@ import { Button } from "@/components/ui/button";
 import { Card, Section } from "@/components/ui/card";
 import { UpdateList } from "@/components/updates";
 import { useNow } from "@/lib/hooks";
-import { linkTo, pageOf } from "@/lib/router";
-import { useAnswer, useApp, useNames, useStore, useWorld } from "@/lib/store";
+import { linkTo } from "@/lib/router";
+import {
+	useAnswer,
+	useApp,
+	useNames,
+	usePage,
+	useStore,
+	useWorld,
+} from "@/lib/store";
 import { cn } from "@/lib/utils";
 import type { App, Health, Route } from "@/model";
 import { size, when } from "@/words";
@@ -74,6 +81,7 @@ function Headline() {
 }
 
 function AppTile({ app }: { app: App }) {
+	const href = usePage()(app.port);
 	return (
 		<Card className="group relative flex flex-col p-3.5 transition-colors hover:border-line-strong hover:bg-raised/50">
 			<Logo app={app} className="size-11" />
@@ -86,7 +94,7 @@ function AppTile({ app }: { app: App }) {
 			<Status health={app.health} className="mt-0.5 items-start [&>svg]:mt-0.5">
 				{app.line}
 			</Status>
-			{!!app.port && (
+			{href && (
 				<Button
 					look="ghost"
 					size="icon"
@@ -94,7 +102,7 @@ function AppTile({ app }: { app: App }) {
 					className="absolute top-2 right-2 max-md:top-0.5 max-md:right-0.5"
 				>
 					<a
-						href={pageOf(app.port)}
+						href={href}
 						target="_blank"
 						rel="noreferrer"
 						aria-label={`Open ${app.name}`}

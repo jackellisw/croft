@@ -50,6 +50,7 @@ run:
       then: [no-port-mapping, finish-setup]
       list: first-pages
       each: .
+      refuses: {call: first-pages}
       session:
         call: sign-in
         header: X-Emby-Authorization

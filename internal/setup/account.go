@@ -48,8 +48,8 @@ var Questions = []pack.Question{
 		},
 	},
 	{
-		Ask: pack.Login, Name: "Your login", What: "your login",
-		Say: "Make one up. Croft makes this account in the apps that need one before they work.",
+		Ask: pack.Login, Name: "One login for your apps", What: "your login",
+		Say: "Make one up. Croft sets it in every app that asks for one, and then forgets it.",
 		Fields: []pack.Field{
 			{ID: "name", Name: "Name"},
 			{ID: "password", Name: "New password", Note: "At least 8 characters.", Secret: true},
@@ -378,7 +378,7 @@ func (s Stack) typedAccounts() ([]engine.Step, error) {
 		takers := s.takers(a.ask)
 		for i, p := range takers {
 			for _, how := range p.Run.Accounts {
-				if how.Ask != a.ask || how.Session != nil { // firstLogins has those.
+				if how.Ask != a.ask || how.Session != nil || how.Refuses != nil { // firstLogins has those.
 					continue
 				}
 				e, err := s.with(a, i, len(takers)).accountEntry(p, how, s.called(a))
