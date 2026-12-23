@@ -23,7 +23,10 @@ const Blocked pack.Status = "blocked"
 
 // Config is everything the engine needs from outside.
 type Config struct {
-	Packs  []pack.Pack
+	Packs []pack.Pack
+	// Known are the services whose address Croft knows. An agent reads none of
+	// their names.
+	Known  pack.Known
 	Docker *docker.Client
 	// Keys holds the API keys the user gave Croft, by container name. They
 	// come before the keys in the apps' own settings.

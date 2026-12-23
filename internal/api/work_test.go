@@ -17,6 +17,7 @@ type clerk struct {
 	asked api.Ask
 	given [2]string
 	chose string
+	job   *api.Job
 }
 
 func (c *clerk) Plan(_ context.Context, ask api.Ask) (api.Plan, error) {
@@ -36,7 +37,7 @@ func (c *clerk) SaveKey(_ context.Context, container, key string) error {
 	c.given = [2]string{container, key}
 	return c.fails
 }
-func (c *clerk) Job() *api.Job { return nil }
+func (c *clerk) Job() *api.Job { return c.job }
 func (c *clerk) Scope(context.Context) (api.Scope, error) {
 	return api.Scope{Chosen: c.chose, Stacks: []api.Stack{{Name: "media", Apps: 2, Folder: "/srv/media"}}}, nil
 }

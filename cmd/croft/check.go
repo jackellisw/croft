@@ -156,6 +156,10 @@ func configure(keysFile string, readMedia bool) (engine.Config, error) {
 	if err != nil {
 		return engine.Config{}, err
 	}
+	services, err := packs.Known()
+	if err != nil {
+		return engine.Config{}, err
+	}
 	keys, err := loadKeys(keysFile)
 	if err != nil {
 		return engine.Config{}, err
@@ -171,6 +175,7 @@ func configure(keysFile string, readMedia bool) (engine.Config, error) {
 	return engine.Config{
 		SignIns:         private,
 		Packs:           known,
+		Known:           services,
 		Docker:          client,
 		Keys:            keys,
 		ReadMedia:       readMedia,

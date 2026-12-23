@@ -15,6 +15,8 @@ import (
 type Pages struct {
 	// Configure connects the engine to this machine. It never allows reading a film.
 	Configure func() (engine.Config, error)
+	// KeysFile is the file with keys that Croft was started with, if any.
+	KeysFile string
 	// Events lists the changes in the history, without the apps they are about.
 	Events func(context.Context) ([]api.Event, error)
 	// HasPassword reports whether somebody has set the Croft password.

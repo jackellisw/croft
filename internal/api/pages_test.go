@@ -69,6 +69,14 @@ func (s shelf) Move(context.Context) (api.Move, error) {
 	return api.Move{Container: "media", Apps: []api.MoveApp{{Pack: "films", Name: "Films"}}}, s.fails
 }
 
+func (s shelf) TellProblem(_ context.Context, id string) (api.Handoff, error) {
+	return api.Handoff{Text: "Help me with " + id}, s.fails
+}
+
+func (s shelf) TellJob(_ context.Context, job api.Job) (api.Handoff, error) {
+	return api.Handoff{Text: "Help me with " + job.Title, Note: "Read it first."}, s.fails
+}
+
 // slow is a shelf whose speed test goes on until somebody ends it.
 type slow struct {
 	shelf

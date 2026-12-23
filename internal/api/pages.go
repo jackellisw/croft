@@ -35,6 +35,7 @@ type Pages interface {
 	Warmer
 	Mover
 	Trier
+	Teller
 }
 
 // Health is how something is doing. Unknown means that Croft didn't check, and

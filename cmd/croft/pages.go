@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"path/filepath"
 	"time"
 
 	"github.com/jackellisw/croft/internal/api"
@@ -19,7 +20,14 @@ func newPages(keysFile string, warmer pages.Warmer) (pages.Pages, error) {
 	if err != nil {
 		return pages.Pages{}, err
 	}
+	fullKeysFile := keysFile // An agent can start Croft in another folder.
+	if keysFile != "" {
+		if fullKeysFile, err = filepath.Abs(keysFile); err != nil {
+			return pages.Pages{}, err
+		}
+	}
 	return pages.Pages{
+		KeysFile:  fullKeysFile,
 		Warmer:    warmer,
 		Mover:     mover{keysFile},
 		Trier:     trier{keysFile},
