@@ -55,6 +55,7 @@ func findChoices(ctx context.Context, keysFile string) (api.Choices, error) {
 		in, err := cfg.SignIns.For(p, p.Run.Image)
 		return in != nil && err == nil
 	})
+	found.Quality = desk.Quality(cfg.Packs)
 	return found, nil
 }
 
@@ -72,11 +73,12 @@ func planNew(ctx context.Context, keysFile string, wanted api.Wanted) (desk.Work
 			return change.Plan{}, no(err)
 		}
 		var stack setup.Stack
+		apps, quality := setup.WithQuality(wanted.Apps, wanted.Quality, cfg.Packs)
 		if there != nil && there.Folder == wanted.Folder {
-			stack, err = there.With(wanted.Apps, pack.Pace(wanted.Speed), cfg.Packs)
+			stack, err = there.Choosing(quality).With(apps, pack.Pace(wanted.Speed), cfg.Packs)
 		} else {
 			stack, err = setup.New(setup.Wanted{
-				Folder: wanted.Folder, User: fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()), Timezone: timezone(), Apps: wanted.Apps, Speed: pack.Pace(wanted.Speed),
+				Folder: wanted.Folder, User: fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()), Timezone: timezone(), Apps: apps, Speed: pack.Pace(wanted.Speed), Quality: quality,
 			}, cfg.Packs)
 		}
 		if err != nil {

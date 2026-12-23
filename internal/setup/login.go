@@ -112,11 +112,14 @@ func (s Stack) loginEntry(p pack.Pack, how pack.Account, what string) (engine.En
 	if err != nil {
 		return e, err
 	}
-	e.KeyOf, e.Asked = "", true
+	e.KeyOf, e.Asked, e.Page = "", true, p.Calls[how.Call].Page
 	if peer != nil {
 		e.Needs = []string{s.container(*peer)}
 	}
-	l := engine.Login{Header: p.API.Header, As: how.Session.Value, AsHeader: how.Session.Header, Closed: how.Session.Closed, Taken: how.Session.Taken, Token: how.Session.Token, Value: p.API.Value}
+	l := engine.Login{Header: p.API.Header, As: how.Session.Value, AsHeader: how.Session.Header, Closed: how.Session.Closed, FirstPage: how.Session.FirstPage, Cookie: how.Session.Cookie, Taken: how.Session.Taken, Token: how.Session.Token, Value: p.API.Value}
+	if l.Cookie != "" {
+		l.Header, l.Value = "Cookie", l.Cookie+"={key}"
+	}
 	request := func(call string) engine.Request {
 		var r engine.Request
 		if err == nil {
@@ -135,7 +138,10 @@ func (s Stack) loginEntry(p pack.Pack, how pack.Account, what string) (engine.En
 		l.Leave = new(request(how.Session.End))
 	}
 	if k := how.Key; k != nil {
-		l.Key = &engine.NewKey{Make: request(k.Call), List: p.Calls[k.List].Address(), Each: k.Each, Same: k.Same, At: k.At}
+		l.Key = &engine.NewKey{Make: request(k.Call), Each: k.Each, Same: k.Same, At: k.At}
+		if k.List != "" {
+			l.Key.List = p.Calls[k.List].Address()
+		}
 	}
 	if err != nil {
 		return e, err
@@ -148,8 +154,10 @@ func (s Stack) loginEntry(p pack.Pack, how pack.Account, what string) (engine.En
 // request fills in one of p's calls.
 func (s Stack) request(p pack.Pack, name string, peer *pack.Pack) (engine.Request, error) {
 	call := p.Calls[name]
-	r := engine.Request{Method: http.MethodPost, Path: call.Address()}
+	r := engine.Request{Method: http.MethodPost, Path: call.Address(), Page: call.Page}
 	switch {
+	case call.Get != "" && call.Page:
+		r.Method, r.Path = http.MethodGet, engine.PagePath(call.Get)
 	case call.Get != "":
 		r.Method = http.MethodGet
 	case call.Patch != "":

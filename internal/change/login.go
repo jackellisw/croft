@@ -49,6 +49,9 @@ func (s shut) miss(step engine.Step, no refused) missed {
 		s[step.Container] = true
 		return missed{say, e.Login.Else}
 	}
+	if step.Sharing != nil {
+		return missed{say: say} // It says already what a person can do.
+	}
 	return missed{say + " You can still add it in " + e.App + " yourself.", ""}
 }
 
@@ -60,7 +63,7 @@ func (s shut) skip(step engine.Step) missed {
 	case e.Login != nil:
 		s[step.Container] = true
 		return missed{todo: e.Login.Else}
-	case s[step.Container]:
+	case s[step.Container], step.Sharing != nil:
 		return missed{}
 	default:
 		return missed{say: fmt.Sprintf("Croft couldn't add %s to %s without that login. You can still add it in %s yourself.", e.What, e.App, e.App)}
@@ -80,7 +83,7 @@ func (c Changer) login(ctx context.Context, client http.Client, door engine.Door
 		return err
 	}
 	if there && l.Key != nil && keyed.Header != "" {
-		if keys, _, err := list(ctx, client, keyed, engine.Entry{App: e.App, List: l.Key.List}); err == nil && keys != nil {
+		if keys, _, err := list(ctx, client, keyed, engine.Entry{App: e.App, List: cmp.Or(l.Key.List, e.List)}); err == nil && keys != nil {
 			return nil // Croft did all this before.
 		}
 	}
@@ -121,8 +124,9 @@ func hasLogin(ctx context.Context, client http.Client, door engine.Door, e engin
 		return false, "", err
 	}
 	defer func() { _ = res.Body.Close() }()
+	to, _ := res.Location()
 	switch {
-	case good(res.StatusCode):
+	case good(res.StatusCode), e.Login.FirstPage != "" && to != nil && res.StatusCode < 400 && strings.HasSuffix(to.Path, e.Login.FirstPage):
 		return false, base(res, e.List), nil
 	case res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden:
 		return true, base(res, e.List), nil
@@ -138,6 +142,8 @@ type visit struct {
 	app    string
 	e      engine.Entry
 	hide   []string
+	// cookie is what the app gave Croft when it signed in, if the app uses one.
+	cookie string
 }
 
 // call makes one call. The answer is nil if it isn't JSON.
@@ -147,6 +153,9 @@ func (v *visit) call(ctx context.Context, door engine.Door, r engine.Request) (s
 		if body, err = v.e.Fill(r.Body, v.c.Typed, nil); err != nil {
 			return 0, nil, "", refused{err}
 		}
+	}
+	if r.Page {
+		return v.page(ctx, door, r, body)
 	}
 	res, err := send(ctx, v.client, door, r.Method, v.app+r.Path, body, false)
 	if err != nil {
@@ -158,6 +167,17 @@ func (v *visit) call(ctx context.Context, door engine.Door, r engine.Request) (s
 	}
 	_ = json.NewDecoder(io.LimitReader(res.Body, maxAnswer)).Decode(&answer)
 	return res.StatusCode, answer, "", nil
+}
+
+// opens is call for one that opens a session. It waits for the answer even if the
+// time for the rest is up, because Croft can't end a session that it doesn't know.
+func (v *visit) opens(ctx context.Context, door engine.Door, r engine.Request) (status int, answer any, said string, err error) {
+	if err := ctx.Err(); err != nil {
+		return 0, nil, "", err
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), settingTime)
+	defer cancel()
+	return v.call(ctx, door, r)
 }
 
 func good(status int) bool { return status >= 200 && status <= 299 }
@@ -180,7 +200,11 @@ func (v *visit) make(ctx context.Context, door engine.Door) (token string, err e
 			return "", err
 		}
 	}
-	status, _, said, err := v.call(ctx, door, engine.Request{Method: v.e.Method(), Path: v.e.Address(), Body: v.e.Body})
+	first := v.call
+	if l.Cookie != "" {
+		first = v.opens // The app signs in whoever makes the login.
+	}
+	status, _, said, err := first(ctx, door, v.e.Call())
 	switch {
 	case err != nil:
 		return "", err
@@ -203,7 +227,7 @@ func (v *visit) make(ctx context.Context, door engine.Door) (token string, err e
 			return "", err
 		}
 	}
-	if token == "" && l.Token != "" {
+	if token = cmp.Or(token, v.cookie); token == "" && l.Token+l.Cookie != "" {
 		return v.enter(ctx, door)
 	}
 	return token, nil
@@ -217,16 +241,18 @@ func (v *visit) enter(ctx context.Context, door engine.Door) (token string, err 
 	if l.As != "" {
 		door.Header, door.Value = cmp.Or(l.AsHeader, l.Header), l.As
 	}
-	status, answer, said, err := v.call(ctx, door, l.Enter)
+	status, answer, said, err := v.opens(ctx, door, l.Enter)
 	switch {
 	case err != nil:
 		return "", err
-	case status >= 500:
+	case status >= 500 || status == http.StatusTooManyRequests:
 		return "", fmt.Errorf("%s answered with HTTP status %d%s", v.e.App, status, said)
 	case !good(status):
 		return "", refused{fmt.Errorf("%s has another login already, so Croft left it as it is. If you didn't make it, somebody else was faster", v.e.App)}
+	case l.Cookie != "" && v.cookie == "":
+		return "", fmt.Errorf("%s let Croft in, but gave it no session", v.e.App)
 	case l.Token == "":
-		return "", nil
+		return v.cookie, nil
 	}
 	if token, err = engine.TextAt(answer, l.Token); err == nil {
 		v.hide = append(v.hide, token)
@@ -238,6 +264,53 @@ func (v *visit) enter(ctx context.Context, door engine.Door) (token string, err 
 func (v *visit) key(ctx context.Context, door engine.Door, container, token string) error {
 	l := v.e.Login
 	door.Header, door.Value = l.Header, strings.ReplaceAll(l.Value, "{key}", token)
+	defer v.leave(ctx, door)
+	key, err := v.newKey(ctx, door)
+	switch {
+	case err != nil:
+		return err
+	case key == "":
+		return fmt.Errorf("%s made no key for Croft", v.e.App)
+	}
+	if err = v.c.Keep(container, key); err != nil {
+		err = fmt.Errorf("croft couldn't keep its key for %s: %w", v.e.App, err)
+	}
+	if err != nil && l.Key.List == "" {
+		return refused{err} // Each new try would leave one more key behind.
+	}
+	return err
+}
+
+// leave makes what Croft got when it signed in worthless. If that doesn't work,
+// nobody has it any more once this ends.
+func (v *visit) leave(ctx context.Context, door engine.Door) {
+	if v.e.Login.Leave == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), settingTime) // Also when the time for the rest is up.
+	defer cancel()
+	_, _, _, _ = v.call(ctx, door, *v.e.Login.Leave)
+}
+
+// newKey makes Croft's own key, or finds the one from before if the app shows it.
+func (v *visit) newKey(ctx context.Context, door engine.Door) (string, error) {
+	l := v.e.Login
+	if l.Key.List == "" {
+		made := l.Key.Make
+		made.Body = []byte(withRandom(string(made.Body))) // Two keys can't have the same name.
+		status, answer, said, err := v.call(ctx, door, made)
+		if err != nil {
+			return "", err
+		}
+		if !good(status) {
+			return "", fmt.Errorf("%s made no key for Croft, and answered with HTTP status %d%s", v.e.App, status, said)
+		}
+		key, err := engine.TextAt(answer, l.Key.At)
+		if err != nil {
+			return "", refused{fmt.Errorf("%s made a key for Croft, but didn't show it", v.e.App)}
+		}
+		return key, nil
+	}
 	find := func() (string, error) {
 		answer, _, err := list(ctx, v.client, door, engine.Entry{App: v.e.App, List: l.Key.List})
 		if err != nil {
@@ -251,19 +324,7 @@ func (v *visit) key(ctx context.Context, door engine.Door, container, token stri
 			key, err = find()
 		}
 	}
-	switch {
-	case err != nil:
-		return err
-	case key == "":
-		return fmt.Errorf("%s made no key for Croft", v.e.App)
-	}
-	if err := v.c.Keep(container, key); err != nil {
-		return fmt.Errorf("croft couldn't keep its key for %s: %w", v.e.App, err)
-	}
-	if l.Leave != nil {
-		_, _, _, _ = v.call(ctx, door, *l.Leave) // Croft has what it needs, and the token is gone when this ends.
-	}
-	return nil
+	return key, err
 }
 
 // switched makes sure that an entry which is there is on. Some apps add one

@@ -16,13 +16,16 @@ import (
 
 // With returns the stack with other apps. Everything else that the person chose
 // for it stays, such as which apps get no new downloads. Without a speed, that
-// stays too.
+// stays too. The quality stays while there is an app for it.
 func (s Stack) With(apps []string, speed pack.Pace, packs []pack.Pack) (Stack, error) {
 	other := func(id string) bool { return !slices.Contains(apps, id) }
 	w := s.wanted
 	w.Apps, w.Speed = apps, cmp.Or(speed, w.Speed)
 	w.Accounts = nil // Nobody chose others, so the ones that are there stay.
 	w.NoNewDownloads = slices.DeleteFunc(slices.Clone(w.NoNewDownloads), other)
+	if !slices.ContainsFunc(packs, func(p pack.Pack) bool { return p.KeepsQuality() && !other(p.ID) }) {
+		w.Quality = "" // No app can bring it about any more.
+	}
 	if !w.Trial.in(apps) {
 		w.Trial = nil // Without one of the three, there is nothing to compare or copy.
 	}

@@ -60,6 +60,20 @@ func Offers(packs []pack.Pack, known pack.Known, signedIn func(pack.Pack) bool) 
 	return apps, append(accounts, own...)
 }
 
+// Quality is the question about how good films should be. It is nil if no app can
+// bring that about.
+func Quality(packs []pack.Pack) *api.Quality {
+	i := slices.IndexFunc(packs, pack.Pack.KeepsQuality)
+	if i < 0 {
+		return nil
+	}
+	q := &api.Quality{App: packs[i].ID, Name: packs[i].Name, For: setup.QualityFor(packs)}
+	for _, c := range packs[i].Quality.Choices {
+		q.Choices = append(q.Choices, api.QualityChoice{ID: c.ID, Name: c.Name, Say: c.Say, Size: c.Size, Usual: c.Usual})
+	}
+	return q
+}
+
 // hasSpeed reports whether a new app starts with the speed of its stack. That is
 // one whose files have it, or that Croft tells once it runs.
 func hasSpeed(p pack.Pack) bool {

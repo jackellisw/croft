@@ -340,6 +340,9 @@ func (c Changer) do(ctx context.Context, step engine.Step) error {
 		defer cancel()
 		return c.entry(ctx, step)
 	}
+	if step.Do == engine.ShareQuality {
+		return c.share(ctx, step)
+	}
 	if step.Do == engine.Send {
 		return c.send(ctx, step)
 	}

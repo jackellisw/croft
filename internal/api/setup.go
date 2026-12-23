@@ -8,6 +8,9 @@ type Wanted struct {
 	Apps   []string `json:"apps"`
 	// Speed is one of the paces in internal/pack.
 	Speed string `json:"speed"`
+	// Quality is the ID of one of the choices in Choices.Quality. Without it, a stack
+	// keeps what it has. A new one gets the usual choice if it has the app for it.
+	Quality string `json:"quality,omitempty"`
 	// Typed holds the files that the person hands over, by app, and the accounts,
 	// by a name such as "login.password". They hold keys and passwords. So they
 	// must not get into a log, a plan or an answer.
@@ -28,6 +31,29 @@ type Choices struct {
 	Apps    []Choice `json:"apps"`
 	// Accounts are what Croft can put in the apps for the person.
 	Accounts []Account `json:"accounts"`
+	// Quality is nil if no app can bring it about.
+	Quality *Quality `json:"quality"`
+}
+
+// Quality asks how good films and shows should be.
+type Quality struct {
+	// App is the ID of the app that brings it about, and Name what people call it.
+	// Croft adds that app if the person picks a quality.
+	App     string          `json:"app"`
+	Name    string          `json:"name"`
+	Choices []QualityChoice `json:"choices"`
+	// For lists the IDs of the apps that can use it. Without one of them, there is
+	// nothing to ask.
+	For []string `json:"for"`
+}
+
+// A QualityChoice is one answer. Size says about how much room a film takes.
+type QualityChoice struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Say   string `json:"say"`
+	Size  string `json:"size"`
+	Usual bool   `json:"usual"`
 }
 
 // An Account is something to type once.

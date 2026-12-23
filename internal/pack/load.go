@@ -161,7 +161,9 @@ func (c *checker) run() {
 	c.speed()
 	for _, api := range slices.Sorted(maps.Keys(p.Connect)) {
 		c.uses("connect."+api+".call", p.Connect[api].Call, Change)
-		c.uses("connect."+api+".undo", p.Connect[api].Undo, Change)
+		if p.Quality == nil || p.Connect[api].Undo != "" { // Croft can't get into such an app again later.
+			c.uses("connect."+api+".undo", p.Connect[api].Undo, Change)
+		}
 		c.test("connect."+api+".kind", p.Connect[api].Kind)
 		c.on("connect."+api, p.Connect[api].On)
 		if l := p.Connect[api].Look; l != nil {
@@ -170,7 +172,15 @@ func (c *checker) run() {
 			c.require(p.Calls[l.Call].Post != "", "%s: look needs a post, so that no key ends up in an address", where)
 			c.require(l.Each != "" && len(l.Only) > 0, "%s: look needs each and only", where)
 			c.tests(where+".only", l.Only)
+			c.tests(where+".or", l.Or)
+			c.require(len(l.Or) == 0 || l.OrFirst, "%s: or needs or_first", where)
 		}
+	}
+	if p.Quality != nil {
+		c.quality(p.Quality)
+	}
+	if p.Profiles != nil {
+		c.profiles(p.Profiles)
 	}
 	for i, f := range p.First {
 		c.first(fmt.Sprintf("first[%d]", i), f)
@@ -463,6 +473,8 @@ func (c *checker) call(name string, call Call) {
 	c.require(call.Body == nil || call.Post+call.Patch != "", "%s: only post and patch can have a body", where)
 	c.require(call.Items == nil || call.Body == nil && call.Post+call.Patch != "", "%s: only post and patch can have items, and not with a body", where)
 	c.require(!call.Form || call.Body != nil && call.Post != "", "%s: form needs post and a body", where)
+	c.require(!call.Page || call.Get+call.Post != "" && !call.Form && !call.Text && !call.Redirect && !call.Blank && !call.ReadsMedia && call.Items == nil, "%s: page is only for a get or post, and takes the place of form", where)
+	c.require(!call.Page || call.Get == "" || len(call.Query) == 0, "%s: a page that Croft reads has no query", where)
 	c.require(!call.ReadsMedia || call.Get != "", "%s: only get can read media", where)
 	c.test(where+".none", call.None)
 	c.require(!call.Blank || call.Get != "" && !call.Redirect && !call.Text && !call.ReadsMedia, "%s: blank is only for a get call that answers in JSON", where)
@@ -843,6 +855,7 @@ func (c *checker) uses(where, name string, effect Effect) {
 	call, ok := c.pack.Calls[name]
 	c.require(ok, "%s: no call named %q", where, name)
 	c.require(!ok || call.Effect == effect, "%s: %q must have effect %s", where, name, effect)
+	c.require(!call.Page || effect == Change, "%s: %q is for a page, and only a step can read one", where, name)
 }
 
 func (c *checker) inFolders(p string) bool {

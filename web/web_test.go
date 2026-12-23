@@ -203,6 +203,7 @@ func TestNewStack(t *testing.T) {
 	}
 	choices := api.Choices{Folder: "/srv/media", Room: "3.6 TB free", Machine: "This server has 6 cores, 12 GB of memory and a fast disk.", Fits: string(pack.Fastest)}
 	choices.Apps, choices.Accounts = desk.Offers(all, known, func(pack.Pack) bool { return false })
+	choices.Quality = desk.Quality(all)
 	compare(t, "choices", choices)
 
 	stack, err := setup.New(setup.Wanted{Folder: "/srv/media", User: "1000:1000", Timezone: "Europe/London", Speed: pack.Fastest, Apps: []string{

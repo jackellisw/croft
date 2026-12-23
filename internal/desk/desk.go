@@ -223,6 +223,11 @@ func effect(p change.Plan, s engine.Step) string {
 			return "Can't be undone"
 		}
 		return ""
+	case engine.ShareQuality:
+		if slices.ContainsFunc(p.Back, func(back engine.Return) bool { return back.Do == engine.ComposeDown }) {
+			return "" // All of the apps go away again.
+		}
+		return "Can't be undone"
 	case engine.ComposeStop, engine.ComposeUp, engine.Restart, engine.StopOld:
 		return "Stops for a while"
 	case engine.Set, engine.EditFile, engine.Tune:

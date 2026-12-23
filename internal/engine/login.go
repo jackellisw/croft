@@ -27,11 +27,15 @@ type Login struct {
 	AsHeader string `json:"as_header,omitempty"`
 	// Closed means that the app shuts strangers out of the entry's List once it has a login.
 	Closed bool `json:"closed,omitempty"`
+	// FirstPage is where a closed app sends everybody while it has no login.
+	FirstPage string `json:"first_page,omitempty"`
 	// Token is where the answer has the token that takes the place of the key in
 	// Value, and Leave the call that makes the token worthless.
-	Token string   `json:"token,omitempty"`
-	Value string   `json:"value"`
-	Leave *Request `json:"leave,omitempty"`
+	Token string `json:"token,omitempty"`
+	// Cookie is the name of the cookie that holds it, in place of Token.
+	Cookie string   `json:"cookie,omitempty"`
+	Value  string   `json:"value"`
+	Leave  *Request `json:"leave,omitempty"`
 	// Key makes Croft's own key, if Croft can't read one.
 	Key *NewKey `json:"key,omitempty"`
 	// Else says what a person does if this doesn't work.
@@ -44,6 +48,8 @@ type Request struct {
 	Method string          `json:"method"`
 	Path   string          `json:"path"`
 	Body   json.RawMessage `json:"body,omitempty"`
+	// Page means that the page of the app makes this call. See page.go.
+	Page bool `json:"page,omitempty"`
 }
 
 func (r Request) String() string {
@@ -55,11 +61,12 @@ func (r Request) String() string {
 }
 
 // A NewKey is how Croft makes a key and finds it in the app's list of them.
+// Without List, the key is only in the answer to Make.
 type NewKey struct {
 	Make Request     `json:"make"`
-	List string      `json:"list"`
-	Each string      `json:"each"`
-	Same []pack.Test `json:"same"`
+	List string      `json:"list,omitempty"`
+	Each string      `json:"each,omitempty"`
+	Same []pack.Test `json:"same,omitempty"`
 	At   string      `json:"at"`
 }
 
@@ -91,7 +98,7 @@ func (l Login) say(e Entry) string {
 
 func (l Login) command(e Entry, container string) string {
 	calls := []string{}
-	for _, r := range slices.Concat(l.Before, []Request{{Method: e.Method(), Path: e.Address(), Body: e.Body}}, l.Then) {
+	for _, r := range slices.Concat(l.Before, []Request{e.Call()}, l.Then) {
 		calls = append(calls, r.String())
 	}
 	if l.Key != nil {

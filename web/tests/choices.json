@@ -271,7 +271,9 @@
 			"say": "",
 			"usual": false,
 			"takes": null,
-			"accounts": []
+			"accounts": [
+				"login"
+			]
 		},
 		{
 			"id": "prowlarr",
@@ -798,5 +800,36 @@
 			],
 			"needed": true
 		}
-	]
+	],
+	"quality": {
+		"app": "profilarr",
+		"name": "Profilarr",
+		"choices": [
+			{
+				"id": "best",
+				"name": "4K best",
+				"say": "Untouched 4K, with Dolby Vision and Atmos if there is one.",
+				"size": "About 75 GB a film",
+				"usual": true
+			},
+			{
+				"id": "lighter",
+				"name": "4K lighter",
+				"say": "4K from streaming services, with Dolby Vision and Atmos if there is one.",
+				"size": "About 40 GB a film",
+				"usual": false
+			},
+			{
+				"id": "small",
+				"name": "1080p",
+				"say": "Full HD without HDR, for any screen.",
+				"size": "About 11 GB a film",
+				"usual": false
+			}
+		],
+		"for": [
+			"radarr",
+			"sonarr"
+		]
+	}
 }

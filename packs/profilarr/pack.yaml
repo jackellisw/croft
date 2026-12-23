@@ -8,6 +8,17 @@
 #            https://github.com/Dictionarry-Hub/profilarr/blob/0583ee157985e8d69cb05f6047a3c4dda9f03b33/src/lib/server/db/queries/arrSync.ts
 #   Image    https://github.com/Dictionarry-Hub/profilarr/blob/0583ee157985e8d69cb05f6047a3c4dda9f03b33/Dockerfile
 #
+# The login and the profiles, read 23 December 2026, at the same release:
+#   Login    https://github.com/Dictionarry-Hub/profilarr/blob/0583ee157985e8d69cb05f6047a3c4dda9f03b33/src/hooks.server.ts
+#            https://github.com/Dictionarry-Hub/profilarr/blob/0583ee157985e8d69cb05f6047a3c4dda9f03b33/src/routes/auth/setup/%2Bpage.server.ts
+#            https://github.com/Dictionarry-Hub/profilarr/blob/0583ee157985e8d69cb05f6047a3c4dda9f03b33/src/routes/auth/login/%2Bpage.server.ts
+#   Key      https://github.com/Dictionarry-Hub/profilarr/blob/0583ee157985e8d69cb05f6047a3c4dda9f03b33/src/routes/settings/security/api-keys/new/%2Bpage.server.ts
+#   Delay    https://github.com/Dictionarry-Hub/profilarr/blob/0583ee157985e8d69cb05f6047a3c4dda9f03b33/src/routes/settings/general/%2Bpage.server.ts
+#            https://github.com/Dictionarry-Hub/profilarr/blob/0583ee157985e8d69cb05f6047a3c4dda9f03b33/src/routes/arr/new/%2Bpage.server.ts
+#   Sync     https://github.com/Dictionarry-Hub/profilarr/blob/0583ee157985e8d69cb05f6047a3c4dda9f03b33/src/routes/arr/%5Bid%5D/sync/%2Bpage.server.ts
+#   Pages    https://github.com/sveltejs/kit/blob/%40sveltejs/kit%402.70.3/packages/kit/src/runtime/server/page/actions.js
+#   Profiles https://github.com/Dictionarry-Hub/database/tree/166ff9428d3eb7286e0fc908cae53aba43a6253f
+#
 # Profilarr has a second image, profilarr-parser, for trying out rules. It is
 # optional, and this pack isn't for it.
 format: 1
@@ -20,8 +31,8 @@ recognise:
   images: ["*/profilarr"]
 
 # A new Profilarr downloads its usual database of settings from GitHub. It saves
-# nothing in Radarr or Sonarr until a person connects them and chooses what to
-# sync, because the trigger for that starts as "none".
+# nothing in Radarr or Sonarr until somebody connects them and chooses what to
+# sync. In a new stack Croft does both, right after it makes the login.
 run:
   image: ghcr.io/dictionarry-hub/profilarr
   version: 2.3.1
@@ -29,7 +40,17 @@ run:
   user_env: [PUID, PGID]
   ports: {web: 6868}
   folders: {config: /config}
-  finish: "Open Profilarr at {page} to make your account and connect Radarr and Sonarr. It changes nothing in them until you choose what to sync. After that it replaces the quality settings that you choose."
+  finish: "Open Profilarr at {page} to make your account and connect Radarr and Sonarr. Until then, those two keep their own quality profiles. After that it replaces the quality settings that you choose."
+  # Whoever comes first makes the only login. Until then, Profilarr sends every
+  # caller to the page for that. Later, it sends whoever opens that page away.
+  accounts:
+    - ask: login
+      call: make-owner
+      list: status
+      each: .
+      session: {call: sign-in, cookie: session, end: sign-out, closed: true, first_page: /auth/setup, taken: 303}
+      # The key can only read. Profilarr shows it once, so a second one needs another name.
+      key: {call: make-key, at: created.key}
 
 needs:
   - job: series-manager
@@ -55,6 +76,85 @@ calls:
   health: {get: /api/v1/health, effect: none, open: true, faults: [503]}
   status: {get: /api/v1/status, effect: none}
   apps: {get: /api/v1/arr, effect: none}
+  # The API can't do the rest, so these are the calls of Profilarr's own pages.
+  make-owner:
+    post: /auth/setup
+    page: true
+    body: {username: "{login.name}", password: "{login.password}", confirmPassword: "{login.password}"}
+    effect: change
+    why: Makes the only login of a new Profilarr.
+  sign-in:
+    post: /auth/login
+    page: true
+    body: {username: "{login.name}", password: "{login.password}"}
+    effect: change
+    why: Signs in to Profilarr.
+  sign-out: {post: /auth/logout, effect: change, why: Signs out of Profilarr again.}
+  make-key:
+    post: /settings/security/api-keys/new
+    query: {/create: ""}
+    page: true
+    body: {name: "Croft {random 4}", expiry: never, permissions: {arr: read, system: read}}
+    effect: change
+    why: Makes a key for Croft that can only read.
+  general: {get: /settings/general, page: true, effect: none}
+  # A new Radarr or Sonarr in Profilarr gets a delay profile that waits 10 hours
+  # and prefers torrents, unless this is off. The page saves all of its settings at
+  # once, so the others go back as they are.
+  no-delay:
+    post: /settings/general
+    query: {/save: ""}
+    page: true
+    body:
+      log_retention_days: "{answer logSettings.retention_days}"
+      log_min_level: "{answer logSettings.min_level}"
+      log_enabled: "{answer logSettings.enabled}"
+      log_file_logging: "{answer logSettings.file_logging}"
+      log_console_logging: "{answer logSettings.console_logging}"
+      backup_schedule: "{answer backupSettings.schedule}"
+      backup_retention_days: "{answer backupSettings.retention_days}"
+      backup_enabled: "{answer backupSettings.enabled}"
+      date_format: "{answer generalSettings.date_format}"
+      landing_page: "{answer generalSettings.landing_page}"
+      arr_apply_default_delay_profiles: false
+      fail_on_referenced_delete: "{answer generalSettings.fail_on_referenced_delete}"
+      sync_prompt_enabled: "{answer generalSettings.sync_prompt_enabled}"
+    effect: change
+    why: Stops Profilarr from giving Radarr and Sonarr a delay of 10 hours.
+  add-app:
+    post: /arr/new
+    page: true
+    body: {name: "{peer.name}", type: "{peer.id}", url: "http://{peer.host}:{peer.port}", external_url: "", api_key: "{peer.key}", tags: []}
+    effect: change
+    why: Connects Profilarr to Radarr or Sonarr.
+  choose-profiles:
+    post: "/arr/{id}/sync"
+    query: {/saveQualityProfiles: ""}
+    page: true
+    body:
+      selections:
+        - {databaseId: "{found id}", profileName: 2160p Remux}
+        - {databaseId: "{found id}", profileName: 2160p Balanced}
+        - {databaseId: "{found id}", profileName: 1080p Balanced}
+      trigger: on_pull
+    effect: change
+    why: Chooses the quality profiles that Profilarr sends. It sends them again when they change.
+  sync-profiles: {post: "/arr/{id}/sync", query: {/syncQualityProfiles: ""}, page: true, effect: change, why: Sends the quality profiles.}
+  choose-names:
+    post: "/arr/{id}/sync"
+    query: {/saveMediaManagement: ""}
+    page: true
+    body:
+      namingDatabaseId: "{found id}"
+      namingConfigName: "{peer.name}"
+      qualityDefinitionsDatabaseId: "{found id}"
+      qualityDefinitionsConfigName: "{peer.name}"
+      mediaSettingsDatabaseId: "{found id}"
+      mediaSettingsConfigName: "{peer.name}"
+      trigger: on_pull
+    effect: change
+    why: Chooses how files are named, and how large each quality may be.
+  sync-names: {post: "/arr/{id}/sync", query: {/syncMediaManagement: ""}, page: true, effect: change, why: Sends the names and sizes.}
 
 checks:
   - id: answers
@@ -98,6 +198,28 @@ links:
     name: name
     url: url
   - {<<: *app, job: series-manager, only: [{at: type, is: sonarr}, {at: enabled, in: [1, true]}]}
+
+connect:
+  radarr: {call: add-app}
+  sonarr: {call: add-app}
+
+# What each profile takes and falls back to is in docs/decisions/0049-quality.md,
+# with where it says so. The sizes were seen in a real stack on 23 December 2026.
+quality:
+  choices:
+    - {id: best, name: 4K best, say: "Untouched 4K, with Dolby Vision and Atmos if there is one.", size: About 75 GB a film, profile: 2160p Remux, usual: true}
+    - {id: lighter, name: 4K lighter, say: "4K from streaming services, with Dolby Vision and Atmos if there is one.", size: About 40 GB a film, profile: 2160p Balanced}
+    - {id: small, name: 1080p, say: "Full HD without HDR, for any screen.", size: About 11 GB a film, profile: 1080p Balanced}
+  from: {call: status, each: databases, only: [{at: name, is: Dictionarry}, {at: enabled, is: true}, {at: counts.qualityProfiles, not_in: [0]}]}
+  before: {call: general, must: {at: generalSettings.apply_default_delay_profiles, is: false}, save: no-delay}
+  state: {call: status, each: arrs}
+  busy: {at: status, in: [pending, in_progress]}
+  failed: {at: status, is: failed}
+  done: {at: lastSyncedAt, exists: true}
+  # Never its delay profiles: those wait 6 hours.
+  parts:
+    - {what: the quality profiles, at: sync.qualityProfiles, new: {at: count, is: 0}, save: choose-profiles, sync: sync-profiles}
+    - {what: the names and sizes, at: sync.mediaManagement, new: {at: configured, is: false}, save: choose-names, sync: sync-names}
 
 backup:
   include: [/config]

@@ -137,6 +137,13 @@ func (s Stack) Summary() (Summary, error) {
 			sum.Accounts = append(sum.Accounts, step.Entry.App+" gets "+step.Entry.What)
 		}
 	}
+	shares, err := s.sharings(s.Apps)
+	if err != nil {
+		return Summary{}, err
+	}
+	for _, step := range shares {
+		sum.Links = append(sum.Links, step.Entry.App+" to "+step.Entry.What)
+	}
 	return sum, nil
 }
 

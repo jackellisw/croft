@@ -83,6 +83,8 @@ calls:
   root-folders: {get: /api/v3/rootfolder, effect: none}
   download-clients: {get: /api/v3/downloadclient, effect: none}
   indexers: {get: /api/v3/indexer, effect: none}
+  quality-profiles: {get: /api/v3/qualityprofile, effect: none}
+  delay-profiles: {get: /api/v3/delayprofile, effect: none}
   # These read only Sonarr's own database. Its ways to look for a title ask a
   # server on the internet.
   series: {get: /api/v3/series, effect: none}
@@ -430,6 +432,15 @@ follow:
       - {only: [{at: statistics.episodeCount, is: 0}, {at: status, is: upcoming}], state: waiting, short: Not out yet, say: "Sonarr isn't looking for {item} yet, because it isn't out."}
       - {only: [{at: statistics.episodeCount, is: 0}], state: waiting, short: No episode to look for yet, say: "Sonarr isn't looking for {item} now, because no monitored episode has aired."}
       - {search: true, short: Nothing found yet, say: "Sonarr is looking for {item}, but hasn't found a download yet.", after: [indexers, download-clients]}
+
+# The delay profile with the number 1 is for everything without a tag, and nobody
+# can delete it. Its times are minutes:
+# https://github.com/Sonarr/Sonarr/tree/cab419ade8ac7fcab5bf80394ee492abd35d5f5a/src/Sonarr.Api.V3/Profiles
+profiles:
+  call: quality-profiles
+  each: .
+  name: name
+  waits: {call: delay-profiles, each: ., only: [{at: id, is: 1}], zero: [usenetDelay, torrentDelay]}
 
 connect:
   sabnzbd: {call: add-sabnzbd, undo: remove-download-client, kind: {at: protocol, is: usenet}}

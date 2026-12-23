@@ -144,6 +144,8 @@ type Entry struct {
 	Try *Try `json:"try,omitempty"`
 	// Form sends the body as a web form.
 	Form bool `json:"form,omitempty"`
+	// Page means that the page of the app makes the call. Only a Login can have that.
+	Page bool `json:"page,omitempty"`
 	// None is what the answer to List looks like when there is nothing in it.
 	None *pack.Test `json:"none,omitempty"`
 	// Blank means that the app can answer List with a status and no words, when it has nothing.
@@ -178,12 +180,15 @@ type Try struct {
 // A Look is a call that changes nothing and lists what the app sees in the other
 // one. Its body can have the other app's key, as the entry's can. The one item that
 // passes the tests in Only fills the placeholders such as {found id} in the entry.
-// With OrFirst, it is the first that passes, or else the first of all.
+// With OrFirst, it is the first that passes, or else the first that passes the ones
+// in Or, or else the first of all.
 type Look struct {
 	Post string          `json:"post"`
 	Body json.RawMessage `json:"body"`
 	Each string          `json:"each"`
 	Only []pack.Test     `json:"only"`
+	// Or has the tests for the second choice.
+	Or []pack.Test `json:"or,omitempty"`
 
 	OrFirst bool `json:"or_first,omitempty"`
 }
@@ -296,6 +301,11 @@ func (e Entry) command(container string) string {
 
 // Address is the call that adds the entry, without the app's own address.
 func (e Entry) Address() string { return withQuery(e.Post+e.Patch, e.Query) } // Only one of the two is set.
+
+// Call is the call that adds the entry.
+func (e Entry) Call() Request {
+	return Request{Method: e.Method(), Path: e.Address(), Body: e.Body, Page: e.Page}
+}
 
 // Method goes with Address.
 func (e Entry) Method() string {
@@ -461,7 +471,13 @@ func (e Entry) Pick(answer any) (any, error) {
 	if !ok {
 		return nil, fmt.Errorf("%w from %s", errNotUnderstood, e.App)
 	}
-	fit := slices.DeleteFunc(slices.Clone(items), func(item any) bool { return all(e.Look.Only, item) != yes })
+	passing := func(tests []pack.Test) []any {
+		return slices.DeleteFunc(slices.Clone(items), func(item any) bool { return all(tests, item) != yes })
+	}
+	fit := passing(e.Look.Only)
+	if len(fit) == 0 && len(e.Look.Or) > 0 {
+		fit = passing(e.Look.Or)
+	}
 	switch {
 	case len(fit) == 1, len(fit) > 1 && e.Look.OrFirst:
 		return fit[0], nil

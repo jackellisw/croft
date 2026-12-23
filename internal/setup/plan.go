@@ -184,6 +184,7 @@ func (s Stack) values(p pack.Pack, peer *pack.Pack) map[string]any {
 		}
 		values["films"], values["tv"] = in(own.Run.Library.Films), in(own.Run.Library.TV)
 	}
+	values["quality.profile"] = s.quality().Profile
 	values["library.on_disk"] = s.ownLibrary() == nil
 	for _, setting := range p.Speed {
 		values["speed."+setting.ID] = setting.Values[s.wanted.pace()]
@@ -242,6 +243,9 @@ func (s Stack) entries() ([]engine.Step, error) {
 func (s Stack) connections() ([]engine.Step, error) {
 	var steps []engine.Step
 	for _, p := range s.Apps {
+		if p.KeepsQuality() {
+			continue // sharings has those.
+		}
 		for _, peer := range s.peers(p) {
 			l, offer := link(p, peer)
 			if l == nil {
@@ -282,7 +286,15 @@ func (s Stack) connection(p, peer pack.Pack, l pack.Link, connect pack.Connect, 
 		if err != nil {
 			return engine.Step{}, err
 		}
-		e.Look = &engine.Look{Post: p.Calls[look.Call].Address(), Body: body, Each: look.Each, Only: look.Only, OrFirst: look.OrFirst}
+		only, err := s.tests(p, look.Only, &peer)
+		if err != nil {
+			return engine.Step{}, err
+		}
+		or, err := s.tests(p, look.Or, &peer)
+		if err != nil {
+			return engine.Step{}, err
+		}
+		e.Look = &engine.Look{Post: p.Calls[look.Call].Address(), Body: body, Each: look.Each, Only: only, Or: or, OrFirst: look.OrFirst}
 	}
 	e.Named = &pack.Test{At: l.Name, Is: peer.Name}
 	if l.Save != nil {

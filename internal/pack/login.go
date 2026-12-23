@@ -1,6 +1,7 @@
 package pack
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -18,16 +19,21 @@ type Session struct {
 	// Closed means that the app shuts strangers out of the account's List once it
 	// has a login. It takes the place of the account's Same.
 	Closed bool `yaml:"closed"`
+	// FirstPage is where a closed app sends everybody while it has no login.
+	FirstPage string `yaml:"first_page"`
 	// Token is where the answer has what takes the place of a key, and End the
 	// call that makes it worthless again.
 	Token string `yaml:"token"`
 	End   string `yaml:"end"`
+	// Cookie is the name of the cookie that has it, for an app that puts it there.
+	Cookie string `yaml:"cookie"`
 	// Taken is the HTTP status of the call that makes the login, if there is one.
 	Taken int `yaml:"taken"`
 }
 
 // A NewKey says how Croft makes its own key in an app that has none to read. List
-// shows the keys, Same finds Croft's, and At is where that entry has it.
+// shows the keys, Same finds Croft's, and At is where that entry has it. Without
+// List, the app shows a key only once, and At is where the answer of Call has it.
 type NewKey struct {
 	Call string `yaml:"call"`
 	List string `yaml:"list"`
@@ -35,6 +41,8 @@ type NewKey struct {
 	Same []Test `yaml:"same"`
 	At   string `yaml:"at"`
 }
+
+var cookieName = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
 // MakesKey reports whether Croft makes the key for the app's API itself.
 func (p Pack) MakesKey() bool {
@@ -65,9 +73,11 @@ func (c *checker) claim(where string, a Account) {
 	}
 	c.require(a.Ask == Login && a.Try == nil && a.Undo == "" && (len(a.Same) > 0) != s.Closed && c.pack.API != nil && c.pack.API.Header != "", "%s: session is for a login with same, or closed in its place, and without try and undo, in an app with a header for its key", where)
 	c.uses(where+".session.call", s.Call, Change)
-	c.require(c.pack.Calls[s.Call].Post != "" && s.Taken >= 400 && s.Taken < 600, "%s.session needs a post call, and the HTTP status that means taken", where)
+	c.require(c.pack.Calls[s.Call].Post != "" && (s.Taken >= 400 || s.Taken >= 300 && s.FirstPage != "") && s.Taken < 600, "%s.session needs a post call, and the HTTP status that means taken", where)
+	c.require(s.FirstPage == "" || s.Closed && cleanAbsolute(s.FirstPage), "%s.session.first_page is a path, and needs closed", where)
+	c.require(s.Cookie == "" || s.Token == "" && cookieName.MatchString(s.Cookie), "%s.session: cookie is a name, and takes the place of token", where)
 	c.require(!strings.ContainsAny(s.Value, "{}\n"), "%s.session.value can't have placeholders", where)
-	c.require(s.End == "" || s.Token != "", "%s.session.end needs token", where)
+	c.require(s.End == "" || s.Token+s.Cookie != "", "%s.session.end needs token or cookie", where)
 	if s.End != "" {
 		c.uses(where+".session.end", s.End, Change)
 	}
@@ -77,9 +87,12 @@ func (c *checker) claim(where string, a Account) {
 	}
 	if k := a.Key; k != nil {
 		c.uses(where+".key.call", k.Call, Change)
-		c.uses(where+".key.list", k.List, None)
-		c.require(c.pack.Calls[k.Call].Post != "" && k.Each != "" && len(k.Same) > 0 && k.At != "" && s.Token != "", "%s.key needs a post call, each, same, at, and a session with a token", where)
-		c.require(len(c.pack.API.Key) == 0, "%s.key is for an app whose key Croft can't read", where)
+		listed := k.List != "" && k.Each != "" && len(k.Same) > 0
+		if k.List != "" {
+			c.uses(where+".key.list", k.List, None)
+		}
+		c.require(c.pack.Calls[k.Call].Post != "" && (listed || k.List+k.Each == "" && len(k.Same) == 0) && k.At != "" && s.Token+s.Cookie != "", "%s.key needs a post call, each, same, at, and a session with a token", where)
+		c.require(!slices.ContainsFunc(c.pack.API.Key, func(from KeySource) bool { return from.File != "" }), "%s.key is for an app whose key Croft can't read", where)
 		c.tests(where+".key.same", k.Same)
 	}
 }

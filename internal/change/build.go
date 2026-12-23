@@ -65,6 +65,25 @@ func makeFolder(f engine.Folders, folder string) error {
 // name, such as "{random 32 apps}", is the same key each time.
 var randomText = regexp.MustCompile(`\{random (\d+)( [a-z]+)?\}`)
 
+// withRandom makes up the keys in a text.
+func withRandom(text string) string {
+	named := map[string]string{}
+	return randomText.ReplaceAllStringFunc(text, func(match string) string {
+		if has := named[match]; has != "" {
+			return has
+		}
+		found := randomText.FindStringSubmatch(match)
+		n, _ := strconv.Atoi(found[1])
+		key := make([]byte, (n+1)/2)
+		_, _ = rand.Read(key) // It never fails.
+		made := hex.EncodeToString(key)[:n]
+		if found[2] != "" {
+			named[match] = made
+		}
+		return made
+	})
+}
+
 // writeFile writes a new file, or replaces the one that Croft wrote before. It
 // never writes over anything else.
 func writeFile(f engine.File) error {
@@ -84,21 +103,7 @@ func writeFile(f engine.File) error {
 	text := f.Text
 	if f.Settings {
 		mode = 0o600 // It can hold a key.
-		named := map[string]string{}
-		text = randomText.ReplaceAllStringFunc(text, func(match string) string {
-			if has := named[match]; has != "" {
-				return has
-			}
-			found := randomText.FindStringSubmatch(match)
-			n, _ := strconv.Atoi(found[1])
-			key := make([]byte, (n+1)/2)
-			_, _ = rand.Read(key) // It never fails.
-			made := hex.EncodeToString(key)[:n]
-			if found[2] != "" {
-				named[match] = made
-			}
-			return made
-		})
+		text = withRandom(text)
 	}
 	file, err := os.OpenFile(f.Path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode) //nolint:gosec // The plan names the file.
 	if errors.Is(err, os.ErrExist) {
@@ -176,25 +181,41 @@ func sameFile(path, text string) error {
 // it answers, and some test the other app first. So Croft tries until the time
 // is up. It looks before each try, so the entry can't end up there twice.
 func (c Changer) entry(ctx context.Context, step engine.Step) error {
+	err := c.until(ctx, func() error { return c.entryOnce(ctx, step) })
+	if err == nil {
+		return nil
+	}
+	if _, no := errors.AsType[refused](err); no {
+		return err
+	}
+	if once, sent := errors.AsType[tried](err); sent {
+		return once.error
+	}
+	return asked(step, err)
+}
+
+// until tries something until it works, the time is up, or another try can't
+// help. The same login again would only get the same answer, for example.
+func (c Changer) until(ctx context.Context, try func() error) error {
 	var last error
 	for {
-		err := c.entryOnce(ctx, step)
+		err := try()
 		if err == nil {
 			return nil
 		}
 		if _, no := errors.AsType[refused](err); no {
-			return err // The same login again would only get the same answer.
+			return err
 		}
-		if once, sent := errors.AsType[tried](err); sent {
-			return once.error
+		if _, sent := errors.AsType[tried](err); sent {
+			return err
 		}
 		if last != nil && ctx.Err() != nil {
-			return asked(step, last) // It says more than that the time is up.
+			return last // It says more than that the time is up.
 		}
 		last = err
 		select {
 		case <-ctx.Done():
-			return asked(step, err)
+			return err
 		case <-time.After(c.Pause):
 		}
 	}

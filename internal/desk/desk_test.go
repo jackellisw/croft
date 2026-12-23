@@ -15,6 +15,7 @@ import (
 	"github.com/jackellisw/croft/internal/approval/approvaltest"
 	"github.com/jackellisw/croft/internal/change"
 	"github.com/jackellisw/croft/internal/desk"
+	"github.com/jackellisw/croft/internal/docker"
 	"github.com/jackellisw/croft/internal/engine"
 	"github.com/jackellisw/croft/internal/history"
 	"github.com/jackellisw/croft/internal/pack"
@@ -92,6 +93,21 @@ func TestPlanSaysWhatCannotBeUndone(t *testing.T) {
 	}
 	if !strings.HasPrefix(p.Steps[0].Command, "docker run") || p.Title != "Start it." || p.Why != "Films stopped." {
 		t.Errorf("got %+v", p)
+	}
+}
+
+// Profiles stay in an app that stays. In a new stack, all of it goes away again.
+func TestSharedQualityCannotBeUndone(t *testing.T) {
+	share := engine.Step{Do: engine.ShareQuality, Container: "helper", Entry: &engine.Entry{App: "Helper", What: "Films", KeyOf: "films"}, Sharing: &engine.Sharing{}}
+	for back, want := range map[engine.Action]string{engine.ComposeAll: "Can't be undone", engine.ComposeDown: ""} {
+		r := newRoom(t)
+		r.Make = func(context.Context, api.Ask) (desk.Work, error) {
+			p := change.Build(change.Plan{Title: "Share.", Steps: []engine.Step{share}, Back: []engine.Return{{Step: engine.Step{Do: back, Compose: &docker.Compose{}}, From: 1}}})
+			return desk.Work{Plan: p, Title: p.Title}, nil
+		}
+		if p := r.ask(t); p.Steps[0].Effect != want || p.Steps[0].Say != "Let Helper give Films its quality profiles, once both answer" {
+			t.Errorf("%s: got %+v", back, p.Steps[0])
+		}
 	}
 }
 

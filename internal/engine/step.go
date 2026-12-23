@@ -87,6 +87,8 @@ type Step struct {
 	Folders *Folders `json:"folders,omitempty"`
 	File    *File    `json:"file,omitempty"`
 	Entry   *Entry   `json:"entry,omitempty"`
+	// Sharing is what to do, for ShareQuality. Entry then says between which apps.
+	Sharing *Sharing `json:"sharing,omitempty"`
 	// Wait and InMount are for what comes once a new app is ready.
 	Wait    *Wait        `json:"wait,omitempty"`
 	InMount *MountFolder `json:"in_mount,omitempty"`
@@ -196,6 +198,8 @@ func (s Step) Say() string {
 		return "Stop the apps, and remove their containers and their network."
 	case Add:
 		return s.Entry.say()
+	case ShareQuality:
+		return s.Sharing.say(*s.Entry)
 	case Remove:
 		return "Remove " + s.Entry.What + " from " + s.Entry.App + ". What you changed about it in " + s.Entry.App + ", such as a category, goes too."
 	case Move:
@@ -335,6 +339,8 @@ func (s Step) Command() string {
 		return s.File.Path + "\n     | " + strings.ReplaceAll(strings.TrimSuffix(s.File.Text, "\n"), "\n", "\n     | ")
 	case Add:
 		return s.Entry.command(s.Container)
+	case ShareQuality:
+		return s.Sharing.command(*s.Entry, s.Container)
 	case Remove:
 		if d := s.Entry.Drop; d != nil {
 			return fmt.Sprintf("%s %s to container %s, with %s.", d.Method, d.Path, s.Container, d.Body)

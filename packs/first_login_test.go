@@ -51,6 +51,10 @@ type freshStack struct {
 	known         []m
 	initialized   bool
 	managers      map[string][]m
+	// profiles are the quality profiles of the film and series managers, and delay
+	// how many minutes each waits before it downloads something.
+	profiles map[string][]string
+	delay    map[string]int
 	// The film and series managers.
 	roots, tells map[string][]any
 	// folders are the ones that the apps can see.
@@ -67,7 +71,8 @@ func newFresh(t *testing.T, n int) *freshStack {
 	t.Helper()
 	s := &freshStack{
 		managers: map[string][]m{"radarr": {}, "sonarr": {}}, roots: map[string][]any{}, tells: map[string][]any{}, answer: map[string]int{},
-		folders: []string{"/data/library/films", "/data/library/tv", "/data/library/music"},
+		folders:  []string{"/data/library/films", "/data/library/tv", "/data/library/music"},
+		profiles: map[string][]string{"radarr": {"Any", "SD", "HD-720p", "HD-1080p"}, "sonarr": {"Any", "SD", "HD-720p", "HD-1080p"}}, delay: map[string]int{},
 	}
 	s.world = world{ports: map[string]int{}, files: map[string]string{"croft-seerr": "seerr-key", "croft-radarr": "radarr-key", "croft-sonarr": "sonarr-key"}, keys: map[string]string{}}
 	for i, app := range []struct {
@@ -261,11 +266,19 @@ func (s *freshStack) seerr(w http.ResponseWriter, r *http.Request, body m) {
 			reply(w, 500, m{"message": "Failed to connect to " + app})
 			return
 		}
-		reply(w, 200, m{"profiles": []m{{"id": 1, "name": "Any"}, {"id": 4, "name": "HD-1080p"}}})
+		reply(w, 200, m{"profiles": s.hasProfiles(app)})
 	case r.Method == http.MethodPost:
 		s.managers[app] = append(s.managers[app], body)
 		reply(w, 201, body)
 	}
+}
+
+func (s *freshStack) hasProfiles(id string) []m {
+	list := []m{}
+	for i, name := range s.profiles[id] {
+		list = append(list, m{"id": i + 1, "name": name})
+	}
+	return list
 }
 
 func (s *freshStack) manager(id string) func(http.ResponseWriter, *http.Request, m) {
@@ -275,6 +288,10 @@ func (s *freshStack) manager(id string) func(http.ResponseWriter, *http.Request,
 		switch {
 		case r.Header.Get("X-Api-Key") != id+"-key":
 			reply(w, 401, nil)
+		case r.Method+r.URL.Path == "GET/api/v3/qualityprofile":
+			reply(w, 200, s.hasProfiles(id))
+		case r.Method+r.URL.Path == "GET/api/v3/delayprofile":
+			reply(w, 200, []m{{"id": 2, "usenetDelay": 5, "torrentDelay": 5, "tags": []int{1}}, {"id": 1, "usenetDelay": s.delay[id], "torrentDelay": s.delay[id], "tags": []int{}}})
 		case list == nil:
 			reply(w, 404, nil)
 		case r.Method == http.MethodGet:
@@ -336,7 +353,7 @@ func (s *freshStack) work(t *testing.T, apps string, typed map[string]string, ol
 func (s *freshStack) carry(t *testing.T, work setup.Work, typed map[string]string) change.Outcome {
 	t.Helper()
 	plan := change.Build(change.Plan{Title: "Build a new stack.", Done: "Your apps are running.", Steps: slices.DeleteFunc(slices.Clone(work.Steps), func(step engine.Step) bool {
-		return step.Do != engine.WaitFor && step.Do != engine.MakeInMount && (step.Do != engine.Add || !s.has(step.Container) || step.Entry.KeyOf != "" && !s.has(step.Entry.KeyOf))
+		return step.Do != engine.WaitFor && step.Do != engine.MakeInMount && (step.Do != engine.Add && step.Do != engine.ShareQuality || !s.has(step.Container) || step.Entry.KeyOf != "" && !s.has(step.Entry.KeyOf))
 	})})
 	for _, step := range plan.Steps {
 		if strings.Contains(step.Say()+step.Command(), ownerPassword) {

@@ -211,7 +211,9 @@ follow:
       - {only: [{at: status, is: 4}], state: failed, short: Seerr couldn't pass it on, say: "Seerr couldn't pass on the request for {item}.", after: [reaches-series-manager]}
 
 connect:
-  radarr: {call: add-radarr, undo: remove-radarr, look: &quality {call: try-radarr, each: profiles, only: [{at: name, is: HD-1080p}], or_first: true}}
+  # The profile is the one that the person chose for the stack. Without Profilarr,
+  # it is one that Radarr and Sonarr have from the start.
+  radarr: {call: add-radarr, undo: remove-radarr, look: &quality {call: try-radarr, each: profiles, only: [{at: name, is: "{quality.profile}"}], or: [{at: name, is: HD-1080p}], or_first: true}}
   sonarr: {call: add-sonarr, undo: remove-sonarr, look: {<<: *quality, call: try-sonarr}}
 
 first:

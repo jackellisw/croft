@@ -132,6 +132,9 @@ func (s *Stack) Settle(old *Stack, now Now) {
 		return
 	}
 	s.wanted.Speed = cmp.Or(s.wanted.Speed, old.wanted.Speed)
+	if s.keeper() != nil {
+		s.wanted.Quality = cmp.Or(s.wanted.Quality, old.wanted.Quality)
+	}
 	s.wanted.Moved = cmp.Or(s.wanted.Moved, old.wanted.Moved) // Without these shares, the apps would lose their films.
 	if old.wanted.Trial.in(s.wanted.Apps) {
 		s.wanted.Trial = old.wanted.Trial // Without it, history could go the wrong way.
@@ -225,18 +228,24 @@ func (s Stack) Work(old *Stack, now Now) (Work, error) {
 		notes = append(notes, "The new speed is only for apps that you add. For the others, choose it on the Performance page.")
 	}
 	do := func(step engine.Step) { w.Steps = append(w.Steps, step) }
-
-	do(engine.Step{Do: engine.MakeFolders, Folders: &engine.Folders{In: s.Folder, Paths: s.folders(), Private: []string{s.Folder + settings}, UID: s.UID, GID: s.GID}})
 	added := without(s.Apps, old)
 	if was == text {
 		added = s.Apps // The last try may have stopped halfway.
 	}
+	shares, err := s.sharings(added)
+	if err != nil {
+		return Work{}, err
+	}
+	notes = append(notes, s.aboutQuality(old, shares)...)
+
+	do(engine.Step{Do: engine.MakeFolders, Folders: &engine.Folders{In: s.Folder, Paths: s.folders(), Private: []string{s.Folder + settings}, UID: s.UID, GID: s.GID}})
 	if err := s.unanswered(added, now); err != nil {
 		return Work{}, err
 	}
 	if w.Finish, err = s.finish(added); err != nil {
 		return Work{}, err
 	}
+	w.Finish = append(w.Finish, s.leftToShare(old, added, shares)...)
 	for _, p := range added {
 		step, needed, err := s.download(p, now)
 		if err != nil {
@@ -354,6 +363,8 @@ func (s Stack) Work(old *Stack, now Now) (Work, error) {
 			}
 		}
 	}
+	// The apps that ask for films pick one of these profiles when Croft connects them.
+	w.Steps = append(w.Steps, shares...)
 	for _, step := range links {
 		if same(before, step) || moved[pair(step)] {
 			step.Entry.Again = true
@@ -389,6 +400,9 @@ func (s Stack) Work(old *Stack, now Now) (Work, error) {
 		}
 		if gone := s.dropped(); len(gone) > 0 {
 			w.Undo += " Croft keeps no logins, so it can't put " + addresses(gone) + " back. You would add that in the apps again."
+		}
+		if len(shares) > 0 {
+			w.Undo += " Quality profiles that an app got from " + s.keeper().Name + " stay in it."
 		}
 		w.Costs = noFilms(streaming(without(s.Apps, old)))
 		w.Undone = "The stack is as it was. Your croft.yaml still asks for the change, so take it out there too."

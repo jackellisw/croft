@@ -300,6 +300,43 @@ func TestListening(t *testing.T) {
 	}
 }
 
+// A person who picks a quality gets the app that brings it about, and reads what
+// a film takes before they say yes.
+func TestPlanNewWithAQuality(t *testing.T) {
+	onMachine(t)
+	found, err := findChoices(t.Context(), "")
+	if err != nil || found.Quality == nil {
+		t.Fatalf("Croft asks %+v, %v", found.Quality, err)
+	}
+	apps := []string{found.Quality.For[0]}
+	for _, job := range []pack.Job{pack.IndexerManager, pack.DownloadClient} {
+		i := slices.IndexFunc(found.Apps, func(c api.Choice) bool {
+			return c.Job == string(job) && (c.Usual || job == pack.IndexerManager) && c.Takes == nil && !c.Alone
+		})
+		if i < 0 {
+			t.Fatalf("there is no %s", job)
+		}
+		apps = append(apps, found.Apps[i].ID)
+	}
+	pick := found.Quality.Choices[1]
+	wanted := api.Wanted{Folder: t.TempDir() + "/media", Apps: apps, Quality: pick.ID, Typed: map[string]string{"login.name": "sam", "login.password": "a made-up one"}}
+	work, err := planNew(t.Context(), "", wanted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(work.Review.Apps, found.Quality.Name) || !strings.Contains(work.Why, pick.Name) || !strings.Contains(work.Why, pick.Size) || !strings.Contains(work.Review.Compose, "quality: "+pick.ID+"\n") {
+		t.Errorf("the plan has %v, and says %q", work.Review.Apps, work.Why)
+	}
+	wanted.Quality = ""
+	if work, err = planNew(t.Context(), "", wanted); err != nil || slices.Contains(work.Review.Apps, found.Quality.Name) || strings.Contains(work.Why, found.Quality.Choices[0].Name) {
+		t.Errorf("nobody picked a quality, and the plan has %v and says %q, %v", work.Review.Apps, work.Why, err)
+	}
+	wanted.Quality = "huge"
+	if _, err = planNew(t.Context(), "", wanted); err == nil || !strings.Contains(err.Error(), "uality must be one of") {
+		t.Errorf("got %v", err)
+	}
+}
+
 // Somebody made a stack by hand, with the usual names and ports. A new one
 // gets its own.
 func TestPlanBesideAnotherStack(t *testing.T) {

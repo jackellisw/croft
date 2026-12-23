@@ -105,6 +105,21 @@ func send(ctx context.Context, client http.Client, door engine.Door, method, add
 			return nil, err
 		}
 	}
+	req, err := newRequest(ctx, door, method, address, body)
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case form:
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	case method != http.MethodGet:
+		req.Header.Set("Content-Type", "application/json")
+	}
+	return do(client, req)
+}
+
+// newRequest is a call with what the app wants to see before it answers.
+func newRequest(ctx context.Context, door engine.Door, method, address string, body []byte) (*http.Request, error) {
 	req, err := http.NewRequestWithContext(ctx, method, address, bytes.NewReader(body))
 	if err != nil {
 		return nil, errors.New("the app's address isn't valid")
@@ -118,12 +133,10 @@ func send(ctx context.Context, client http.Client, door engine.Door, method, add
 		query.Set(door.Param, door.Value)
 		req.URL.RawQuery = query.Encode()
 	}
-	switch {
-	case form:
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	case method != http.MethodGet:
-		req.Header.Set("Content-Type", "application/json")
-	}
+	return req, nil
+}
+
+func do(client http.Client, req *http.Request) (*http.Response, error) {
 	res, err := client.Do(req)
 	if err != nil {
 		if at, ok := errors.AsType[*url.Error](err); ok {
@@ -141,12 +154,17 @@ func complaint(body io.Reader, keys ...string) string {
 	if err := json.NewDecoder(io.LimitReader(body, maxAnswer)).Decode(&answer); err != nil {
 		return ""
 	}
+	return about(answer, keys...)
+}
+
+// about is complaint for an answer that Croft has read already.
+func about(answer any, keys ...string) string {
 	if many, ok := answer.([]any); ok && len(many) > 0 {
 		answer = many[0]
 	}
-	about, _ := answer.(map[string]any)
+	says, _ := answer.(map[string]any)
 	for _, name := range []string{"errorMessage", "message", "error"} {
-		if text, _ := about[name].(string); text != "" {
+		if text, _ := says[name].(string); text != "" {
 			return " and " + quote(text, keys...)
 		}
 	}

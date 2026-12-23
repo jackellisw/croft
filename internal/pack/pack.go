@@ -50,7 +50,11 @@ type Pack struct {
 	// Connections is for an app that asks usenet providers itself.
 	Connections *ProviderUse       `yaml:"connections"`
 	Connect     map[string]Connect `yaml:"connect"`
-	First       []First            `yaml:"first"`
+	// Quality is for an app that gives others their quality profiles, and Profiles
+	// says how to see which ones an app has.
+	Quality  *Quality  `yaml:"quality"`
+	Profiles *Profiles `yaml:"profiles"`
+	First    []First   `yaml:"first"`
 	// People is nil when Croft can't tell who uses the media server.
 	People *People `yaml:"people"`
 	// History is for an app that copies watch history from one media server to another.
@@ -682,7 +686,11 @@ type Call struct {
 	// Items take the place of Body for an app that wants a list.
 	Items []any `yaml:"items"`
 	// Form sends the body as a web form, for an app that doesn't take JSON.
-	Form   bool   `yaml:"form"`
+	Form bool `yaml:"form"`
+	// Page marks a call that the page of an app built with SvelteKit makes itself,
+	// for an app whose API can't do it. A get reads what the page shows, and a post
+	// sends one of its forms.
+	Page   bool   `yaml:"page"`
 	Effect Effect `yaml:"effect"`
 	Why    string `yaml:"why"`
 	// Open marks a call that the app answers without a key.
@@ -1356,6 +1364,8 @@ type Look struct {
 	Call string `yaml:"call"`
 	Each string `yaml:"each"`
 	Only []Test `yaml:"only"`
+	// Or has the tests for the second choice, if nothing passes the ones in Only.
+	Or []Test `yaml:"or"`
 	// OrFirst is for a preference, such as a quality. Croft then takes the first
 	// item that passes, or else the first of all.
 	OrFirst bool `yaml:"or_first"`

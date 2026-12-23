@@ -46,6 +46,9 @@ type Wanted struct {
 	// Speed is how much of the server the apps may use. Croft gives it to an app
 	// that is new. Without it, a stack keeps the one it has, or gets the fastest.
 	Speed pack.Pace `yaml:"speed,omitempty"`
+	// Quality is one of the choices of the app that gives the others their quality
+	// profiles. Without it, a stack with such an app gets the usual one.
+	Quality string `yaml:"quality,omitempty"`
 	// Moved is there if apps came out of a container that held several.
 	Moved *Moved `yaml:"moved,omitempty"`
 	// Trial is there while somebody tries another media server.
@@ -177,6 +180,9 @@ func check(w Wanted, packs []pack.Pack) (Stack, error) {
 	s.listed = s.wanted.Accounts
 	if len(errs) == 0 { // An app that Croft doesn't know could be the one that is missing.
 		errs = append(errs, s.missing(packs)...)
+		if err := s.checkQuality(packs); err != nil {
+			errs = append(errs, err)
+		}
 		if err := s.checkTrial(); err != nil {
 			errs = append(errs, err)
 		}
