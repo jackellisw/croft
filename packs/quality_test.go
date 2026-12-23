@@ -60,8 +60,14 @@ type sharer struct {
 
 func newSharer(t *testing.T, n int) *sharer {
 	t.Helper()
+	return sharerIn(t, n, newFresh(t, n))
+}
+
+// sharerIn adds Profilarr to a new stack.
+func sharerIn(t *testing.T, n int, stack *freshStack) *sharer {
+	t.Helper()
 	s := &sharer{
-		freshStack: newFresh(t, n), delays: true, fails: map[string]int{}, says: map[string]int{},
+		freshStack: stack, delays: true, fails: map[string]int{}, says: map[string]int{},
 		settings: map[string]string{
 			"log_retention_days": "30", "log_min_level": "INFO", "log_enabled": "on", "log_file_logging": "on", "backup_schedule": "0 0 * * *",
 			"backup_retention_days": "14", "backup_enabled": "on", "date_format": "dmy", "landing_page": "", "sync_prompt_enabled": "on",

@@ -19,6 +19,22 @@ func (s shelf) Try(context.Context) (api.Try, error) {
 	return api.Try{With: &api.Server{Name: "Another Server", Told: api.Unknown}}, s.fails
 }
 
+func (s shelf) Owner(context.Context) (*api.Owner, error) {
+	return &api.Owner{Name: "Films", Parts: []string{"Make it yours"}}, s.fails
+}
+
+func (s shelf) OpenOwner(context.Context) (api.OwnerVisit, error) {
+	return api.OwnerVisit{Visit: "one", Page: "https://maker.example/in", State: "waiting"}, s.fails
+}
+
+func (s shelf) AskOwner(_ context.Context, visit string) (api.OwnerVisit, error) {
+	return api.OwnerVisit{Visit: visit, State: "done"}, s.fails
+}
+
+func (s shelf) Connected(context.Context) ([]api.Connected, error) {
+	return []api.Connected{{App: "films", To: []string{"finder"}, Missing: []string{}, Added: []string{}}}, s.fails
+}
+
 func (s shelf) TryFilm(context.Context) error { return s.fails }
 
 func (s shelf) Activity(context.Context) ([]api.Event, error) {
@@ -169,6 +185,13 @@ func TestPages(t *testing.T) {
 		{name: "a film that doesn't start", method: "POST", path: "/api/try/film", body: `{"read_media":true}`, fails: api.Refusal("It can't read it."), status: 409, want: "It can't read it."},
 		{name: "a film through a link", method: "GET", path: "/api/try/film", status: 404},
 		{name: "a film for another website", method: "POST", path: "/api/try/film", body: `{"read_media":true}`, site: "cross-site", status: 403},
+		{name: "who has to sign in", method: "GET", path: "/api/owner", status: 200, want: `"parts":["Make it yours"],"signed":false`},
+		{name: "a sign-in", method: "POST", path: "/api/owner/open", body: `{}`, status: 200, want: `{"visit":"one","page":"https://maker.example/in","state":"waiting"}`},
+		{name: "how a sign-in goes", method: "POST", path: "/api/owner/ask", body: `{"visit":"one"}`, status: 200, want: `{"visit":"one","state":"done"}`},
+		{name: "a sign-in that nothing waits for", method: "POST", path: "/api/owner/open", body: `{}`, fails: api.Refusal("Nothing waits."), status: 409, want: "Nothing waits."},
+		{name: "a sign-in for another website", method: "POST", path: "/api/owner/open", body: `{}`, site: "cross-site", status: 403},
+		{name: "a sign-in through a link", method: "GET", path: "/api/owner/open", status: 404},
+		{name: "the connections", method: "GET", path: "/api/connected", status: 200, want: `{"app":"films","to":["finder"],"missing":[],"added":[],"shortcut":null}`},
 		{name: "a trial by looking", method: "POST", path: "/api/try", status: 405},
 		{name: "a fault", method: "GET", path: "/api/activity", fails: errors.New("the disk is broken"), status: 500, want: `"error":"the disk is broken"`},
 	}

@@ -75,6 +75,20 @@ func (a *Approval) Use(plan string) error {
 	return nil
 }
 
+// For passes a yes that was used for one plan on to another. The caller has to make
+// sure that everything in there was in the first one.
+func (a *Approval) For(whole, part string) *Approval {
+	if a == nil {
+		return nil
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if !a.used || a.plan != whole {
+		return nil
+	}
+	return &Approval{plan: part, until: time.Now().Add(lasts)}
+}
+
 // saved is what the password file holds. Nobody can get the password back out of it.
 type saved struct {
 	Salt   []byte `json:"salt"`

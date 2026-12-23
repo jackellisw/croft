@@ -49,6 +49,9 @@ type Wanted struct {
 	// Quality is one of the choices of the app that gives the others their quality
 	// profiles. Without it, a stack with such an app gets the usual one.
 	Quality string `yaml:"quality,omitempty"`
+	// Language is the one for subtitles, such as "de" or "pt-BR". Croft gives it
+	// to an app that is new. Without it, that is English.
+	Language string `yaml:"language,omitempty"`
 	// Moved is there if apps came out of a container that held several.
 	Moved *Moved `yaml:"moved,omitempty"`
 	// Trial is there while somebody tries another media server.
@@ -103,6 +106,15 @@ type Stack struct {
 	outside map[string]int
 	// logins are the apps whose first login Croft makes, or made before.
 	logins []string
+	// owners are the apps that belong to the person's account at the app's maker,
+	// and unsigned those for which the person still has to sign in there.
+	owners, unsigned []string
+	// joins are the apps that get another app's owner as their first login now.
+	joins []string
+	// home is where other devices at home find this machine. It is empty if Croft
+	// can't tell. signs means that the person has signed in, and Croft goes on.
+	home  []string
+	signs bool
 	// busy holds the ports on this machine that the stack can't have.
 	busy map[int]bool
 }
@@ -150,6 +162,9 @@ func check(w Wanted, packs []pack.Pack) (Stack, error) {
 	}
 	if !pack.KnowsPace(w.pace()) {
 		wrong("speed must be one of %v", pack.Paces)
+	}
+	if w.Language != "" && languages[w.Language] == "" {
+		wrong("Croft doesn't know the language %q. It must be a code such as en, de or pt-BR", w.Language)
 	}
 	if len(w.Apps) == 0 {
 		wrong("apps is empty")

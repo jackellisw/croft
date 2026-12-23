@@ -30,3 +30,11 @@ func TestStepCommand(t *testing.T) {
 		t.Errorf("an unknown action gave %q", got)
 	}
 }
+
+// A list gives a web form the same field more than once.
+func TestWebFormWithAList(t *testing.T) {
+	body, err := engine.WebForm([]byte(`{"a": ["x", "y"], "b": true, "c": "true", "d": 1}`))
+	if want := "a=x&a=y&b=1&c=true&d=1"; err != nil || string(body) != want {
+		t.Errorf("got %s, %v, want %s", body, err, want)
+	}
+}

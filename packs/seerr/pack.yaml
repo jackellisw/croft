@@ -44,6 +44,15 @@ run:
       each: .
       same: [{at: initialized, is: true}]
       session: {call: sign-in, taken: 500} # The same number as for any other mistake.
+    # Plex itself says who owns it, so nobody types anything for this.
+    - ask: login
+      through: plex
+      call: sign-in-with-plex
+      then: [save-plex, finish-setup]
+      list: public
+      each: .
+      same: [{at: initialized, is: true}]
+      session: {call: sign-in-with-plex, taken: 500}
 
 needs:
   - job: series-manager
@@ -73,6 +82,7 @@ calls:
   radarr: {get: /api/v1/settings/radarr, effect: none}
   sonarr: {get: /api/v1/settings/sonarr, effect: none}
   jellyfin: {get: /api/v1/settings/jellyfin, effect: none}
+  plex: {get: /api/v1/settings/plex, effect: none}
   # Seerr also asks Radarr and Sonarr for the names of their quality profiles.
   film-requests: {get: /api/v1/request, query: {mediaType: movie, sort: added, take: "1000"}, effect: none}
   series-requests: {get: /api/v1/request, query: {mediaType: tv, sort: added, take: "1000"}, effect: none}
@@ -91,6 +101,19 @@ calls:
     body: {username: "{login.name}", password: "{login.password}"}
     effect: change
     why: Signs in to Seerr.
+  # Seerr asks plex.tv whose key this is. The first one to do this owns Seerr.
+  sign-in-with-plex:
+    post: /api/v1/auth/plex
+    body: {authToken: "{peer.key}"}
+    effect: change
+    why: Makes the owner of Plex the owner of a new Seerr.
+  save-plex:
+    post: /api/v1/settings/plex
+    body: {ip: "{peer.host}", port: "{peer.port}", useSsl: false}
+    effect: change
+    why: Connects Seerr to Plex.
+  sync-plex: {post: /api/v1/settings/plex/library/sync, effect: change, why: "Makes Seerr read the names of Plex's libraries."}
+  save-plex-library: {put: "/api/v1/settings/plex/library/{id}", effect: change, why: Switches on a library in Seerr.}
   finish-setup: {post: /api/v1/settings/initialize, effect: change, why: "Closes Seerr's first pages, on which anyone can become its owner."}
   sync-libraries: {post: /api/v1/settings/jellyfin/library/sync, effect: change, why: "Makes Seerr read the names of Jellyfin's libraries."}
   save-library: {put: "/api/v1/settings/jellyfin/library/{id}", effect: change, why: Switches on a library in Seerr.}
@@ -219,6 +242,8 @@ connect:
 first:
   - &films {call: sync-libraries, what: your library of films, list: jellyfin, each: libraries, same: [{at: type, is: movie}], with: jellyfin, on: {call: save-library, at: enabled}}
   - {<<: *films, what: your library of shows, same: [{at: type, is: show}]}
+  - &in-plex {call: sync-plex, what: your library of films, list: plex, each: libraries, same: [{at: type, is: movie}], with: plex, on: {call: save-plex-library, at: enabled}}
+  - {<<: *in-plex, what: your library of shows, same: [{at: type, is: show}]}
 
 backup:
   include: [/app/config]

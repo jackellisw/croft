@@ -17,6 +17,7 @@ import {
 import { Collapsible } from "radix-ui";
 import { LinkMap, linksOf } from "@/components/link-map";
 import { Logo } from "@/components/logo";
+import { OwnerRow } from "@/components/owner";
 import { ProblemList } from "@/components/problems";
 import { Status, StatusIcon } from "@/components/status";
 import { TryAnother } from "@/components/try-rows";
@@ -214,6 +215,7 @@ export function AppPage({ id }: { id: string }) {
 							<ProblemList problems={problems} quiet />
 						</Section>
 					)}
+					<OwnerRow container={app.id} />
 					<Checks checks={app.checks} />
 				</div>
 				<div className="grid min-w-0 items-start gap-x-6 gap-y-8 max-xl:md:grid-cols-2 xl:col-span-5">

@@ -34,6 +34,8 @@ type Pages struct {
 	api.Mover
 	// Trier compares two media servers.
 	api.Trier
+	// Owners lets a person sign in at an app's maker.
+	api.Owners
 	// Warmer warms up what somebody is likely to play next.
 	Warmer Warmer
 	// Speeds looks at the settings that decide how fast films are, and Allowances

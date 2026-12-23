@@ -58,3 +58,33 @@ func TestApproval(t *testing.T) {
 		}
 	}
 }
+
+func TestFor(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "password.json")
+	if err := Set(file, "", "a good one"); err != nil {
+		t.Fatal(err)
+	}
+	yes, err := Give(file, "a good one", "whole")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if yes.For("whole", "part") != nil {
+		t.Error("a yes that nobody used yet was passed on")
+	}
+	if err := yes.Use("whole"); err != nil {
+		t.Fatal(err)
+	}
+	if yes.For("another", "part") != nil || (*Approval)(nil).For("whole", "part") != nil {
+		t.Error("a yes for another plan was passed on")
+	}
+	part := yes.For("whole", "part")
+	if err := part.Use("another"); !errors.Is(err, ErrNotForThis) {
+		t.Errorf("used for another part: %v", err)
+	}
+	if err := part.Use("part"); err != nil {
+		t.Errorf("the right part: %v", err)
+	}
+	if err := part.Use("part"); err == nil {
+		t.Error("used twice")
+	}
+}

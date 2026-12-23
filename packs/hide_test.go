@@ -43,6 +43,17 @@ func TestSecretsInRealForms(t *testing.T) {
 		{line: `INFO [wireguard] PrivateKey: yAnz5TF+lXXJte14tji3zlMNq/hd2rYUIgJBgB3fBmk=`, leaks: []string{"yAnz"}},
 		{line: `OPENVPN_USER=made OPENVPN_PASSWORD=up`},
 		{line: `PLEX_CLAIM=claim-madeupmadeup12`},
+		// How somebody signs in at Plex, and what a server says about it.
+		{line: `claim-madeup_-12 was refused`, keeps: "was refused"},
+		{line: `POST http://plex:32400/myplex/claim?token=claim-madeup_-12 400`, keeps: "http://plex:32400/myplex/claim"},
+		{line: `POST /myplex/claim?token%3Dclaim-madeup_-12`, keeps: "/myplex/claim"},
+		{line: `{"token":"claim-madeup_-12","expires":240}`, keeps: `"expires":240`},
+		{line: `{"id":1234,"code":"madeup0madeup0madeup0made","expiresIn":1800,"authToken":"madeup_-madeup_-1234"}`, keeps: `"expiresIn":1800`},
+		{line: `https://app.plex.tv/auth/#!?clientID=madeup&code=madeup0madeup0madeup0made`, leaks: []string{"clientID"}},
+		{line: `<User id="1" authToken="madeup_-madeup_-1234" title="x"/>`, keeps: `title="x"`},
+		{line: `<Preferences PlexOnlineToken="madeup_-madeup_-1234" PlexOnlineMail="made@up.example" FriendlyName="x"/>`, leaks: []string{"example"}, keeps: `FriendlyName="x"`},
+		{line: `Signed in with xK3_mAdE-9uP2wQ7Lz5T.`, leaks: []string{"xK3", "mAdE", "9uP2"}, keeps: "Signed in with"},
+		{line: `Signed in with xK3mAdE9uP2wQ7Lz5TrB.`, leaks: []string{"xK3", "mAdE", "9uP2"}, keeps: "Signed in with"},
 		{line: `postgresql://made:up@postgres:5432/radarr?sslmode=disable`, keeps: "postgres:5432/radarr"}, //nolint:gosec // The password is made up.
 		{line: `Host=postgres;Username=made;Password=made;up;Database=radarr`, leaks: []string{"made"}, keeps: "Host=postgres"},
 		{line: `webdav remote: user = made, pass = madeup_obscured`},

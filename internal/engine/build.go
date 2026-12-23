@@ -140,6 +140,9 @@ type Entry struct {
 	// Asked marks an account that the person typed. The app can refuse it, and
 	// that is no reason to stop. Without Same, any account counts as this one.
 	Asked bool `json:"asked,omitempty"`
+	// One means that the app has room for one only. If Named finds another there,
+	// somebody chose that, and Croft leaves it.
+	One bool `json:"one,omitempty"`
 	// Try is a call that tests the account before Croft adds it.
 	Try *Try `json:"try,omitempty"`
 	// Form sends the body as a web form.
@@ -156,6 +159,11 @@ type Entry struct {
 	Ours []pack.Test `json:"ours,omitempty"`
 	// Drop removes the entry, for an app that has no Delete.
 	Drop *Drop `json:"drop,omitempty"`
+	// Set means that the call is a PUT which changes a setting of the app. Croft
+	// then reads the setting back.
+	Set bool `json:"set,omitempty"`
+	// Note is a sentence about what else the call sets off.
+	Note string `json:"note,omitempty"`
 }
 
 // A Drop is a call that removes an entry. Its body can have placeholders for
@@ -254,8 +262,16 @@ func (e Entry) Secrets() []string {
 }
 
 func (e Entry) say() string {
+	if e.Note != "" {
+		note := e.Note
+		e.Note = ""
+		return e.say() + " " + note
+	}
 	if e.Login != nil {
 		return e.Login.say(e)
+	}
+	if e.Set {
+		return fmt.Sprintf("In %s, change %s.", e.App, e.What)
 	}
 	if e.Again && e.Named != nil {
 		return fmt.Sprintf("Add %s to %s, unless %s still has something with that name.", e.What, e.App, e.App)
@@ -311,6 +327,9 @@ func (e Entry) Call() Request {
 func (e Entry) Method() string {
 	if e.Patch != "" {
 		return http.MethodPatch
+	}
+	if e.Set {
+		return http.MethodPut
 	}
 	return http.MethodPost
 }
@@ -600,6 +619,7 @@ func (t Try) Fault(answer any) (why string, bad bool) {
 }
 
 // WebForm turns a JSON object into the body of a web form. Yes is 1, and no is 0.
+// A list gives a field for each of its items.
 func WebForm(body []byte) ([]byte, error) {
 	var fields map[string]any
 	if err := json.Unmarshal(body, &fields); err != nil {
@@ -607,13 +627,19 @@ func WebForm(body []byte) ([]byte, error) {
 	}
 	form := url.Values{}
 	for name, value := range fields {
-		switch value {
-		case true:
-			value = 1
-		case false:
-			value = 0
+		many, ok := value.([]any)
+		if !ok {
+			many = []any{value}
 		}
-		form.Set(name, fmt.Sprint(value))
+		for _, one := range many {
+			switch one {
+			case true:
+				one = 1
+			case false:
+				one = 0
+			}
+			form.Add(name, fmt.Sprint(one))
+		}
 	}
 	return []byte(form.Encode()), nil
 }

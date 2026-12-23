@@ -1,0 +1,229 @@
+{
+	"plan": "52630953c568",
+	"kind": "setup",
+	"of": "",
+	"title": "Build a new stack in /srv/media.",
+	"started": "2026-12-23T21:31:00Z",
+	"running": false,
+	"waiting": false,
+	"worked": false,
+	"unfinished": true,
+	"can_undo": true,
+	"steps": [
+		{
+			"say": "Make the folders that aren't there yet in /srv/media",
+			"command": "/srv/media/data/library\n   /srv/media/data/library/films\n   /srv/media/data/library/tv\n   /srv/media/settings/plex/config\n   /srv/media/settings/seerr/config\n   /srv/media/data/downloads\n   /srv/media/settings/radarr/config\n   /srv/media/settings/sonarr/config\n   /srv/media/settings/prowlarr/config\n   /srv/media/data/downloads/usenet/incomplete\n   /srv/media/data/downloads/usenet/complete\n   /srv/media/settings/sabnzbd/config\n   /srv/media/settings/bazarr/config",
+			"effect": "",
+			"state": "done"
+		},
+		{
+			"say": "Download the image for croft-plex. Nothing uses it yet",
+			"command": "docker pull --quiet ghcr.io/linuxserver/plex:1.43.6.11212-fa660d0cd-ls339@sha256:67a0607a3f48c68bc88d6be7973b23cda4ee83abea72b62e9a234c9e14d6b0df",
+			"effect": "Changes nothing",
+			"state": "done"
+		},
+		{
+			"say": "Download the image for croft-seerr. Nothing uses it yet",
+			"command": "docker pull --quiet ghcr.io/seerr-team/seerr:v3.5.2@sha256:aadee014b40e28cf9aa4928bc9d1183a6eb08f8c44d543cddc9efdcb16549be2",
+			"effect": "Changes nothing",
+			"state": "done"
+		},
+		{
+			"say": "Download the image for croft-radarr. Nothing uses it yet",
+			"command": "docker pull --quiet ghcr.io/linuxserver/radarr:7.0.3.10918-ls331@sha256:07d984c203ea7f124d7382cf8155b3a84737f2d7877447259c9d20b69702d994",
+			"effect": "Changes nothing",
+			"state": "done"
+		},
+		{
+			"say": "Download the image for croft-sonarr. Nothing uses it yet",
+			"command": "docker pull --quiet ghcr.io/linuxserver/sonarr:4.0.20.3014-ls10@sha256:cc6192b35a9e29b784f7ea5f5d0aed048efbecc31289283c502814c51cb56ec7",
+			"effect": "Changes nothing",
+			"state": "done"
+		},
+		{
+			"say": "Download the image for croft-prowlarr. Nothing uses it yet",
+			"command": "docker pull --quiet ghcr.io/linuxserver/prowlarr:3.1.0.5799-ls173@sha256:1aa1afd6c10534389d0659d61108d9a5a983dff0e7e03e39c93b53a64c2df0e0",
+			"effect": "Changes nothing",
+			"state": "done"
+		},
+		{
+			"say": "Download the image for croft-sabnzbd. Nothing uses it yet",
+			"command": "docker pull --quiet ghcr.io/linuxserver/sabnzbd:5.2.0-ls288@sha256:21977cca8cc4a4ff31b0c0ae1469bc31d2c3b4265f9a9ad74186e40c8efde850",
+			"effect": "Changes nothing",
+			"state": "done"
+		},
+		{
+			"say": "Download the image for croft-bazarr. Nothing uses it yet",
+			"command": "docker pull --quiet ghcr.io/linuxserver/bazarr:v1.6.3-ls377@sha256:eadd15749fabef3d6a8e4c65488bf71ee4df82e16c8bc7a030abedb0078d3fdb",
+			"effect": "Changes nothing",
+			"state": "done"
+		},
+		{
+			"say": "Write the first settings for croft-sabnzbd, unless it has some",
+			"command": "/srv/media/settings/sabnzbd/config/sabnzbd.ini\n     | [misc]\n     | api_key = {random 32}\n     | nzb_key = {random 32}\n     | port = 8080\n     | host_whitelist = sabnzbd, localhost\n     | download_dir = /data/downloads/usenet/incomplete\n     | complete_dir = /data/downloads/usenet/complete\n     | [categories]\n     | [[*]]\n     | order = 0\n     | pp = 3\n     | script = None\n     | priority = 0\n     | [[movies]]\n     | order = 1\n     | [[tv]]\n     | order = 2\n     | [[audio]]\n     | order = 3",
+			"effect": "",
+			"state": "done"
+		},
+		{
+			"say": "Write /srv/media/croft.yaml",
+			"command": "/srv/media/croft.yaml\n     | # What Croft built this stack from. To change the stack, edit this file and run\n     | # croft setup with it.\n     | format: 1\n     | folder: /srv/media\n     | user: 1000:1000\n     | timezone: Europe/London\n     | apps:\n     | - plex\n     | - seerr\n     | - radarr\n     | - sonarr\n     | - prowlarr\n     | - sabnzbd\n     | - bazarr\n     | speed: fastest\n     | # Croft checks with this that it wrote the file: 4958c62e8d32d8196e9bde148cdb5b19e654416e5e756e019e464abee8fb42c2",
+			"effect": "",
+			"state": "done"
+		},
+		{
+			"say": "Write /srv/media/compose.yaml",
+			"command": "/srv/media/compose.yaml\n     | # Croft wrote this file. To change it, change croft.yaml and run croft setup again.\n     | name: croft\n     | services:\n     |   plex:\n     |     image: ghcr.io/linuxserver/plex:1.43.6.11212-fa660d0cd-ls339@sha256:67a0607a3f48c68bc88d6be7973b23cda4ee83abea72b62e9a234c9e14d6b0df\n     |     container_name: croft-plex\n     |     restart: unless-stopped\n     |     environment:\n     |       PGID: \"1000\"\n     |       PUID: \"1000\"\n     |       TZ: Europe/London\n     |     ports:\n     |       - \"32400:32400\"\n     |     volumes:\n     |       - /srv/media/settings/plex/config:/config\n     |       - /srv/media/data/library:/data/library:ro\n     |   seerr:\n     |     image: ghcr.io/seerr-team/seerr:v3.5.2@sha256:aadee014b40e28cf9aa4928bc9d1183a6eb08f8c44d543cddc9efdcb16549be2\n     |     container_name: croft-seerr\n     |     restart: unless-stopped\n     |     user: \"1000:1000\"\n     |     environment:\n     |       TZ: Europe/London\n     |     ports:\n     |       - \"5055:5055\"\n     |     volumes:\n     |       - /srv/media/settings/seerr/config:/app/config\n     |   radarr:\n     |     image: ghcr.io/linuxserver/radarr:7.0.3.10918-ls331@sha256:07d984c203ea7f124d7382cf8155b3a84737f2d7877447259c9d20b69702d994\n     |     container_name: croft-radarr\n     |     restart: unless-stopped\n     |     environment:\n     |       PGID: \"1000\"\n     |       PUID: \"1000\"\n     |       TZ: Europe/London\n     |     ports:\n     |       - \"127.0.0.1:7878:7878\"\n     |     volumes:\n     |       - /srv/media/settings/radarr/config:/config\n     |       - /srv/media/data:/data\n     |   sonarr:\n     |     image: ghcr.io/linuxserver/sonarr:4.0.20.3014-ls10@sha256:cc6192b35a9e29b784f7ea5f5d0aed048efbecc31289283c502814c51cb56ec7\n     |     container_name: croft-sonarr\n     |     restart: unless-stopped\n     |     environment:\n     |       PGID: \"1000\"\n     |       PUID: \"1000\"\n     |       TZ: Europe/London\n     |     ports:\n     |       - \"127.0.0.1:8989:8989\"\n     |     volumes:\n     |       - /srv/media/settings/sonarr/config:/config\n     |       - /srv/media/data:/data\n     |   prowlarr:\n     |     image: ghcr.io/linuxserver/prowlarr:3.1.0.5799-ls173@sha256:1aa1afd6c10534389d0659d61108d9a5a983dff0e7e03e39c93b53a64c2df0e0\n     |     container_name: croft-prowlarr\n     |     restart: unless-stopped\n     |     environment:\n     |       PGID: \"1000\"\n     |       PUID: \"1000\"\n     |       TZ: Europe/London\n     |     ports:\n     |       - \"127.0.0.1:9696:9696\"\n     |     volumes:\n     |       - /srv/media/settings/prowlarr/config:/config\n     |   sabnzbd:\n     |     image: ghcr.io/linuxserver/sabnzbd:5.2.0-ls288@sha256:21977cca8cc4a4ff31b0c0ae1469bc31d2c3b4265f9a9ad74186e40c8efde850\n     |     container_name: croft-sabnzbd\n     |     restart: unless-stopped\n     |     environment:\n     |       PGID: \"1000\"\n     |       PUID: \"1000\"\n     |       TZ: Europe/London\n     |     ports:\n     |       - \"127.0.0.1:8080:8080\"\n     |     volumes:\n     |       - /srv/media/settings/sabnzbd/config:/config\n     |       - /srv/media/data/downloads:/data/downloads\n     |   bazarr:\n     |     image: ghcr.io/linuxserver/bazarr:v1.6.3-ls377@sha256:eadd15749fabef3d6a8e4c65488bf71ee4df82e16c8bc7a030abedb0078d3fdb\n     |     container_name: croft-bazarr\n     |     restart: unless-stopped\n     |     environment:\n     |       PGID: \"1000\"\n     |       PUID: \"1000\"\n     |       TZ: Europe/London\n     |     ports:\n     |       - \"127.0.0.1:6767:6767\"\n     |     volumes:\n     |       - /srv/media/settings/bazarr/config:/config\n     |       - /srv/media/data/library:/data/library\n     | x-croft:\n     |   format: 1\n     |   folder: /srv/media\n     |   user: 1000:1000\n     |   timezone: Europe/London\n     |   apps:\n     |     - plex\n     |     - seerr\n     |     - radarr\n     |     - sonarr\n     |     - prowlarr\n     |     - sabnzbd\n     |     - bazarr\n     |   speed: fastest\n     |   ports:\n     |     bazarr/web: 6767\n     |     plex/web: 32400\n     |     prowlarr/web: 9696\n     |     radarr/web: 7878\n     |     sabnzbd/web: 8080\n     |     seerr/web: 5055\n     |     sonarr/web: 8989\n     |   logins:\n     |     - seerr\n     |   owners:\n     |     - plex\n     | # Croft checks with this that it wrote the file: 602fa6e67c53e67fd55b6d703f44a80bf96b1279c15605ed9c3459786400a792",
+			"effect": "",
+			"state": "done"
+		},
+		{
+			"say": "Start all the apps in the Compose file, and remove the containers of any others that it had",
+			"command": "docker compose --project-name croft --project-directory /srv/media --file /srv/media/compose.yaml up --detach --no-build --pull missing --remove-orphans",
+			"effect": "",
+			"state": "done"
+		},
+		{
+			"say": "Add its library folder to Radarr, once it answers",
+			"command": "POST /api/v3/rootfolder to container croft-radarr, with {\"path\":\"/data/library/films\"}.",
+			"effect": "",
+			"state": "done"
+		},
+		{
+			"say": "Add its library folder to Sonarr, once it answers",
+			"command": "POST /api/v3/rootfolder to container croft-sonarr, with {\"path\":\"/data/library/tv\"}.",
+			"effect": "",
+			"state": "done"
+		},
+		{
+			"say": "Add English subtitles to Bazarr, once it answers",
+			"command": "POST /api/system/settings to container croft-bazarr, with {\"languages-enabled\":[\"en\"],\"languages-profiles\":\"[{\\\"profileId\\\":1,\\\"name\\\":\\\"English\\\",\\\"cutoff\\\":null,\\\"items\\\":[{\\\"id\\\":1,\\\"language\\\":\\\"en\\\",\\\"audio_exclude\\\":\\\"False\\\",\\\"audio_only_include\\\":\\\"False\\\",\\\"hi\\\":\\\"False\\\",\\\"forced\\\":\\\"False\\\"}],\\\"mustContain\\\":[],\\\"mustNotContain\\\":[],\\\"originalFormat\\\":false}]\",\"settings-general-enabled_providers\":[\"yifysubtitles\",\"tvsubtitles\",\"subtitlecat\"],\"settings-general-movie_default_enabled\":\"true\",\"settings-general-movie_default_profile\":1,\"settings-general-serie_default_enabled\":\"true\",\"settings-general-serie_default_profile\":1}.",
+			"effect": "",
+			"state": "done"
+		},
+		{
+			"say": "Add SABnzbd to Radarr, once both answer",
+			"command": "POST /api/v3/downloadclient to container croft-radarr, with {\"configContract\":\"SabnzbdSettings\",\"enable\":true,\"fields\":[{\"name\":\"host\",\"value\":\"sabnzbd\"},{\"name\":\"port\",\"value\":8080},{\"name\":\"apiKey\",\"value\":\"{peer.key}\"},{\"name\":\"movieCategory\",\"value\":\"movies\"}],\"implementation\":\"Sabnzbd\",\"name\":\"SABnzbd\",\"priority\":1,\"protocol\":\"usenet\"}. Croft fills in the key from the settings of container croft-sabnzbd.",
+			"effect": "",
+			"state": "done"
+		},
+		{
+			"say": "Add SABnzbd to Sonarr, once both answer",
+			"command": "POST /api/v3/downloadclient to container croft-sonarr, with {\"configContract\":\"SabnzbdSettings\",\"enable\":true,\"fields\":[{\"name\":\"host\",\"value\":\"sabnzbd\"},{\"name\":\"port\",\"value\":8080},{\"name\":\"apiKey\",\"value\":\"{peer.key}\"},{\"name\":\"tvCategory\",\"value\":\"tv\"}],\"implementation\":\"Sabnzbd\",\"name\":\"SABnzbd\",\"priority\":1,\"protocol\":\"usenet\"}. Croft fills in the key from the settings of container croft-sabnzbd.",
+			"effect": "",
+			"state": "done"
+		},
+		{
+			"say": "Add Radarr to Prowlarr, once both answer",
+			"command": "POST /api/v1/applications to container croft-prowlarr, with {\"configContract\":\"RadarrSettings\",\"fields\":[{\"name\":\"prowlarrUrl\",\"value\":\"http://prowlarr:9696\"},{\"name\":\"baseUrl\",\"value\":\"http://radarr:7878\"},{\"name\":\"apiKey\",\"value\":\"{peer.key}\"}],\"implementation\":\"Radarr\",\"name\":\"Radarr\",\"syncLevel\":\"fullSync\"}. Croft fills in the key from the settings of container croft-radarr.",
+			"effect": "",
+			"state": "done"
+		},
+		{
+			"say": "Add Sonarr to Prowlarr, once both answer",
+			"command": "POST /api/v1/applications to container croft-prowlarr, with {\"configContract\":\"SonarrSettings\",\"fields\":[{\"name\":\"prowlarrUrl\",\"value\":\"http://prowlarr:9696\"},{\"name\":\"baseUrl\",\"value\":\"http://sonarr:8989\"},{\"name\":\"apiKey\",\"value\":\"{peer.key}\"}],\"implementation\":\"Sonarr\",\"name\":\"Sonarr\",\"syncLevel\":\"fullSync\"}. Croft fills in the key from the settings of container croft-sonarr.",
+			"effect": "",
+			"state": "done"
+		},
+		{
+			"say": "Add Radarr to Bazarr, once both answer",
+			"command": "POST /api/system/settings to container croft-bazarr, with {\"settings-general-use_radarr\":\"true\",\"settings-radarr-apikey\":\"{peer.key}\",\"settings-radarr-base_url\":\"/\",\"settings-radarr-ip\":\"radarr\",\"settings-radarr-port\":7878,\"settings-radarr-ssl\":\"false\"}. Croft fills in the key from the settings of container croft-radarr.",
+			"effect": "",
+			"state": "done"
+		},
+		{
+			"say": "Add Sonarr to Bazarr, once both answer",
+			"command": "POST /api/system/settings to container croft-bazarr, with {\"settings-general-use_sonarr\":\"true\",\"settings-sonarr-apikey\":\"{peer.key}\",\"settings-sonarr-base_url\":\"/\",\"settings-sonarr-ip\":\"sonarr\",\"settings-sonarr-port\":8989,\"settings-sonarr-ssl\":\"false\"}. Croft fills in the key from the settings of container croft-sonarr.",
+			"effect": "",
+			"state": "todo"
+		},
+		{
+			"say": "Check that the apps run",
+			"command": "",
+			"effect": "Changes nothing",
+			"state": "todo"
+		},
+		{
+			"say": "Make the new Plex yours, once you have signed in to Plex",
+			"command": "Croft asks these addresses while you sign in, and tells them nothing about you or your apps:\n   POST https://plex.tv/api/v2/pins\n   GET https://plex.tv/api/v2/pins/{id}\n   GET https://plex.tv/api/claim/token.json\n   Then POST /myplex/claim to container croft-plex, with the code from there. Croft doesn't show the code, or keep it in its history. If Plex belongs to somebody else already, Croft leaves it alone.",
+			"effect": "Can't be undone",
+			"state": "todo"
+		},
+		{
+			"say": "In Plex, change the pictures of chapters to never",
+			"command": "PUT /:/prefs?GenerateChapterThumbBehavior=never to container croft-plex, with {}.",
+			"effect": "",
+			"state": "todo"
+		},
+		{
+			"say": "Add your library of films to Plex, once it answers. Plex then reads a little of each file in it",
+			"command": "POST /library/sections?agent=tv.plex.agents.movie\u0026language=en-US\u0026location=%2Fdata%2Flibrary%2Ffilms\u0026name=Films\u0026scanner=Plex+Movie\u0026type=1 to container croft-plex, with {}.",
+			"effect": "",
+			"state": "todo"
+		},
+		{
+			"say": "Add your library of shows to Plex, once it answers. Plex then reads a little of each file in it",
+			"command": "POST /library/sections?agent=tv.plex.agents.series\u0026language=en-US\u0026location=%2Fdata%2Flibrary%2Ftv\u0026name=Shows\u0026scanner=Plex+TV+Series\u0026type=2 to container croft-plex, with {}.",
+			"effect": "",
+			"state": "todo"
+		},
+		{
+			"say": "Add Plex to Radarr, once both answer",
+			"command": "POST /api/v3/notification to container croft-radarr, with {\"configContract\":\"PlexServerSettings\",\"fields\":[{\"name\":\"host\",\"value\":\"plex\"},{\"name\":\"port\",\"value\":32400},{\"name\":\"useSsl\",\"value\":false},{\"name\":\"authToken\",\"value\":\"{peer.key}\"},{\"name\":\"updateLibrary\",\"value\":true}],\"implementation\":\"PlexServer\",\"name\":\"Plex\",\"onDownload\":true,\"onMovieDelete\":true,\"onMovieFileDelete\":true,\"onRename\":true,\"onUpgrade\":true}. Croft fills in the key that it made in container croft-plex.",
+			"effect": "",
+			"state": "todo"
+		},
+		{
+			"say": "Add Plex to Sonarr, once both answer",
+			"command": "POST /api/v3/notification to container croft-sonarr, with {\"configContract\":\"PlexServerSettings\",\"fields\":[{\"name\":\"host\",\"value\":\"plex\"},{\"name\":\"port\",\"value\":32400},{\"name\":\"useSsl\",\"value\":false},{\"name\":\"authToken\",\"value\":\"{peer.key}\"},{\"name\":\"updateLibrary\",\"value\":true}],\"implementation\":\"PlexServer\",\"name\":\"Plex\",\"onDownload\":true,\"onEpisodeFileDelete\":true,\"onImportComplete\":true,\"onRename\":true,\"onSeriesDelete\":true,\"onUpgrade\":true}. Croft fills in the key that it made in container croft-plex.",
+			"effect": "",
+			"state": "todo"
+		},
+		{
+			"say": "Make your login in Seerr as soon as it answers",
+			"command": "To container croft-seerr:\n   POST /api/v1/auth/plex, with {\"authToken\":\"{peer.key}\"}\n   POST /api/v1/settings/plex, with {\"ip\":\"plex\",\"port\":32400,\"useSsl\":false}\n   POST /api/v1/settings/initialize\n   Croft fills in the key from the settings of container croft-plex. If somebody else made a login first, Croft leaves that alone.",
+			"effect": "",
+			"state": "todo"
+		},
+		{
+			"say": "Add Radarr to Seerr, once both answer",
+			"command": "POST /api/v1/settings/radarr/test to container croft-seerr, with {\"apiKey\":\"{peer.key}\",\"baseUrl\":\"\",\"hostname\":\"radarr\",\"port\":7878,\"useSsl\":false}. This changes nothing. Croft takes {found ...} from the answer.\n   POST /api/v1/settings/radarr to container croft-seerr, with {\"activeDirectory\":\"/data/library/films\",\"activeProfileId\":\"{found id}\",\"activeProfileName\":\"{found name}\",\"apiKey\":\"{peer.key}\",\"baseUrl\":\"\",\"hostname\":\"radarr\",\"is4k\":false,\"isDefault\":true,\"minimumAvailability\":\"released\",\"name\":\"Radarr\",\"port\":7878,\"preventSearch\":false,\"syncEnabled\":true,\"tagRequests\":false,\"tags\":[],\"useSsl\":false}. Croft fills in the key from the settings of container croft-radarr.",
+			"effect": "",
+			"state": "todo"
+		},
+		{
+			"say": "Add Sonarr to Seerr, once both answer",
+			"command": "POST /api/v1/settings/sonarr/test to container croft-seerr, with {\"apiKey\":\"{peer.key}\",\"baseUrl\":\"\",\"hostname\":\"sonarr\",\"port\":8989,\"useSsl\":false}. This changes nothing. Croft takes {found ...} from the answer.\n   POST /api/v1/settings/sonarr to container croft-seerr, with {\"activeDirectory\":\"/data/library/tv\",\"activeProfileId\":\"{found id}\",\"activeProfileName\":\"{found name}\",\"animeSeriesType\":\"anime\",\"apiKey\":\"{peer.key}\",\"baseUrl\":\"\",\"enableSeasonFolders\":true,\"hostname\":\"sonarr\",\"is4k\":false,\"isDefault\":true,\"monitorNewItems\":\"all\",\"name\":\"Sonarr\",\"port\":8989,\"preventSearch\":false,\"seriesType\":\"standard\",\"syncEnabled\":true,\"tagRequests\":false,\"tags\":[],\"useSsl\":false}. Croft fills in the key from the settings of container croft-sonarr.",
+			"effect": "",
+			"state": "todo"
+		},
+		{
+			"say": "Add your library of films to Seerr, once it answers",
+			"command": "POST /api/v1/settings/plex/library/sync to container croft-seerr, with {}. Then PUT /api/v1/settings/plex/library/{id}, with \"enabled\" changed to true.",
+			"effect": "",
+			"state": "todo"
+		},
+		{
+			"say": "Add your library of shows to Seerr, once it answers",
+			"command": "POST /api/v1/settings/plex/library/sync to container croft-seerr, with {}. Then PUT /api/v1/settings/plex/library/{id}, with \"enabled\" changed to true.",
+			"effect": "",
+			"state": "todo"
+		},
+		{
+			"say": "In Plex, change its address at home to http://192.168.1.20:32400",
+			"command": "PUT /:/prefs?customConnections=http%3A%2F%2F192.168.1.20%3A32400 to container croft-plex, with {}.",
+			"effect": "",
+			"state": "todo"
+		},
+		{
+			"say": "Check that everything works",
+			"command": "",
+			"effect": "Changes nothing",
+			"state": "todo"
+		}
+	],
+	"say": "Your apps are running. The last steps wait until you sign in to Plex.",
+	"more": [],
+	"finish": [
+		"Sign in to Plex on Croft's page, and Croft does the rest. If the page isn't open, run: croft serve"
+	]
+}

@@ -1,5 +1,5 @@
 {
-	"id": "2722db73ca41",
+	"id": "3202758c133e",
 	"kind": "try",
 	"of": "plex",
 	"title": "Try Plex next to Jellyfin.",
@@ -69,14 +69,14 @@
 			"part": "Start Plex with the same library"
 		},
 		{
-			"say": "Add your library of films to Plex, once it answers",
+			"say": "Add your library of films to Plex, once it answers. Plex then reads a little of each file in it",
 			"command": "POST /library/sections?agent=tv.plex.agents.movie\u0026language=en-US\u0026location=%2Fdata%2Flibrary%2Ffilms\u0026name=Films\u0026scanner=Plex+Movie\u0026type=1 to container croft-plex, with {}.",
 			"effect": "",
 			"state": "todo",
 			"part": "Start Plex with the same library"
 		},
 		{
-			"say": "Add your library of shows to Plex, once it answers",
+			"say": "Add your library of shows to Plex, once it answers. Plex then reads a little of each file in it",
 			"command": "POST /library/sections?agent=tv.plex.agents.series\u0026language=en-US\u0026location=%2Fdata%2Flibrary%2Ftv\u0026name=Shows\u0026scanner=Plex+TV+Series\u0026type=2 to container croft-plex, with {}.",
 			"effect": "",
 			"state": "todo",

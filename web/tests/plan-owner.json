@@ -1,0 +1,108 @@
+{
+	"id": "bfdbff8c408b",
+	"kind": "owner",
+	"of": "",
+	"title": "Finish the setup of the stack in /srv/media.",
+	"why": "",
+	"steps": [
+		{
+			"say": "Make the new Plex yours, once you have signed in to Plex",
+			"command": "Croft asks these addresses while you sign in, and tells them nothing about you or your apps:\n   POST https://plex.tv/api/v2/pins\n   GET https://plex.tv/api/v2/pins/{id}\n   GET https://plex.tv/api/claim/token.json\n   Then POST /myplex/claim to container croft-plex, with the code from there. Croft doesn't show the code, or keep it in its history. If Plex belongs to somebody else already, Croft leaves it alone.",
+			"effect": "Can't be undone",
+			"state": "todo",
+			"part": "Make the new Plex yours"
+		},
+		{
+			"say": "In Plex, change the pictures of chapters to never",
+			"command": "PUT /:/prefs?GenerateChapterThumbBehavior=never to container croft-plex, with {}.",
+			"effect": "",
+			"state": "todo",
+			"part": "Add Films and Shows"
+		},
+		{
+			"say": "Add your library of films to Plex, once it answers. Plex then reads a little of each file in it",
+			"command": "POST /library/sections?agent=tv.plex.agents.movie\u0026language=en-US\u0026location=%2Fdata%2Flibrary%2Ffilms\u0026name=Films\u0026scanner=Plex+Movie\u0026type=1 to container croft-plex, with {}.",
+			"effect": "",
+			"state": "todo",
+			"part": "Add Films and Shows"
+		},
+		{
+			"say": "Add your library of shows to Plex, once it answers. Plex then reads a little of each file in it",
+			"command": "POST /library/sections?agent=tv.plex.agents.series\u0026language=en-US\u0026location=%2Fdata%2Flibrary%2Ftv\u0026name=Shows\u0026scanner=Plex+TV+Series\u0026type=2 to container croft-plex, with {}.",
+			"effect": "",
+			"state": "todo",
+			"part": "Add Films and Shows"
+		},
+		{
+			"say": "Add Plex to Radarr, once both answer",
+			"command": "POST /api/v3/notification to container croft-radarr, with {\"configContract\":\"PlexServerSettings\",\"fields\":[{\"name\":\"host\",\"value\":\"plex\"},{\"name\":\"port\",\"value\":32400},{\"name\":\"useSsl\",\"value\":false},{\"name\":\"authToken\",\"value\":\"{peer.key}\"},{\"name\":\"updateLibrary\",\"value\":true}],\"implementation\":\"PlexServer\",\"name\":\"Plex\",\"onDownload\":true,\"onMovieDelete\":true,\"onMovieFileDelete\":true,\"onRename\":true,\"onUpgrade\":true}. Croft fills in the key that it made in container croft-plex.",
+			"effect": "",
+			"state": "todo",
+			"part": "Connect Radarr and Sonarr to Plex"
+		},
+		{
+			"say": "Add Plex to Sonarr, once both answer",
+			"command": "POST /api/v3/notification to container croft-sonarr, with {\"configContract\":\"PlexServerSettings\",\"fields\":[{\"name\":\"host\",\"value\":\"plex\"},{\"name\":\"port\",\"value\":32400},{\"name\":\"useSsl\",\"value\":false},{\"name\":\"authToken\",\"value\":\"{peer.key}\"},{\"name\":\"updateLibrary\",\"value\":true}],\"implementation\":\"PlexServer\",\"name\":\"Plex\",\"onDownload\":true,\"onEpisodeFileDelete\":true,\"onImportComplete\":true,\"onRename\":true,\"onSeriesDelete\":true,\"onUpgrade\":true}. Croft fills in the key that it made in container croft-plex.",
+			"effect": "",
+			"state": "todo",
+			"part": "Connect Radarr and Sonarr to Plex"
+		},
+		{
+			"say": "Make your login in Seerr as soon as it answers",
+			"command": "To container croft-seerr:\n   POST /api/v1/auth/plex, with {\"authToken\":\"{peer.key}\"}\n   POST /api/v1/settings/plex, with {\"ip\":\"plex\",\"port\":32400,\"useSsl\":false}\n   POST /api/v1/settings/initialize\n   Croft fills in the key from the settings of container croft-plex. If somebody else made a login first, Croft leaves that alone.",
+			"effect": "",
+			"state": "todo",
+			"part": "Set up Seerr with Plex, Radarr and Sonarr"
+		},
+		{
+			"say": "Add Radarr to Seerr, once both answer",
+			"command": "POST /api/v1/settings/radarr/test to container croft-seerr, with {\"apiKey\":\"{peer.key}\",\"baseUrl\":\"\",\"hostname\":\"radarr\",\"port\":7878,\"useSsl\":false}. This changes nothing. Croft takes {found ...} from the answer.\n   POST /api/v1/settings/radarr to container croft-seerr, with {\"activeDirectory\":\"/data/library/films\",\"activeProfileId\":\"{found id}\",\"activeProfileName\":\"{found name}\",\"apiKey\":\"{peer.key}\",\"baseUrl\":\"\",\"hostname\":\"radarr\",\"is4k\":false,\"isDefault\":true,\"minimumAvailability\":\"released\",\"name\":\"Radarr\",\"port\":7878,\"preventSearch\":false,\"syncEnabled\":true,\"tagRequests\":false,\"tags\":[],\"useSsl\":false}. Croft fills in the key from the settings of container croft-radarr.",
+			"effect": "",
+			"state": "todo",
+			"part": "Set up Seerr with Plex, Radarr and Sonarr"
+		},
+		{
+			"say": "Add Sonarr to Seerr, once both answer",
+			"command": "POST /api/v1/settings/sonarr/test to container croft-seerr, with {\"apiKey\":\"{peer.key}\",\"baseUrl\":\"\",\"hostname\":\"sonarr\",\"port\":8989,\"useSsl\":false}. This changes nothing. Croft takes {found ...} from the answer.\n   POST /api/v1/settings/sonarr to container croft-seerr, with {\"activeDirectory\":\"/data/library/tv\",\"activeProfileId\":\"{found id}\",\"activeProfileName\":\"{found name}\",\"animeSeriesType\":\"anime\",\"apiKey\":\"{peer.key}\",\"baseUrl\":\"\",\"enableSeasonFolders\":true,\"hostname\":\"sonarr\",\"is4k\":false,\"isDefault\":true,\"monitorNewItems\":\"all\",\"name\":\"Sonarr\",\"port\":8989,\"preventSearch\":false,\"seriesType\":\"standard\",\"syncEnabled\":true,\"tagRequests\":false,\"tags\":[],\"useSsl\":false}. Croft fills in the key from the settings of container croft-sonarr.",
+			"effect": "",
+			"state": "todo",
+			"part": "Set up Seerr with Plex, Radarr and Sonarr"
+		},
+		{
+			"say": "Add your library of films to Seerr, once it answers",
+			"command": "POST /api/v1/settings/plex/library/sync to container croft-seerr, with {}. Then PUT /api/v1/settings/plex/library/{id}, with \"enabled\" changed to true.",
+			"effect": "",
+			"state": "todo",
+			"part": "Set up Seerr with Plex, Radarr and Sonarr"
+		},
+		{
+			"say": "Add your library of shows to Seerr, once it answers",
+			"command": "POST /api/v1/settings/plex/library/sync to container croft-seerr, with {}. Then PUT /api/v1/settings/plex/library/{id}, with \"enabled\" changed to true.",
+			"effect": "",
+			"state": "todo",
+			"part": "Set up Seerr with Plex, Radarr and Sonarr"
+		},
+		{
+			"say": "In Plex, change its address at home to http://192.168.1.20:32400",
+			"command": "PUT /:/prefs?customConnections=http%3A%2F%2F192.168.1.20%3A32400 to container croft-plex, with {}.",
+			"effect": "",
+			"state": "todo",
+			"part": "Tell your TV where Plex is"
+		},
+		{
+			"say": "Check that everything works",
+			"command": "",
+			"effect": "Changes nothing",
+			"state": "todo"
+		}
+	],
+	"stops": [],
+	"undo": "There is nothing to undo here. To take the whole stack away, run: croft undo",
+	"back": [],
+	"can_read": false,
+	"reads": false,
+	"can_finish": false,
+	"finishes": false,
+	"expires": "2026-12-23T21:41:00Z",
+	"granted": true
+}

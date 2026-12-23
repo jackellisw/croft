@@ -48,6 +48,8 @@ const usual: Record<string, () => unknown> = {
 		of: null,
 		choices: [],
 	}),
+	owner: () => null,
+	connected: () => [],
 	settings: () => read("settings"),
 	access: () => ({ on: false, address: "", problem: "" }),
 	setup: () => read("choices"),
@@ -76,7 +78,7 @@ export async function pretend(
 ) {
 	const asked: { path: string; body: unknown }[] = [];
 	await page.clock.setFixedTime("2026-12-21T21:32:30Z");
-	await page.route("/api/*", (route) => {
+	await page.route("/api/**", (route) => {
 		const path = new URL(route.request().url()).pathname.slice(5);
 		const list = answers[path] ?? [{ body: usual[path]?.() ?? null }];
 		const before = asked.filter((a) => a.path === path).length;

@@ -61,6 +61,8 @@ const (
 	KindTryMain = "try-main"
 	KindTryBack = "try-back"
 	KindTryStop = "try-stop"
+	// KindOwner does what waited for a person to sign in at an app's maker.
+	KindOwner = "owner"
 )
 
 // An Ask names the plan that a person wants to see.
@@ -111,6 +113,9 @@ type Plan struct {
 	Review *Review `json:"review,omitempty"`
 	// Wants are what the person types together with the password.
 	Wants []Want `json:"wants,omitempty"`
+	// Granted means that the person approved all of it before, as part of a setup. It
+	// needs no password then.
+	Granted bool `json:"granted,omitempty"`
 }
 
 // A Want is a field that a person fills in to approve a plan. The answer goes

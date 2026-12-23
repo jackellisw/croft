@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -84,6 +85,7 @@ func planNew(ctx context.Context, keysFile string, wanted api.Wanted) (desk.Work
 		if err != nil {
 			return change.Plan{}, no(err)
 		}
+		stack.Speaks(setup.Language(wanted.Language, serverLanguage()))
 		cfg.SignIns.Typed = wanted.Typed
 		known, err := packs.Known()
 		if err != nil {
@@ -259,6 +261,11 @@ func timezone() string {
 	return "Etc/UTC"
 }
 
+// serverLanguage is what this machine calls its language, such as "de_DE.UTF-8".
+func serverLanguage() string {
+	return cmp.Or(os.Getenv("LC_ALL"), os.Getenv("LC_MESSAGES"), os.Getenv("LANG"))
+}
+
 // planStack plans the way from what is in the stack's folder to the stack. It
 // gives the stack its names and ports, and also returns what is left for the
 // user to do. more are steps that come after all others.
@@ -286,6 +293,10 @@ func planStack(ctx context.Context, cfg engine.Config, stack *setup.Stack, more 
 		_, err := cfg.Docker.ImageID(ctx, image)
 		return err == nil
 	}
+	if built == nil {
+		stack.Speaks(setup.Language(serverLanguage()))
+	}
+	stack.At(atHome())
 	stack.Settle(built, now)
 	if err := canBuild(ctx, cfg, *stack, built); err != nil {
 		return change.Plan{}, nil, err

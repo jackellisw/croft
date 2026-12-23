@@ -17,7 +17,7 @@ func TestPlaysAreRemembered(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	shown, err := newPages("", nil)
+	shown, err := newPages("", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

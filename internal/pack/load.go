@@ -235,8 +235,11 @@ func (c *checker) database(where string, l Link) {
 func (c *checker) first(where string, f First) {
 	c.uses(where+".call", f.Call, Change)
 	c.uses(where+".list", f.List, None)
-	c.require(c.pack.Calls[f.Call].Post != "" && f.What != "" && f.Each != "" && len(f.Same) > 0, "%s needs a post call, what, each and same", where)
+	call := c.pack.Calls[f.Call]
+	c.require(call.Post+call.Put != "" && !strings.Contains(call.Put, "{") && f.What != "" && f.Each != "" && len(f.Same) > 0, "%s needs a post call, or a put call without placeholders in its path, and what, each and same", where)
 	c.tests(where+".same", f.Same)
+	c.test(where+".chosen", f.Chosen)
+	c.require(call.Put == "" || c.pack.HasOwner() && f.With == "", "%s: a put call is only for an app with run.owner, and not after another app", where)
 	c.on(where, f.On)
 	if f.Undo != "" {
 		c.uses(where+".undo", f.Undo, Change)
@@ -344,6 +347,12 @@ func (c *checker) runSection() {
 		for _, name := range slices.Sorted(maps.Keys(t.Env)) {
 			c.require(envPattern.MatchString(name) && !strings.ContainsAny(t.Env[name], "$#'\"\\\n"), "run.takes.env: Croft can't set %q", name)
 		}
+	}
+	if r.Owner != nil {
+		c.owner(r.Owner)
+	}
+	if o := r.Shortcut; o != nil {
+		c.require(o.Say != "" && strings.HasPrefix(o.Path, "/") && !strings.HasPrefix(o.Path, "//") && c.pack.API != nil, "run.shortcut needs say and a path in the app, such as /settings")
 	}
 	for i, a := range r.Accounts {
 		where := fmt.Sprintf("run.accounts[%d]", i)

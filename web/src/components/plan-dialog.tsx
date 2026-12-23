@@ -64,6 +64,7 @@ const buttons: Record<Kind, string> = {
 	"try-main": "Switch",
 	"try-back": "Switch back",
 	"try-stop": "Stop trying",
+	owner: "Go on",
 };
 
 const isTrial = (kind: Kind) => kind.startsWith("try");
@@ -89,13 +90,24 @@ export function PlanDialog() {
 				key={last.turn}
 				ask={last.wanted.kind === "plan" ? last.wanted.ask : undefined}
 				app={last.wanted.kind === "plan" ? last.wanted.app : undefined}
+				typed={last.wanted.kind === "plan" ? last.wanted.typed : undefined}
 				open={!!wanted}
 			/>
 		)
 	);
 }
 
-function Plan({ ask, app, open }: { ask?: Ask; app?: AppRef; open: boolean }) {
+function Plan({
+	ask,
+	app,
+	typed,
+	open,
+}: {
+	ask?: Ask;
+	app?: AppRef;
+	typed?: Record<string, string>;
+	open: boolean;
+}) {
 	const { show } = useStore();
 	const [approved, setApproved] = useState(!ask);
 	const onClose = () => show(null);
@@ -103,6 +115,7 @@ function Plan({ ask, app, open }: { ask?: Ask; app?: AppRef; open: boolean }) {
 		<Asking
 			ask={ask}
 			app={app}
+			typed={typed}
 			open={open}
 			onClose={onClose}
 			onApproved={() => setApproved(true)}
@@ -295,10 +308,15 @@ type Props = { app?: AppRef; open: boolean; onClose: () => void };
 function Asking({
 	ask,
 	app,
+	typed,
 	open,
 	onClose,
 	onApproved,
-}: Props & { ask: Ask; onApproved: () => void }) {
+}: Props & {
+	ask: Ask;
+	typed?: Record<string, string>;
+	onApproved: () => void;
+}) {
 	const nameOf = useApp();
 	const named = useNames();
 	const [now, setNow] = useState(!!ask.now);
@@ -310,7 +328,7 @@ function Asking({
 	const { plan: made, look, again } = usePlan(wanted);
 	const [commands, setCommands] = useState(false);
 	const plan = made instanceof No ? undefined : made;
-	const approval = useApproval(plan, onApproved);
+	const approval = useApproval(plan, onApproved, typed);
 	const before = app && <Logo app={app} />;
 	if (!made)
 		return (

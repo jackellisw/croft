@@ -27,6 +27,11 @@
 #   - Starting a server with a code from plex.tv/claim, and adding its libraries
 #     with the token that it gets for that.
 #   - The list of accounts, which says who has used the server.
+#   - Everything in "owner" below, which comes from other programs' source, read 23
+#     December 2026. By hand, a pasted code claimed a real server, and its own token
+#     then worked for the libraries, for Radarr and Sonarr, and in Seerr.
+#   Sign in  https://github.com/pkkid/python-plexapi/blob/faa3bdccfc61a9b19824c98553e0b9f5dbb58dd0/plexapi/myplex.py
+#            https://github.com/seerr-team/seerr/blob/18a90b4ed962cc56abc9087e305da5c18a3c7275/src/utils/plex.ts
 #   Code     https://github.com/linuxserver/docker-baseimage-ubuntu/blob/noble/root/etc/s6-overlay/s6-rc.d/init-envfile/run
 #   People   https://github.com/pkkid/python-plexapi/blob/faa3bdccfc61a9b19824c98553e0b9f5dbb58dd0/plexapi/server.py#L272
 format: 1
@@ -60,11 +65,27 @@ run:
     late: Plex didn't take the code. It works for only 4 minutes, so get a new one and try again.
     path: /config/croft-claim
     env: {FILE__PLEX_CLAIM: /config/croft-claim}
+  # A new Plex belongs to whoever gives it a code first, and it takes one only from
+  # its own network. Plex documents neither "ask" nor "trade", so a code that the
+  # person copies does the same. See docs/decisions/0048-sign-in-to-plex.md.
+  owner:
+    button: Sign in with Plex
+    say: Opens Plex in a new tab
+    paste: {name: Or paste a claim code, say: It works for 4 minutes., wrong: "That isn't a claim code. They start with claim-."}
+    headers: {Accept: application/json, X-Plex-Product: Croft, X-Plex-Client-Identifier: "{client}"}
+    ask: {post: https://plex.tv/api/v2/pins, query: {strong: "true"}, id: id, code: code}
+    page: "https://app.plex.tv/auth/#!?clientID={client}&code={code}&context%5Bdevice%5D%5Bproduct%5D=Croft"
+    look: {get: "https://plex.tv/api/v2/pins/{id}", token: authToken}
+    trade: {get: https://plex.tv/api/claim/token.json, header: X-Plex-Token, code: token}
+    call: claim
+    list: identity
+    same: [{at: MediaContainer.claimed, is: true}]
+    mine: preferences
   # Plex tells a TV where to find it, but in Docker's network it doesn't know this
   # machine's address. See docs/decisions/0015-plex-and-its-account.md.
   finish: "Plex needs a free account. Sign in at {page}/web in a browser on this machine, or through an SSH tunnel to it, because a new Plex lets nobody in from another computer. Add {films} as a library of films, and {tv} as one of shows. In Plex's network settings, add {page} to the custom server access URLs, with this machine's address instead of localhost, so that your TV can find it."
   # Plex makes pictures of the chapters at night, unless somebody turns that off.
-  # See "speed" below. Croft can't change it, because Plex doesn't document how.
+  # See "speed" below. This is for a server that gets its code before it starts.
   left: "In Plex's settings, under Library, turn off the pictures of chapters. Plex reads whole films to make them. Under Network, add {page} to the custom server access URLs, with this machine's address instead of localhost, so that your TV can find Plex."
 
 needs:
@@ -120,6 +141,10 @@ calls:
     effect: none
     none: {at: MediaContainer.size, is: 0}
   preferences: {get: "/:/prefs", effect: none}
+  claim: {post: /myplex/claim, query: {token: "{owner.code}"}, effect: change, why: Makes a new Plex belong to your account.}
+  # Plex keeps the settings that aren't named here.
+  set-chapters: {put: "/:/prefs", query: {GenerateChapterThumbBehavior: "{speed.chapter-pictures}"}, effect: change, why: Says when Plex makes pictures of the chapters.}
+  set-address: {put: "/:/prefs", query: {customConnections: "{home}"}, effect: change, why: Tells your TV where Plex is.}
   sessions: {get: /status/sessions, effect: none, none: {at: MediaContainer.size, is: 0}}
   one-video: {get: "/library/metadata/{id}", effect: none, none: {at: MediaContainer.size, is: 0}}
   # Every episode of the series, in order.
@@ -130,7 +155,8 @@ calls:
 
 # To make these pictures, Plex reads its films from start to end. Plex documents
 # the call that changes them, but not the names of these two. They come from
-# python-plexapi, which writes the first letter small. So Croft only looks.
+# python-plexapi, which writes the first letter small. So Croft only looks, except
+# in a new server: there it sets the chapters once, and reads them back.
 speed:
   - &pictures
     id: chapter-pictures
@@ -231,8 +257,25 @@ next:
 people: {call: accounts, each: MediaContainer.Account, name: name, owner: [{at: id, is: 1}]}
 
 first:
-  - &films {call: add-films, what: your library of films, list: libraries, each: MediaContainer.Directory, same: [{at: Location.path, is: "{films}"}]}
+  - call: set-chapters
+    what: "the pictures of chapters to {speed.chapter-pictures}"
+    list: preferences
+    each: .
+    same: [{at: "MediaContainer.Setting[id=GenerateChapterThumbBehavior].value", is: "{speed.chapter-pictures}"}]
+  - &films
+    call: add-films
+    what: your library of films
+    list: libraries
+    each: MediaContainer.Directory
+    same: [{at: Location.path, is: "{films}"}]
+    note: Plex then reads a little of each file in it.
   - {<<: *films, call: add-shows, what: your library of shows, same: [{at: Location.path, is: "{tv}"}]}
+  - call: set-address
+    what: "its address at home to {home}"
+    list: preferences
+    each: .
+    same: [{at: "MediaContainer.Setting[id=customConnections].value", is: "{home}"}]
+    chosen: {at: "MediaContainer.Setting[id=customConnections].value", not_in: [""]}
 
 backup:
   include: [/config]

@@ -2,6 +2,10 @@
 #   Key       https://github.com/morpheus65535/bazarr/blob/63233e50926eee5386efdf1e179bc594b4214727/bazarr/app/config.py
 #   Login     https://github.com/morpheus65535/bazarr/blob/63233e50926eee5386efdf1e179bc594b4214727/bazarr/api/utils.py
 #   Settings  https://github.com/morpheus65535/bazarr/blob/63233e50926eee5386efdf1e179bc594b4214727/bazarr/api/system/settings.py
+#   Saving    https://github.com/morpheus65535/bazarr/blob/63233e50926eee5386efdf1e179bc594b4214727/bazarr/app/config.py#L786
+#   Languages https://github.com/morpheus65535/bazarr/blob/63233e50926eee5386efdf1e179bc594b4214727/bazarr/languages/custom_lang.py
+#   Profiles  https://github.com/morpheus65535/bazarr/blob/63233e50926eee5386efdf1e179bc594b4214727/frontend/src/pages/Settings/Languages/profileModel.ts
+#   Sources   https://github.com/morpheus65535/bazarr/blob/63233e50926eee5386efdf1e179bc594b4214727/frontend/src/pages/Settings/Providers/list.tsx
 #   Health    https://github.com/morpheus65535/bazarr/blob/63233e50926eee5386efdf1e179bc594b4214727/bazarr/utilities/health.py
 #   Status    https://github.com/morpheus65535/bazarr/blob/63233e50926eee5386efdf1e179bc594b4214727/bazarr/api/system/status.py
 format: 1
@@ -20,7 +24,9 @@ run:
   user_env: [PUID, PGID]
   ports: {web: 6767}
   folders: {config: /config}
-  finish: "Open Bazarr at {page} to connect it to Sonarr and Radarr, and to choose where your subtitles come from."
+  # Bazarr's own codes for these two.
+  languages: {pt-BR: pb, zh-TW: zt}
+  shortcut: {say: Change language, path: /settings/languages}
 
 needs:
   - job: series-manager
@@ -51,6 +57,60 @@ calls:
   ping: {get: /api/system/ping, effect: none, open: true}
   settings: {get: /api/system/settings, effect: none}
   health: {get: /api/system/health, effect: none}
+  profiles: {get: /api/system/languages/profiles, effect: none}
+  # Bazarr takes a web form, in which yes is the word "true".
+  add-sonarr:
+    post: /api/system/settings
+    form: true
+    effect: change
+    why: It tells Bazarr where Sonarr is.
+    body:
+      settings-general-use_sonarr: "true"
+      settings-sonarr-ip: "{peer.host}"
+      settings-sonarr-port: "{peer.port}"
+      settings-sonarr-base_url: /
+      settings-sonarr-ssl: "false"
+      settings-sonarr-apikey: "{peer.key}"
+  drop-sonarr:
+    post: /api/system/settings
+    form: true
+    effect: change
+    why: Bazarr stops asking Sonarr.
+    body: {settings-general-use_sonarr: "false"}
+  add-radarr:
+    post: /api/system/settings
+    form: true
+    effect: change
+    why: It tells Bazarr where Radarr is.
+    body:
+      settings-general-use_radarr: "true"
+      settings-radarr-ip: "{peer.host}"
+      settings-radarr-port: "{peer.port}"
+      settings-radarr-base_url: /
+      settings-radarr-ssl: "false"
+      settings-radarr-apikey: "{peer.key}"
+  drop-radarr:
+    post: /api/system/settings
+    form: true
+    effect: change
+    why: Bazarr stops asking Radarr.
+    body: {settings-general-use_radarr: "false"}
+  # This list takes the place of all the profiles that are there, so Croft sends
+  # it only to a Bazarr without any. The sources need no account: one for films,
+  # one for shows, and one for both.
+  choose-language:
+    post: /api/system/settings
+    form: true
+    effect: change
+    why: It gives new films and shows subtitles in the person's language.
+    body:
+      languages-enabled: ["{language}"]
+      languages-profiles: '[{"profileId":1,"name":"{language.name}","cutoff":null,"items":[{"id":1,"language":"{language}","audio_exclude":"False","audio_only_include":"False","hi":"False","forced":"False"}],"mustContain":[],"mustNotContain":[],"originalFormat":false}]'
+      settings-general-serie_default_enabled: "true"
+      settings-general-serie_default_profile: 1
+      settings-general-movie_default_enabled: "true"
+      settings-general-movie_default_profile: 1
+      settings-general-enabled_providers: [yifysubtitles, tvsubtitles, subtitlecat]
 
 checks:
   - id: answers
@@ -73,6 +133,18 @@ checks:
     ok: Bazarr has a warning.
     broken: Bazarr has a warning that it doesn't explain.
     short: {note: Bazarr has a warning}
+
+# Any profile counts, because the person's own languages stay.
+first:
+  - call: choose-language
+    what: "{language.name} subtitles"
+    list: profiles
+    each: .
+    same: [{at: profileId, exists: true}]
+
+connect:
+  sonarr: {call: add-sonarr, undo: drop-sonarr, kind: {at: general.use_sonarr, is: true}}
+  radarr: {call: add-radarr, undo: drop-radarr, kind: {at: general.use_radarr, is: true}}
 
 # Bazarr has one Sonarr and one Radarr, and gives them no names. Croft uses the
 # address as the name. There is no "save": Bazarr takes a changed setting only

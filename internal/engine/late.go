@@ -117,6 +117,9 @@ func Instructions(steps []Step) []string {
 		wait, list = "", append(list, say)
 	}
 	for _, s := range steps {
+		if s.Do == ClaimApp {
+			return append(list, s.Claim.SignInFirst()) // Everything after it needs that.
+		}
 		made := making
 		making = s.Do == MakeInMount
 		switch s.Do {
@@ -126,8 +129,11 @@ func Instructions(steps []Step) []string {
 			add("Make this folder on this machine: " + s.InMount.path() + ".")
 		case Add:
 			say := fmt.Sprintf("In %s, add %s as %s.", s.Entry.App, s.Entry.at(s.Entry.Same), s.Entry.What)
-			if s.Entry.On != "" {
+			switch {
+			case s.Entry.On != "":
 				say = fmt.Sprintf("In %s, switch on %s.", s.Entry.App, s.Entry.What)
+			case s.Entry.Set:
+				say = fmt.Sprintf("In %s, change %s.", s.Entry.App, s.Entry.What)
 			}
 			if made {
 				list[len(list)-1] += " " + say

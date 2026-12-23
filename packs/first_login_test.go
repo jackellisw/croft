@@ -66,24 +66,38 @@ type freshStack struct {
 	points []change.Point
 }
 
+// A pretendApp is one of the apps in a freshStack.
+type pretendApp struct {
+	id, image string
+	serve     func(http.ResponseWriter, *http.Request, m)
+}
+
 // newFresh starts the apps. n makes the addresses differ from those of other tests.
 func newFresh(t *testing.T, n int) *freshStack {
 	t.Helper()
+	s := emptyFresh()
+	s.start(t, n, []pretendApp{
+		{"jellyfin", "ghcr.io/linuxserver/jellyfin", s.jellyfin},
+		{"seerr", "ghcr.io/seerr-team/seerr", s.seerr},
+		{"radarr", "ghcr.io/linuxserver/radarr", s.manager("radarr")},
+		{"sonarr", "ghcr.io/linuxserver/sonarr", s.manager("sonarr")},
+	})
+	return s
+}
+
+func emptyFresh() *freshStack {
 	s := &freshStack{
 		managers: map[string][]m{"radarr": {}, "sonarr": {}}, roots: map[string][]any{}, tells: map[string][]any{}, answer: map[string]int{},
 		folders:  []string{"/data/library/films", "/data/library/tv", "/data/library/music"},
 		profiles: map[string][]string{"radarr": {"Any", "SD", "HD-720p", "HD-1080p"}, "sonarr": {"Any", "SD", "HD-720p", "HD-1080p"}}, delay: map[string]int{},
 	}
 	s.world = world{ports: map[string]int{}, files: map[string]string{"croft-seerr": "seerr-key", "croft-radarr": "radarr-key", "croft-sonarr": "sonarr-key"}, keys: map[string]string{}}
-	for i, app := range []struct {
-		id, image string
-		serve     func(http.ResponseWriter, *http.Request, m)
-	}{
-		{"jellyfin", "ghcr.io/linuxserver/jellyfin", s.jellyfin},
-		{"seerr", "ghcr.io/seerr-team/seerr", s.seerr},
-		{"radarr", "ghcr.io/linuxserver/radarr", s.manager("radarr")},
-		{"sonarr", "ghcr.io/linuxserver/sonarr", s.manager("sonarr")},
-	} {
+	return s
+}
+
+func (s *freshStack) start(t *testing.T, n int, apps []pretendApp) {
+	t.Helper()
+	for i, app := range apps {
 		ip := fmt.Sprintf("127.44.%d.%d", n, i+1)
 		s.world.ports[app.id] = fake(t, ip, 0, false, func(w http.ResponseWriter, r *http.Request) {
 			s.mu.Lock()
@@ -106,7 +120,6 @@ func newFresh(t *testing.T, n int) *freshStack {
 		s.world.boxes = append(s.world.boxes, c)
 	}
 	s.look = s.world.config(t)
-	return s
 }
 
 // has reports whether an app is in the pretend stack.
@@ -413,7 +426,7 @@ func (s *freshStack) quiet(t *testing.T, dir string, work setup.Work, out change
 		}
 		said += string(data)
 	}
-	for _, secret := range []string{ownerPassword, croftsKey, seerrsKey, aToken, "radarr-key"} {
+	for _, secret := range []string{ownerPassword, croftsKey, seerrsKey, aToken, "radarr-key", goodCode, serversKey} {
 		if strings.Contains(said, secret) {
 			t.Errorf("Croft wrote down %s", secret)
 		}

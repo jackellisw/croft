@@ -11,8 +11,10 @@ import {
 import type {
 	App,
 	CatalogApp,
+	Connected,
 	Event,
 	Move,
+	Owner,
 	Performance,
 	Picture,
 	Requests,
@@ -39,7 +41,13 @@ import {
 export type Open =
 	/** back means that the person was here before, and closed what this led to. */
 	| { kind: "problem"; id: string; back?: boolean }
-	| { kind: "plan"; ask: Ask; app?: AppRef }
+	| {
+			kind: "plan";
+			ask: Ask;
+			app?: AppRef;
+			/** What the plan needs, if the page has it already. */
+			typed?: Record<string, string>;
+	  }
 	| { kind: "job"; back?: boolean }
 	| { kind: "handoff"; issue: Issue; after: Open }
 	| { kind: "test"; route?: string; costs?: string }
@@ -63,6 +71,8 @@ type Answers = {
 	several: Several;
 	move: Move;
 	try: Try;
+	owner: Owner | null;
+	connected: Connected[];
 	settings: Settings;
 	access: Access;
 };
@@ -99,6 +109,8 @@ const nothing: Partial<Answers> = {
 		films: [],
 	},
 	several: { container: "", apps: 0, moved: false, unsure: false },
+	owner: null,
+	connected: [],
 	move: {
 		container: "",
 		moved: false,

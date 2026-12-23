@@ -44,7 +44,11 @@ func (c Changer) attempt(ctx context.Context, step engine.Step, closed shut) (*m
 func (s shut) miss(step engine.Step, no refused) missed {
 	e := step.Entry
 	said := no.Error()
-	say := strings.ToUpper(said[:1]) + said[1:] + "."
+	say := strings.ToUpper(said[:1]) + strings.TrimSuffix(said[1:], ".") + "."
+	if step.Claim != nil {
+		s[step.Container] = true
+		return missed{say, step.Claim.SignInFirst()}
+	}
 	if e.Login != nil {
 		s[step.Container] = true
 		return missed{say, e.Login.Else}
@@ -89,6 +93,13 @@ func (c Changer) login(ctx context.Context, client http.Client, door engine.Door
 	}
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	in := visit{c: c, client: client, app: app, e: e, hide: c.keys(e, keyed)}
+	if e.KeyOf != "" {
+		other, err := c.Open(ctx, e.KeyOf)
+		if err != nil {
+			return err
+		}
+		in.key, in.hide = other.Key, append(in.hide, other.Key)
+	}
 	token := ""
 	if there {
 		if token, err = in.enter(ctx, door); err != nil {
@@ -98,7 +109,7 @@ func (c Changer) login(ctx context.Context, client http.Client, door engine.Door
 		return err
 	}
 	if l.Key != nil {
-		if err := in.key(ctx, door, step.Container, token); err != nil {
+		if err := in.makeKey(ctx, door, step.Container, token); err != nil {
 			return err
 		}
 	}
@@ -144,6 +155,8 @@ type visit struct {
 	hide   []string
 	// cookie is what the app gave Croft when it signed in, if the app uses one.
 	cookie string
+	// key is the one of the app that knows the login, if it goes by that.
+	key string
 }
 
 // call makes one call. The answer is nil if it isn't JSON.
@@ -152,6 +165,9 @@ func (v *visit) call(ctx context.Context, door engine.Door, r engine.Request) (s
 	if len(r.Body) > 0 {
 		if body, err = v.e.Fill(r.Body, v.c.Typed, nil); err != nil {
 			return 0, nil, "", refused{err}
+		}
+		if body, err = v.e.WithKey(body, v.key); err != nil {
+			return 0, nil, "", err
 		}
 	}
 	if r.Page {
@@ -260,8 +276,8 @@ func (v *visit) enter(ctx context.Context, door engine.Door) (token string, err 
 	return token, err
 }
 
-// key gets Croft's own key with the token, and keeps it. Then it signs out.
-func (v *visit) key(ctx context.Context, door engine.Door, container, token string) error {
+// makeKey gets Croft's own key with the token, and keeps it. Then it signs out.
+func (v *visit) makeKey(ctx context.Context, door engine.Door, container, token string) error {
 	l := v.e.Login
 	door.Header, door.Value = l.Header, strings.ReplaceAll(l.Value, "{key}", token)
 	defer v.leave(ctx, door)

@@ -17,6 +17,7 @@ import (
 	"github.com/jackellisw/croft/internal/api"
 	"github.com/jackellisw/croft/internal/engine"
 	"github.com/jackellisw/croft/internal/overview"
+	"github.com/jackellisw/croft/internal/owner"
 	"github.com/jackellisw/croft/internal/warm"
 	"github.com/jackellisw/croft/web"
 )
@@ -53,13 +54,13 @@ func serve(ctx context.Context, args []string, out, errOut io.Writer) int {
 	}
 	ctx, stop := signal.NotifyContext(ctx, stops...)
 	defer stop()
-	warmer := newWarmer(*keysFile)
-	work, err := newDesk(ctx, *keysFile, warmer)
+	warmer, visits := newWarmer(*keysFile), &owner.Desk{}
+	work, err := newDesk(ctx, *keysFile, warmer, visits)
 	if err != nil {
 		_, _ = fmt.Fprintln(errOut, "Croft can't start:", err)
 		return 2
 	}
-	shown, err := newPages(*keysFile, warmer)
+	shown, err := newPages(*keysFile, warmer, visits)
 	if err != nil {
 		_, _ = fmt.Fprintln(errOut, "Croft can't start:", err)
 		return 2

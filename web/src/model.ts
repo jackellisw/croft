@@ -434,3 +434,52 @@ export type Handoff = {
 	/** What to read before sharing the text. It can be empty. */
 	note: string;
 };
+
+/** An app that belongs to the person's account at its maker, and waits for them to sign in. */
+export type Owner = {
+	container: string;
+	pack: string;
+	name: string;
+	button: string;
+	say: string;
+	/** What Croft does after that. */
+	parts: string[];
+	/** The app is theirs already, and only the rest is left. */
+	signed: boolean;
+	/** The other way: a code that the person copies at the maker. */
+	code: {
+		id: string;
+		name: string;
+		note: string;
+		link: string;
+		/** What a code looks like, and what to say about anything else. */
+		pattern: string;
+		wrong: string;
+		/** What a job says if the app didn't take the code. */
+		late: string;
+	};
+};
+
+/** How a sign-in goes. In "paste", the maker gave no code. In "other", the app belongs to another account. */
+export type OwnerVisit = {
+	visit: string;
+	page?: string;
+	state:
+		| "waiting"
+		| "done"
+		| "late"
+		| "refused"
+		| "offline"
+		| "paste"
+		| "other";
+};
+
+/** What an app is connected to. Croft has just asked the app. */
+export type Connected = {
+	app: string;
+	to: string[];
+	missing: string[];
+	added: string[];
+	/** A page of the app with something that Croft chose. */
+	shortcut: { say: string; path: string } | null;
+};

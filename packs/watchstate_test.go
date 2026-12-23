@@ -207,8 +207,8 @@ func TestWatchState(t *testing.T) {
 	}
 }
 
-// Croft makes a login for all but Plex, which has no key without a code. So a new
-// stack connects WatchState to the others, and only reads from them.
+// Croft makes a login for all but Plex, which has no key before a person signs in. So a
+// new stack connects WatchState to the others first, and only reads from them.
 func TestNewStackWithWatchState(t *testing.T) {
 	s, _ := readerStack(t, "jellyfin, emby, plex, watchstate")
 	known, err := packs.Known()
@@ -225,6 +225,9 @@ func TestNewStackWithWatchState(t *testing.T) {
 	}
 	asked := func(w setup.Work) (all []engine.Entry) {
 		for _, step := range w.Steps {
+			if step.Claim != nil {
+				break // What comes now waits for the sign-in.
+			}
 			if step.Entry != nil {
 				all = append(all, *step.Entry)
 			}
@@ -249,6 +252,12 @@ func TestNewStackWithWatchState(t *testing.T) {
 		t.Fatal(err)
 	}
 	typed := work()
+	signIn := slices.IndexFunc(typed.Steps, func(step engine.Step) bool { return step.Claim != nil })
+	if last := typed.Steps[signIn+1:]; signIn < 0 || !slices.ContainsFunc(last, func(step engine.Step) bool {
+		return step.Entry.App == "WatchState" && step.Entry.KeyOf == "croft-plex" && slices.Equal(step.Entry.Needs, []string{"croft-plex"})
+	}) || slices.ContainsFunc(last, func(step engine.Step) bool { return !slices.Contains(step.Entry.Needs, "croft-plex") }) {
+		t.Errorf("after the sign-in at Plex come %+v", last)
+	}
 	var got, later []engine.Entry
 	for _, e := range asked(typed) {
 		switch {

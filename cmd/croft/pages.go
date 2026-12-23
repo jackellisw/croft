@@ -11,11 +11,12 @@ import (
 	"github.com/jackellisw/croft/internal/engine"
 	"github.com/jackellisw/croft/internal/history"
 	hardware "github.com/jackellisw/croft/internal/machine"
+	"github.com/jackellisw/croft/internal/owner"
 	"github.com/jackellisw/croft/internal/pages"
 )
 
 // newPages connects the pages to this machine.
-func newPages(keysFile string, warmer pages.Warmer) (pages.Pages, error) {
+func newPages(keysFile string, warmer pages.Warmer, visits *owner.Desk) (pages.Pages, error) {
 	reference, err := pages.OwnReference()
 	if err != nil {
 		return pages.Pages{}, err
@@ -31,6 +32,7 @@ func newPages(keysFile string, warmer pages.Warmer) (pages.Pages, error) {
 		Warmer:    warmer,
 		Mover:     mover{keysFile},
 		Trier:     trier{keysFile},
+		Owners:    owners{keysFile, visits},
 		Reference: reference,
 		Machine:   hardware.Read,
 		Reading: func() (engine.Config, error) {

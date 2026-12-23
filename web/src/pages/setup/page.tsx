@@ -20,7 +20,9 @@ import { useApproval } from "@/components/approve";
 import { HandOffButton } from "@/components/hand-off";
 import { LogoRow } from "@/components/logo";
 import { Mark } from "@/components/mark";
+import { SignInCard, useOwner } from "@/components/owner";
 import { Left, Progress } from "@/components/plan-dialog";
+import { headOf, Ready, useReady } from "@/components/ready";
 import { Trail } from "@/components/track";
 import { Loading, Trouble } from "@/components/trouble";
 import { Button } from "@/components/ui/button";
@@ -205,7 +207,9 @@ export function Setup({ at }: { at?: string }) {
 		look();
 	}, [look]);
 
-	const building = job?.kind === "setup" ? job : undefined;
+	// Signing in at the end is still part of the setup.
+	const building =
+		job?.kind === "setup" || job?.kind === "owner" ? job : undefined;
 	// Someone who opens the page again wants to see how it went, not start over.
 	const shown =
 		building &&
@@ -412,13 +416,55 @@ function Building({
 	onAgain: () => void;
 }) {
 	const { lost } = useStore();
+	const owner = useOwner();
+	const rows = useReady(job.finish);
 	const [said, rest] = headAndRest(job.say);
 	const steps = stepsFor(draft, found);
 	const frame = { steps, step: steps.length - 1, done: true };
 	const beside = found && sourced(draft) && (
 		<Beside found={found} draft={draft} checked={job.worked} />
 	);
-	if (job.waiting || job.unfinished)
+	const stopped = job.waiting || job.unfinished;
+	if (stopped && owner)
+		return (
+			<Frame {...frame}>
+				<Body
+					key="sign-in"
+					// After a code that was too old, the field for a new one has it.
+					focus={!job.more.includes(owner.code.late)}
+					title="Your apps are running"
+					line={
+						owner.signed
+							? "A few steps are left."
+							: `Sign in to ${owner.name}, and Croft connects the rest.`
+					}
+				>
+					<SignInCard
+						owner={owner}
+						job={job}
+						foot={
+							<Button look="ghost" size="lg" onClick={() => go("/")}>
+								Do this later
+							</Button>
+						}
+					>
+						{job.waiting && (
+							<Card className="p-5">
+								<Progress job={job} lost={lost} />
+							</Card>
+						)}
+					</SignInCard>
+				</Body>
+				{beside}
+			</Frame>
+		);
+	if (stopped && owner !== null)
+		return (
+			<Frame {...frame}>
+				<Loading>Looking at your apps</Loading>
+			</Frame>
+		);
+	if (stopped)
 		return (
 			<Frame {...frame}>
 				<Body
@@ -445,7 +491,11 @@ function Building({
 				<Body
 					key="run"
 					focus
-					title="Setting up your server"
+					title={
+						job.kind === "owner"
+							? "Connecting your apps"
+							: "Setting up your server"
+					}
 					line="This takes a few minutes. You can close this page."
 				>
 					<Card className="p-5">
@@ -458,13 +508,10 @@ function Building({
 	if (job.worked)
 		return (
 			<Frame {...frame}>
-				<Body
-					key="done"
-					focus
-					title="Your server is set up"
-					line={rest || "Open these first, in this order."}
-				>
-					<Finish job={job} found={found} />
+				<Body key="done" focus {...headOf(rows, job, rest)}>
+					<Finish job={job} found={found}>
+						<Ready rows={rows} quiet={job.finish.length > 0} />
+					</Finish>
 				</Body>
 				{beside}
 			</Frame>

@@ -2,6 +2,7 @@ package packs_test
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"slices"
 	"strings"
@@ -154,7 +155,8 @@ func TestPlexTrace(t *testing.T) {
 	}
 }
 
-// Nobody has to give Croft a claim token. The user signs in afterwards.
+// Nobody has to give Croft a claim token, or do anything in Plex. The person signs in
+// afterwards, and the plan has everything that comes after that.
 func TestSetupPlexAlone(t *testing.T) {
 	all, err := packs.All()
 	if err != nil {
@@ -171,9 +173,12 @@ func TestSetupPlexAlone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.ContainsFunc(work.Finish, func(say string) bool {
-		return strings.Contains(say, "http://localhost:32400/web") && strings.Contains(say, "/data/library/films")
-	}) {
+	if len(work.Finish) != 0 {
 		t.Errorf("left to do: %q", work.Finish)
+	}
+	at := slices.IndexFunc(work.Steps, func(step engine.Step) bool { return step.Do == engine.ClaimApp })
+	after, err := json.Marshal(work.Steps[at+1:])
+	if err != nil || at < 0 || !strings.Contains(string(after), "/data/library/films") {
+		t.Errorf("after step %d the plan has %s", at, after)
 	}
 }

@@ -11,6 +11,8 @@ type Wanted struct {
 	// Quality is the ID of one of the choices in Choices.Quality. Without it, a stack
 	// keeps what it has. A new one gets the usual choice if it has the app for it.
 	Quality string `json:"quality,omitempty"`
+	// Language is what the browser calls the person's language, such as "de-AT".
+	Language string `json:"language"`
 	// Typed holds the files that the person hands over, by app, and the accounts,
 	// by a name such as "login.password". They hold keys and passwords. So they
 	// must not get into a log, a plan or an answer.

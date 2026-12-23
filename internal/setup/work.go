@@ -25,6 +25,8 @@ type written struct {
 	Ports map[string]int `yaml:"ports"`
 	// Logins are the apps whose first login Croft makes.
 	Logins []string `yaml:"logins,omitempty"`
+	// Owners are the apps that belong to the person's account at the app's maker.
+	Owners []string `yaml:"owners,omitempty"`
 }
 
 // sum starts the last line of the file. It holds a checksum of the rest.
@@ -64,7 +66,7 @@ func Written(file []byte, packs []pack.Pack) (Stack, error) {
 		return Stack{}, err
 	}
 	s.text, s.outside, s.images, s.names = string(file), all.Croft.Ports, map[string]string{}, map[string]string{}
-	s.logins = all.Croft.Logins
+	s.logins, s.owners = all.Croft.Logins, all.Croft.Owners
 	for id, service := range all.Services {
 		s.images[id], s.names[id] = service.Image, service.Container
 	}
@@ -127,7 +129,9 @@ func (s *Stack) runs(now Now) bool {
 func (s *Stack) Settle(old *Stack, now Now) {
 	s.busy = now.Ports
 	s.join(old)
+	s.addOwners(old, now)
 	s.addLogins(old)
+	s.addJoins(old)
 	if old == nil {
 		return
 	}
@@ -135,6 +139,7 @@ func (s *Stack) Settle(old *Stack, now Now) {
 	if s.keeper() != nil {
 		s.wanted.Quality = cmp.Or(s.wanted.Quality, old.wanted.Quality)
 	}
+	s.wanted.Language = cmp.Or(s.wanted.Language, old.wanted.Language)
 	s.wanted.Moved = cmp.Or(s.wanted.Moved, old.wanted.Moved) // Without these shares, the apps would lose their films.
 	if old.wanted.Trial.in(s.wanted.Apps) {
 		s.wanted.Trial = old.wanted.Trial // Without it, history could go the wrong way.
@@ -162,6 +167,7 @@ func (s Stack) Work(old *Stack, now Now) (Work, error) {
 		return Work{}, fmt.Errorf("you're trying %s already", s.app(s.wanted.Trial.With).Name)
 	}
 	if old != nil {
+		old.home = s.home // Nobody writes that down, so both have the one of today.
 		if old.UID != s.UID || old.GID != s.GID {
 			return Work{}, fmt.Errorf("the files in %s belong to user %d:%d. Croft can't give them to another one", s.Folder, old.UID, old.GID)
 		}
@@ -207,6 +213,10 @@ func (s Stack) Work(old *Stack, now Now) (Work, error) {
 	}
 	if s.stops {
 		links, late = nil, nil
+	}
+	logins, links, late, err = s.afterOwner(logins, links, late, now)
+	if err != nil {
+		return Work{}, err
 	}
 	if was == text && now.Unfinished && old.allRun(now) && len(s.typedIn) == 0 && len(late) > 0 {
 		return Work{
@@ -563,7 +573,7 @@ func (s Stack) beside() ([]engine.Step, error) {
 // gone returns the entries that are in before and not in after, from apps that stay.
 func gone(before, after []engine.Step, s Stack) []engine.Step {
 	return slices.DeleteFunc(slices.Clone(before), func(step engine.Step) bool {
-		return !slices.Contains(s.Containers(), step.Container) || step.Entry.Delete == "" || same(after, step)
+		return !slices.Contains(s.Containers(), step.Container) || !step.Entry.Removable() || same(after, step)
 	})
 }
 

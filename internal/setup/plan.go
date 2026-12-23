@@ -1,9 +1,11 @@
 package setup
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"maps"
+	"net/http"
 	"slices"
 	"strings"
 
@@ -72,6 +74,9 @@ func (s Stack) finish(apps []pack.Pack) ([]string, error) {
 		}
 		if p.TakesCode() && s.openTo(p) {
 			say = p.Run.Left
+		}
+		if s.hasOwner(p) {
+			say = "" // The steps after the sign-in do all of it.
 		}
 		if s.helps(p) {
 			say = "" // Croft did all of it.
@@ -189,7 +194,9 @@ func (s Stack) values(p pack.Pack, peer *pack.Pack) map[string]any {
 	for _, setting := range p.Speed {
 		values["speed."+setting.ID] = setting.Values[s.wanted.pace()]
 	}
+	values["language"], values["language.name"] = s.wanted.language(p)
 	values["self.host"], values["self.port"] = s.address(p)
+	values["home"], values[engine.OwnerCode] = s.homeOf(p), engine.Typed(engine.OwnerCode)
 	if peer != nil {
 		values["reads"], values["writes"] = s.copies(peer.ID)
 		values["peer.id"], values["peer.name"] = peer.ID, peer.Name
@@ -255,8 +262,8 @@ func (s Stack) connections() ([]engine.Step, error) {
 				continue // A trial needs its connections in an order of their own.
 			}
 			connect, same := p.Connect[offer], s.findsBy(*l, peer)
-			if s.takesUsenetToo(peer) && connect.Kind != nil {
-				same = append(same, *connect.Kind) // Both entries have the same address.
+			if connect.Kind != nil && (s.takesUsenetToo(peer) || l.Each == "") {
+				same = append(same, *connect.Kind) // Another entry can have the same address, or the only one can be off.
 			}
 			step, err := s.connection(p, peer, *l, connect, same)
 			if err != nil {
@@ -277,7 +284,7 @@ func (s Stack) connections() ([]engine.Step, error) {
 
 // connection adds peer to p.
 func (s Stack) connection(p, peer pack.Pack, l pack.Link, connect pack.Connect, same []pack.Test) (engine.Step, error) {
-	e, err := s.entry(p, connect.Call, connect.Undo, peer.Name, l.Call, l.Each, same, &peer)
+	e, err := s.entry(p, connect.Call, connect.Undo, peer.Name, l.Call, cmp.Or(l.Each, "."), same, &peer)
 	if err != nil {
 		return engine.Step{}, err
 	}
@@ -297,6 +304,16 @@ func (s Stack) connection(p, peer pack.Pack, l pack.Link, connect pack.Connect, 
 		e.Look = &engine.Look{Post: p.Calls[look.Call].Address(), Body: body, Each: look.Each, Only: only, Or: or, OrFirst: look.OrFirst}
 	}
 	e.Named = &pack.Test{At: l.Name, Is: peer.Name}
+	if l.Each == "" && connect.Kind != nil {
+		e.One, e.Named = true, connect.Kind
+	}
+	if undo := p.Calls[connect.Undo]; undo.Post != "" {
+		body, err := s.body(p, connect.Undo, &peer)
+		if err != nil {
+			return engine.Step{}, err
+		}
+		e.Drop = &engine.Drop{Method: http.MethodPost, Path: undo.Address(), Body: body, Form: undo.Form}
+	}
 	if l.Save != nil {
 		save := p.Calls[l.Save.Call]
 		e.Put, e.PutQuery, e.Without = save.Put, save.Query, l.Save.Without
@@ -330,7 +347,7 @@ func (s Stack) entry(p pack.Pack, call, undo, what, list, each string, same []pa
 	if err != nil {
 		return engine.Entry{}, err
 	}
-	e := engine.Entry{App: p.Name, What: what, Needs: s.needs(p, peer), Post: c.Post, Query: query, Body: body, Delete: p.Calls[undo].Delete, List: p.Calls[list].Address(), None: p.Calls[list].None, Blank: p.Calls[list].Blank, Each: each}
+	e := engine.Entry{App: p.Name, What: what, Needs: s.needs(p, peer), Post: c.Post + c.Put, Set: c.Put != "", Query: query, Body: body, Form: c.Form, Delete: p.Calls[undo].Delete, List: p.Calls[list].Address(), None: p.Calls[list].None, Blank: p.Calls[list].Blank, Each: each}
 	if e.Same, err = s.tests(p, same, peer); err != nil {
 		return engine.Entry{}, err
 	}

@@ -46,8 +46,10 @@ func TestPlanNew(t *testing.T) {
 	}
 	vpn := pick("", "vpn")
 	const key = "yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk="
+	t.Setenv("LC_ALL", "fr_FR.UTF-8")
 	wanted := api.Wanted{
-		Folder: t.TempDir() + "/media", Apps: []string{pick("", "media-server"), pick("torrents", "download-client"), vpn},
+		Language: "de-AT",
+		Folder:   t.TempDir() + "/media", Apps: []string{pick("", "media-server"), pick("torrents", "download-client"), vpn},
 		Typed: map[string]string{vpn: "[Interface]\nPrivateKey = " + key + "\nAddress = 10.0.0.2/32\n[Peer]\nPublicKey = " + key + "\nEndpoint = 203.0.113.7:51820\n"},
 	}
 	work, err := planNew(t.Context(), "", wanted)
@@ -57,6 +59,9 @@ func TestPlanNew(t *testing.T) {
 	r := work.Review
 	if len(r.Apps) != 3 || len(r.Open) != 1 || len(r.Access) == 0 || len(work.Finish) != 2 || !strings.Contains(r.Compose, "services:") || work.Typed["croft-"+vpn] == "" {
 		t.Errorf("got %+v, and left to do: %q", r, work.Finish)
+	}
+	if !strings.Contains(r.Compose, "\n  language: de\n") {
+		t.Errorf("the browser's language isn't in the plan: %s", r.Compose)
 	}
 	if again, err := work.Again(t.Context()); err != nil || again.ID != work.Plan.ID {
 		t.Errorf("the plan isn't the same a second time: %v", err)

@@ -10,7 +10,12 @@ import { Field } from "./ui/field";
 export const shortest = 8;
 
 /** The password approves one plan, once. If there is no password yet, the person chooses one here. */
-export function useApproval(plan: Plan | undefined, approved: () => void) {
+export function useApproval(
+	plan: Plan | undefined,
+	approved: () => void,
+	/** What the page has for the plan already. */
+	given?: Record<string, string>,
+) {
 	const { follow, renew } = useStore();
 	const settings = useAnswer("settings");
 	const [password, setPassword] = useState("");
@@ -35,7 +40,7 @@ export function useApproval(plan: Plan | undefined, approved: () => void) {
 		const job =
 			made ??
 			(await or(
-				croft.approve(plan.id, password, wants.length ? typed : undefined),
+				croft.approve(plan.id, password, wants.length ? typed : given),
 			));
 		setBusy(false);
 		if (job instanceof No) {

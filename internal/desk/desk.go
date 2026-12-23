@@ -118,8 +118,26 @@ type Desk struct {
 	// todo is what the person does about the steps of the job that didn't work.
 	todo []string
 	work sync.WaitGroup
+	// granted is the last plan that ends with a sign-in, and the person's yes to it.
+	granted grant
 	// keeping stops two keys from being saved over each other.
 	keeping sync.Mutex
+}
+
+type grant struct {
+	plan change.Plan
+	yes  *approval.Approval
+	// left is what the setup leaves for the person to do. They hear it at the very end.
+	left []string
+}
+
+// rest passes a yes on to a plan of KindOwner, if the person approved all of it before.
+func (d *Desk) rest(kind string, part change.Plan) *approval.Approval {
+	if kind != api.KindOwner {
+		return nil
+	}
+	yes, _ := change.Rest(d.granted.plan, part, d.granted.yes)
+	return yes
 }
 
 type shown struct {
@@ -149,6 +167,7 @@ func (d *Desk) Plan(ctx context.Context, ask api.Ask) (api.Plan, error) {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	view.Granted = d.rest(ask.Kind, p) != nil
 	if d.plans == nil {
 		d.plans = map[string]shown{}
 	}
@@ -216,7 +235,7 @@ func effect(p change.Plan, s engine.Step) string {
 	switch s.Do {
 	case engine.Pull, engine.Measure, engine.WaitFor, engine.TryFilm:
 		return "Changes nothing"
-	case engine.Unmount, engine.Empty, engine.Forget, engine.Seek, engine.Wipe:
+	case engine.Unmount, engine.Empty, engine.Forget, engine.Seek, engine.Wipe, engine.ClaimApp:
 		return "Can't be undone"
 	case engine.WriteFile:
 		if s.File.Over {
@@ -288,18 +307,22 @@ func (d *Desk) Approve(ctx context.Context, id, password string, typed map[strin
 	case !ok || d.Now().After(plan.view.Expires):
 		return api.Refusal("This plan is too old. Croft has to look again and make a new one.")
 	}
-	if len(plan.work.Wants) > 0 {
+	if plan.work.Answers != nil {
 		answers, err := plan.work.Answers(typed)
 		if err != nil {
 			return refusal(err)
 		}
 		plan.work.Typed = answers // Only this copy has them, and it goes when the plan ends.
 	}
-	var yes *approval.Approval
-	err := d.Guesses.Try(ctx, d.Now(), func() (err error) {
-		yes, err = approval.Give(d.Password, password, plan.work.Plan.ID)
-		return err
-	})
+	yes, granted := d.rest(plan.view.Kind, plan.work.Plan), true
+	var err error
+	if password != "" || yes == nil {
+		granted = false
+		err = d.Guesses.Try(ctx, d.Now(), func() (err error) {
+			yes, err = approval.Give(d.Password, password, plan.work.Plan.ID)
+			return err
+		})
+	}
 	if errors.Is(err, approval.ErrNoPassword) {
 		return api.Refusal("There is no Croft password yet. Set one in Settings, then approve this again.")
 	}
@@ -311,6 +334,12 @@ func (d *Desk) Approve(ctx context.Context, id, password string, typed map[strin
 		return errBusy // Someone else approved a plan at the same moment.
 	}
 	delete(d.plans, id) // An approval works once, and so does what it is for.
+	if !granted && slices.ContainsFunc(plan.work.Plan.Steps, func(s engine.Step) bool { return s.Claim != nil }) {
+		d.granted = grant{plan: plan.work.Plan, yes: yes}
+	}
+	if granted {
+		plan.work.Finish = d.granted.left
+	}
 	d.job = &api.Job{
 		Plan: id, Kind: plan.view.Kind, Of: plan.view.Of, Title: plan.view.Title, Started: d.Now(), Running: true,
 		Steps: slices.Clone(plan.view.Steps), More: []string{}, Finish: []string{},
@@ -355,6 +384,9 @@ func (d *Desk) endWait() (left string) {
 
 // Rest says what is left of a setup that isn't finished, and how to let Croft do it.
 func Rest(work Work, out change.Outcome) []string {
+	if len(out.Rest) > 0 && out.Rest[0].Claim != nil {
+		return engine.Instructions(out.Rest) // The command can't sign in for a person.
+	}
 	return append([]string{goOn(work)}, engine.Instructions(out.Rest)...)
 }
 
@@ -367,7 +399,13 @@ func (d *Desk) SetPassword(ctx context.Context, current, next string) error {
 	if len(next) < approval.Shortest {
 		return api.Refusal(fmt.Sprintf("A password needs at least %d characters.", approval.Shortest))
 	}
-	return api.AboutPassword(d.Guesses.Try(ctx, d.Now(), func() error { return approval.Set(d.Password, current, next) }))
+	if err := d.Guesses.Try(ctx, d.Now(), func() error { return approval.Set(d.Password, current, next) }); err != nil {
+		return api.AboutPassword(err)
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.granted = grant{} // That yes came with the old password.
+	return nil
 }
 
 // longestKey is more than any app's key needs.
@@ -463,7 +501,9 @@ func (d *Desk) end(out change.Outcome, err error, was shown) {
 		job.Finish = append(append(job.Finish, d.todo...), was.work.Finish...)
 		job.CanUndo = len(was.work.Plan.Back) > 0 && !slices.Contains(ownWayBack, job.Kind)
 	case out.Result == history.Unfinished:
-		job.Unfinished = true
+		if job.Unfinished = true; d.granted.plan.ID == was.work.Plan.ID {
+			d.granted.left = append(slices.Clone(d.todo), was.work.Finish...)
+		}
 		job.Finish = append(append(Rest(was.work, out), d.todo...), was.work.Finish...)
 		job.CanUndo = len(was.work.Plan.Back) > 0 && !slices.Contains(ownWayBack, job.Kind)
 		if last = api.Todo; out.Broke {

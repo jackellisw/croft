@@ -1,11 +1,14 @@
 import { sessionKey, signedIn, signedOut } from "@/lib/session";
 import type {
 	CatalogApp,
+	Connected,
 	Event,
 	Handoff,
 	Journey,
 	Kind as MediaKind,
 	Move,
+	Owner,
+	OwnerVisit,
 	Performance,
 	Picture,
 	Requests,
@@ -65,7 +68,8 @@ export type Kind =
 	| "try"
 	| "try-main"
 	| "try-back"
-	| "try-stop";
+	| "try-stop"
+	| "owner";
 export type State = "todo" | "now" | "done" | "failed" | "put back";
 
 export type Ask = {
@@ -87,6 +91,8 @@ export type Ask = {
 		speed?: string;
 		/** Without one, the stack keeps its quality. */
 		quality?: string;
+		/** What the browser calls the person's language, for the subtitles. */
+		language?: string;
 		typed: Record<string, string>;
 	};
 };
@@ -148,6 +154,8 @@ export type Plan = {
 	review?: Review;
 	/** What the person types to approve it, next to the password. */
 	wants?: Want[];
+	/** The person approved all of it before, as part of a setup, so it needs no password. */
+	granted?: boolean;
 };
 
 export type Want = {
@@ -259,6 +267,11 @@ export const croft = {
 	try: () => call<Try>("try"),
 	/** Plays the start of a film with the server that somebody tries. */
 	tryFilm: () => call<Try>("try/film", { read_media: true }),
+	/** The app that waits for the person to sign in at its maker. */
+	owner: () => call<Owner | null>("owner"),
+	openOwner: () => call<OwnerVisit>("owner/open", {}),
+	askOwner: (visit: string) => call<OwnerVisit>("owner/ask", { visit }),
+	connected: () => call<Connected[]>("connected"),
 	settings: () => call<Settings>("settings"),
 	/** A new password ends every session, so this page signs in again. */
 	password: async (current: string, next: string) => {

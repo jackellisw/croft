@@ -562,6 +562,7 @@ export function askFor(found: Choices, draft: Draft): Ask {
 			apps,
 			speed: hasPace(found, draft) ? paceOf(found, draft) : undefined,
 			quality: qualityOf(found, draft)?.id,
+			language: navigator.language,
 			typed,
 		},
 	};

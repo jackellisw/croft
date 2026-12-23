@@ -58,6 +58,9 @@ type Changer struct {
 	// Keep keeps the key that Croft made in the app in a container. Only a plan
 	// that makes one needs it.
 	Keep func(container, key string) error
+	// Ours reports whether Croft gave the app in a container its owner before. Only a
+	// plan with that step needs it.
+	Ours func(container string) bool
 	// Longest is how long Croft waits for new apps in all, and Between the time
 	// between two questions.
 	Longest, Between time.Duration
@@ -314,6 +317,9 @@ func (c Changer) do(ctx context.Context, step engine.Step) error {
 	}
 	if step.Do == engine.Tune {
 		return c.tune(ctx, step)
+	}
+	if step.Do == engine.ClaimApp {
+		return c.claim(ctx, step)
 	}
 	if step.Do == engine.Seek {
 		return c.seek(ctx, step)

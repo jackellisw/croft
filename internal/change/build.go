@@ -423,7 +423,7 @@ func (c Changer) entryOnce(ctx context.Context, step engine.Step) error {
 		}
 		if other, err := e.FindNamed(answer); err != nil {
 			return err
-		} else if e.Again && other != nil {
+		} else if (e.Again || e.One) && other != nil {
 			c.Tell(fmt.Sprintf("%s has another address for %s. Croft leaves it as it is.", e.App, e.What))
 			return nil // The app would refuse a second one with that name.
 		}
@@ -448,7 +448,7 @@ func (c Changer) entryOnce(ctx context.Context, step engine.Step) error {
 	if err != nil {
 		return err
 	}
-	if step.Do == engine.Add && e.Asked {
+	if step.Do == engine.Add && (e.Asked || e.Form || e.Set) {
 		return c.kept(ctx, client, door, *e, made)
 	}
 	if step.Do == engine.Add && e.On != "" {
@@ -458,7 +458,8 @@ func (c Changer) entryOnce(ctx context.Context, step engine.Step) error {
 }
 
 // kept makes sure that an app has an account that it accepted. Some apps answer
-// a call that did nothing as if it worked, and say so only in words.
+// a call that did nothing as if it worked, and say so only in words. One that
+// takes a web form drops a field that it doesn't know.
 func (c Changer) kept(ctx context.Context, client http.Client, door engine.Door, e engine.Entry, made *http.Response) error {
 	said := complaint(made.Body, c.keys(e, door)...)
 	client.CheckRedirect = engine.SameApp

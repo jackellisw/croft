@@ -1,30 +1,16 @@
 import { ArrowRight, ChevronRight } from "lucide-react";
 import { Collapsible } from "radix-ui";
+import type { ReactNode } from "react";
 import { HandOffButton } from "@/components/hand-off";
 import { Logo } from "@/components/logo";
 import { Mark } from "@/components/mark";
 import { Left } from "@/components/plan-dialog";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { go, pageOf } from "@/lib/router";
+import { go } from "@/lib/router";
 import type { Choices } from "@/setup";
+import { taskOf } from "@/words";
 import type { Job } from "@/work";
-
-/** taskOf reads one line of what is left to do, such as "Open Seerr at http://localhost:5055 to
-    choose a login. Then ...". A line that isn't like that stays as it is. */
-export function taskOf(line: string) {
-	const [, app, port, path = "", what, more = ""] =
-		line.match(
-			/^Open (.+?) at http:\/\/localhost:(\d+)(\/\S*)? to (.+?)\.(?: (.+))?$/s,
-		) ?? [];
-	if (!app || !what) return { line, more };
-	return {
-		app,
-		href: `${pageOf(Number(port))}${path}`,
-		line: what.charAt(0).toUpperCase() + what.slice(1),
-		more,
-	};
-}
 
 function Task({
 	n,
@@ -83,16 +69,27 @@ function Task({
 	);
 }
 
-export function Finish({ job, found }: { job: Job; found?: Choices }) {
+export function Finish({
+	job,
+	found,
+	children,
+}: {
+	job: Job;
+	found?: Choices;
+	children?: ReactNode;
+}) {
 	return (
 		<>
 			{job.finish.length > 0 && (
-				<Card className="divide-y divide-line">
-					{job.finish.map((text, i) => (
-						<Task key={text} n={i + 1} text={text} found={found} />
-					))}
-				</Card>
+				<section aria-label="Left for you">
+					<Card className="divide-y divide-line">
+						{job.finish.map((text, i) => (
+							<Task key={text} n={i + 1} text={text} found={found} />
+						))}
+					</Card>
+				</section>
 			)}
+			{children}
 			<Left lines={job.more} />
 			<div className="mt-3 flex flex-wrap gap-2 max-sm:*:w-full">
 				<Button look="primary" size="lg" onClick={() => go("/")}>

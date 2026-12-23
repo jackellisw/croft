@@ -98,7 +98,7 @@ func (s Stack) Compose() ([]byte, error) {
 		}
 		list.Content = append(list.Content, key, &body)
 	}
-	notes := written{Wanted: s.choices(), Ports: map[string]int{}, Logins: s.logins}
+	notes := written{Wanted: s.choices(), Ports: map[string]int{}, Logins: s.logins, Owners: s.owners}
 	for name, at := range ports {
 		notes.Ports[name] = at.outside
 	}
@@ -176,7 +176,7 @@ func (s Stack) service(p pack.Pack) (service, error) {
 		}
 		made.Environment[name] = fmt.Sprint(filled)
 	}
-	if p.TakesCode() && s.openTo(p) { // It stays there, or the app would start again for nothing.
+	if p.TakesCode() && slices.Contains(s.logins, p.ID) { // It stays there, or the app would start again for nothing.
 		maps.Copy(made.Environment, r.Takes.Env)
 	}
 	switch {

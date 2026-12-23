@@ -108,6 +108,9 @@ func (l Login) command(e Entry, container string) string {
 		calls = append(calls, l.Leave.String())
 	}
 	say := "To container " + container + ":\n   " + strings.Join(calls, "\n   ")
+	if e.KeyOf != "" {
+		return say + "\n   Croft fills in the key from the settings of container " + e.KeyOf + ". If somebody else made a login first, Croft leaves that alone."
+	}
 	say += "\n   Croft fills in the password that you typed. It doesn't show it, or keep it in its history. If somebody else made a login first, Croft leaves that alone."
 	if l.Key != nil {
 		say += " The new key goes with Croft's other keys."

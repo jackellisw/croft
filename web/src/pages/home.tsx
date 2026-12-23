@@ -4,6 +4,7 @@ import { ResultIcon } from "@/components/event";
 import { Logo } from "@/components/logo";
 import { Mark } from "@/components/mark";
 import { MoveRow } from "@/components/move-row";
+import { OwnerRow } from "@/components/owner";
 import { ProblemList } from "@/components/problems";
 import { Status, StatusIcon, states } from "@/components/status";
 import { Track } from "@/components/track";
@@ -241,6 +242,7 @@ export function Home() {
 		<>
 			<Headline />
 			<Trying />
+			<OwnerRow />
 			<div className="grid grid-cols-1 gap-x-6 gap-y-8 xl:grid-cols-12">
 				{problems.length > 0 && (
 					<Section

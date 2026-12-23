@@ -160,6 +160,7 @@ test("a new server goes from Home to running apps", async ({ page }) => {
 				],
 				speed: "fastest",
 				quality: "best",
+				language: "en-GB",
 				typed: {
 					gluetun: wireGuard.buffer.toString(),
 					"usenet-provider@other.address": "news.example.com",

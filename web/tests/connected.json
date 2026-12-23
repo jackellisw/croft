@@ -1,0 +1,58 @@
+[
+	{
+		"app": "seerr",
+		"to": [
+			"plex",
+			"radarr",
+			"sonarr"
+		],
+		"missing": [],
+		"added": [],
+		"shortcut": null
+	},
+	{
+		"app": "plex",
+		"to": [],
+		"missing": [],
+		"added": [
+			"Films",
+			"Shows"
+		],
+		"shortcut": null
+	},
+	{
+		"app": "radarr",
+		"to": [
+			"plex",
+			"sabnzbd"
+		],
+		"missing": [],
+		"added": [],
+		"shortcut": null
+	},
+	{
+		"app": "sonarr",
+		"to": [
+			"plex",
+			"sabnzbd"
+		],
+		"missing": [],
+		"added": [],
+		"shortcut": null
+	},
+	{
+		"app": "bazarr",
+		"to": [
+			"sonarr",
+			"radarr"
+		],
+		"missing": [],
+		"added": [
+			"English subtitles"
+		],
+		"shortcut": {
+			"say": "Change language",
+			"path": "/settings/languages"
+		}
+	}
+]

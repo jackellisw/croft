@@ -275,6 +275,11 @@ type Run struct {
 	Details string `yaml:"details"`
 	// Takes is a file that the user can hand over on the page instead.
 	Takes *Takes `yaml:"takes"`
+	// Owner is for an app that belongs to an account at its maker.
+	Owner *Owner `yaml:"owner"`
+	// Shortcut is a page of the app with something that Croft chose, and that a person
+	// may want to change.
+	Shortcut *Shortcut `yaml:"shortcut"`
 	// Choice is what a person reads when they choose between apps for a new stack.
 	Choice *Choice `yaml:"choice"`
 	// Makes lists folders inside the shared folders that the app expects.
@@ -290,6 +295,8 @@ type Run struct {
 	// Finish is what the user has to do in the app after its first start.
 	// {page} is the address of its page.
 	Finish string `yaml:"finish"`
+	// Languages has the app's own codes for {language}, where they aren't the usual ones.
+	Languages map[string]string `yaml:"languages"`
 	// Accounts are what a person can type on the page, for Croft to put in the app.
 	Accounts []Account `yaml:"accounts"`
 	// Asks are what only this app needs to know, in the text of its Files.
@@ -1392,6 +1399,11 @@ type First struct {
 	InMount bool `yaml:"in_mount"`
 	// Undo is the call that takes the entry away again.
 	Undo string `yaml:"undo"`
+	// Note is a sentence for the plan about what else the call sets off.
+	Note string `yaml:"note"`
+	// Chosen finds what a person chose in place of Same, where there is room for
+	// one only. Croft then leaves it.
+	Chosen *Test `yaml:"chosen"`
 }
 
 // People says who uses a media server. Owner finds the people who manage it.

@@ -181,7 +181,7 @@ func Build(from Plan) Plan {
 // Late is the first step that has to wait until a new app is ready. Without one,
 // it is the number of steps.
 func (p Plan) Late() int {
-	at := slices.IndexFunc(p.Steps, func(s engine.Step) bool { return s.Do == engine.WaitFor })
+	at := slices.IndexFunc(p.Steps, func(s engine.Step) bool { return s.Do == engine.WaitFor || s.Do == engine.ClaimApp })
 	if at < 0 {
 		return len(p.Steps)
 	}

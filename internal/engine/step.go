@@ -95,6 +95,8 @@ type Step struct {
 	// Round and Film are for trying another media server.
 	Round *Round    `json:"round,omitempty"`
 	Film  *FilmTest `json:"film,omitempty"`
+	// Claim is for ClaimApp.
+	Claim *Claim `json:"claim,omitempty"`
 }
 
 // A Folder is on this machine, or in one of Docker's volumes. One of the two is set.
@@ -214,6 +216,8 @@ func (s Step) Say() string {
 		return "Make the folder " + s.InMount.path() + " in the mount of " + s.InMount.App + ". This uses a throwaway container that can see only " + s.InMount.In + "."
 	case SwitchOn:
 		return s.Entry.sayOn()
+	case ClaimApp:
+		return s.Claim.say()
 	case Send:
 		return s.Round.Text
 	case TryFilm:
@@ -356,6 +360,8 @@ func (s Step) Command() string {
 		return s.Wait.command(s.Container)
 	case SwitchOn:
 		return s.Entry.commandOn(s.Container)
+	case ClaimApp:
+		return s.Claim.command(s.Container)
 	case Send:
 		return s.Round.command(s.Container)
 	case TryFilm:

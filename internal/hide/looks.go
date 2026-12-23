@@ -21,7 +21,9 @@ var (
 	base64   = regexp.MustCompile(`[A-Za-z0-9+/]{43}=`)
 	random   = regexp.MustCompile(`\b(?:[0-9a-fA-F]{20,}|[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}|[A-Za-z0-9_-]{32,})\b`)
 	letters  = regexp.MustCompile(`\b[A-Za-z0-9]{16,}\b`)
-	blob     = regexp.MustCompile(`[A-Za-z0-9+/]{40,}={0,2}`)
+	// token can have signs in it that also join words. Longer ones are random.
+	token = regexp.MustCompile(`\b[A-Za-z0-9_-]{20,31}\b`)
+	blob  = regexp.MustCompile(`[A-Za-z0-9+/]{40,}={0,2}`)
 	// A login on a line of its own, and an address with a password as part of its path.
 	pair   = regexp.MustCompile(`\b([\w-]+:)[A-Za-z0-9]{20,}\b`)
 	inPath = regexp.MustCompile(`(/s/)[^/\s?"']+`)
@@ -59,6 +61,12 @@ func (h *Hider) looks(line string) string {
 			return text
 		})
 	}
+	line = token.ReplaceAllStringFunc(line, func(text string) string {
+		if scrambled(text) {
+			return Mark
+		}
+		return text
+	})
 	line = h.services(line)
 	line = card.ReplaceAllString(line, Mark)
 	line = ipv4.ReplaceAllStringFunc(line, hideIP)
@@ -108,37 +116,65 @@ func (h *Hider) address(text string) string {
 	return scheme + Address + tail
 }
 
-// mixed reports whether a text looks random. Letters of both sizes and numbers
-// change places in it much more often than in words.
-func mixed(text string) bool {
-	kind := func(r rune) int {
-		switch {
-		case unicode.IsDigit(r):
-			return 1
-		case unicode.IsUpper(r):
-			return 2
-		case unicode.IsLower(r):
-			return 3
-		}
-		return 0
+// kinds of signs in a text that may be random.
+const (
+	otherSign = iota
+	digit
+	upper
+	lower
+)
+
+func kindOf(r rune) int {
+	switch {
+	case unicode.IsDigit(r):
+		return digit
+	case unicode.IsUpper(r):
+		return upper
+	case unicode.IsLower(r):
+		return lower
 	}
-	const long = 20
-	seen, turns, last := map[int]bool{}, 0, 0
+	return otherSign
+}
+
+// turns counts how often the kind changes in a text, and says which kinds it has.
+func turns(text string) (n int, seen map[int]bool) {
+	seen = map[int]bool{}
+	last := otherSign
 	for _, r := range text {
-		k := kind(r)
+		k := kindOf(r)
 		seen[k] = true
-		if k != 0 && last != 0 && k != last {
-			turns++
+		if k != otherSign && last != otherSign && k != last {
+			n++
 		}
-		if k != 0 {
+		if k != otherSign {
 			last = k
 		}
 	}
-	if !seen[1] || !seen[2] && !seen[3] {
+	return n, seen
+}
+
+// mixed reports whether a text looks random. Letters of both sizes and numbers
+// change places in it much more often than in words.
+func mixed(text string) bool {
+	const long = 20
+	n, seen := turns(text)
+	if !seen[digit] || !seen[upper] && !seen[lower] {
 		return false
 	}
-	plain := !seen[0] && len(text) >= long
-	return plain || turns*3 >= len(text)
+	plain := !seen[otherSign] && len(text) >= long
+	return plain || n*3 >= len(text)
+}
+
+// scrambled is mixed for a text whose signs can also join words. Each word in a
+// name can start with a big letter, so only what changes inside of one counts.
+func scrambled(text string) bool {
+	all := 0
+	for _, part := range strings.FieldsFunc(text, func(r rune) bool { return r == '-' || r == '_' }) {
+		n, _ := turns(part)
+		all += n
+	}
+	_, seen := turns(text)
+	return seen[digit] && (seen[upper] || seen[lower]) && all*3 >= len(text)
 }
 
 // hideIP hides an address that leads to somebody from the internet.

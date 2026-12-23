@@ -1,3 +1,5 @@
+import { pageOf } from "@/lib/router";
+
 /** list joins names the way a person would say them. */
 export const list = (names: string[]) =>
 	new Intl.ListFormat("en-GB", { type: "conjunction" }).format(names);
@@ -52,4 +54,20 @@ export function size(bytes: number): string {
 	const [amount, unit, digits] =
 		bytes >= 1e12 ? [bytes / 1e12, "TB", 1] : [bytes / 1e9, "GB", 0];
 	return `${amount.toLocaleString("en", { maximumFractionDigits: digits })} ${unit}`;
+}
+
+/** taskOf reads one line of what is left to do, such as "Open Seerr at http://localhost:5055 to
+    choose a login. Then ...". A line that isn't like that stays as it is. */
+export function taskOf(line: string) {
+	const [, app, port, path = "", what, more = ""] =
+		line.match(
+			/^Open (.+?) at http:\/\/localhost:(\d+)(\/\S*)? to (.+?)\.(?: (.+))?$/s,
+		) ?? [];
+	if (!app || !what) return { line, more };
+	return {
+		app,
+		href: `${pageOf(Number(port))}${path}`,
+		line: what.charAt(0).toUpperCase() + what.slice(1),
+		more,
+	};
 }

@@ -38,6 +38,7 @@ func Handler(check Look[overview.Overview], picture Look[overview.Picture], desk
 		move(mux, pages)
 		try(mux, pages, &media)
 		handoff(mux, pages, desk, &one)
+		owners(mux, pages)
 	}
 	if door != nil {
 		access(mux, door)

@@ -52,8 +52,10 @@ test("one login opens the apps that people use", async ({ page }) => {
 	await expect(title(page)).toHaveText("Your server is set up");
 	// Nothing is left to do in the two apps, and there is for the others.
 	await expect(page.getByRole("link", { name: "Open Radarr" })).toBeVisible();
+	const left = page.getByRole("region", { name: "Left for you" });
+	await expect(left.getByRole("link", { name: "Open Radarr" })).toBeVisible();
 	for (const app of ["Jellyfin", "Seerr"])
-		await expect(page.getByRole("link", { name: `Open ${app}` })).toHaveCount(
+		await expect(left.getByRole("link", { name: `Open ${app}` })).toHaveCount(
 			0,
 		);
 	const kept = await page.evaluate(() =>

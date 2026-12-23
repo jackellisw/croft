@@ -19,19 +19,32 @@ var ErrAnother = errors.New("you approved something else")
 func (c Changer) finish(ctx, whole context.Context, entry int64, plan Plan, before engine.Report, soon Outcome, first progress) (out Outcome) {
 	var went progress
 	defer func() { out.Left = append(went.left, out.Left...) }()
-	if c.Forget != nil {
-		c.Forget()
-	}
 	late := plan.Late()
+	forget := func() {
+		if c.Forget != nil {
+			c.Forget()
+		}
+	}
+	if plan.Steps[late].Claim == nil { // That one is about to use it.
+		forget()
+	}
 	// Croft can be cut off during the wait, so it writes down now that this isn't all.
-	say := soon.Say + " The last steps wait for " + plan.Steps[late].Wait.App + "."
+	say := soon.Say + " " + waitsFor(plan.Steps[late])
 	if err := c.Log.End(whole, entry, history.Unfinished, say); err != nil {
 		return unfinished(soon, plan, late, fmt.Sprintf("Croft can't write to its history: %v.", err))
 	}
 	c.Tell(soon.Say)
 	deadline := time.Now().Add(c.Longest)
+	var owed []engine.Step
+	unsigned := ""
 	for i := late; i < len(plan.Steps); i++ {
 		step := plan.Steps[i]
+		if unsigned != "" && first.shut.blocks(step) {
+			if owed = append(owed, step); step.Entry.Login != nil {
+				first.shut[step.Container] = true
+			}
+			continue
+		}
 		c.Tell(step.Say())
 		if step.Do == engine.WaitFor {
 			c.reach(Point{Stage: Waiting, Step: i})
@@ -44,20 +57,41 @@ func (c Changer) finish(ctx, whole context.Context, entry int64, plan Plan, befo
 			}
 			c.reach(Point{Stage: Doing, Step: i})
 			left, err := c.attempt(whole, step, first.shut)
+			if step.Claim != nil {
+				forget()
+			}
+			if errors.Is(err, errUnsigned) {
+				return unfinished(soon, plan, i, waitsFor(step))
+			}
 			if left != nil {
-				went.miss(c, i, *left)
+				if went.miss(c, i, *left); step.Claim != nil {
+					unsigned, owed = left.say, append(owed, step)
+				}
 			} else if err != nil {
 				out := unfinished(c.now(ctx, plan, before, soon), plan, i, fmt.Sprintf("Step %d of %d didn't work. %v.", i+1, len(plan.Steps), err))
 				out.Broke = true
 				return out
 			}
 		}
+		if unsigned != "" {
+			continue // The history must not say that the app has its owner.
+		}
 		if err := c.Log.Did(whole, entry, i+1); err != nil {
 			return unfinished(soon, plan, i+1, fmt.Sprintf("Croft can't write to its history: %v.", err))
 		}
 	}
 	out, _ = c.settle(ctx, plan, before, false)
+	if unsigned != "" {
+		out.Result, out.Rest = history.Unfinished, owed
+	}
 	return out
+}
+
+func waitsFor(step engine.Step) string {
+	if step.Claim != nil {
+		return "The last steps wait until you sign in to " + step.Claim.App + "."
+	}
+	return "The last steps wait for " + step.Wait.App + "."
 }
 
 // wait returns once the app is ready. Otherwise it says why Croft doesn't wait

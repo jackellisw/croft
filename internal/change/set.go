@@ -125,6 +125,7 @@ func newRequest(ctx context.Context, door engine.Door, method, address string, b
 		return nil, errors.New("the app's address isn't valid")
 	}
 	req.Host = door.Host
+	req.Header.Set("Accept", "application/json") // Some apps answer in XML unless they are asked.
 	if door.Header != "" {
 		req.Header.Set(door.Header, door.Value)
 	}

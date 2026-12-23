@@ -188,6 +188,7 @@ func newChanger(ctx context.Context, keysFile string, plan change.Plan, log *his
 			return engine.Ready(ctx, cfg, container)
 		},
 		Keep:    func(container, key string) error { return addKey(keysFile, container, key) },
+		Ours:    func(container string) bool { return claimed(ctx, container) },
 		Longest: engine.LongestWait, Between: engine.BetweenLooks,
 		Docker: change.CLI(socket), Log: log, Files: filepath.Join(dir, "files"), Settle: 3 * time.Minute, Pause: 2 * time.Second, Down: 30 * time.Second,
 		Tell: func(string) {}, Own: own,

@@ -1,0 +1,24 @@
+{
+	"container": "croft-plex",
+	"pack": "plex",
+	"name": "Plex",
+	"button": "Sign in with Plex",
+	"say": "Opens Plex in a new tab",
+	"parts": [
+		"Make the new Plex yours",
+		"Add Films and Shows",
+		"Connect Radarr and Sonarr to Plex",
+		"Set up Seerr with Plex, Radarr and Sonarr",
+		"Tell your TV where Plex is"
+	],
+	"signed": false,
+	"code": {
+		"id": "owner.code",
+		"name": "Or paste a claim code",
+		"note": "It works for 4 minutes.",
+		"link": "https://plex.tv/claim",
+		"pattern": "^claim-[A-Za-z0-9_-]{8,60}$",
+		"wrong": "That isn't a claim code. They start with claim-.",
+		"late": "Plex didn't take the code. It works for only 4 minutes, so get a new one and try again."
+	}
+}

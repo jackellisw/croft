@@ -32,7 +32,7 @@ func TestHandoffFromThePage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	shown, err := newPages("keys.json", nil)
+	shown, err := newPages("keys.json", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -28,7 +28,7 @@ func (s Stack) accountsOf(p pack.Pack) []pack.Account {
 			return false
 		}
 		peer := s.offering(p, a.Through)
-		return peer == nil || !peer.Claims()
+		return peer == nil || !peer.Claims() && !s.hasOwner(*peer)
 	})
 }
 
@@ -41,7 +41,7 @@ func (s Stack) claims(p pack.Pack) bool {
 // login the person makes. The Compose file remembers which ones Croft makes, or
 // an app would lose what depends on it in the next plan.
 func (s Stack) openTo(p pack.Pack) bool {
-	return !p.Claims() && !p.TakesCode() || slices.Contains(s.logins, p.ID)
+	return !p.Claims() && !p.TakesCode() || slices.Contains(s.logins, p.ID) || s.hasOwner(p)
 }
 
 // addLogins notes the apps that get their first login from what the person typed.
@@ -49,7 +49,7 @@ func (s *Stack) addLogins(old *Stack) {
 	s.logins = nil
 	for _, p := range s.Apps {
 		had := old != nil && slices.Contains(old.logins, p.ID)
-		if had || s.answered(pack.Login) && s.claims(p) && s.takesAccount(p, pack.Login) || p.TakesCode() && s.takes(p) {
+		if had || s.byOwner(p) || s.answered(pack.Login) && s.claims(p) && s.takesAccount(p, pack.Login) || p.TakesCode() && s.takes(p) {
 			s.logins = append(s.logins, p.ID)
 		}
 	}
@@ -62,7 +62,10 @@ func (s Stack) needs(p pack.Pack, peer *pack.Pack) []string {
 	if p.Claims() {
 		list = append(list, s.container(p))
 	}
-	if peer != nil && peer.MakesKey() {
+	if s.hasOwner(p) {
+		list = append(list, s.container(p))
+	}
+	if peer != nil && (peer.MakesKey() || s.hasOwner(*peer)) {
 		list = append(list, s.container(*peer))
 	}
 	return list
@@ -77,7 +80,7 @@ func (s Stack) firstLogins() ([]engine.Step, error) {
 		one := s.filling(a.ask, a.values)
 		for _, p := range s.takers(a.ask) {
 			for _, how := range s.accountsOf(p) {
-				if how.Ask != a.ask || how.Session == nil {
+				if how.Ask != a.ask || how.Session == nil || s.ownerFor(p, how) != nil {
 					continue
 				}
 				e, err := one.loginEntry(p, how, a.what)
@@ -100,6 +103,19 @@ func (s Stack) firstLogins() ([]engine.Step, error) {
 			}})
 		}
 	}
+	for _, p := range s.Apps {
+		for _, how := range s.accountsOf(p) {
+			owner := s.ownerFor(p, how)
+			if owner == nil || !slices.Contains(s.joins, p.ID) {
+				continue
+			}
+			e, err := s.loginEntry(p, how, owner.Name)
+			if err != nil {
+				return nil, err
+			}
+			through = append(through, engine.Step{Do: engine.Add, Container: s.container(p), Entry: &e})
+		}
+	}
 	return append(steps, through...), nil
 }
 
@@ -112,7 +128,10 @@ func (s Stack) loginEntry(p pack.Pack, how pack.Account, what string) (engine.En
 	if err != nil {
 		return e, err
 	}
-	e.KeyOf, e.Asked, e.Page = "", true, p.Calls[how.Call].Page
+	e.Page = p.Calls[how.Call].Page
+	if s.ownerFor(p, how) == nil {
+		e.KeyOf, e.Asked = "", true
+	}
 	if peer != nil {
 		e.Needs = []string{s.container(*peer)}
 	}
@@ -203,7 +222,7 @@ func (s Stack) firstsOf(p pack.Pack, with bool) ([]engine.Step, error) {
 	}
 	var steps []engine.Step
 	for _, f := range p.First {
-		if (f.With != "") != with || !s.openTo(p) {
+		if (f.With != "") != with || !s.openTo(p) || !s.takesSetting(p, f) {
 			continue
 		}
 		var peer *pack.Pack
@@ -215,12 +234,19 @@ func (s Stack) firstsOf(p pack.Pack, with bool) ([]engine.Step, error) {
 		if f.InMount && s.ownLibrary() == nil && (peer == nil || !s.tries(*peer)) {
 			continue
 		}
-		e, err := s.entry(p, f.Call, f.Undo, f.What, f.List, f.Each, f.Same, peer)
+		what, err := engine.Fill(f.What, s.values(p, peer))
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", p.Name, err)
+		}
+		e, err := s.entry(p, f.Call, f.Undo, fmt.Sprint(what), f.List, f.Each, f.Same, peer)
 		if err != nil {
 			return nil, err
 		}
 		if !bytes.Contains(e.Body, []byte("{peer.key}")) {
 			e.KeyOf = "" // It is about p alone.
+		}
+		if e.Note = f.Note; f.Chosen != nil {
+			e.One, e.Named = true, f.Chosen
 		}
 		if f.On != nil {
 			call := p.Calls[f.On.Call]

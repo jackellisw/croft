@@ -13,6 +13,7 @@ import (
 	"github.com/jackellisw/croft/internal/desk"
 	"github.com/jackellisw/croft/internal/engine"
 	"github.com/jackellisw/croft/internal/history"
+	"github.com/jackellisw/croft/internal/owner"
 	"github.com/jackellisw/croft/internal/pack"
 	"github.com/jackellisw/croft/internal/pages"
 	"github.com/jackellisw/croft/internal/setup"
@@ -20,13 +21,18 @@ import (
 )
 
 // newDesk lets a person approve on the page what they can approve in a terminal.
-func newDesk(ctx context.Context, keysFile string, warmer *warm.Watcher) (*desk.Desk, error) {
+func newDesk(ctx context.Context, keysFile string, warmer *warm.Watcher, visits *owner.Desk) (*desk.Desk, error) {
 	password, err := passwordFile()
 	if err != nil {
 		return nil, err
 	}
 	return &desk.Desk{
-		Make: func(ctx context.Context, ask api.Ask) (desk.Work, error) { return makeWork(ctx, keysFile, ask) },
+		Make: func(ctx context.Context, ask api.Ask) (desk.Work, error) {
+			if ask.Kind == api.KindOwner {
+				return planOwner(ctx, keysFile, visits)
+			}
+			return makeWork(ctx, keysFile, ask)
+		},
 		List: func(ctx context.Context) ([]api.Update, error) {
 			cfg, err := configure(keysFile, false)
 			if err != nil {
