@@ -333,6 +333,8 @@ func routeOf(k kind) (id, name string) {
 	switch {
 	case k.source != "":
 		return string(k.source), routeNames[k.source]
+	case k.own:
+		return "own", "Stream from a separate app"
 	case k.mounted:
 		return "mount", "Stream from a mount"
 	default:

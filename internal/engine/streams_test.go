@@ -147,6 +147,32 @@ func TestStreamsThroughItsOwnMount(t *testing.T) {
 	}
 }
 
+// An app can keep something for a person who is signed in, and Croft has no key
+// that opens it. That is no fault, and the pack says why Croft can't tell.
+func TestRefusesWithoutAKey(t *testing.T) {
+	const say = "Sender shows its accounts only to somebody who is signed in."
+	for _, tt := range []struct {
+		name, refused, say, short string
+	}{
+		{"the pack says why", "    refused: {say: " + say + ", short: Sender hides its accounts}\n", say, "Sender hides its accounts"},
+		{"the pack says nothing", "", "Sender refused to answer Croft.", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s := mountsItself()
+			s.more = strings.Replace(senderPack, "    down: true\n", "    down: true\n"+tt.refused, 1)
+			s.locked = "/accounts"
+			report := s.check(t)
+			i := slices.IndexFunc(report.Results, func(r engine.Result) bool { return r.ID == "sender/accounts" })
+			if r := report.Results[i]; r.Status != pack.Unknown || r.Say != tt.say || r.Short != tt.short && tt.short != "" || r.Fix != nil {
+				t.Errorf("got %+v", r)
+			}
+			if got := statuses(report); got["films/plays@sender"] != "ok" || got["sender/mount"] != "ok" {
+				t.Errorf("the rest has to work: %v", got)
+			}
+		})
+	}
+}
+
 func withSender(propagation string) *stack {
 	s := healthy()
 	s.containers = append(s.containers, container("sender", "test/sender", nil, propagation))

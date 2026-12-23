@@ -84,6 +84,8 @@ type kind struct {
 	from string
 	// mounted is true when films are read through a mount instead of from disk.
 	mounted bool
+	// own is true for films in the mount of an app that is a chain of its own.
+	own bool
 	// beside is the job of an app that films don't need. No films come from there.
 	// It is empty for a way that films arrive.
 	beside pack.Job
@@ -101,6 +103,7 @@ var kinds = map[pack.Source]kind{
 // These describe films when Croft doesn't know the app that fetched them.
 var (
 	unknownMount = kind{name: "From a mount", films: "streamed films", adjective: "streamed", mounted: true}
+	ownMount     = kind{name: "From a separate app", films: "streamed films", adjective: "streamed", mounted: true, own: true}
 	unknownDisk  = kind{name: "On disk", films: "films on disk", adjective: "disk"}
 	newMusic     = kind{name: "New music", beside: pack.MusicManager}
 	music        = kind{name: "Music", beside: pack.MusicServer}
@@ -111,6 +114,7 @@ var (
 	proxy        = kind{name: "Reverse proxy", beside: pack.ReverseProxy}
 	solver       = kind{name: "Challenge solver", beside: pack.ChallengeSolver}
 	scrapers     = kind{name: "Scrapers", beside: pack.Scraper}
+	ownChains    = kind{name: "Separate streaming apps", beside: pack.OwnChain}
 	tunnel       = kind{name: "Remote access", beside: pack.Tunnel}
 	signIn       = kind{name: "Sign-in", beside: pack.SignInPage}
 	proxyManager = kind{name: "Proxy settings", beside: pack.ProxyManager}
@@ -141,7 +145,7 @@ var stages = []struct {
 	{fetch, "Fetch", []pack.Job{pack.DownloadClient, pack.Subtitles}},
 	{mount, "Mount", []pack.Job{pack.StreamMount}},
 	{play, "Play", []pack.Job{pack.MediaServer}},
-	{aside, "Run", []pack.Job{pack.MusicManager, pack.MusicServer, pack.BookManager, pack.BookServer, pack.Statistics, pack.ReverseProxy, pack.Database, pack.ChallengeSolver, pack.Scraper, pack.Tunnel, pack.SignInPage, pack.ProxyManager, pack.DatabaseAdmin}},
+	{aside, "Run", []pack.Job{pack.MusicManager, pack.MusicServer, pack.BookManager, pack.BookServer, pack.Statistics, pack.ReverseProxy, pack.Database, pack.ChallengeSolver, pack.Scraper, pack.OwnChain, pack.Tunnel, pack.SignInPage, pack.ProxyManager, pack.DatabaseAdmin}},
 }
 
 // Build makes the overview of a report.
@@ -170,25 +174,34 @@ func sourcesIn(r engine.Report) []kind {
 	if !has(true) && slices.ContainsFunc(r.Apps, func(a engine.App) bool { return a.Job == pack.StreamMount }) {
 		found = append(found, unknownMount)
 	}
+	if slices.ContainsFunc(r.Results, func(res engine.Result) bool { return res.Status != pack.Skipped && inOwnMount(r, res) }) {
+		found = append(found, ownMount)
+	}
+	shows := func(k kind) bool {
+		return slices.ContainsFunc(r.Apps, func(a engine.App) bool { return belongs(r, a, pack.Jobs, k) })
+	}
 	// Show films on disk if there are any or Croft can't tell, or if there is
-	// nothing else to show the apps under.
-	diskFilms := slices.ContainsFunc(r.Results, func(res engine.Result) bool {
+	// nothing else to show an app under.
+	onDisk := slices.ContainsFunc(r.Results, func(res engine.Result) bool {
 		return res.Place == engine.Disk && slices.Contains([]pack.Status{pack.OK, pack.Broken, pack.Unknown}, res.Status)
 	})
-	shows := func(k kind) bool {
-		return slices.ContainsFunc(r.Apps, func(a engine.App) bool {
-			return slices.ContainsFunc(pack.Jobs, func(job pack.Job) bool { return belongs(r, a, []pack.Job{job}, k) })
-		})
-	}
-	if !has(false) && (diskFilms || len(found) == 0 && shows(unknownDisk)) {
+	left := slices.ContainsFunc(r.Apps, func(a engine.App) bool {
+		return belongs(r, a, pack.Jobs, unknownDisk) && !slices.ContainsFunc(found, func(k kind) bool { return belongs(r, a, pack.Jobs, k) })
+	})
+	if !has(false) && (onDisk || left) {
 		found = append(found, unknownDisk)
 	}
-	for _, k := range []kind{newMusic, music, newBooks, books, subtitles, statistics, proxy, solver, scrapers, tunnel, signIn, proxyManager, databaseUI, unusedDatabase, unusedVPN} {
+	for _, k := range []kind{newMusic, music, newBooks, books, subtitles, statistics, proxy, solver, scrapers, ownChains, tunnel, signIn, proxyManager, databaseUI, unusedDatabase, unusedVPN} {
 		if shows(k) {
 			found = append(found, k)
 		}
 	}
 	return found
+}
+
+// inOwnMount reports whether a result is about the mount of an app that is a chain of its own.
+func inOwnMount(r engine.Report, res engine.Result) bool {
+	return slices.ContainsFunc(r.Apps, func(a engine.App) bool { return a.Container == res.Place && a.Job == pack.OwnChain })
 }
 
 // usersOf returns the apps whose traffic goes through a VPN's container, or
@@ -207,7 +220,7 @@ func usersOf(r engine.Report, helper engine.App) []engine.App {
 var musicAndBooks = []pack.Job{pack.MusicManager, pack.MusicServer, pack.BookManager, pack.BookServer}
 
 // alone lists the jobs that are never part of the way films arrive.
-var alone = append([]pack.Job{pack.Subtitles, pack.Statistics, pack.ReverseProxy, pack.ChallengeSolver, pack.Scraper, pack.Tunnel, pack.SignInPage, pack.ProxyManager, pack.DatabaseAdmin}, musicAndBooks...)
+var alone = append([]pack.Job{pack.Subtitles, pack.Statistics, pack.ReverseProxy, pack.ChallengeSolver, pack.Scraper, pack.OwnChain, pack.Tunnel, pack.SignInPage, pack.ProxyManager, pack.DatabaseAdmin}, musicAndBooks...)
 
 // belongs reports whether an app is part of a stage for a source. A VPN or a
 // database is part of every stage that has an app which uses it.
@@ -221,6 +234,9 @@ func belongs(r engine.Report, a engine.App, jobs []pack.Job, k kind) bool {
 	}
 	if k.beside != "" || slices.Contains(alone, a.Job) {
 		return a.Job == k.beside && slices.Contains(jobs, a.Job)
+	}
+	if k.own && a.Job != pack.MediaServer {
+		return false // The app gets its films without the others.
 	}
 	return slices.Contains(jobs, a.Job) && (a.Source == "" || a.Source == k.source)
 }
@@ -240,7 +256,7 @@ func build(r engine.Report, k kind) Source {
 			}
 			step.Apps, step.containers = append(step.Apps, a.Name), append(step.containers, a.Container)
 			for _, res := range r.Results {
-				if res.Container != a.Container || res.Place != "" && k.beside == "" && (res.Place != engine.Disk) != k.mounted || aboutOther(r, res, k) {
+				if res.Container != a.Container || elsewhere(r, res, k) || aboutOther(r, res, k) {
 					continue
 				}
 				results = append(results, res)
@@ -268,6 +284,15 @@ func build(r engine.Report, k kind) Source {
 		s.Summary = fmt.Sprintf("Working, with %d warnings", notes)
 	}
 	return s
+}
+
+// elsewhere reports whether a result is about films in another place than the
+// source has them.
+func elsewhere(r engine.Report, res engine.Result, k kind) bool {
+	if res.Place == "" || k.beside != "" {
+		return false
+	}
+	return (res.Place != engine.Disk) != k.mounted || inOwnMount(r, res) != k.own
 }
 
 // aboutOther reports whether a result is about an app that belongs to another

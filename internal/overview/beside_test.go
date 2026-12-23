@@ -248,7 +248,7 @@ func TestAppsBesideTheChain(t *testing.T) {
 	for _, tt := range []struct {
 		job  pack.Job
 		name string
-	}{{pack.Statistics, "Statistics"}, {pack.ReverseProxy, "Reverse proxy"}, {pack.ChallengeSolver, "Challenge solver"}, {pack.Scraper, "Scrapers"},
+	}{{pack.Statistics, "Statistics"}, {pack.ReverseProxy, "Reverse proxy"}, {pack.ChallengeSolver, "Challenge solver"}, {pack.Scraper, "Scrapers"}, {pack.OwnChain, "Separate streaming apps"},
 		{pack.MusicManager, "New music"}, {pack.MusicServer, "Music"}, {pack.BookManager, "New books"}, {pack.BookServer, "Books"},
 		{pack.Tunnel, "Remote access"}, {pack.SignInPage, "Sign-in"}, {pack.ProxyManager, "Proxy settings"}, {pack.DatabaseAdmin, "Database pages"}} {
 		r := stack()

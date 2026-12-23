@@ -2,7 +2,9 @@ package engine
 
 import (
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 )
@@ -42,7 +44,20 @@ func pick(value any, filter string) (any, bool) {
 	return nil, false
 }
 
+// list finds a list. A path that ends in ".*" means every object inside the one
+// there, in the order of their names, for settings that have no list.
 func list(value any, at string) ([]any, bool) {
+	if parent, all := strings.CutSuffix(at, ".*"); all {
+		found, _ := lookup(value, parent)
+		object, ok := found.(map[string]any)
+		var items []any
+		for _, name := range slices.Sorted(maps.Keys(object)) {
+			if one, isObject := object[name].(map[string]any); isObject {
+				items = append(items, one)
+			}
+		}
+		return items, ok
+	}
 	found, ok := lookup(value, at)
 	if !ok {
 		return nil, false

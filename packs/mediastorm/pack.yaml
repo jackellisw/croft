@@ -1,0 +1,41 @@
+# Sources, read 22 December 2026, at release v1.5.0-9ffffccf:
+#   Health    https://github.com/godver3/mediastorm/blob/9ffffccfe5025f27c5ab5cad547fce2afea345ab/backend/utils/router.go
+#   Start     https://github.com/godver3/mediastorm/blob/9ffffccfe5025f27c5ab5cad547fce2afea345ab/backend/main.go
+#   Login     https://github.com/godver3/mediastorm/blob/9ffffccfe5025f27c5ab5cad547fce2afea345ab/backend/api/routes.go
+#   Image     https://github.com/godver3/mediastorm/blob/9ffffccfe5025f27c5ab5cad547fce2afea345ab/docker-compose.yml
+#             https://github.com/godver3/mediastorm/blob/9ffffccfe5025f27c5ab5cad547fce2afea345ab/backend/Dockerfile
+#   What      https://github.com/godver3/mediastorm/blob/9ffffccfe5025f27c5ab5cad547fce2afea345ab/README.md
+#
+# The rig's test for it hasn't run, and nobody has tested it with an account.
+format: 1
+id: mediastorm
+name: mediastorm
+what: Streams films in its own apps
+job: own-chain
+
+recognise:
+  images: ["godver3/mediastorm"]
+
+# There is no image here, so Croft only checks it. It needs a PostgreSQL server,
+# and it starts with a password that everybody knows. A person has to change that.
+run:
+  ports: {web: 7777}
+  folders: {data: /root/cache}
+
+api:
+  port: web
+  port_in:
+    - {file: /root/cache/settings.json, format: json, at: server.port}
+
+# Everything else needs the login of a person. Croft has none, so it can't see
+# the debrid services, the usenet providers or the search sites.
+calls:
+  health: {get: /health, effect: none}
+
+checks:
+  # It starts to answer only after it could open its database.
+  - id: answers
+    call: health
+    must: {at: status, is: ok}
+    ok: mediastorm answers. Croft can't see whether its sources work.
+    broken: mediastorm isn't answering.

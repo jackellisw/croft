@@ -1,0 +1,112 @@
+# Sources, read 22 December 2026, at release v0.23.6, which is what the image
+# "latest" holds:
+#   Calls     https://github.com/rivenmedia/riven/blob/2f20135079db21ba7d9c6d0921ef8ce55a2dfb02/src/routers/__init__.py
+#             https://github.com/rivenmedia/riven/blob/2f20135079db21ba7d9c6d0921ef8ce55a2dfb02/src/routers/secure/default.py
+#             https://github.com/rivenmedia/riven/blob/2f20135079db21ba7d9c6d0921ef8ce55a2dfb02/src/routers/secure/settings.py
+#   Login     https://github.com/rivenmedia/riven/blob/2f20135079db21ba7d9c6d0921ef8ce55a2dfb02/src/auth.py
+#   Settings  https://github.com/rivenmedia/riven/blob/2f20135079db21ba7d9c6d0921ef8ce55a2dfb02/src/program/settings/models.py
+#             https://github.com/rivenmedia/riven/blob/2f20135079db21ba7d9c6d0921ef8ce55a2dfb02/src/program/settings/manager.py
+#   Start     https://github.com/rivenmedia/riven/blob/2f20135079db21ba7d9c6d0921ef8ce55a2dfb02/src/program/program.py
+#   Debrid    https://github.com/rivenmedia/riven/blob/2f20135079db21ba7d9c6d0921ef8ce55a2dfb02/src/program/services/downloaders/__init__.py
+# The next version isn't released. It mounts the films itself, and answers the same calls:
+#   Calls     https://github.com/rivenmedia/riven/blob/ae94fea28dfbd7ed14b72d3829be6053193473f4/src/routers/secure/default.py
+#   Mount     https://github.com/rivenmedia/riven/blob/ae94fea28dfbd7ed14b72d3829be6053193473f4/docker-compose.yml
+#
+# The rig's test for it hasn't run, and nobody has tested it with a debrid account.
+# Its makers are also writing it again, as riven-ts. That is another program with
+# another image, and this pack doesn't know it.
+format: 1
+id: riven
+name: Riven
+what: Finds and streams films by itself
+job: own-chain
+
+recognise:
+  images: ["*/riven"]
+
+# There is no image here, so Croft only checks it. Riven needs a PostgreSQL
+# server, a second container for its page, and a person who fills in its settings.
+# This port has no page.
+run:
+  ports: {api: 8080}
+  folders: {data: /riven/data}
+  user_env: [PUID, PGID]
+
+# Only the next version has a mount of its own.
+provides: [streams]
+
+api:
+  port: api
+  header: X-Api-Key
+  value: "{key}"
+  # Riven copies a key from its variables into this file, but only if somebody
+  # tells it to. So the file is right, and the variable can be wrong.
+  key:
+    - {file: /riven/data/settings.json, format: json, at: api_key}
+  ask: Copy the API key from the file settings.json in Riven's data folder.
+
+# The settings hold the keys of every other app. Croft compares them in memory
+# and keeps none. A GET to /settings/load loads the settings again, and one to
+# /rd asks Real-Debrid, so Croft leaves those alone.
+calls:
+  root: {get: /api/v1/, effect: none, open: true}
+  health: {get: /api/v1/health, effect: none}
+  services: {get: /api/v1/services, effect: none}
+  settings: {get: /api/v1/settings/get/all, effect: none}
+
+checks:
+  - id: answers
+    call: root
+    must: {at: version, exists: true}
+    ok: Riven answers.
+    broken: Riven isn't answering.
+  # Riven logs in when it starts and when its settings change. A key that stops
+  # working later doesn't show here. The next version doesn't say this at all.
+  - id: debrid
+    after: [answers]
+    call: services
+    only: [{at: downloader, exists: true}]
+    must: {at: downloader, is: true}
+    empty: {status: unknown, say: "Riven doesn't say whether it could log in to a debrid service."}
+    down: true
+    topic: accounts
+    short: {ok: Riven could log in to a debrid service, broken: Riven has no debrid service that works, empty: Riven doesn't say whether its login works}
+    ok: Riven could log in to a debrid service when it last tried.
+    broken: Riven could log in to no debrid service, so it can get no films.
+  - id: works
+    after: [answers, debrid]
+    call: health
+    only: [{at: message, not_in: ["False"]}]
+    must: {at: message, is: "True"}
+    empty: {status: unknown, say: "Riven hasn't begun its work. It is still starting, or it waits for its settings."}
+    topic: running
+    short: {empty: Riven hasn't begun its work}
+    ok: Riven is at work.
+    broken: Riven isn't at work.
+
+# Each of these has an address even while it is switched off.
+links:
+  - job: media-server
+    call: settings
+    each: updaters.*
+    only: [{at: enabled, is: true}]
+    name: url
+    url: url
+  - job: request-manager
+    call: settings
+    only: [{at: content.overseerr.enabled, is: true}]
+    name: content.overseerr.url
+    url: content.overseerr.url
+    key: content.overseerr.api_key
+  - job: indexer-manager
+    call: settings
+    only: [{at: scraping.prowlarr.enabled, is: true}]
+    name: scraping.prowlarr.url
+    url: scraping.prowlarr.url
+    key: scraping.prowlarr.api_key
+  - job: scraper
+    call: settings
+    only: [{at: scraping.comet.enabled, is: true}]
+    name: scraping.comet.url
+    url: scraping.comet.url
+    elsewhere: true

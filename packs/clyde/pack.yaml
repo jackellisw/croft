@@ -1,0 +1,64 @@
+# Clyde was called cli_debrid. Its makers publish every image under both names.
+# Sources, read 22 December 2026, at version 1.0.13:
+#   Name      https://github.com/godver3/clyde/blob/e555f70f5f21f397971f30789507dc3cbfebf6d3/README.md
+#   Status    https://github.com/godver3/clyde/blob/e555f70f5f21f397971f30789507dc3cbfebf6d3/routes/program_operation_routes.py
+#             https://github.com/godver3/clyde/blob/e555f70f5f21f397971f30789507dc3cbfebf6d3/queues/run_program.py
+#   Login     https://github.com/godver3/clyde/blob/e555f70f5f21f397971f30789507dc3cbfebf6d3/routes/models.py
+#   Manifest  https://github.com/godver3/clyde/blob/e555f70f5f21f397971f30789507dc3cbfebf6d3/routes/web_server.py
+#   Searches  https://github.com/godver3/clyde/blob/e555f70f5f21f397971f30789507dc3cbfebf6d3/utilities/connection_health.py
+#   Mount     https://github.com/godver3/clyde/blob/e555f70f5f21f397971f30789507dc3cbfebf6d3/docker-compose.builtin.yml
+#   Port      https://github.com/godver3/clyde/blob/e555f70f5f21f397971f30789507dc3cbfebf6d3/main.py
+#
+# The rig's test for it hasn't run, and nobody has tested it with a debrid account.
+format: 1
+id: clyde
+name: Clyde
+what: Finds and streams films by itself
+job: own-chain
+
+recognise:
+  images: ["godver3/clyde", "godver3/cli_debrid"]
+
+# There is no image here, so Croft only checks it. Its own setup asks for the
+# accounts and the media server, and only a person can go through that. Every
+# release so far is also marked as a test version.
+run:
+  ports: {web: 5000}
+  folders: {config: /user/config, data: /user/db_content}
+  user_env: [PUID, PGID]
+
+# It has a mount of its own if somebody chose that. Zurg or another app can do it too.
+provides: [streams]
+
+# Without its login it answers everybody. With it, only a person's own token
+# opens these calls, and that token can do everything.
+api:
+  port: web
+  port_in: [{env: CLI_DEBRID_PORT}]
+
+# Its lists of connections aren't here. The first call for them makes Clyde ask
+# every search site, now and every six hours, and that uses up the person's limits.
+calls:
+  manifest: {get: /site.webmanifest, effect: none}
+  status: {get: /program_operation/api/program_status, effect: none}
+
+checks:
+  # This answers with or without a login.
+  - id: answers
+    call: manifest
+    must: {at: icons, exists: true}
+    ok: Clyde answers.
+    broken: Clyde isn't answering.
+  # The page can answer while the part that finds films is off.
+  - id: runs
+    after: [answers]
+    call: status
+    only: [{at: status, not_in: [Starting, Stopping]}]
+    must: {at: status, is: Running}
+    refused: {say: Clyde says whether its program runs only to somebody who is signed in., short: Clyde shows its status only after a login}
+    empty: {status: unknown, say: Clyde's program is just starting or stopping.}
+    down: true
+    topic: running
+    short: {broken: Clyde's program is stopped}
+    ok: Clyde's program is running.
+    broken: Clyde's program is stopped, so it finds nothing new.

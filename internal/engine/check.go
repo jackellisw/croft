@@ -42,6 +42,9 @@ func (p planner) items(ctx context.Context, a app, c *client, k pack.Check) ([]a
 		return nil, &answer{status: pack.Unknown, loading: true, say: l.Say, short: l.Short}
 	}
 	if failed != nil {
+		if r := k.Refused; r != nil && failed.refused {
+			return nil, &answer{status: pack.Unknown, say: r.Say, short: r.Short, evidence: []string{failed.reason}}
+		}
 		if unclear, ok := failed.unclear(c); ok {
 			return nil, &unclear
 		}

@@ -1,0 +1,72 @@
+# Sources, read 22 December 2026, at release v0.4.0:
+#   Health     https://github.com/kipsilabs/altmount/blob/276157560ecd510de127c69b5368aaa0e0ce4277/cmd/altmount/cmd/serve.go
+#              https://github.com/kipsilabs/altmount/blob/276157560ecd510de127c69b5368aaa0e0ce4277/cmd/altmount/cmd/setup.go
+#   Providers  https://github.com/kipsilabs/altmount/blob/276157560ecd510de127c69b5368aaa0e0ce4277/internal/api/system_handlers.go
+#              https://github.com/kipsilabs/altmount/blob/276157560ecd510de127c69b5368aaa0e0ce4277/internal/api/types.go
+#   Login      https://github.com/kipsilabs/altmount/blob/276157560ecd510de127c69b5368aaa0e0ce4277/internal/auth/middleware.go
+#              https://github.com/kipsilabs/altmount/blob/276157560ecd510de127c69b5368aaa0e0ce4277/internal/api/server.go
+#   Downloads  https://github.com/kipsilabs/altmount/blob/276157560ecd510de127c69b5368aaa0e0ce4277/internal/api/sabnzbd_handlers.go
+#   Settings   https://github.com/kipsilabs/altmount/blob/276157560ecd510de127c69b5368aaa0e0ce4277/internal/config/manager.go
+#   Image      https://github.com/kipsilabs/altmount/blob/276157560ecd510de127c69b5368aaa0e0ce4277/docker-compose.yml
+#
+# The rig's test for it hasn't run, and nobody has tested it with a usenet account.
+format: 1
+id: altmount
+name: AltMount
+what: Streams from usenet
+job: download-client
+source: usenet-streamed
+
+recognise:
+  images: ["*/altmount"] # It was javi11/altmount before.
+
+# There is no image here, so Croft only checks it. Its first settings need an
+# account, a secret and the usenet providers, and only its own page can add them.
+run:
+  ports: {web: 8080}
+  folders: {config: /config}
+  user_env: [PUID, PGID]
+
+# It has a mount of its own if somebody chose one. rclone can also mount its films.
+provides: [streams]
+offers: [sabnzbd]
+
+# Its API takes no key, only the login of a person. Somebody can switch that
+# login off. The key that Sonarr and Radarr send is another matter: every person
+# in AltMount has one, and each of them works. So Croft can't say that one is wrong.
+api:
+  port: web
+  port_in:
+    - {env: PORT} # It wins over the file.
+    - {file: /config/config.yaml, format: yaml, at: webdav.port}
+
+# The address /sabnzbd copies SABnzbd's API, and that pauses and deletes on GET.
+# It can even add a Radarr. The call for its own mount can change what AltMount
+# says about it. Croft leaves both alone.
+calls:
+  live: {get: /live, effect: none}
+  providers: {get: /api/system/pool/metrics, effect: none}
+
+checks:
+  - id: answers
+    call: live
+    must: {at: status, is: ok}
+    ok: AltMount answers.
+    broken: AltMount isn't answering.
+  # Its state is always "active", so that says nothing. It counts errors, and one
+  # can be about a single missing article.
+  - id: has-provider
+    after: [answers]
+    call: providers
+    each: data.providers
+    must: {at: host, exists: true}
+    refused: {say: AltMount shows its usenet providers only to somebody who is signed in., short: AltMount shows its providers only after login}
+    empty: {status: broken, say: "AltMount has no usenet provider, so its films can't play."}
+    note:
+      only: [{at: quota_exceeded, is: true}]
+      say: "{host} is over the limit that somebody set for it."
+    down: true
+    topic: accounts
+    short: {ok: AltMount has a usenet provider, broken: AltMount has no usenet provider, empty: AltMount has no usenet provider, note: A usenet provider is over its limit}
+    ok: AltMount has a usenet provider. It doesn't say whether the login works.
+    broken: AltMount has no usenet provider, so its films can't play.

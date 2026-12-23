@@ -81,6 +81,8 @@ const (
 	ChallengeSolver Job = "challenge-solver"
 	// Scraper finds releases itself, and an indexer manager searches it like a site.
 	Scraper Job = "scraper"
+	// OwnChain does everything from a wish to a film that plays, without the apps above.
+	OwnChain Job = "own-chain"
 	// Tunnel lets people in from the internet without an open port.
 	Tunnel Job = "tunnel"
 	// SignInPage asks who somebody is before a reverse proxy lets them through.
@@ -92,7 +94,7 @@ const (
 )
 
 // Jobs lists every job, from request to playback.
-var Jobs = []Job{RequestManager, SeriesManager, FilmManager, IndexerManager, DownloadClient, VPN, StreamMount, MediaServer, MusicManager, MusicServer, BookManager, BookServer, Subtitles, Statistics, ReverseProxy, Database, ChallengeSolver, Scraper, Tunnel, SignInPage, ProxyManager, DatabaseAdmin}
+var Jobs = []Job{RequestManager, SeriesManager, FilmManager, IndexerManager, DownloadClient, VPN, StreamMount, MediaServer, MusicManager, MusicServer, BookManager, BookServer, Subtitles, Statistics, ReverseProxy, Database, ChallengeSolver, Scraper, OwnChain, Tunnel, SignInPage, ProxyManager, DatabaseAdmin}
 
 // A Source is how films arrive. A download client has one, and so has an app
 // that mounts films which it gets itself, but that takes no downloads.
@@ -145,7 +147,7 @@ func (p Pack) Group() Group {
 			return Stream
 		}
 		return Download
-	case StreamMount:
+	case StreamMount, OwnChain:
 		return Stream
 	case MusicManager, MusicServer:
 		return Music
@@ -695,6 +697,8 @@ type Check struct {
 	Note *Note `yaml:"note"`
 	// Loading is for an app that runs, and isn't ready yet.
 	Loading *Loading `yaml:"loading"`
+	// Refused is for an app that shows this only to a person who is signed in.
+	Refused *Refused `yaml:"refused"`
 	// Topic is what the check is about, if that doesn't follow from the rest.
 	Topic Topic `yaml:"topic"`
 	// Short takes the place of sentences that are too long for a title.
@@ -710,6 +714,13 @@ type Loading struct {
 	When   *Test  `yaml:"when"`
 	Say    string `yaml:"say"`
 	Short  string `yaml:"short"`
+}
+
+// Refused says what it means that an app without a key for Croft wants a login.
+// That is no fault. Croft can't tell, and Say tells the person why.
+type Refused struct {
+	Say   string `yaml:"say"`
+	Short string `yaml:"short"`
 }
 
 // A Note is a sentence for each item that Only picks out.

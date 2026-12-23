@@ -96,6 +96,8 @@ type stack struct {
 	answers map[string]string
 	// faulty is a path whose answer comes with the status 503.
 	faulty string
+	// locked is a path that needs a login which Croft can't have.
+	locked string
 	// moved holds the page that the player sends a caller to, for each path.
 	moved map[string]string
 	key   string
@@ -193,6 +195,10 @@ func (s *stack) packs(t *testing.T) []pack.Pack {
 	packs := []pack.Pack{parse(t, providerPack+s.keeps), parse(t, player)}
 	if s.more != "" {
 		app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if s.locked != "" && r.URL.Path == s.locked {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
 			body, ok := s.answers[r.URL.Path]
 			if !ok {
 				w.WriteHeader(http.StatusServiceUnavailable)
@@ -718,6 +724,35 @@ func TestAnswerWithAFault(t *testing.T) {
 		r := s.check(t)
 		if got := r.Results[slices.IndexFunc(r.Results, func(r engine.Result) bool { return r.ID == "films/shelf" })].Say; got != want {
 			t.Errorf("with %q, Croft says %q, want %q", faults, got, want)
+		}
+	}
+}
+
+// Some settings name each thing instead of listing them. Croft looks at every
+// object there, and a plain value beside them is none.
+func TestChecksEveryObject(t *testing.T) {
+	s := healthy()
+	s.extraCalls = "  settings: {get: /settings, effect: none}\n"
+	s.checks = `  - id: rooms
+    after: [answers]
+    call: settings
+    each: house.rooms.*
+    must: {at: open, is: true}
+    empty: {status: ok, say: Player has no rooms.}
+    ok: Player can open its rooms.
+    broken: "Player can't open the {name}."
+`
+	for settings, want := range map[string]string{
+		`{"house":{"rooms":{"count":2,"b":{"name":"cellar","open":true},"a":{"name":"attic","open":true}}}}`:  "Player can open its rooms.",
+		`{"house":{"rooms":{"count":2,"b":{"name":"cellar","open":false},"a":{"name":"attic","open":true}}}}`: "Player can't open the cellar.",
+		`{"house":{"rooms":{"count":0}}}`:         "Player has no rooms.",
+		`{"house":{}}`:                            "Croft doesn't understand an answer from Player.",
+		`{"house":{"rooms":[{"name":"cellar"}]}}`: "Croft doesn't understand an answer from Player.",
+	} {
+		s.answers["/settings"] = settings
+		r := s.check(t)
+		if got := r.Results[slices.IndexFunc(r.Results, func(r engine.Result) bool { return r.ID == "films/rooms" })].Say; got != want {
+			t.Errorf("with %s, Croft says %q, want %q", settings, got, want)
 		}
 	}
 }

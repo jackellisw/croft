@@ -1,0 +1,108 @@
+# Sources, read 22 December 2026, at release v1.2.0:
+#   Health     https://github.com/jamcalli/Pulsarr/blob/c2594c90115ccc289b25b80b16c98c1af76ff932/src/routes/health.ts
+#   Login      https://github.com/jamcalli/Pulsarr/blob/c2594c90115ccc289b25b80b16c98c1af76ff932/src/routes/v1/autohooks.ts
+#   Keys       https://github.com/jamcalli/Pulsarr/blob/c2594c90115ccc289b25b80b16c98c1af76ff932/src/services/database/methods/api-keys.ts
+#              https://github.com/jamcalli/Pulsarr/blob/c2594c90115ccc289b25b80b16c98c1af76ff932/migrations/migrations/049_20250725_add_api_keys_table.ts
+#   Watchlists https://github.com/jamcalli/Pulsarr/blob/c2594c90115ccc289b25b80b16c98c1af76ff932/src/routes/v1/watchlist-workflow/watchlist-workflow.ts
+#   Radarr     https://github.com/jamcalli/Pulsarr/blob/c2594c90115ccc289b25b80b16c98c1af76ff932/src/routes/v1/radarr/radarr-tst.ts
+#   Sonarr     https://github.com/jamcalli/Pulsarr/blob/c2594c90115ccc289b25b80b16c98c1af76ff932/src/routes/v1/sonarr/sonar-tst.ts
+#   Settings   https://github.com/jamcalli/Pulsarr/blob/c2594c90115ccc289b25b80b16c98c1af76ff932/src/plugins/external/env.ts
+#   Image      https://github.com/jamcalli/Pulsarr/blob/c2594c90115ccc289b25b80b16c98c1af76ff932/dockerfile
+#
+# The rig's test for it hasn't run, and nobody has tested it with a Plex account.
+format: 1
+id: pulsarr
+name: Pulsarr
+what: Requests from Plex watchlists
+job: request-manager
+
+recognise:
+  images: ["lakker/pulsarr"]
+
+# There is no image here, so Croft only checks it. It needs a Plex token before
+# it does anything, and only a person can make the key for its API.
+run:
+  ports: {web: 3003}
+  folders: {data: /app/data}
+  user_env: [PUID, PGID]
+
+needs:
+  - job: film-manager
+    many: true
+    optional: true
+  - job: series-manager
+    many: true
+    optional: true
+  - job: media-server
+
+# It has no key until a person makes one. It can also keep its data in a
+# PostgreSQL server, and then the key isn't in the file.
+api:
+  port: web
+  header: X-Api-Key
+  value: "{key}"
+  key:
+    - file: /app/data/db/pulsarr.db
+      format: sqlite
+      table: api_keys
+      where: {is_active: "1"}
+      at: key
+  port_in: [{env: listenPort}]
+  ask: Open Pulsarr's settings and make an API key.
+
+# The lists of Radarr and Sonarr hold their keys. Croft compares them in memory and
+# keeps none. Pulsarr also has calls that ask Plex, Radarr and Sonarr at once
+# whether they answer, and Croft leaves those alone.
+calls:
+  health: {get: /health, effect: none, open: true, faults: [503]}
+  workflow: {get: /v1/watchlist-workflow/status, effect: none}
+  radarr: {get: /v1/radarr/instances, effect: none}
+  sonarr: {get: /v1/sonarr/instances, effect: none}
+
+checks:
+  - id: answers
+    call: health
+    must: {at: checks.database, exists: true}
+    ok: Pulsarr answers.
+    broken: Pulsarr isn't answering.
+  - id: database
+    after: [answers]
+    call: health
+    must: {at: checks.database, is: ok}
+    down: true
+    topic: running
+    ok: Pulsarr can use its database.
+    broken: Pulsarr can't use its database.
+  # It also says "stopped" when a start failed, for example without a Plex token.
+  - id: watches
+    after: [answers, database]
+    call: workflow
+    only: [{at: status, not_in: [starting, stopping]}]
+    must: {at: status, is: running}
+    empty: {status: unknown, say: Pulsarr is just starting or stopping its watch.}
+    down: true
+    topic: running
+    short: {broken: Pulsarr isn't watching any watchlists, empty: Pulsarr is just starting or stopping}
+    ok: Pulsarr is watching the watchlists.
+    broken: Pulsarr isn't watching any watchlists, so nothing new is requested.
+
+links:
+  # Its data is in a file of its own, unless its settings name a server. Pulsarr
+  # also takes a whole address with the login in it, and Croft doesn't read that.
+  - job: database
+    settings:
+      host: [{env: dbHost}]
+      port: [{env: dbPort}]
+      usual_port: 5432
+  - job: film-manager
+    call: radarr
+    each: .
+    name: name
+    url: baseUrl
+    key: apiKey
+  - job: series-manager
+    call: sonarr
+    each: .
+    name: name
+    url: baseUrl
+    key: apiKey

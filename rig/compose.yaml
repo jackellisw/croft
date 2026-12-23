@@ -629,7 +629,7 @@ services:
       interval: 1s
       retries: 60
 
-  # Only TestServer starts the rest, with the PostgreSQL and the Traefik from above.
+  # Only TestServer starts these, with the PostgreSQL and the Traefik from above.
   authelia:
     <<: *rig
     container_name: rig-authelia
@@ -682,6 +682,77 @@ services:
     environment: {TUNNEL_EDGE: "127.0.0.1:7844", TUNNEL_RETRIES: "1000"}
     dns: [127.0.0.1]
     volumes: ["${RIG_DIR:?}/config/cloudflared:/etc/cloudflared:ro"]
+
+  # Only TestApart starts these. None of them has an account anywhere.
+  apart-db:
+    <<: *rig
+    container_name: rig-apart-db
+    profiles: [apart]
+    image: postgres:18.7-alpine3.25@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+    environment: {POSTGRES_USER: rig, POSTGRES_PASSWORD: rig-only-database, POSTGRES_DB: riven}
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, rig, -d, riven]
+      interval: 1s
+      retries: 60
+
+  # Without a login, the rig can make a key the way a person does on the page.
+  pulsarr:
+    <<: *rig
+    container_name: rig-pulsarr
+    profiles: [apart]
+    image: lakker/pulsarr:1.2.0@sha256:b75dfc325395355cb87359a6101fb009ec64a141c86973798d7be7b90c22230b
+    environment: {PUID: "${RIG_UID:?}", PGID: "${RIG_UID:?}", authenticationMethod: disabled}
+    ports: ["127.0.0.1:18303:3003"]
+    volumes: ["${RIG_DIR:?}/config/pulsarr:/app/data"]
+
+  # This is v0.23.6. Its variables count only with RIVEN_FORCE_ENV.
+  riven:
+    <<: *rig
+    container_name: rig-riven
+    profiles: [apart]
+    image: spoked/riven:latest@sha256:03ab5d11a2d64832b990557a34f15c237dd5cbca7c31f830fd2cf073638b8aaa
+    environment:
+      PUID: "${RIG_UID:?}"
+      PGID: "${RIG_UID:?}"
+      RIVEN_FORCE_ENV: "true"
+      RIVEN_DATABASE_HOST: postgresql+psycopg2://rig:rig-only-database@apart-db/riven
+      RIVEN_SCRAPING_PROWLARR_ENABLED: "true"
+      RIVEN_SCRAPING_PROWLARR_URL: "http://prowlarr:${RIG_RIVEN_PROWLARR:-9696}"
+      RIVEN_SCRAPING_PROWLARR_API_KEY: "${RIG_KEY:?}"
+    volumes: ["${RIG_DIR:?}/config/riven:/riven/data"]
+
+  # Its image has no tag for a release. This is 1.0.13.
+  clyde:
+    <<: *rig
+    container_name: rig-clyde
+    profiles: [apart]
+    image: godver3/clyde:dev@sha256:0d2b5490865b6598f1864c28d57ff159637ca4ba3c9f3b3517cf0e48dc1a3ce1
+
+  # This is v1.5.0-9ffffccf.
+  mediastorm:
+    <<: *rig
+    container_name: rig-mediastorm
+    profiles: [apart]
+    image: godver3/mediastorm:latest@sha256:f40940903b2f0fd81214d957a12bb92a379c292d3eca65ac6d852f20ceb406b4
+    environment: {DATABASE_URL: "postgres://rig:rig-only-database@apart-db:5432/mediastorm?sslmode=disable"}
+
+  aiostreams:
+    <<: *rig
+    container_name: rig-aiostreams
+    profiles: [apart]
+    image: ghcr.io/viren070/aiostreams:v2.39.2@sha256:372af7fc6d6a9c548bd1af6ae4d91fe86727b86eb2912fa075716d1535394a4d
+    environment:
+      BASE_URL: http://aiostreams:3000
+      SECRET_KEY: "${RIG_KEY:?}${RIG_KEY:?}"
+      DATABASE_URI: postgres://rig:rig-only-database@apart-db:5432/aiostreams
+
+  altmount:
+    <<: *rig
+    container_name: rig-altmount
+    profiles: [apart]
+    image: ghcr.io/kipsilabs/altmount:v0.4.0@sha256:2cf1660dcd19a453608a5111edb9dcbe3f7071c4f2d8b018bc3c685f9e89bcf3
+    environment: {PUID: "${RIG_UID:?}", PGID: "${RIG_UID:?}", JWT_SECRET: "${RIG_KEY:?}"}
+    volumes: ["${RIG_DIR:?}/config/altmount:/config"]
 
 networks:
   # The VPN server needs an address that doesn't change. Docker hands out the

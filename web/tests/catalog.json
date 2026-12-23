@@ -36,12 +36,30 @@
 		"usual": false
 	},
 	{
+		"pack": "pulsarr",
+		"name": "Pulsarr",
+		"what": "Requests from Plex watchlists",
+		"group": "Request",
+		"installed": false,
+		"support": "checks only",
+		"usual": false
+	},
+	{
 		"pack": "seerr",
 		"name": "Seerr",
 		"what": "Ask for films and TV",
 		"group": "Request",
 		"installed": true,
 		"support": "sets up",
+		"usual": false
+	},
+	{
+		"pack": "aiostreams",
+		"name": "AIOStreams",
+		"what": "Finds releases from many sources",
+		"group": "Find",
+		"installed": false,
+		"support": "checks only",
 		"usual": false
 	},
 	{
@@ -108,6 +126,24 @@
 		"usual": false
 	},
 	{
+		"pack": "altmount",
+		"name": "AltMount",
+		"what": "Streams from usenet",
+		"group": "Stream",
+		"installed": false,
+		"support": "checks only",
+		"usual": false
+	},
+	{
+		"pack": "clyde",
+		"name": "Clyde",
+		"what": "Finds and streams films by itself",
+		"group": "Stream",
+		"installed": false,
+		"support": "checks only",
+		"usual": false
+	},
+	{
 		"pack": "decypharr",
 		"name": "Decypharr",
 		"what": "Streams from a debrid service",
@@ -135,11 +171,29 @@
 		"usual": true
 	},
 	{
+		"pack": "mediastorm",
+		"name": "mediastorm",
+		"what": "Streams films in its own apps",
+		"group": "Stream",
+		"installed": false,
+		"support": "checks only",
+		"usual": false
+	},
+	{
 		"pack": "rclone",
 		"name": "rclone",
 		"what": "Makes streamed films look like files",
 		"group": "Stream",
 		"installed": true,
+		"support": "checks only",
+		"usual": false
+	},
+	{
+		"pack": "riven",
+		"name": "Riven",
+		"what": "Finds and streams films by itself",
+		"group": "Stream",
+		"installed": false,
 		"support": "checks only",
 		"usual": false
 	},

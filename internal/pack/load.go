@@ -438,6 +438,11 @@ func (c *checker) checks() {
 			c.test(where+".loading.when", l.When)
 			c.require(words(cmp.Or(l.Short, l.Say)) <= longestShort, "%s: loading needs a short sentence, which has at most %d words", where, longestShort)
 		}
+		if r := k.Refused; r != nil {
+			c.require(k.Call != "" && c.pack.API != nil && c.pack.API.Header == "", "%s: refused is only for an app without a key", where)
+			c.require(r.Say != "", "%s: refused needs a sentence", where)
+			c.require(words(cmp.Or(r.Short, r.Say)) <= longestShort, "%s: refused needs a short sentence, which has at most %d words", where, longestShort)
+		}
 		if k.Refresh != "" {
 			c.uses(where+".refresh", k.Refresh, Refresh)
 		}
