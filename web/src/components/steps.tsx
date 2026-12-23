@@ -1,13 +1,7 @@
 import { Check, LoaderCircle, Undo2, X } from "lucide-react";
 import { useNames } from "@/lib/store";
 import { cn } from "@/lib/utils";
-import type { State, Step } from "@/work";
-
-/** One line of a plan. In a setup it stands for several steps. */
-export type Line = { say: string; state: State; steps: Step[] };
-
-export const linesOf = (steps: Step[]): Line[] =>
-	steps.map((step) => ({ say: step.say, state: step.state, steps: [step] }));
+import type { Part, State, Step } from "@/work";
 
 const words: Record<State, string> = {
 	todo: "Waiting",
@@ -54,7 +48,7 @@ export function Steps({
 	live,
 	commands,
 }: {
-	lines: Line[];
+	lines: Part[];
 	live?: boolean;
 	commands?: boolean;
 }) {

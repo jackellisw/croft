@@ -1,7 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import type { Event, Picture, Settings, Update } from "@/model";
 import type { Plan } from "@/work";
-import { button, no, pretend, read, strict, title } from "./pretend";
+import { button, chosen, no, pretend, read, strict, title } from "./pretend";
 
 // Plans and what becomes of them: fixes, updates, restarts and undoing.
 
@@ -229,6 +229,107 @@ test("an app is restarted from its own page, if that does no harm", async ({
 	await page.reload();
 	await expect(title(page)).toHaveText("Radarr");
 	await expect(button(page, "Restart")).toHaveCount(0);
+});
+
+const without = (id: string): Picture => ({
+	...working,
+	apps: working.apps.filter((a) => a.id !== id),
+});
+
+test("an app that downloads finishes first, unless it has to go now", async ({
+	page,
+}) => {
+	const asked = await start(page, {
+		picture: [{ body: working }, { body: without("sabnzbd") }],
+		plan: [{ body: read("plan-finish") }, { body: read("plan-remove") }],
+		approve: [{ body: read("job-removed") }],
+	});
+	await page.goto("/#/apps/sabnzbd");
+	await button(page, "Remove").click();
+	await expect(heading(page)).toHaveText("Remove SABnzbd");
+	const steps = dialog(page).getByRole("listitem");
+	await expect(page.getByLabel("Let it finish first")).toBeChecked();
+	await expect(steps).toHaveText([/Send nothing new to SABnzbd/, /Check/]);
+	await expect(button(page, "Stop new downloads")).toBeDisabled();
+
+	await page.getByText("Remove it now").click();
+	await expect(steps).toHaveText([
+		/Take SABnzbd out of the apps that use it/,
+		/Stop SABnzbd and remove it/,
+		/Check/,
+	]);
+	await expect(dialog(page)).toContainText("Stay in your stack's folder");
+	expect(bodies(asked, "plan")).toEqual([
+		{ kind: "remove", of: "sabnzbd", reads: false, now: false },
+		{ kind: "remove", of: "sabnzbd", reads: false, now: true },
+	]);
+	await button(page, "Show commands").click();
+	await expect(dialog(page)).toContainText("Remove SABnzbd from Radarr");
+	await expect(dialog(page)).toContainText("not with yours");
+
+	await password(page).fill("a good one");
+	await dialog(page).getByRole("button", { name: "Remove" }).click();
+	await expect(heading(page)).toHaveText("SABnzbd is gone");
+	const { id } = read<Plan>("plan-remove");
+	expect(bodies(asked, "approve")).toEqual([
+		{ plan: id, password: "a good one" },
+	]);
+	await button(page, "Done").click();
+	await expect(title(page)).toHaveText("Apps");
+});
+
+test("an app that finishes first stays for now", async ({ page }) => {
+	await start(page, {
+		picture: [{ body: working }],
+		plan: [{ body: read("plan-finish") }],
+		approve: [{ body: read("job-finishes") }],
+	});
+	await page.goto("/#/apps/sabnzbd");
+	await button(page, "Remove").click();
+	await password(page).fill("a good one");
+	await button(page, "Stop new downloads").click();
+	await expect(heading(page)).toHaveText("SABnzbd gets nothing new");
+	await button(page, "Done").click();
+	await expect(title(page)).toHaveText("SABnzbd");
+});
+
+test("the button waits for the plan that the person picked", async ({
+	page,
+}) => {
+	const asked = await start(page, {
+		picture: [{ body: working }],
+		// The second answer is still the first plan.
+		plan: [{ body: read("plan-finish") }],
+	});
+	await page.goto("/#/apps/sabnzbd");
+	await button(page, "Remove").click();
+	await password(page).fill("a good one");
+	await expect(button(page, "Stop new downloads")).toBeEnabled();
+	await page.getByText("Remove it now").click();
+	await expect(button(page, "Stop new downloads")).toBeDisabled();
+	await password(page).press("Enter");
+	expect(bodies(asked, "approve")).toEqual([]);
+});
+
+test("Croft says why an app has to stay", async ({ page }) => {
+	const why = "Radarr and Sonarr can't work without Prowlarr.";
+	await start(page, { picture: [{ body: working }], plan: [no(409, why)] });
+	await page.goto("/#/apps/prowlarr");
+	await button(page, "Remove").click();
+	await expect(heading(page)).toHaveText("Croft can't do this");
+	await expect(dialog(page)).toContainText(why);
+});
+
+test("Croft removes nothing from a stack that it didn't build", async ({
+	page,
+}) => {
+	await start(page, {
+		picture: [{ body: working }],
+		scope: [{ body: { ...chosen, built: false } }],
+	});
+	await page.goto("/#/apps/sabnzbd");
+	await expect(button(page, "Restart")).toBeVisible();
+	await expect(button(page, "Remove")).toHaveCount(0);
 });
 
 test("every page leads back to a change that is running", async ({ page }) => {

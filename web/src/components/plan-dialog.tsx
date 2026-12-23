@@ -2,20 +2,31 @@ import {
 	CircleCheck,
 	CircleX,
 	Film,
+	FolderOpen,
 	LoaderCircle,
 	Terminal,
 	TimerReset,
 	Undo2,
 } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { usePlan } from "@/lib/plan";
-import { type AppRef, useApp, useNames, useStore } from "@/lib/store";
+import { go } from "@/lib/router";
+import { type AppRef, useApp, useNames, useStore, useWorld } from "@/lib/store";
 import { partsOf } from "@/setup";
 import { headAndRest, list } from "@/words";
-import { type Ask, type Job, type Kind, No, type Step } from "@/work";
+import {
+	type Ask,
+	gather,
+	type Job,
+	type Kind,
+	No,
+	type Plan as Planned,
+	type Step,
+} from "@/work";
 import { ApprovalField, useApproval } from "./approve";
+import { PickRow } from "./choice";
 import { Logo } from "./logo";
-import { Bar, doneOf, linesOf, Steps } from "./steps";
+import { Bar, doneOf, Steps } from "./steps";
 import { Button } from "./ui/button";
 import { Switch } from "./ui/controls";
 import { Overlay } from "./ui/overlay";
@@ -26,6 +37,7 @@ const buttons: Record<Kind, string> = {
 	fix: "Fix it",
 	update: "Update",
 	restart: "Restart",
+	remove: "Remove",
 	undo: "Undo",
 	setup: "Set up",
 	pace: "Switch",
@@ -33,7 +45,7 @@ const buttons: Record<Kind, string> = {
 };
 
 export const linesFor = (kind: Kind, steps: Step[]) =>
-	kind === "setup" ? partsOf(steps) : linesOf(steps);
+	kind === "setup" ? partsOf(steps) : gather(steps, (step) => step.part);
 
 /** PlanDialog shows everything that Croft would do, then how far it is, then how it went. */
 export function PlanDialog() {
@@ -94,6 +106,45 @@ function Fact({
 	);
 }
 
+/** Whether an app that downloads finishes first. */
+function Leaving({
+	now,
+	onPick,
+}: {
+	now: boolean;
+	onPick: (now: boolean) => void;
+}) {
+	return (
+		<fieldset className="mb-5">
+			<legend className="sr-only">When</legend>
+			<div className="overflow-hidden rounded-card border border-line">
+				<PickRow
+					group="when"
+					on={!now}
+					onPick={() => onPick(false)}
+					title="Let it finish first"
+					line="Nothing new goes to it. Remove it later."
+				/>
+				<PickRow
+					group="when"
+					on={now}
+					onPick={() => onPick(true)}
+					title="Remove it now"
+					line="What isn't finished won't reach your library"
+				/>
+			</div>
+		</fieldset>
+	);
+}
+
+/** How a plan can be taken back. For an app that goes, a few words do, and the rest comes with the commands. */
+function undoOf(plan: Planned, commands: boolean) {
+	if (plan.kind !== "remove" || commands) return plan.undo;
+	return plan.finishes
+		? "Croft sends it new downloads again"
+		: "Croft puts it back with the same settings";
+}
+
 type Props = { app?: AppRef; open: boolean; onClose: () => void };
 
 function Asking({
@@ -105,7 +156,12 @@ function Asking({
 }: Props & { ask: Ask; onApproved: () => void }) {
 	const nameOf = useApp();
 	const named = useNames();
-	const { plan: made, look, again } = usePlan(ask);
+	const [now, setNow] = useState(!!ask.now);
+	const wanted = useMemo(
+		() => (ask.kind === "remove" ? { ...ask, now } : ask),
+		[ask, now],
+	);
+	const { plan: made, look, again } = usePlan(wanted);
 	const [commands, setCommands] = useState(false);
 	const plan = made instanceof No ? undefined : made;
 	const approval = useApproval(plan, onApproved);
@@ -144,12 +200,18 @@ function Asking({
 				<p className="break-words">{made.message}</p>
 			</Overlay>
 		);
+	// The person picked the other way, and its plan isn't here yet.
+	const changing = made.can_finish && made.finishes === now;
 	return (
 		<Overlay
 			place="middle"
 			open={open}
 			onClose={onClose}
-			title={named(made.title.replace(/\.$/, ""))}
+			title={
+				made.kind === "remove" && app
+					? `Remove ${app.name}`
+					: named(made.title.replace(/\.$/, ""))
+			}
 			line={made.why}
 			before={before}
 			footer={
@@ -166,14 +228,15 @@ function Asking({
 						look="primary"
 						type="submit"
 						form="plan"
-						disabled={!approval.ready}
+						disabled={!approval.ready || changing}
 						className="ml-auto"
 					>
-						{buttons[made.kind]}
+						{made.finishes ? "Stop new downloads" : buttons[made.kind]}
 					</Button>
 				</>
 			}
 		>
+			{made.can_finish && <Leaving now={now} onPick={setNow} />}
 			<Steps lines={linesFor(made.kind, made.steps)} commands={commands} />
 			<form id="plan" onSubmit={approval.submit}>
 				<dl className="my-5 divide-y divide-line rounded-card border border-line text-sm">
@@ -196,8 +259,13 @@ function Asking({
 							</span>
 						</Fact>
 					)}
+					{made.kind === "remove" && (
+						<Fact icon={<FolderOpen />} title="Its settings">
+							Stay in your stack's folder
+						</Fact>
+					)}
 					<Fact icon={<Undo2 />} title="To undo">
-						{made.undo}
+						{undoOf(made, commands)}
 						{commands &&
 							made.back.map((command) => (
 								<code
@@ -219,8 +287,9 @@ function Asking({
 	);
 }
 
-function Running({ app, open, onClose }: Props) {
+function Running({ app, open, onClose: close }: Props) {
 	const { job, lost, show } = useStore();
+	const { apps } = useWorld();
 	const nameOf = useApp();
 	const named = useNames();
 	if (!job) return null;
@@ -229,6 +298,12 @@ function Running({ app, open, onClose }: Props) {
 	// A problem's ID starts with its container.
 	const [container] = job.of.split("/");
 	const about = app ?? (container ? nameOf(container) : undefined);
+	const onClose = () => {
+		close();
+		const gone = worked && job.kind === "remove";
+		// The page of an app that is gone has nothing to say.
+		if (gone && !apps.some((a) => a.id === job.of)) go("/apps");
+	};
 	return (
 		<Overlay
 			place="middle"

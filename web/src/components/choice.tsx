@@ -14,6 +14,37 @@ type Props = {
 	children?: ReactNode;
 };
 
+/** A small answer, for a few in one list. */
+export function PickRow({
+	group,
+	on,
+	onPick,
+	title,
+	line,
+}: Pick<Props, "group" | "on" | "onPick" | "title" | "line">) {
+	return (
+		<label
+			className={cn(
+				"flex cursor-pointer items-center gap-3 border-line px-3.5 py-3 text-sm not-first:border-t has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent has-[:focus-visible]:-outline-offset-2",
+				on && "bg-accent/6",
+			)}
+		>
+			<input
+				type="radio"
+				name={group}
+				checked={on}
+				onChange={onPick}
+				className="sr-only"
+			/>
+			<span className="min-w-0 flex-1">
+				<span className="block font-medium">{title}</span>
+				<span className="text-soft">{line}</span>
+			</span>
+			<PickMark on={on} />
+		</label>
+	);
+}
+
 /** A big answer in the wizard. It is a real radio button or checkbox, so the keyboard works. */
 export function Choice({
 	kind,

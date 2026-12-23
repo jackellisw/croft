@@ -40,6 +40,7 @@ const (
 	KindUndo    = "undo"
 	KindSetup   = "setup"
 	KindRestart = "restart"
+	KindRemove  = "remove"
 	// KindPace changes how much of the server the apps use, and KindConnections
 	// how many connections they open to a usenet provider.
 	KindPace        = "pace"
@@ -49,13 +50,15 @@ const (
 // An Ask names the plan that a person wants to see.
 type Ask struct {
 	Kind string `json:"kind"`
-	// Of is the problem to fix, the container to update or restart, the pace, or
-	// the address of the usenet provider.
+	// Of is the problem to fix, the container to update, restart or remove, the
+	// pace, or the address of the usenet provider.
 	Of string `json:"of"`
 	// Connections is how many the person's plan with that provider allows.
 	Connections int `json:"connections"`
 	// Reads means that Croft may read part of a film to test playback.
 	Reads bool `json:"reads"`
+	// Now means that an app goes at once, even if it hasn't finished its downloads.
+	Now bool `json:"now"`
 	// Setup is the stack to build.
 	Setup *Wanted `json:"setup"`
 	// Typed holds the sign-in for an update, by a name such as "login.password".
@@ -78,9 +81,13 @@ type Plan struct {
 	// Back holds the commands that Croft may use to put things back.
 	Back []string `json:"back"`
 	// CanRead means that the test at the end can also read part of a film.
-	CanRead bool      `json:"can_read"`
-	Reads   bool      `json:"reads"`
-	Expires time.Time `json:"expires"`
+	CanRead bool `json:"can_read"`
+	Reads   bool `json:"reads"`
+	// CanFinish means that an app can finish its downloads before it is removed.
+	// Finishes means that this plan lets it, so the app stays for now.
+	CanFinish bool      `json:"can_finish"`
+	Finishes  bool      `json:"finishes"`
+	Expires   time.Time `json:"expires"`
 	// Review is only for a new stack.
 	Review *Review `json:"review,omitempty"`
 }
@@ -92,6 +99,9 @@ type Step struct {
 	// Effect warns about the step, such as "Can't be undone".
 	Effect string `json:"effect"`
 	State  State  `json:"state"`
+	// Part is the line that a person reads for this step and the ones around it
+	// with the same Part. It is empty if the step is a line of its own.
+	Part string `json:"part,omitempty"`
 }
 
 // A State says how far a step is.

@@ -65,9 +65,18 @@ func planNew(ctx context.Context, keysFile string, wanted api.Wanted) (desk.Work
 		if err != nil {
 			return change.Plan{}, err
 		}
-		stack, err := setup.New(setup.Wanted{
-			Folder: wanted.Folder, User: fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()), Timezone: timezone(), Apps: wanted.Apps, Speed: pack.Pace(wanted.Speed),
-		}, cfg.Packs)
+		there, err := standing(ctx, cfg)
+		if err != nil {
+			return change.Plan{}, no(err)
+		}
+		var stack setup.Stack
+		if there != nil && there.Folder == wanted.Folder {
+			stack, err = there.With(wanted.Apps, pack.Pace(wanted.Speed), cfg.Packs)
+		} else {
+			stack, err = setup.New(setup.Wanted{
+				Folder: wanted.Folder, User: fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()), Timezone: timezone(), Apps: wanted.Apps, Speed: pack.Pace(wanted.Speed),
+			}, cfg.Packs)
+		}
 		if err != nil {
 			return change.Plan{}, no(err)
 		}
@@ -84,6 +93,11 @@ func planNew(ctx context.Context, keysFile string, wanted api.Wanted) (desk.Work
 			return change.Plan{}, no(err)
 		}
 		work.Finish, work.Typed = finish, stack.Handed(wanted.Typed)
+		if there != nil {
+			if work.Stops, err = stack.Restarts(*there); err != nil {
+				return change.Plan{}, err
+			}
+		}
 		work.Review, err = desk.Review(stack)
 		return plan, err
 	}
@@ -93,6 +107,53 @@ func planNew(ctx context.Context, keysFile string, wanted api.Wanted) (desk.Work
 	}
 	work.Plan, work.Title, work.Why = plan, plan.Title, plan.Say
 	return work, nil
+}
+
+// planRemove plans to take an app out of the stack that Croft built.
+func planRemove(ctx context.Context, keysFile string, ask api.Ask) (desk.Work, error) {
+	var work desk.Work
+	work.Again = func(ctx context.Context) (change.Plan, error) {
+		cfg, err := configure(keysFile, false)
+		if err != nil {
+			return change.Plan{}, err
+		}
+		there, err := standing(ctx, cfg)
+		if err != nil {
+			return change.Plan{}, no(err)
+		}
+		if there == nil {
+			return change.Plan{}, api.Refusal("Croft can remove apps only from a stack that it built.")
+		}
+		stack, leaving, err := there.Without(ask.Of, ask.Now, cfg.Packs)
+		if err != nil {
+			return change.Plan{}, no(err)
+		}
+		plan, _, err := planStack(ctx, cfg, &stack)
+		if err != nil {
+			return change.Plan{}, no(err)
+		}
+		work.Title, work.Why, work.Parts = leaving.Title, leaving.Why, leaving.Parts(plan.Steps)
+		work.CanFinish, work.Finishes = leaving.CanFinish, leaving.Finishes
+		work.Stops, err = stack.Restarts(*there)
+		return plan, err
+	}
+	plan, err := work.Again(ctx)
+	work.Plan = plan
+	return work, err
+}
+
+// standing returns the stack that Croft built on this machine. It is nil if no
+// container of one is there.
+func standing(ctx context.Context, cfg engine.Config) (*setup.Stack, error) {
+	containers, err := cfg.Docker.Everything(ctx)
+	if err != nil {
+		return nil, err
+	}
+	i := slices.IndexFunc(containers, func(c docker.Container) bool { return c.Compose != nil && c.Compose.Project == setup.Project })
+	if i < 0 {
+		return nil, nil
+	}
+	return readBuilt(setup.Stack{Folder: containers[i].Compose.Dir}.File())
 }
 
 // no turns everything that is wrong with somebody's choices into one answer.

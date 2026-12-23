@@ -55,5 +55,7 @@
 	],
 	"can_read": false,
 	"reads": false,
+	"can_finish": false,
+	"finishes": false,
 	"expires": "2026-12-21T21:41:00Z"
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -9,8 +10,11 @@ import (
 	"testing"
 
 	"github.com/jackellisw/croft/internal/api"
+	"github.com/jackellisw/croft/internal/desk"
 	"github.com/jackellisw/croft/internal/engine"
+	"github.com/jackellisw/croft/internal/pack"
 	"github.com/jackellisw/croft/internal/setup"
+	"github.com/jackellisw/croft/packs"
 )
 
 func TestChoices(t *testing.T) {
@@ -95,5 +99,112 @@ func TestCanMake(t *testing.T) {
 	stack := setup.Stack{Folder: dir + "/a/b", UID: os.Getuid(), GID: os.Getgid()}
 	if err := canBuild(t.Context(), engine.Config{Docker: serveContainers(t)}, stack, nil); err == nil || !strings.Contains(err.Error(), "you can't make") {
 		t.Errorf("croft setup says %v", err)
+	}
+}
+
+// builtStack writes the Compose file of a stack into a folder, as if Croft had
+// set it up, and returns what Docker says about its containers.
+func builtStack(t *testing.T, folder, more string, apps ...string) []string {
+	t.Helper()
+	known, err := pack.Load(packs.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	list := fmt.Sprintf("format: 1\nfolder: %s\nuser: \"%d:%d\"\ntimezone: Asia/Tokyo\napps: [%s]\n%s", folder, os.Getuid(), os.Getgid(), strings.Join(apps, ", "), more)
+	stack, err := setup.Read([]byte(list), known)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := stack.Compose()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(stack.File(), file, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var there []string
+	for _, name := range stack.Containers() {
+		there = append(there, inspected(name, folder))
+	}
+	return there
+}
+
+// startableWith returns an app that Croft can start.
+func startableWith(t *testing.T, job pack.Job, source pack.Source) string {
+	t.Helper()
+	known, err := pack.Load(packs.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(known, func(p pack.Pack) bool {
+		return p.Job == job && p.Source == source && p.Starts() && p.Run.Library == nil && p.Run.Also == nil
+	})
+	if i < 0 {
+		t.Fatalf("no app does %s", job)
+	}
+	return known[i].ID
+}
+
+func TestPlanRemove(t *testing.T) {
+	folder := t.TempDir()
+	films, sites := startableWith(t, pack.FilmManager, ""), startableWith(t, pack.IndexerManager, "")
+	loader, sharer := startableWith(t, pack.DownloadClient, pack.UsenetDownloaded), startableWith(t, pack.DownloadClient, pack.Torrents)
+	t.Setenv("DOCKER_HOST", "unix://"+serveSocket(t, builtStack(t, folder, "", films, sites, loader, sharer)...))
+	file := folder + "/compose.yaml"
+	before, err := os.ReadFile(file) //nolint:gosec // It is in the test's own folder.
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	first, err := makeWork(t.Context(), "", api.Ask{Kind: api.KindRemove, Of: "croft-" + loader})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !first.CanFinish || !first.Finishes || !strings.HasPrefix(first.Title, "Send nothing new to") || len(first.Parts) != len(first.Plan.Steps) {
+		t.Errorf("at first, got %+v", first)
+	}
+	at := make([]desk.Work, 2)
+	for i := range at {
+		if at[i], err = makeWork(t.Context(), "", api.Ask{Kind: api.KindRemove, Of: "croft-" + loader, Now: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if w := at[0]; !w.CanFinish || w.Finishes || !strings.HasPrefix(w.Title, "Remove ") || w.Plan.ID != at[1].Plan.ID || w.Plan.ID == first.Plan.ID {
+		t.Errorf("now, got %+v", w)
+	}
+	if after, err := os.ReadFile(file); err != nil || string(after) != string(before) { //nolint:gosec // The same.
+		t.Errorf("making a plan changed the stack: %v", err)
+	}
+
+	refused := func(want string, ask api.Ask) {
+		t.Helper()
+		_, err := makeWork(t.Context(), "", ask)
+		if no, ok := errors.AsType[api.Refusal](err); !ok || !strings.Contains(string(no), want) {
+			t.Errorf("got %v, want %q", err, want)
+		}
+	}
+	refused("Croft can remove only an app that it set up", api.Ask{Kind: api.KindRemove, Of: "somebody-elses"})
+	if err := os.WriteFile(file, append(before, "# mine\n"...), 0o600); err != nil { //nolint:gosec // The same.
+		t.Fatal(err)
+	}
+	refused("someone has changed it since", api.Ask{Kind: api.KindRemove, Of: "croft-" + loader})
+	t.Setenv("DOCKER_HOST", "unix://"+serveSocket(t, there{name: "films", project: "other", folder: "/srv/other", running: true}.String()))
+	refused("only from a stack that it built", api.Ask{Kind: api.KindRemove, Of: "films"})
+}
+
+// Adding an app from the catalogue sends only the apps.
+func TestPlanNewKeepsTheRest(t *testing.T) {
+	folder := t.TempDir()
+	films, sites := startableWith(t, pack.FilmManager, ""), startableWith(t, pack.IndexerManager, "")
+	loader, sharer := startableWith(t, pack.DownloadClient, pack.UsenetDownloaded), startableWith(t, pack.DownloadClient, pack.Torrents)
+	t.Setenv("DOCKER_HOST", "unix://"+serveSocket(t, builtStack(t, folder, "no_new_downloads: ["+loader+"]\nopen: ["+films+"]\n", films, sites, loader, sharer)...))
+	work, err := planNew(t.Context(), "", api.Wanted{Folder: folder, Apps: []string{films, sites, loader, sharer, startableWith(t, pack.MediaServer, "")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"timezone: Asia/Tokyo", "no_new_downloads:\n    - " + loader, "open:\n    - " + films} {
+		if !strings.Contains(work.Review.Compose, want) {
+			t.Errorf("%q isn't in\n%s", want, work.Review.Compose)
+		}
 	}
 }

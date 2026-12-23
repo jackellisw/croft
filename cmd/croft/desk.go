@@ -142,6 +142,8 @@ func makeWork(ctx context.Context, keysFile string, ask api.Ask) (desk.Work, err
 			return desk.Work{}, api.Refusal("Choose your apps first.")
 		}
 		return planNew(ctx, keysFile, *ask.Setup)
+	case api.KindRemove:
+		return planRemove(ctx, keysFile, ask)
 	default:
 		return desk.Work{}, api.Refusal("Croft doesn't know how to do that.")
 	}

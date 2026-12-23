@@ -75,6 +75,9 @@ type Stack struct {
 	unsure         bool
 	// unlisted means that the user has no croft.yaml yet.
 	unlisted bool
+	// done is true once the stack is like this, if there is something better to
+	// say than that the apps are running.
+	done string
 	// These are set if Croft read the stack back from its Compose file. An app
 	// that is there keeps its image, its container's name, and its ports on this
 	// machine.

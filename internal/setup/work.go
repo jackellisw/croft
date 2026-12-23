@@ -150,7 +150,7 @@ func (s Stack) Work(old *Stack, now Now) (Work, error) {
 	if err != nil {
 		return Work{}, err
 	}
-	w := Work{Title: "Build a new stack in " + s.Folder + ".", Done: "Your apps are running.", Ports: s.Ports()}
+	w := Work{Title: "Build a new stack in " + s.Folder + ".", Done: cmp.Or(s.done, "Your apps are running."), Ports: s.Ports()}
 	var before []engine.Step
 	if old != nil {
 		if before, err = old.entries(); err != nil {

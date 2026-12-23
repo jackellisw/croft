@@ -254,3 +254,69 @@ func TestNewStack(t *testing.T) {
 	compare(t, "setup-plan", plan)
 	compare(t, "setup-ready", d.Job())
 }
+
+// The same for an app that leaves the stack.
+func TestLeavingStack(t *testing.T) {
+	at := time.Date(2026, 12, 21, 21, 31, 0, 0, time.UTC)
+	all, err := pack.Load(packs.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := setup.New(setup.Wanted{Folder: "/srv/media", User: "1000:1000", Timezone: "Europe/London", Apps: []string{
+		"jellyfin", "radarr", "sonarr", "prowlarr", "sabnzbd", "qbittorrent", "gluetun",
+	}}, all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := first.Compose()
+	if err != nil {
+		t.Fatal(err)
+	}
+	there, err := setup.Written(file, all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := setup.Now{Containers: map[string]bool{}, Used: func(string) bool { return true }, Read: func(string) ([]byte, error) { return nil, nil }}
+	for _, name := range there.Containers() {
+		now.Containers[name] = true
+	}
+	password := filepath.Join(t.TempDir(), "password.json")
+	approvaltest.Save(t, password, "a good one")
+	d := &desk.Desk{
+		Password: password, Life: t.Context(), Now: func() time.Time { return at },
+		Make: func(_ context.Context, ask api.Ask) (desk.Work, error) {
+			next, leaving, err := there.Without("croft-"+ask.Of, ask.Now, all)
+			if err != nil {
+				return desk.Work{}, err
+			}
+			work, err := next.Work(&there, now)
+			if err != nil {
+				return desk.Work{}, err
+			}
+			p := changes.Build(changes.Plan{Title: work.Title, Say: work.Say, Steps: work.Steps, Back: work.Back, Undo: work.Undo, Done: work.Done})
+			return desk.Work{Plan: p, Title: leaving.Title, Why: leaving.Why, Parts: leaving.Parts(p.Steps), CanFinish: leaving.CanFinish, Finishes: leaving.Finishes}, nil
+		},
+		Apply: func(_ context.Context, _ string, w desk.Work, _ *approval.Approval, reach func(changes.Point)) (changes.Outcome, error) {
+			for i := range w.Plan.Steps {
+				reach(changes.Point{Stage: changes.Doing, Step: i})
+			}
+			reach(changes.Point{Stage: changes.Checking})
+			return changes.Outcome{Result: history.Worked, Say: w.Plan.Done}, nil
+		},
+	}
+	for _, how := range []struct {
+		plan, job string
+		now       bool
+	}{{"plan-finish", "job-finishes", false}, {"plan-remove", "job-removed", true}} {
+		plan, err := d.Plan(t.Context(), api.Ask{Kind: api.KindRemove, Of: "sabnzbd", Now: how.now})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := d.Approve(plan.ID, "a good one"); err != nil {
+			t.Fatal(err)
+		}
+		d.Wait()
+		compare(t, how.plan, plan)
+		compare(t, how.job, d.Job())
+	}
+}

@@ -29,5 +29,7 @@
 	"back": [],
 	"can_read": true,
 	"reads": true,
+	"can_finish": false,
+	"finishes": false,
 	"expires": "2026-12-21T21:41:00Z"
 }

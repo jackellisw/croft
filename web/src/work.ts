@@ -37,17 +37,26 @@ export const stackTitle = (name: string) =>
 	})[name] ?? name;
 
 export type Kind =
-	"fix" | "update" | "undo" | "setup" | "restart" | "pace" | "connections";
+	| "fix"
+	| "update"
+	| "undo"
+	| "setup"
+	| "restart"
+	| "remove"
+	| "pace"
+	| "connections";
 export type State = "todo" | "now" | "done" | "failed" | "put back";
 
 export type Ask = {
 	kind: Kind;
-	/** The problem to fix, the container to update or restart, the pace, or the address of the provider. */
+	/** The problem to fix, the container to update, restart or remove, the pace, or the address of the provider. */
 	of: string;
 	/** How many connections the person's plan with that provider allows. */
 	connections?: number;
 	/** Whether Croft may read part of a film to test playback. */
 	reads: boolean;
+	/** Whether an app goes at once, even if it hasn't finished its downloads. */
+	now?: boolean;
 	setup?: {
 		folder: string;
 		apps: string[];
@@ -62,7 +71,36 @@ export type Step = {
 	command: string;
 	effect: string;
 	state: State;
+	/** The line that a person reads for this step and its neighbours with the same part. */
+	part?: string;
 };
+
+/** A Part is a few steps that a person reads as one. */
+export type Part = { say: string; state: State; steps: Step[] };
+
+/** gather makes one part of the steps in a row that have the same name. A step without
+    a name is a part of its own. */
+export function gather(
+	steps: Step[],
+	nameOf: (step: Step, i: number) => string | undefined,
+): Part[] {
+	const parts: (Part & { name?: string })[] = [];
+	steps.forEach((step, i) => {
+		const name = nameOf(step, i);
+		const last = parts.at(-1);
+		if (name && last?.name === name) last.steps.push(step);
+		else
+			parts.push({ name, say: name ?? step.say, state: "todo", steps: [step] });
+	});
+	return parts.map(({ say, steps }) => ({ say, state: stateOf(steps), steps }));
+}
+
+function stateOf(steps: Step[]): State {
+	const states = steps.map((s) => s.state);
+	if (states.includes("failed")) return "failed";
+	if (states.every((s) => s === states[0])) return states[0] ?? "todo";
+	return "now";
+}
 
 export type Plan = {
 	id: string;
@@ -76,6 +114,9 @@ export type Plan = {
 	back: string[];
 	can_read: boolean;
 	reads: boolean;
+	/** Whether an app can finish its downloads before it is removed, and whether this plan lets it. */
+	can_finish: boolean;
+	finishes: boolean;
 	expires: string;
 	review?: Review;
 };

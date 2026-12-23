@@ -331,6 +331,23 @@ const views: Record<string, View> = {
 		answers: { ...busy, ...planOf("update", "Update Radarr.") },
 		before: (page) => button(page, "Update to 7.0.3").click(),
 	},
+	remove: {
+		at: "/#/apps/sabnzbd",
+		answers: { ...busy, plan: [{ body: read("plan-finish") }] },
+		before: (page) => button(page, "Remove").click(),
+	},
+	"remove-now": {
+		at: "/#/apps/sabnzbd",
+		answers: {
+			...busy,
+			plan: [{ body: read("plan-finish") }, { body: read("plan-remove") }],
+		},
+		before: async (page) => {
+			await button(page, "Remove").click();
+			await page.getByText("Remove it now").click();
+			await expect(page.getByText("Stop SABnzbd and remove it")).toBeVisible();
+		},
+	},
 	undo: {
 		at: "/#/activity?pick=5",
 		answers: planOf("undo", "Undo the update of Sonarr."),

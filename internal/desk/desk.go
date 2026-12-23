@@ -39,6 +39,11 @@ type Work struct {
 	Title, Why string
 	// CanRead means that reading part of a film would tell more.
 	CanRead bool
+	// CanFinish and Finishes are as in api.Plan, and Parts has the Part of each step.
+	CanFinish, Finishes bool
+	Parts               []string
+	// Stops names containers that stop for a while, next to the ones in the plan.
+	Stops []string
 	// Typed holds the files that the person handed over, by container. Review and
 	// Finish are for a new stack.
 	Typed  map[string]string
@@ -94,8 +99,8 @@ func (d *Desk) Plan(ctx context.Context, ask api.Ask) (api.Plan, error) {
 		return api.Plan{}, api.Refusal("There is nothing for Croft to do here any more. Check again.")
 	}
 	view := api.Plan{
-		ID: p.ID, Kind: ask.Kind, Of: ask.Of, Title: work.Title, Why: work.Why, Steps: lines(p), Stops: slices.Clone(p.Affects), Undo: p.Undo,
-		Back: []string{}, CanRead: work.CanRead, Reads: p.Reads, Expires: d.Now().Add(lasts), Review: work.Review,
+		ID: p.ID, Kind: ask.Kind, Of: ask.Of, Title: work.Title, Why: work.Why, Steps: lines(p, work.Parts), Stops: slices.Concat(p.Affects, work.Stops), Undo: p.Undo,
+		Back: []string{}, CanRead: work.CanRead, Reads: p.Reads, CanFinish: work.CanFinish, Finishes: work.Finishes, Expires: d.Now().Add(lasts), Review: work.Review,
 	}
 	for _, step := range p.Back {
 		view.Back = append(view.Back, step.Command())
@@ -118,10 +123,14 @@ func (d *Desk) Plan(ctx context.Context, ask api.Ask) (api.Plan, error) {
 }
 
 // lines describes the steps of a plan, and the check at the end.
-func lines(p change.Plan) []api.Step {
+func lines(p change.Plan, parts []string) []api.Step {
 	var list []api.Step
-	for _, s := range p.Steps {
-		list = append(list, api.Step{Say: strings.TrimSuffix(s.Say(), "."), Command: s.Command(), Effect: effect(p, s), State: api.Todo})
+	for i, s := range p.Steps {
+		line := api.Step{Say: strings.TrimSuffix(s.Say(), "."), Command: s.Command(), Effect: effect(p, s), State: api.Todo}
+		if len(parts) > 0 {
+			line.Part = parts[i]
+		}
+		list = append(list, line)
 	}
 	return append(list, api.Step{Say: check, Effect: "Changes nothing", State: api.Todo})
 }

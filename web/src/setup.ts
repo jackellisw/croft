@@ -2,7 +2,7 @@ import type { Stop } from "@/components/track";
 import type { Pace } from "@/lib/pace";
 import type { AppRef } from "@/lib/store";
 import type { Health } from "@/model";
-import type { Ask, Step } from "@/work";
+import { type Ask, gather, type Part, type Step } from "@/work";
 
 // What Croft says about a new stack. The Go side is internal/api/setup.go.
 
@@ -580,9 +580,6 @@ export function rowOf(found: Choices, draft: Draft): AppRef[] {
 	return refs.filter((a, i) => refs.findIndex((b) => b.id === a.id) === i);
 }
 
-/** A Part is a few steps of a setup that a person reads as one. */
-export type Part = { say: string; state: Step["state"]; steps: Step[] };
-
 /** partsOf puts the many steps of a setup into the few that a person follows. The steps
     keep their order, and each one is still there with its command. */
 export function partsOf(steps: Step[]): Part[] {
@@ -599,19 +596,5 @@ export function partsOf(steps: Step[]): Part[] {
 			? "Set their speed"
 			: "Link them to each other";
 	};
-	const parts: Part[] = [];
-	steps.forEach((step, i) => {
-		const say = nameOf(step, i);
-		const last = parts.at(-1);
-		if (last?.say === say) last.steps.push(step);
-		else parts.push({ say, state: "todo", steps: [step] });
-	});
-	return parts.map((part) => ({ ...part, state: stateOf(part.steps) }));
-}
-
-function stateOf(steps: Step[]): Step["state"] {
-	const states = steps.map((s) => s.state);
-	if (states.includes("failed")) return "failed";
-	if (states.every((s) => s === states[0])) return states[0] ?? "todo";
-	return "now";
+	return gather(steps, nameOf);
 }

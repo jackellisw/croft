@@ -12,6 +12,7 @@ import {
 	Play,
 	Power,
 	RotateCw,
+	Trash2,
 } from "lucide-react";
 import { Collapsible } from "radix-ui";
 import { LinkMap, linksOf } from "@/components/link-map";
@@ -105,7 +106,7 @@ function Checks({ checks }: { checks: Check[] }) {
 }
 
 export function AppPage({ id }: { id: string }) {
-	const { show } = useStore();
+	const { scope, show } = useStore();
 	const world = useWorld();
 	const updates = useAnswer("updates");
 	const app = world.apps.find((a) => a.id === id);
@@ -154,6 +155,21 @@ export function AppPage({ id }: { id: string }) {
 						</div>
 					</div>
 					<div className="flex flex-wrap gap-2 max-sm:w-full max-sm:*:flex-1">
+						{scope && !(scope instanceof No) && scope.built && (
+							<Button
+								look="ghost"
+								onClick={() =>
+									show({
+										kind: "plan",
+										ask: { kind: "remove", of: app.id, reads: false },
+										app,
+									})
+								}
+							>
+								<Trash2 />
+								Remove
+							</Button>
+						)}
 						{app.can_restart && (
 							<Button
 								onClick={() =>
