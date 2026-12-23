@@ -117,6 +117,18 @@ func makeWork(ctx context.Context, keysFile string, ask api.Ask) (desk.Work, err
 			}
 			return plan, err
 		}
+	case api.KindSearch:
+		work.Again = func(ctx context.Context) (change.Plan, error) {
+			cfg, err := configure(keysFile, false)
+			if err != nil {
+				return change.Plan{}, err
+			}
+			step, err := engine.SearchFor(ctx, cfg, ask.Of)
+			if err != nil {
+				return change.Plan{}, err
+			}
+			return change.Search(step), nil
+		}
 	case api.KindUpdate:
 		work.CanRead, work.Typed = true, ask.Typed
 		work.Again = func(ctx context.Context) (change.Plan, error) {

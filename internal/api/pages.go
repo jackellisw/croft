@@ -189,6 +189,9 @@ type Journey struct {
 	App string `json:"app"`
 	// Problem is the ID of the problem that explains it. It can be empty.
 	Problem string `json:"problem"`
+	// Search names the item for a plan of the kind search, if a new search can
+	// help it. It is the container and the app's own number, or empty.
+	Search string `json:"search"`
 	// Choices are what the title could mean, if there are several.
 	Choices []Candidate `json:"choices"`
 	Stops   []Stop      `json:"stops"`

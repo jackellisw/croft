@@ -10,6 +10,10 @@
 #   Queue    https://github.com/Radarr/Radarr/blob/af772b051ac27a0615c7f8b7f78622b6dc183be0/src/Radarr.Api.V3/Queue/QueueDetailsController.cs
 #            https://github.com/Radarr/Radarr/blob/af772b051ac27a0615c7f8b7f78622b6dc183be0/src/Radarr.Api.V3/Queue/QueueResource.cs
 #   Names    https://github.com/Radarr/Radarr/blob/af772b051ac27a0615c7f8b7f78622b6dc183be0/src/NzbDrone.Host/ConfigureHostFilteringOptions.cs
+#   Search  https://github.com/Radarr/Radarr/blob/af772b051ac27a0615c7f8b7f78622b6dc183be0/src/NzbDrone.Core/IndexerSearch/MoviesSearchService.cs
+#           https://github.com/Radarr/Radarr/blob/af772b051ac27a0615c7f8b7f78622b6dc183be0/src/Radarr.Api.V3/Commands/CommandController.cs
+#           https://github.com/Radarr/Radarr/blob/af772b051ac27a0615c7f8b7f78622b6dc183be0/src/NzbDrone.Core/Download/RedownloadFailedDownloadService.cs
+#           https://github.com/Radarr/Radarr/blob/af772b051ac27a0615c7f8b7f78622b6dc183be0/src/NzbDrone.Core/DecisionEngine/Specifications/QueueSpecification.cs
 format: 1
 id: radarr
 name: Radarr
@@ -73,6 +77,14 @@ calls:
   # Radarr can't filter this list by title. Its other ways to look for a title
   # ask a server on the internet. This one reads only Radarr's own database.
   films: {get: /api/v3/movie, query: {excludeLocalCovers: "true"}, effect: none}
+  film: {get: "/api/v3/movie/{id}", effect: none}
+  # A search that a person starts also looks for a film that Radarr itself would
+  # leave for later. Radarr doesn't start the same search twice at once.
+  search-film:
+    post: /api/v3/command
+    body: {name: MoviesSearch, movieIds: ["{id}"]}
+    effect: change
+    why: Makes Radarr search for one film. This counts at the search sites, and can start a download.
   # Without a query, this is everything that Radarr is downloading.
   downloads: {get: /api/v3/queue/details, effect: none}
   # Radarr also has /downloadclient/testall. Croft doesn't use it, because each
@@ -301,6 +313,16 @@ follow:
     queue: {call: downloads, each: ., item: movieId, item_id: id, size: size, left: sizeleft, client: downloadClient}
     has: "Radarr saved {item}."
     lacks: {say: "Radarr doesn't have {item}."}
+    # A download that failed leaves the queue within a minute or so. Radarr then
+    # searches again by itself, unless a person has switched that off, and then
+    # nothing has been found. For any other download, it turns down what it finds,
+    # unless that is better. So a new search helps only with nothing in the queue.
+    search:
+      call: search-film
+      one: film
+      id: id
+      took: {at: status, in: [queued, started, completed]}
+      say: Ask Radarr to search again.
     stops:
       # A release that waits has none of the fields that begin with "tracked".
       - queued: true
@@ -339,7 +361,7 @@ follow:
       - {queued: true, state: waiting, short: "Downloading, {progress}", say: "{item} is downloading now."}
       - {only: [{at: monitored, is: false}], short: Radarr isn't looking for it, say: "Radarr has {item} in its list, but isn't looking for it, because it isn't monitored."}
       - {only: [{at: isAvailable, is: false}], state: waiting, short: Not out yet, say: "Radarr isn't looking for {item} yet, because it isn't out."}
-      - {short: Nothing found yet, say: "Radarr is looking for {item}, but hasn't found a download yet.", after: [indexers, download-clients]}
+      - {search: true, short: Nothing found yet, say: "Radarr is looking for {item}, but hasn't found a download yet.", after: [indexers, download-clients]}
 
 connect:
   sabnzbd: {call: add-sabnzbd, undo: remove-download-client, kind: {at: protocol, is: usenet}}

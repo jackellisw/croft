@@ -558,6 +558,9 @@ func (c *checker) follow() {
 		if f.Queue != nil {
 			c.queue(where+".queue", *f.Queue)
 		}
+		if f.Search != nil {
+			c.search(where+".search", *f.Search)
+		}
 		c.stops(where, f)
 	}
 }
@@ -619,7 +622,20 @@ func (c *checker) queue(where string, q Queue) {
 	c.tests(where+".only", q.Only)
 }
 
+func (c *checker) search(where string, s Search) {
+	c.require(c.pack.Job.Finds(), "%s is for an app that finds items", where)
+	c.uses(where+".call", s.Call, Change)
+	call, one := c.pack.Calls[s.Call], c.pack.Calls[s.One]
+	c.require(call.Post != "" && len(call.Query) == 0 && !call.Form && strings.Contains(fmt.Sprint(call.Body), "{id}"), "%s.call: %q must be a plain post with {id} in its body", where, s.Call)
+	c.looks(where+".one", s.One)
+	c.require(strings.Contains(one.Get, "{id}") && len(one.Query) == 0, "%s.one: %q must have {id} in its path, and no query", where, s.One)
+	c.require(s.ID != "" && s.Took != nil && s.Say != "", "%s: id, took and say are required", where)
+	c.require(!strings.Contains(s.Say, "{"), "%s.say can't name the item, because the plan does", where)
+	c.test(where+".took", s.Took)
+}
+
 func (c *checker) stops(in string, f Follow) {
+	c.require((f.Search != nil) == slices.ContainsFunc(f.Stops, func(s Stop) bool { return s.Search }), "%s: search goes together with a stop where a search helps", in)
 	for i, s := range f.Stops {
 		where := fmt.Sprintf("%s.stops[%d]", in, i)
 		c.require(!s.Queued || f.Queue != nil, "%s: queued needs a queue", where)

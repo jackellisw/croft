@@ -97,7 +97,7 @@ func (p Pages) Request(ctx context.Context, kind pack.Kind, title string) (api.J
 const waiting = "Waiting"
 
 func journeyOf(found engine.Journey) api.Journey {
-	j := api.Journey{Kind: found.Kind, Title: found.Title, Health: healthOf(found.Status), Say: found.Say, Choices: []api.Candidate{}, Stops: []api.Stop{}, Missing: []api.Part{}}
+	j := api.Journey{Kind: found.Kind, Title: found.Title, Health: healthOf(found.Status), Say: found.Say, Search: found.Search, Choices: []api.Candidate{}, Stops: []api.Stop{}, Missing: []api.Part{}}
 	for _, c := range found.Choices {
 		j.Choices = append(j.Choices, api.Candidate(c))
 	}

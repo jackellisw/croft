@@ -54,12 +54,13 @@ export type Kind =
 	| "restart"
 	| "remove"
 	| "pace"
-	| "connections";
+	| "connections"
+	| "search";
 export type State = "todo" | "now" | "done" | "failed" | "put back";
 
 export type Ask = {
 	kind: Kind;
-	/** The problem to fix, the container to update, restart or remove, the pace, or the address of the provider. */
+	/** The problem to fix, the container to update, restart or remove, the pace, the address of the provider, or what to search for again. */
 	of: string;
 	/** How many connections the person's plan with that provider allows. */
 	connections?: number;

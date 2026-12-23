@@ -373,6 +373,28 @@ const views: Record<string, View> = {
 			await expect(page.getByText("Stop SABnzbd and remove it")).toBeVisible();
 		},
 	},
+	"search-again": {
+		at: "/#/requests?pick=film%2FBig+Buck+Bunny+%282008%29",
+		answers: { plan: [{ body: read("plan-search") }] },
+		before: async (page) => {
+			await button(page, "Search again").click();
+			await button(page, "Show commands").click();
+		},
+	},
+	searched: {
+		at: "/#/requests?pick=film%2FBig+Buck+Bunny+%282008%29",
+		answers: {
+			plan: [{ body: read("plan-search") }],
+			approve: [{ body: read("job-searched") }],
+			job: [{ body: null }, { body: read("job-searched") }],
+		},
+		before: async (page) => {
+			await button(page, "Search again").click();
+			await page.getByLabel("Croft password").fill("a good one");
+			await page.keyboard.press("Enter");
+			await expect(page.getByText("Radarr took the search")).toBeVisible();
+		},
+	},
 	undo: {
 		at: "/#/activity?pick=5",
 		answers: planOf("undo", "Undo the update of Sonarr."),

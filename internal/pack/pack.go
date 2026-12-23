@@ -1093,6 +1093,8 @@ type Follow struct {
 	Added string `yaml:"added"`
 	// Queue is where the app says what it is downloading.
 	Queue *Queue `yaml:"queue"`
+	// Search is how a person can have the app look for a download again.
+	Search *Search `yaml:"search"`
 	// Stops say why an item gets no further. If the app says what is
 	// here, they matter only while something is missing. The first one that fits wins.
 	Stops []Stop `yaml:"stops"`
@@ -1177,6 +1179,23 @@ type Queue struct {
 	Client string `yaml:"client"`
 }
 
+// A Search makes the app look for a download of one item again. {id} in it is
+// the app's own number for the item.
+type Search struct {
+	// Call starts the search. It has {id} in its body.
+	Call string `yaml:"call"`
+	// One gives the item by itself, in the same form as in the list. ID finds
+	// the number in it.
+	One string `yaml:"one"`
+	ID  string `yaml:"id"`
+	// Took is true for an answer that says that the app will search. Some apps
+	// answer a refusal the same way, and Refusal finds their reason.
+	Took    *Test  `yaml:"took"`
+	Refusal string `yaml:"refusal"`
+	// Say is what Croft asks, as a step of a plan. The plan's title names the item.
+	Say string `yaml:"say"`
+}
+
 // About finds the title of an entry. Croft asks only about the entries that Only picks out.
 type About struct {
 	Call string `yaml:"call"`
@@ -1212,6 +1231,8 @@ type Stop struct {
 	Short string `yaml:"short"`
 	// State is Stuck if the pack doesn't say.
 	State State `yaml:"state"`
+	// Search means that a new search can help an item that stopped here.
+	Search bool `yaml:"search"`
 	// Quote finds the app's own words about it.
 	Quote string `yaml:"quote"`
 	// After names checks that can explain it when they are broken.

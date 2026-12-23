@@ -486,3 +486,64 @@ func TestParseEnvFile(t *testing.T) {
 		t.Errorf("Croft never makes this file: %v", err)
 	}
 }
+
+// finder is an app that can search for one film again.
+const finder = `format: 1
+id: finder
+name: Finder
+what: Finds films
+job: film-manager
+recognise: {images: ["*/finder"]}
+run:
+  image: example.org/finder
+  version: "1"
+  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+  ports: {web: 80}
+api: {port: web}
+calls:
+  films: {get: /films, effect: none}
+  film: {get: "/films/{id}", effect: none}
+  again: {post: /jobs, body: {name: Search, ids: ["{id}"]}, effect: change, why: Searches for one film.}
+  add: {post: /films, body: {name: New}, effect: change, why: Adds a film.}
+checks:
+  - {id: answers, call: films, must: {at: ., exists: true}, ok: It answers., broken: It isn't answering.}
+follow:
+  - call: films
+    each: .
+    ids: {tmdb: {at: tmdb}}
+    titles: [title]
+    year: year
+    file: path
+    has: "It has {item}."
+    lacks: {say: "It doesn't have {item}."}
+    search: {call: again, one: film, id: id, took: {at: state, is: queued}, refusal: error, say: Search again.}
+    stops:
+      - {search: true, short: Nothing found yet, say: "It hasn't found {item}."}
+`
+
+func TestParseSearch(t *testing.T) {
+	p, err := pack.Parse([]byte(finder))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if how := p.Follow[0]; how.Search == nil || how.Search.Call != "again" || !how.Stops[0].Search {
+		t.Errorf("got %+v", how)
+	}
+	for _, tt := range []struct{ name, old, new, want string }{
+		{"a search that changes nothing", "call: again", "call: films", `"films" must have effect change`},
+		{"a search for no item in particular", "call: again", "call: add", "with {id} in its body"},
+		{"an item that can't be looked up by itself", "one: film,", "one: films,", "must have {id} in its path"},
+		{"an item looked up with a call that changes the app", "one: film,", "one: again,", `"again" must have effect none`},
+		{"nothing that says the app took it", "took: {at: state, is: queued}, ", "", "id, took and say are required"},
+		{"a step that names the item", "say: Search again.", "say: \"Search for {item}.\"", "can't name the item"},
+		{"a stop with a search that isn't there", "    search: {call: again, one: film, id: id, took: {at: state, is: queued}, refusal: error, say: Search again.}\n", "", "search goes together"},
+		{"a search that no stop offers", "search: true, ", "", "search goes together"},
+	} {
+		if !strings.Contains(finder, tt.old) {
+			t.Fatalf("the finder doesn't contain %q", tt.old)
+		}
+		if _, err := pack.Parse([]byte(strings.Replace(finder, tt.old, tt.new, 1))); err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("%s: got %v, want %q", tt.name, err, tt.want)
+		}
+	}
+}

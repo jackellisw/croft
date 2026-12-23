@@ -39,6 +39,7 @@ func TestEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 	entries := []history.Entry{
+		entry(t, 6, change.Search(seek), history.Worked, 1),
 		entry(t, 5, restart, history.Worked, 1),
 		entry(t, 4, plan(unmount, start), history.Failed, 1),
 		entry(t, 3, plan(engine.Step{Do: engine.Restart, Container: "films"}), history.Worked, 1),
@@ -53,7 +54,8 @@ func TestEvents(t *testing.T) {
 		}
 		got = append(got, fmt.Sprintf("%d %s|%s|%s|%t|%s", e.ID, e.Title, e.App, e.Result, e.CanUndo, done))
 	}
-	want := `5 Restart Player|player|worked|false|x
+	want := `6 Search again for Mr. Film (1999)|finder|worked|false|x
+5 Restart Player|player|worked|false|x
 4 Start it|films|failed|false|x-
 3 Restart container films|films|worked|false|x
 2 Update Films|player|worked|true|xx

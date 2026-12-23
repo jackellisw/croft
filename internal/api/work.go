@@ -47,13 +47,15 @@ const (
 	// how many connections they open to a usenet provider.
 	KindPace        = "pace"
 	KindConnections = "connections"
+	// KindSearch makes an app search for one item again.
+	KindSearch = "search"
 )
 
 // An Ask names the plan that a person wants to see.
 type Ask struct {
 	Kind string `json:"kind"`
 	// Of is the problem to fix, the container to update, restart or remove, the
-	// pace, or the address of the usenet provider.
+	// pace, the address of the usenet provider, or the Search of a Journey.
 	Of string `json:"of"`
 	// Connections is how many the person's plan with that provider allows.
 	Connections int `json:"connections"`

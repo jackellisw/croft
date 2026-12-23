@@ -320,3 +320,40 @@ func TestLeavingStack(t *testing.T) {
 		compare(t, how.job, d.Job())
 	}
 }
+
+// The same for a new search. Croft says only that the app took it.
+func TestSearchAgain(t *testing.T) {
+	at := time.Date(2026, 12, 21, 21, 31, 0, 0, time.UTC)
+	all, err := pack.Load(packs.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	how := all[slices.IndexFunc(all, func(p pack.Pack) bool { return p.ID == "radarr" })]
+	search := how.Follow[0].Search
+	p := changes.Search(engine.Step{Do: engine.Seek, Container: "radarr", Search: &engine.Search{
+		App: how.Name, Item: "Big Buck Bunny (2008)", Text: search.Say, Path: how.Calls[search.Call].Post, Body: map[string]any{"name": "MoviesSearch", "movieIds": []int{2}},
+	}})
+	password := filepath.Join(t.TempDir(), "password.json")
+	approvaltest.Save(t, password, "a good one")
+	d := &desk.Desk{
+		Password: password, Life: t.Context(), Now: func() time.Time { return at },
+		Make: func(context.Context, api.Ask) (desk.Work, error) {
+			return desk.Work{Plan: p, Title: p.Title, Why: p.Say}, nil
+		},
+		Apply: func(_ context.Context, _ string, w desk.Work, _ *approval.Approval, reach func(changes.Point)) (changes.Outcome, error) {
+			reach(changes.Point{Stage: changes.Doing})
+			reach(changes.Point{Stage: changes.Checking})
+			return changes.Outcome{Result: history.Worked, Say: w.Plan.Done}, nil
+		},
+	}
+	plan, err := d.Plan(t.Context(), api.Ask{Kind: api.KindSearch, Of: "radarr/2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Approve(t.Context(), plan.ID, "a good one"); err != nil {
+		t.Fatal(err)
+	}
+	d.Wait()
+	compare(t, "plan-search", plan)
+	compare(t, "job-searched", d.Job())
+}

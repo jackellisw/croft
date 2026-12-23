@@ -134,7 +134,7 @@ func effect(p change.Plan, s engine.Step) string {
 	switch s.Do {
 	case engine.Pull, engine.Measure:
 		return "Changes nothing"
-	case engine.Unmount, engine.Empty, engine.Forget:
+	case engine.Unmount, engine.Empty, engine.Forget, engine.Seek:
 		return "Can't be undone"
 	case engine.WriteFile:
 		if s.File.Over {

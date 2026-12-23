@@ -5,6 +5,7 @@
 	"say": "2 of 6 episodes of Pioneer One (2010) are missing. Sonarr is looking for S1 E5 Sea Change, but hasn't found a download yet.",
 	"app": "sonarr",
 	"problem": "",
+	"search": "sonarr/1",
 	"choices": [],
 	"stops": [
 		{

@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackellisw/croft/internal/api"
 	"github.com/jackellisw/croft/internal/change"
+	"github.com/jackellisw/croft/internal/engine"
 	"github.com/jackellisw/croft/internal/history"
 )
 
@@ -48,6 +49,8 @@ func Events(entries []history.Entry, changing bool, now time.Time) []api.Event {
 func titleOf(e history.Entry, p change.Plan) string {
 	title := e.Title
 	switch {
+	case searches(p):
+		return strings.TrimSuffix(title, ".") // A name such as "Mr. Robot" isn't the end of a sentence.
 	case p.Problem == "":
 	case len(p.Steps) == 1:
 		title = p.Steps[0].Say()
@@ -63,6 +66,12 @@ func about(p change.Plan) string {
 	if app := cmp.Or(p.App, p.Restarts); app != "" {
 		return app
 	}
+	if searches(p) {
+		return p.Steps[0].Container
+	}
 	container, _, _ := strings.Cut(p.Problem+p.Returns, "/") // Only one of the two is set.
 	return container
 }
+
+// searches reports whether a plan has an app search for one item again.
+func searches(p change.Plan) bool { return len(p.Steps) == 1 && p.Steps[0].Do == engine.Seek }

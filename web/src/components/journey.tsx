@@ -12,9 +12,20 @@ import { Button } from "./ui/button";
 
 /** useJourney asks where one item is. It waits a moment first, so typing in the search doesn't ask for each one that passes by. */
 function useJourney(kind: Kind | "", title: string) {
-	const { picture } = useStore();
+	const { picture, job } = useStore();
 	const [found, setFound] = useState<Journey | No>();
 	const [again, setAgain] = useState(0);
+	const search = found instanceof No ? "" : found?.search;
+	const searched =
+		job?.kind === "search" && !job.running && job.worked && job.of === search
+			? job.started
+			: "";
+	// A search takes the app a moment, and the check right after it comes too soon.
+	useEffect(() => {
+		if (!searched) return;
+		const timer = setTimeout(() => setAgain((n) => n + 1), 30_000);
+		return () => clearTimeout(timer);
+	}, [searched]);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: a new check asks again.
 	useEffect(() => {
 		let gone = false;
@@ -27,7 +38,7 @@ function useJourney(kind: Kind | "", title: string) {
 			clearTimeout(timer);
 		};
 	}, [kind, title, picture, again]);
-	return [found, () => setAgain(again + 1)] as const;
+	return [found, () => setAgain((n) => n + 1)] as const;
 }
 
 const brief: Record<Health, string> = {
@@ -94,6 +105,7 @@ function Missing({ missing, missing_total }: Journey) {
 /** Where one film, show, album or book is on its way, and where it is stuck. */
 export function JourneyOf({ kind, title }: { kind: Kind | ""; title: string }) {
 	const world = useWorld();
+	const { show } = useStore();
 	const [journey, again] = useJourney(kind, title);
 	if (!journey)
 		return (
@@ -142,14 +154,30 @@ export function JourneyOf({ kind, title }: { kind: Kind | ""; title: string }) {
 						<p className="break-words text-soft text-sm">{journey.say}</p>
 					)}
 				</div>
-				{!!target?.port && (
-					<Button look="primary" className="@max-lg:w-full" asChild>
-						<a href={pageOf(target.port)} target="_blank" rel="noreferrer">
-							Open {target.name}
-							<ArrowUpRight />
-						</a>
-					</Button>
-				)}
+				<div className="flex gap-2 empty:hidden @max-lg:w-full @max-lg:*:flex-1">
+					{!!target?.port && (
+						<Button look={journey.search ? "secondary" : "primary"} asChild>
+							<a href={pageOf(target.port)} target="_blank" rel="noreferrer">
+								Open {target.name}
+								<ArrowUpRight />
+							</a>
+						</Button>
+					)}
+					{journey.search && (
+						<Button
+							look="primary"
+							onClick={() =>
+								show({
+									kind: "plan",
+									ask: { kind: "search", of: journey.search, reads: false },
+									app: target,
+								})
+							}
+						>
+							{stuck?.name === "Fetched" ? "Try again" : "Search again"}
+						</Button>
+					)}
+				</div>
 			</div>
 			{journey.missing.length > 0 && <Missing {...journey} />}
 			{related.length > 0 && (

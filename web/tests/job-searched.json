@@ -1,0 +1,27 @@
+{
+	"plan": "aa91c8a9ff5c",
+	"kind": "search",
+	"of": "radarr/2",
+	"title": "Search again for Big Buck Bunny (2008).",
+	"started": "2026-12-21T21:31:00Z",
+	"running": false,
+	"worked": true,
+	"can_undo": false,
+	"steps": [
+		{
+			"say": "Ask Radarr to search again",
+			"command": "POST /api/v3/command to container radarr, with {\"movieIds\":[2],\"name\":\"MoviesSearch\"}. Croft sends this once.",
+			"effect": "Can't be undone",
+			"state": "done"
+		},
+		{
+			"say": "Check that everything works",
+			"command": "",
+			"effect": "Changes nothing",
+			"state": "done"
+		}
+	],
+	"say": "Radarr took the search. Croft doesn't know yet whether it finds anything.",
+	"more": [],
+	"finish": []
+}

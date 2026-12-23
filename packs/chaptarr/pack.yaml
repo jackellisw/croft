@@ -11,6 +11,10 @@
 #            https://github.com/Chaptarr/chaptarr/blob/04c1ed1fba2ba08b72ea5e80f85578eaa076ffe3/src/NzbDrone.Core/DecisionEngine/Specifications/RssSync/MonitoredBookSpecification.cs
 #   Queue    https://github.com/Chaptarr/chaptarr/blob/04c1ed1fba2ba08b72ea5e80f85578eaa076ffe3/src/Chaptarr.Api.V1/Queue/QueueDetailsController.cs
 #            https://github.com/Chaptarr/chaptarr/blob/04c1ed1fba2ba08b72ea5e80f85578eaa076ffe3/src/Chaptarr.Api.V1/Queue/QueueResource.cs
+#   Search  https://github.com/Chaptarr/chaptarr/blob/04c1ed1fba2ba08b72ea5e80f85578eaa076ffe3/src/NzbDrone.Core/IndexerSearch/BookSearchService.cs
+#           https://github.com/Chaptarr/chaptarr/blob/04c1ed1fba2ba08b72ea5e80f85578eaa076ffe3/src/Chaptarr.Api.V1/Commands/CommandController.cs
+#           https://github.com/Chaptarr/chaptarr/blob/04c1ed1fba2ba08b72ea5e80f85578eaa076ffe3/src/NzbDrone.Core/Download/RedownloadFailedDownloadService.cs
+#           https://github.com/Chaptarr/chaptarr/blob/04c1ed1fba2ba08b72ea5e80f85578eaa076ffe3/src/NzbDrone.Core/DecisionEngine/Specifications/QueueSpecification.cs
 format: 1
 id: chaptarr
 name: Chaptarr
@@ -72,6 +76,14 @@ calls:
   # at about 2 kB each. Croft asks for that one when somebody follows a book.
   wanted-books: {get: /api/v1/book, query: {monitored: "true", include: author}, effect: none}
   books: {get: /api/v1/book, query: {include: author}, effect: none}
+  book: {get: "/api/v1/book/{id}", effect: none}
+  # A book to read and the same one to hear each have their own number, so this
+  # searches for one of the two.
+  search-book:
+    post: /api/v1/command
+    body: {name: BookSearch, bookIds: ["{id}"]}
+    effect: change
+    why: Makes Chaptarr search for one book. This counts at the search sites, and can start a download.
   downloads: {get: /api/v1/queue/details, query: {includeAuthor: "false", includeBook: "false"}, effect: none}
   check-health:
     post: /api/v1/command
@@ -270,6 +282,16 @@ follow:
     queue: {call: downloads, each: ., item: bookId, item_id: id, size: size, left: sizeleft, client: downloadClient}
     has: "Chaptarr saved {item}."
     lacks: {say: "Chaptarr doesn't have {item}."}
+    # A download that failed leaves the queue within a minute or so. Chaptarr then
+    # searches again by itself, unless a person has switched that off, and then
+    # nothing has been found. For any other download, it turns down what it finds,
+    # unless that is better. So a new search helps only with nothing in the queue.
+    search:
+      call: search-book
+      one: book
+      id: id
+      took: {at: status, in: [queued, started, completed]}
+      say: Ask Chaptarr to search again.
     stops:
       # A release that waits has none of the fields that begin with "tracked".
       - queued: true
@@ -310,10 +332,12 @@ follow:
       - {only: [{at: releaseDate, future: true}], state: waiting, short: Not out yet, say: "{item} isn't out yet, as far as Chaptarr knows."}
       # An author is monitored for each form apart. Without a value, it isn't.
       - only: [{at: mediaType, is: audiobook}, {at: author.audiobookMonitored, exists: true}, {at: author.audiobookMonitored, is: true}]
+        search: true
         short: No audiobook found yet
         say: "Chaptarr is looking for the audiobook of {item}, but hasn't found a download yet."
         after: [indexers, download-clients]
       - only: [{at: mediaType, is: ebook}, {at: author.ebookMonitored, exists: true}, {at: author.ebookMonitored, is: true}]
+        search: true
         short: Nothing found yet
         say: "Chaptarr is looking for {item}, but hasn't found a download yet."
         after: [indexers, download-clients]

@@ -66,7 +66,7 @@ func TestJourney(t *testing.T) {
 			api.Unknown, []string{"Requested ok Said.", "Found ok Found a download", "Fetched unknown Downloading, 40%", "In the library unknown Waiting", "In Player unknown Waiting"},
 		},
 		{
-			"its download failed", engine.Journey{Status: engine.Stopped, State: pack.Failed, Stuck: "keeps/film", Download: &engine.Download{Say: "Download failed"}, Steps: []engine.Result{step("keeps/film", engine.Stopped)}},
+			"its download failed", engine.Journey{Status: engine.Stopped, State: pack.Failed, Stuck: "keeps/film", Search: "keeps/7", Download: &engine.Download{Say: "Download failed"}, Steps: []engine.Result{step("keeps/film", engine.Stopped)}},
 			api.Broken, []string{"Found ok Found a download", "Fetched broken Download failed", "In the library unknown Waiting"},
 		},
 		{
@@ -95,6 +95,9 @@ func TestJourney(t *testing.T) {
 			}
 			if tt.found.Parts != nil && (got.MissingTotal != tt.found.Parts.Wanted-tt.found.Parts.Here || len(got.Missing) != len(tt.found.Parts.Missing)) {
 				t.Errorf("got %d missing, and %+v", got.MissingTotal, got.Missing)
+			}
+			if got.Search != tt.found.Search {
+				t.Errorf("the page can search for %q, want %q", got.Search, tt.found.Search)
 			}
 			if got.Choices == nil || got.Stops == nil || got.Missing == nil {
 				t.Error("the page needs a list, even an empty one")

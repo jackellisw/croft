@@ -69,7 +69,9 @@ needs: [{folder: streams, access: read}]
 calls:
   info: {get: /info, effect: none}
   films: {get: /films, effect: none}
+  film: {get: "/films/{id}", effect: none}
   queue: {get: /queue, effect: none}
+  find: {post: /jobs, body: {name: Find, list: ["{id}"]}, effect: change, why: Searches for one film.}
 follow:
 - call: films
   each: .
@@ -81,11 +83,13 @@ follow:
   queue: {call: queue, each: ., item: of, item_id: key, size: size, left: left}
   has: "Keeper saved {item}."
   lacks: {say: "Keeper doesn't have {item}."}
+  search: {call: find, one: film, id: key, took: {at: "jobs.{id}.waits", is: true}, refusal: "jobs.{id}.why", say: Ask Keeper to search again.}
   stops:
     - {queued: true, only: [{at: state, is: stuck}], quote: messages.text, say: "The download of {item} is stuck in Keeper.", short: Stuck in Keeper}
+    - {queued: true, only: [{at: state, is: failed}], say: "The download of {item} failed.", short: Download failed, state: failed, search: true}
     - {queued: true, say: "{item} is downloading now.", short: "Downloading, {progress}", state: waiting}
     - {only: [{at: wanted, is: false}], say: "Keeper isn't looking for {item}.", short: Keeper isn't looking for it}
-    - {say: "Keeper hasn't found a download of {item} yet.", short: Nothing found yet, after: [sources]}
+    - {say: "Keeper hasn't found a download of {item} yet.", short: Nothing found yet, after: [sources], search: true}
 `
 
 const playerFilm = `

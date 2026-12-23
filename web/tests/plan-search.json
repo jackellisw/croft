@@ -1,0 +1,29 @@
+{
+	"id": "aa91c8a9ff5c",
+	"kind": "search",
+	"of": "radarr/2",
+	"title": "Search again for Big Buck Bunny (2008).",
+	"why": "It counts towards the daily limit at your search sites, and can start a download.",
+	"steps": [
+		{
+			"say": "Ask Radarr to search again",
+			"command": "POST /api/v3/command to container radarr, with {\"movieIds\":[2],\"name\":\"MoviesSearch\"}. Croft sends this once.",
+			"effect": "Can't be undone",
+			"state": "todo"
+		},
+		{
+			"say": "Check that everything works",
+			"command": "",
+			"effect": "Changes nothing",
+			"state": "todo"
+		}
+	],
+	"stops": [],
+	"undo": "Can't be undone. You can remove a download in Radarr.",
+	"back": [],
+	"can_read": false,
+	"reads": false,
+	"can_finish": false,
+	"finishes": false,
+	"expires": "2026-12-21T21:41:00Z"
+}

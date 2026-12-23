@@ -15,6 +15,10 @@
 #            https://github.com/Lidarr/Lidarr/blob/da7b4dfb1a9e7e1d6625c2dbc3fff96971ab26bd/src/NzbDrone.Core/DecisionEngine/Specifications/RssSync/MonitoredAlbumSpecification.cs
 #   Queue    https://github.com/Lidarr/Lidarr/blob/da7b4dfb1a9e7e1d6625c2dbc3fff96971ab26bd/src/Lidarr.Api.V1/Queue/QueueDetailsController.cs
 #            https://github.com/Lidarr/Lidarr/blob/da7b4dfb1a9e7e1d6625c2dbc3fff96971ab26bd/src/Lidarr.Api.V1/Queue/QueueResource.cs
+#   Search  https://github.com/Lidarr/Lidarr/blob/da7b4dfb1a9e7e1d6625c2dbc3fff96971ab26bd/src/NzbDrone.Core/IndexerSearch/AlbumSearchService.cs
+#           https://github.com/Lidarr/Lidarr/blob/da7b4dfb1a9e7e1d6625c2dbc3fff96971ab26bd/src/Lidarr.Api.V1/Commands/CommandController.cs
+#           https://github.com/Lidarr/Lidarr/blob/da7b4dfb1a9e7e1d6625c2dbc3fff96971ab26bd/src/NzbDrone.Core/Download/RedownloadFailedDownloadService.cs
+#           https://github.com/Lidarr/Lidarr/blob/da7b4dfb1a9e7e1d6625c2dbc3fff96971ab26bd/src/NzbDrone.Core/DecisionEngine/Specifications/QueueSpecification.cs
 format: 1
 id: lidarr
 name: Lidarr
@@ -78,6 +82,12 @@ calls:
   # is about 10 kB. So 1,000 albums are about 10 MB, and 5,000 about 50 MB. Croft
   # asks for it only when somebody opens the Requests page or follows an album.
   albums: {get: /api/v1/album, effect: none}
+  album: {get: "/api/v1/album/{id}", effect: none}
+  search-album:
+    post: /api/v1/command
+    body: {name: AlbumSearch, albumIds: ["{id}"]}
+    effect: change
+    why: Makes Lidarr search for one album. This counts at the search sites, and can start a download.
   downloads: {get: /api/v1/queue/details, query: {includeArtist: "false", includeAlbum: "false"}, effect: none}
   # Lidarr also has /downloadclient/testall. Croft doesn't use it, because each
   # failed test makes Lidarr ignore that client for longer.
@@ -333,6 +343,16 @@ follow:
     queue: {call: downloads, each: ., item: albumId, item_id: id, size: size, left: sizeleft, client: downloadClient}
     has: "Lidarr saved {item}."
     lacks: {say: "Lidarr doesn't have {item}."}
+    # A download that failed leaves the queue within a minute or so. Lidarr then
+    # searches again by itself, unless a person has switched that off, and then
+    # nothing has been found. For any other download, it turns down what it finds,
+    # unless that is better. So a new search helps only with nothing in the queue.
+    search:
+      call: search-album
+      one: album
+      id: id
+      took: {at: status, in: [queued, started, completed]}
+      say: Ask Lidarr to search again.
     stops:
       # A release that waits has none of the fields that begin with "tracked".
       - queued: true
@@ -372,7 +392,7 @@ follow:
       - {only: [{at: monitored, is: false}], short: Lidarr isn't looking for it, say: "Lidarr has {item} in its list, but isn't looking for it, because it isn't monitored."}
       - {only: [{at: artist.monitored, is: false}], short: Lidarr isn't looking for it, say: "Lidarr isn't looking for {item}, because its artist isn't monitored."}
       - {only: [{at: statistics.trackCount, is: 0}], state: waiting, short: Not out yet, say: "{item} isn't out yet, as far as Lidarr knows."}
-      - {short: Nothing found yet, say: "Lidarr is looking for {item}, but hasn't found a download yet.", after: [indexers, download-clients]}
+      - {search: true, short: Nothing found yet, say: "Lidarr is looking for {item}, but hasn't found a download yet.", after: [indexers, download-clients]}
 
 connect:
   sabnzbd: {call: add-sabnzbd, undo: remove-download-client, kind: {at: protocol, is: usenet}}

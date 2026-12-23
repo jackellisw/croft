@@ -69,6 +69,8 @@ type Step struct {
 	Edit *Edit `json:"edit,omitempty"`
 	// Tuning is what to change, for Tune.
 	Tuning *Tuning `json:"tuning,omitempty"`
+	// Search is what to search for, for Seek.
+	Search *Search `json:"search,omitempty"`
 	// Folders, File and Entry are what to make, for a new stack.
 	Folders *Folders `json:"folders,omitempty"`
 	File    *File    `json:"file,omitempty"`
@@ -135,6 +137,8 @@ func (s Step) Say() string {
 		return s.Setting.say()
 	case Tune:
 		return s.Tuning.say()
+	case Seek:
+		return s.Search.Text
 	case EditFile:
 		return s.Edit.say()
 	case MakeFolders:
@@ -251,6 +255,8 @@ func (s Step) Command() string {
 	switch s.Do {
 	case Tune:
 		return s.Tuning.command(s.Container)
+	case Seek:
+		return s.Search.command(s.Container)
 	case EditFile:
 		return s.Edit.command()
 	case MakeFolders:

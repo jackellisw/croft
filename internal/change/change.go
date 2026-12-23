@@ -264,6 +264,9 @@ func (c Changer) do(ctx context.Context, step engine.Step) error {
 	if step.Do == engine.Tune {
 		return c.tune(ctx, step)
 	}
+	if step.Do == engine.Seek {
+		return c.seek(ctx, step)
+	}
 	switch step.Do {
 	case engine.EditFile:
 		return c.edit(ctx, step)

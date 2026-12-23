@@ -12,6 +12,11 @@
 #             https://github.com/vavallee/bindery/blob/eb9392980b8d61126219481ca8aa59e2d9c34b8d/internal/db/books_list.go
 #   Queue     https://github.com/vavallee/bindery/blob/eb9392980b8d61126219481ca8aa59e2d9c34b8d/internal/api/queue_arr.go
 #             https://github.com/vavallee/bindery/blob/eb9392980b8d61126219481ca8aa59e2d9c34b8d/internal/models/download_state.go
+#   Search   https://github.com/vavallee/bindery/blob/eb9392980b8d61126219481ca8aa59e2d9c34b8d/internal/api/bulk.go
+#            https://github.com/vavallee/bindery/blob/eb9392980b8d61126219481ca8aa59e2d9c34b8d/internal/scheduler/search.go
+#            https://github.com/vavallee/bindery/blob/eb9392980b8d61126219481ca8aa59e2d9c34b8d/internal/scheduler/wanted.go
+#            https://github.com/vavallee/bindery/blob/eb9392980b8d61126219481ca8aa59e2d9c34b8d/internal/scheduler/regrab.go
+#            https://github.com/vavallee/bindery/blob/eb9392980b8d61126219481ca8aa59e2d9c34b8d/internal/importer/scanner_poll.go
 format: 1
 id: bindery
 name: Bindery
@@ -73,6 +78,14 @@ calls:
   # that are still to come. To follow one book, Croft searches the library for it.
   wanted-books: {get: /api/v1/wanted/missing, query: {limit: "500", sort: added-new}, effect: none}
   find-books: {get: /api/v1/book, query: {search: "{title}", limit: "500"}, effect: none}
+  book: {get: "/api/v1/book/{id}", effect: none}
+  # Bindery also has /book/{id}/search, which only lists what it finds. This one
+  # downloads the best, for each form of the book that is still missing.
+  search-book:
+    post: /api/v1/book/bulk
+    body: {ids: ["{id}"], action: search}
+    effect: change
+    why: Makes Bindery search for one book. This counts at the search sites, and can start a download.
   # For the progress, Bindery asks its download clients what they are doing.
   downloads: {get: /api/queue, effect: none}
   add-books:
@@ -212,6 +225,15 @@ follow:
     queue: {call: downloads, each: records, item: bookId, item_id: id, size: size, left: sizeleft, client: downloadClient}
     has: "Bindery saved {item}."
     lacks: {say: "Bindery doesn't have {item}."}
+    # Bindery answers the same way when it refuses, for example because a person
+    # has switched its own downloads off.
+    search:
+      call: search-book
+      one: book
+      id: id
+      took: {at: "results.{id}.queued", is: true}
+      refusal: "results.{id}.error"
+      say: Ask Bindery to search again.
     stops:
       # A download that failed stays in this list, also when a newer one is on its
       # way. So the ones that still move come first.
@@ -220,7 +242,10 @@ follow:
       - {queued: true, only: [{at: status, in: [completed, importPending, importing]}, {at: trackedDownloadStatus, not_in: [error]}], state: waiting, short: Downloaded, say: "{item} has finished downloading, but Bindery hasn't put it in the library yet."}
       - {queued: true, only: [{at: status, is: importHeld}], state: waiting, short: Waits for its other form, say: "Bindery has downloaded one form of {item}, and waits for the other one."}
       - {queued: true, only: [{at: status, is: importExternal}], state: waiting, short: Another app is sorting it, say: "Bindery has downloaded {item}, and left it to another app to put it in the library."}
-      - {queued: true, only: [{at: status, is: failed}], state: failed, short: Download failed, say: "The download of {item} failed.", after: [download-clients]}
+      # Bindery looks again by itself only once in a while, 12 hours unless a person
+      # changed that. A new search leaves out a release that was bad itself. After
+      # another fault, such as a full disk, it doesn't take the same one for 6 hours.
+      - {queued: true, only: [{at: status, is: failed}], state: failed, search: true, short: Download failed, say: "The download of {item} failed.", after: [download-clients]}
       - {queued: true, short: Stuck in Bindery, say: "The download of {item} is stuck in Bindery.", after: [download-clients]}
       - {only: [{at: monitored, is: false}], short: Bindery isn't looking for it, say: "Bindery has {item} in its list, but isn't looking for it, because it isn't monitored."}
       - {only: [{at: status, is: skipped}], short: Bindery isn't looking for it, say: "Bindery has {item} in its list, but skips it."}
@@ -228,14 +253,16 @@ follow:
       # Only the list for the page says this. A search for one book doesn't.
       - {only: [{at: authorUnmonitored, exists: true}], short: Bindery isn't looking for it, say: "Bindery isn't looking for {item}, because its author isn't monitored."}
       - only: [{at: mediaType, is: both}, {at: ebookFilePath, not_in: [""]}]
+        search: true
         short: No audiobook found yet
         say: "Bindery has {item} to read, but hasn't found the audiobook yet."
         after: [indexers, download-clients]
       - only: [{at: mediaType, is: both}, {at: audiobookFilePath, not_in: [""]}]
+        search: true
         short: Nothing to read found yet
         say: "Bindery has the audiobook of {item}, but hasn't found one to read yet."
         after: [indexers, download-clients]
-      - {short: Nothing found yet, say: "Bindery hasn't found a download for {item} yet. It searches by itself only if the author is monitored.", after: [indexers, download-clients]}
+      - {search: true, short: Nothing found yet, say: "Bindery hasn't found a download for {item} yet. It searches by itself only if the author is monitored.", after: [indexers, download-clients]}
 
 first:
   - {call: add-books, what: its folder for books, list: root-folders, each: ., same: [{at: path, is: "{library}/books"}]}

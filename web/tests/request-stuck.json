@@ -5,6 +5,7 @@
 	"say": "Radarr is looking for Big Buck Bunny (2008), but hasn't found a download yet. The likely cause: Radarr says: All indexers are unavailable due to failures for more than 6 hours",
 	"app": "radarr",
 	"problem": "radarr/indexers",
+	"search": "radarr/2",
 	"choices": [],
 	"stops": [
 		{

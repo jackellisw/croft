@@ -12,6 +12,11 @@
 #   Queue    https://github.com/Sonarr/Sonarr/blob/cab419ade8ac7fcab5bf80394ee492abd35d5f5a/src/Sonarr.Api.V3/Queue/QueueDetailsController.cs
 #            https://github.com/Sonarr/Sonarr/blob/cab419ade8ac7fcab5bf80394ee492abd35d5f5a/src/Sonarr.Api.V3/Queue/QueueResource.cs
 #   Names    https://github.com/Sonarr/Sonarr/blob/v4.0.20.3014/src/NzbDrone.Host/ConfigureHostFilteringOptions.cs
+#   Search  https://github.com/Sonarr/Sonarr/blob/cab419ade8ac7fcab5bf80394ee492abd35d5f5a/src/NzbDrone.Core/IndexerSearch/EpisodeSearchService.cs
+#           https://github.com/Sonarr/Sonarr/blob/cab419ade8ac7fcab5bf80394ee492abd35d5f5a/src/NzbDrone.Core/IndexerSearch/MissingEpisodeSearchCommand.cs
+#           https://github.com/Sonarr/Sonarr/blob/cab419ade8ac7fcab5bf80394ee492abd35d5f5a/src/Sonarr.Api.V3/Commands/CommandController.cs
+#           https://github.com/Sonarr/Sonarr/blob/cab419ade8ac7fcab5bf80394ee492abd35d5f5a/src/NzbDrone.Core/Download/RedownloadFailedDownloadService.cs
+#           https://github.com/Sonarr/Sonarr/blob/cab419ade8ac7fcab5bf80394ee492abd35d5f5a/src/NzbDrone.Core/DecisionEngine/Specifications/QueueSpecification.cs
 format: 1
 id: sonarr
 name: Sonarr
@@ -76,6 +81,16 @@ calls:
   # server on the internet.
   series: {get: /api/v3/series, effect: none}
   episodes: {get: /api/v3/episode, query: {seriesId: "{id}", includeEpisodeFile: "true"}, effect: none}
+  one-series: {get: "/api/v3/series/{id}", effect: none}
+  # This takes only the monitored episodes that have aired, have no file and
+  # aren't downloading. For a season with several of those, Sonarr asks once for
+  # the season. SeriesSearch also asks for seasons that are here, and
+  # EpisodeSearch asks once for each episode.
+  search-missing:
+    post: /api/v3/command
+    body: {name: MissingEpisodeSearch, seriesId: "{id}"}
+    effect: change
+    why: Makes Sonarr search for the missing episodes of one series. This counts at the search sites, and can start downloads.
   # Without a query, this is everything that Sonarr is downloading.
   downloads: {get: /api/v3/queue/details, effect: none}
   # Sonarr also has /downloadclient/testall. Croft doesn't use it, because each
@@ -316,6 +331,16 @@ follow:
     queue: {call: downloads, each: ., only: [{at: episodeHasFile, is: false}], item: seriesId, item_id: id, part: episodeId, size: size, left: sizeleft, client: downloadClient}
     has: "Sonarr saved {item}."
     lacks: {say: "Sonarr doesn't have {item}."}
+    # A download that failed leaves the queue within a minute or so. Sonarr then
+    # searches again by itself, unless a person has switched that off, and then
+    # nothing has been found. For any other download, it turns down what it finds,
+    # unless that is better. So a new search helps only with nothing in the queue.
+    search:
+      call: search-missing
+      one: one-series
+      id: id
+      took: {at: status, in: [queued, started, completed]}
+      say: Ask Sonarr to search for the missing episodes.
     stops:
       # A release that waits has none of the fields that begin with "tracked".
       - queued: true
@@ -355,7 +380,7 @@ follow:
       - {only: [{at: monitored, is: false}], short: Sonarr isn't looking for it, say: "Sonarr has {item} in its list, but isn't looking for it, because it isn't monitored."}
       - {only: [{at: statistics.episodeCount, is: 0}, {at: status, is: upcoming}], state: waiting, short: Not out yet, say: "Sonarr isn't looking for {item} yet, because it isn't out."}
       - {only: [{at: statistics.episodeCount, is: 0}], state: waiting, short: No episode to look for yet, say: "Sonarr isn't looking for {item} now, because no monitored episode has aired."}
-      - {short: Nothing found yet, say: "Sonarr is looking for {item}, but hasn't found a download yet.", after: [indexers, download-clients]}
+      - {search: true, short: Nothing found yet, say: "Sonarr is looking for {item}, but hasn't found a download yet.", after: [indexers, download-clients]}
 
 connect:
   sabnzbd: {call: add-sabnzbd, undo: remove-download-client, kind: {at: protocol, is: usenet}}

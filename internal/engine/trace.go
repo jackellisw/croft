@@ -41,6 +41,9 @@ type Journey struct {
 	Stuck string
 	// Download is set if the item stopped while something downloads it.
 	Download *Download
+	// Search names the item for SearchFor, if a new search can help it. Croft
+	// never searches by itself.
+	Search string
 	// Parts is set for an item that has parts, such as a series, if an app
 	// counts them.
 	Parts *Tally
@@ -166,6 +169,8 @@ type hop struct {
 	// tally counts the parts, for an item that has some.
 	tally    *Tally
 	download *Download
+	// search names the item for SearchFor, if a new search can help it.
+	search string
 }
 
 // A match is an item that a person could mean, and the tracer that found it.
@@ -533,7 +538,9 @@ func (t tracer) through(ctx context.Context, a app, f item, label string) []hop 
 	s, v := stand(how, entry, own)
 	switch {
 	case v == yes:
-		return []hop{t.stopHop(ctx, a, s, label)}
+		h := t.stopHop(ctx, a, s, label)
+		h.search = a.searchFor(how, entry, s)
+		return []hop{h}
 	case v == missing:
 		return []hop{t.hop(a, *a.confusing("A value that says how far it is wasn't there."))}
 	case how.File != "" || how.Got != nil:
@@ -634,6 +641,7 @@ func (t tracer) assemble(ctx context.Context, a app, entry any, downloads []any,
 		about = label
 	}
 	h := t.stopHop(ctx, a, worst.standing, about)
+	h.search = a.searchFor(how, entry, worst.standing)
 	if h.tally = shown; sum.here > 0 || !sum.alike() {
 		are := map[bool]string{true: "is", false: "are"}[sum.missing() == 1]
 		h.Say = fmt.Sprintf("%d of %d %s of %s %s missing. %s", sum.missing(), sum.wanted, shown.Word, label, are, h.Say)
@@ -891,7 +899,7 @@ func (t tracer) blockedAt(h hop, hops []hop, label string) Journey {
 }
 
 func (t tracer) stoppedAt(h hop, hops []hop) Journey {
-	j := Journey{Status: Stopped, State: h.state, Say: h.Say, Stuck: h.ID, Download: h.download}
+	j := Journey{Status: Stopped, State: h.state, Say: h.Say, Stuck: h.ID, Download: h.download, Search: h.search}
 	if j.Cause = t.explains(h); j.Cause != nil {
 		j.Say += " The likely cause: " + j.Cause.Say
 	}

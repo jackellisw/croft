@@ -4,6 +4,7 @@ import {
 	Film,
 	FolderOpen,
 	LoaderCircle,
+	Search,
 	Terminal,
 	TimerReset,
 	Undo2,
@@ -42,6 +43,7 @@ const buttons: Record<Kind, string> = {
 	setup: "Set up",
 	pace: "Switch",
 	connections: "Use them",
+	search: "Search",
 };
 
 export const linesFor = (kind: Kind, steps: Step[]) =>
@@ -318,6 +320,9 @@ function Running({ app, open, onClose: close }: Props) {
 			before={
 				running ? (
 					about && <Logo app={about} />
+				) : worked && job.kind === "search" ? (
+					// The app only took the search. Nothing is found yet.
+					<Search className="mt-1 size-8 shrink-0 text-soft" />
 				) : worked ? (
 					<CircleCheck className="mt-1 size-8 shrink-0 text-ok" />
 				) : (

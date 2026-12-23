@@ -71,6 +71,8 @@ func (s *stack) followFilm(t *testing.T) {
 	eventually(t, "Radarr to look for the film", func() error {
 		return says("Radarr is looking for Sintel (2010), but hasn't found a download yet.")
 	})
+	s.searchesAgain(t, "film", "Sintel (2010)", "radarr", radarr, "MoviesSearch")
+	now("Radarr is looking for Sintel (2010), but hasn't found a download yet.")
 
 	// With this tag, Radarr sends a client nothing new. It must still follow what
 	// the client has, or no_new_downloads would lose it.
@@ -233,6 +235,52 @@ func (s *stack) followSeries(t *testing.T) {
 	listed, text := s.requests(t)
 	if one := listed["tv Pioneer One"]; one.Health != "warning" || one.Line != "5 episodes missing" || !one.Waiting {
 		t.Errorf("the page doesn't say that five episodes are missing: %s", text)
+	}
+	s.searchesAgain(t, "tv", "Pioneer One (2010)", "sonarr", sonarr, "MissingEpisodeSearch")
+}
+
+// searchesAgain does what the "Search again" button does, and asks the app how
+// often it searched. Both apps call a command the same.
+//
+// Sources, read 22 December 2026:
+//
+//	https://github.com/Radarr/Radarr/tree/af772b051ac27a0615c7f8b7f78622b6dc183be0/src/Radarr.Api.V3/Commands
+//	https://github.com/Sonarr/Sonarr/tree/cab419ade8ac7fcab5bf80394ee492abd35d5f5a/src/Sonarr.Api.V3/Commands
+func (s *stack) searchesAgain(t *testing.T, kind, title, app string, api service, command string) {
+	t.Helper()
+	searches := func() (n int) {
+		eventually(t, app+" to finish its searches", func() error {
+			var all []struct{ Name, Status string }
+			if err := api.call(t, "GET", "/command", nil, &all); err != nil {
+				return err
+			}
+			n = 0
+			for _, one := range all {
+				if one.Name != command {
+					continue
+				}
+				if n++; one.Status != "completed" {
+					return fmt.Errorf("%s is %s", command, one.Status)
+				}
+			}
+			return nil
+		})
+		return n
+	}
+	p := s.opens(t)
+	var journey struct{ Search string }
+	ask, err := json.Marshal(object{"kind": kind, "title": title})
+	if err != nil {
+		t.Fatal(err)
+	}
+	status, text := p.ask(t, "POST", "/api/request", p.address, string(ask))
+	if err := json.Unmarshal([]byte(text), &journey); err != nil || status != 200 || !strings.HasPrefix(journey.Search, "rig-"+app+"/") {
+		t.Fatalf("the page can't search for %s: %d %s, %v", title, status, text, err)
+	}
+	before := searches()
+	p.does(t, "search", journey.Search)
+	if n := searches() - before; n != 1 {
+		t.Errorf("%s searched %d times for one yes, want 1", app, n)
 	}
 }
 

@@ -46,6 +46,23 @@ func TestRestartFromThePage(t *testing.T) {
 	}
 }
 
+// Without an app that finds things, or while it is stopped, there is nothing to search with.
+func TestSearchFromThePage(t *testing.T) {
+	known, err := pack.Load(packs.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	finder := known[slices.IndexFunc(known, func(p pack.Pack) bool { return p.Job == pack.FilmManager })]
+	t.Setenv(stackEnv, everything)
+	t.Setenv("DOCKER_HOST", "unix://"+serveSocket(t, fmt.Sprintf(`{"ID":"finds","Name":"/finds","State":{"Running":false},"Config":{"Image":%q},"HostConfig":{"NetworkMode":"none"}}`, finder.Run.Image)))
+	for of, want := range map[string]string{"finds/7": finder.Name + " isn't running", "other/7": "knows no app here", "finds": "knows no app here", "": "knows no app here"} {
+		_, err := makeWork(t.Context(), "", api.Ask{Kind: api.KindSearch, Of: of})
+		if _, ok := errors.AsType[engine.Refusal](err); !ok || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: got %v, want %q", of, err, want)
+		}
+	}
+}
+
 // A stack without anything to tune gets a reason, and not an empty plan.
 func TestSpeedFromThePage(t *testing.T) {
 	t.Setenv(stackEnv, everything)

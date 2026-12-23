@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import type { Event, Picture, Settings, Update } from "@/model";
+import type { Event, Journey, Picture, Settings, Update } from "@/model";
 import type { Plan } from "@/work";
 import { button, chosen, no, pretend, read, strict, title } from "./pretend";
 
@@ -368,4 +368,113 @@ test("the Croft password is changed in Settings", async ({ page }) => {
 		current: "a good one",
 		next: "a longer one",
 	});
+});
+
+const stuck = read<Journey>("request-stuck");
+const bunny = "/#/requests?pick=film%2FBig+Buck+Bunny+%282008%29";
+const searching = {
+	plan: [{ body: read("plan-search") }],
+	approve: [{ body: read("job-searched") }],
+	job: [{ body: null }, { body: read("job-searched") }],
+};
+
+test("a search starts again from a request, and only with the password", async ({
+	page,
+}) => {
+	const asked = await pretend(page, {
+		...searching,
+		picture: [{ body: working }],
+		approve: [wrong, ...searching.approve],
+	});
+	await page.goto(bunny);
+	await expect(page.getByRole("link", { name: "Open Radarr" })).toBeVisible();
+	await button(page, "Search again").click();
+	await expect(heading(page)).toHaveText(
+		"Search again for Big Buck Bunny (2008)",
+	);
+	expect(bodies(asked, "plan")).toEqual([
+		{ kind: "search", of: stuck.search, reads: false },
+	]);
+	await expect(dialog(page)).toContainText("daily limit at your search sites");
+	await expect(dialog(page)).toContainText("can start a download");
+	await expect(dialog(page)).toContainText("Can't be undone");
+	await button(page, "Show commands").click();
+	await expect(dialog(page)).toContainText("MoviesSearch");
+
+	const search = dialog(page).getByRole("button", { name: "Search" });
+	await expect(search).toBeDisabled();
+	await password(page).fill("a bad one");
+	await search.click();
+	await expect(page.getByRole("alert")).toContainText("Nothing has changed");
+	await password(page).fill("a good one");
+	await search.click();
+
+	// The app took the search, which isn't the same as finding something.
+	await expect(dialog(page)).toContainText("Radarr took the search");
+	await expect(dialog(page)).toContainText("doesn't know yet");
+	await expect(dialog(page).locator(".lucide-circle-check")).toHaveCount(0);
+	await expect(button(page, "Undo")).toHaveCount(0);
+	expect(bodies(asked, "approve")).toHaveLength(2);
+	await button(page, "Done").click();
+	await expect(button(page, "Search again")).toBeVisible();
+});
+
+test("the page looks once more, half a minute after a search", async ({
+	page,
+}) => {
+	const { search: _, ...found } = read<Journey>("request-ready");
+	let done = false;
+	const asked = await pretend(page, {
+		...searching,
+		picture: [{ body: working }],
+	});
+	await page.route("/api/request", (route) =>
+		route.fulfill({ json: done ? { ...found, search: "" } : stuck }),
+	);
+	await page.goto(bunny);
+	await button(page, "Search again").click();
+	await password(page).fill("a good one");
+	await page.keyboard.press("Enter");
+	await button(page, "Done").click();
+	await expect(button(page, "Search again")).toBeVisible();
+	done = true;
+	await page.clock.runFor(31_000);
+	await expect(button(page, "Search again")).toHaveCount(0);
+	// Croft looks again, and searches only once.
+	expect(bodies(asked, "approve")).toHaveLength(1);
+});
+
+test("a failed download gets a button only if a new search helps", async ({
+	page,
+}) => {
+	const failed = read<Journey>("request-failed");
+	const asked = await pretend(page, {
+		...searching,
+		picture: [{ body: working }],
+		request: [{ body: { ...failed, search: "radarr/3" } }, { body: failed }],
+	});
+	await page.goto("/#/requests?pick=film%2FCosmos+Laundromat+%282015%29");
+	await button(page, "Try again").click();
+	await expect(password(page)).toBeVisible();
+	expect(bodies(asked, "plan")).toEqual([
+		{ kind: "search", of: "radarr/3", reads: false },
+	]);
+	await page.keyboard.press("Escape");
+	await expect(dialog(page)).toHaveCount(0);
+	await page.goto("/#/requests?pick=film%2FSintel+%282010%29");
+	await expect(page.getByRole("link", { name: "Open Radarr" })).toBeVisible();
+	await expect(button(page, "Try again")).toHaveCount(0);
+	await expect(button(page, "Search again")).toHaveCount(0);
+});
+
+test("a search that Croft can't plan says why", async ({ page }) => {
+	const why = "Radarr doesn't have this film any more.";
+	await pretend(page, {
+		picture: [{ body: working }],
+		plan: [no(409, why)],
+	});
+	await page.goto(bunny);
+	await button(page, "Search again").click();
+	await expect(dialog(page)).toContainText(why);
+	await expect(password(page)).toHaveCount(0);
 });

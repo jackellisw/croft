@@ -193,6 +193,8 @@ export type Journey = {
 	app: string;
 	/** The ID of the problem that explains it. It can be empty. */
 	problem: string;
+	/** What to search for again, for a plan. It is empty if a new search can't help. */
+	search: string;
 	/** What the title could mean, if there are several. */
 	choices: { kind: Kind; title: string }[];
 	stops: {

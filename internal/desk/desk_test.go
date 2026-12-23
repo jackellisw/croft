@@ -110,6 +110,38 @@ func TestRestartSaysWhatStops(t *testing.T) {
 	}
 }
 
+// seek is a step that has an app search for one film again.
+var seek = engine.Step{Do: engine.Seek, Container: "finder", Search: &engine.Search{App: "Finder", Item: "Mr. Film (1999)", Text: "Ask Finder to search again.", Path: "/jobs", Body: map[string]any{"ids": []int{4}}}}
+
+func TestSearchCannotBeUndone(t *testing.T) {
+	r := newRoom(t)
+	r.Make = func(context.Context, api.Ask) (desk.Work, error) {
+		p := change.Search(seek)
+		return desk.Work{Plan: p, Title: p.Title, Why: p.Say}, nil
+	}
+	r.goes = func(context.Context, func(change.Point)) (change.Outcome, error) {
+		return change.Outcome{Result: history.Worked, Say: change.Search(seek).Done}, nil
+	}
+	p, err := r.Plan(t.Context(), api.Ask{Kind: api.KindSearch, Of: "finder/4"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Kind != "search" || p.Of != "finder/4" || len(p.Steps) != 2 || p.Steps[0].Effect != "Can't be undone" || !strings.HasPrefix(p.Steps[0].Command, `POST /jobs to container finder, with {"ids":[4]}`) || len(p.Stops)+len(p.Back) != 0 {
+		t.Errorf("got %+v", p)
+	}
+	if err := r.Approve(t.Context(), p.ID, password); err != nil {
+		t.Fatal(err)
+	}
+	r.Wait()
+	if job := r.Job(); !job.Worked || job.CanUndo {
+		t.Errorf("got %+v", job)
+	}
+	// One yes is for one search.
+	if err := r.Approve(t.Context(), p.ID, password); err == nil || len(r.ran) != 1 {
+		t.Errorf("the same plan again: %v, ran %d times", err, len(r.ran))
+	}
+}
+
 func TestApprove(t *testing.T) {
 	r := newRoom(t)
 	p := r.ask(t)
