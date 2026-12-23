@@ -1,6 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import type { Settings } from "@/model";
 import type { Choices } from "@/setup";
+import type { Job, Plan } from "@/work";
 import {
 	building,
 	button,
@@ -923,6 +924,40 @@ test("a new server starts with the speed that fits it", async ({ page }) => {
 	await next(page);
 	await expect.poll(speeds).toEqual(["light", "balanced"]);
 	await expect(page.getByText("Set their speed")).toBeVisible();
+});
+
+test("each line of the plan says what it does, and none comes twice", async ({
+	page,
+}) => {
+	const plan = {
+		...read<Plan>("setup-plan"),
+		steps: read<Job>("setup-owner").steps.map((s) => ({ ...s, state: "todo" })),
+	};
+	await pretend(page, { ...all, plan: [{ body: plan }] });
+	await walk(page, "Usenet", "Review");
+	const lines = page
+		.locator("main ol")
+		.filter({ hasText: "Make the folders" })
+		.getByRole("listitem");
+	await expect(lines).toContainText([
+		"Make the folders",
+		"Download 7 apps",
+		"Write their first settings",
+		"Start them",
+		"Link them to each other",
+		"Check that the apps run",
+		"Make the new Plex yours",
+		"Connect Plex",
+		"Set your login",
+		"Connect Seerr",
+		"Open Seerr on your home network",
+		"In Plex, change its address at home",
+		"Check that everything works",
+	]);
+	await expect(lines).toHaveCount(13);
+	await expect(lines.filter({ hasText: "Can't be undone" })).toHaveText(
+		/Make the new Plex yours/,
+	);
 });
 
 test("the fastest is the usual one if Croft can't tell", async ({ page }) => {

@@ -644,6 +644,26 @@ const opened = (step?: Step) => {
 		: apps && "them";
 };
 
+const linked = "Link them to each other";
+
+/** joins is the two sides of a step that links, such as what it adds and where to. */
+const joins = (say: string) =>
+	say.match(/^Add (.+?) to (.+?), once /)?.slice(1) ??
+	say.match(/^In (.+?), change /)?.slice(1) ??
+	[];
+
+/** linksOf names a part that links by the app that all its steps are about, if there is one. */
+function linksOf(steps: Step[]): string {
+	const [first = [], ...rest] = steps.map((s) => joins(s.say));
+	const about = first.find((name) =>
+		rest.every((names) => names.includes(name)),
+	);
+	if (!about) return linked;
+	return rest.length > 0
+		? `Connect ${about}`
+		: (steps[0]?.say.split(", once ")[0] ?? linked);
+}
+
 /** partsOf puts the many steps of a setup into the few that a person follows. The steps
     keep their order, and each one is still there with its command. */
 export function partsOf(steps: Step[]): Part[] {
@@ -661,9 +681,13 @@ export function partsOf(steps: Step[]): Part[] {
 		if (starts < 0 || i < starts) return "Write their first settings";
 		if (i === starts) return "Start them";
 		if (/^(Make|Set) your login in /.test(step.say)) return "Set your login";
+		// This one stands alone, so its warning is about nothing else.
+		if (step.effect === "Can't be undone") return step.say.split(", once ")[0];
 		return /^docker restart |goes back as it was\.$/.test(step.command)
 			? "Set their speed"
-			: "Link them to each other";
+			: linked;
 	};
-	return gather(steps, nameOf);
+	return gather(steps, nameOf).map((part) =>
+		part.say === linked ? { ...part, say: linksOf(part.steps) } : part,
+	);
 }
