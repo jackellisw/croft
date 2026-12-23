@@ -1,0 +1,74 @@
+# Sources, read 22 December 2026, at release 2026.12.2:
+#   Ready     https://github.com/cloudflare/cloudflared/blob/73fc76dfd2d2af8e9714d0b31fbb81b95e4f40df/metrics/readiness.go
+#   Port      https://github.com/cloudflare/cloudflared/blob/73fc76dfd2d2af8e9714d0b31fbb81b95e4f40df/metrics/metrics.go
+#             https://github.com/cloudflare/cloudflared/blob/73fc76dfd2d2af8e9714d0b31fbb81b95e4f40df/cmd/cloudflared/tunnel/cmd.go
+#   Settings  https://github.com/cloudflare/cloudflared/blob/73fc76dfd2d2af8e9714d0b31fbb81b95e4f40df/config/configuration.go
+#   Routes    https://github.com/cloudflare/cloudflared/blob/73fc76dfd2d2af8e9714d0b31fbb81b95e4f40df/orchestration/orchestrator.go
+#             https://github.com/cloudflare/cloudflared/blob/73fc76dfd2d2af8e9714d0b31fbb81b95e4f40df/ingress/rule.go
+#             https://github.com/cloudflare/cloudflared/blob/73fc76dfd2d2af8e9714d0b31fbb81b95e4f40df/ingress/origin_service.go
+#   Image     https://github.com/cloudflare/cloudflared/blob/73fc76dfd2d2af8e9714d0b31fbb81b95e4f40df/Dockerfile
+#
+# The rig has a test for it that never ran. A tunnel needs a Cloudflare account, so
+# nobody has tested one that is connected.
+format: 1
+id: cloudflared
+name: cloudflared
+what: Lets you in from outside
+job: tunnel
+
+# The same program can also do other jobs.
+recognise:
+  images: ["*/cloudflared"]
+  command: tunnel
+
+# There is no image here, so Croft only checks it. A tunnel opens apps to the
+# internet, and only its owner can say who may come in.
+run:
+  ports: {metrics: 20241}
+  folders: {config: /etc/cloudflared, home: /home/nonroot/.cloudflared}
+
+# In a container it takes the first free port from 20241 to 20245, or any other
+# if those are in use. The token is often in the same command, or in a variable.
+# Croft never reads it.
+api:
+  port: metrics
+  port_in:
+    - {flag: metrics} # It wins over the variable, and that wins over the file.
+    - {env: TUNNEL_METRICS}
+    - {file: /home/nonroot/.cloudflared/config.yml, format: yaml, at: metrics}
+    - {file: /etc/cloudflared/config.yml, format: yaml, at: metrics}
+  optional: true
+  ask: Give the cloudflared container the variable TUNNEL_METRICS with the value 0.0.0.0:20241, so that Croft can ask it how it is. Don't publish that port. Everybody who can open it can see where your tunnel leads.
+
+calls:
+  # Without a connection, it gives the same answer with the status 503.
+  ready: {get: /ready, effect: none, faults: [503]}
+  config: {get: /config, effect: none}
+
+checks:
+  - id: answers
+    call: ready
+    must: {at: connectorId, exists: true}
+    ok: cloudflared answers.
+    broken: cloudflared isn't answering.
+  - id: connected
+    after: [answers]
+    call: ready
+    must: {at: readyConnections, not_in: [0]}
+    down: true
+    topic: connections
+    ok: cloudflared is connected to Cloudflare. Croft doesn't test whether your addresses work from outside, or who can open them.
+    broken: cloudflared has no connection to Cloudflare, so nobody can come in through it.
+    short: {ok: cloudflared is connected to Cloudflare, broken: cloudflared has no connection to Cloudflare}
+
+# A tunnel can lead to a reverse proxy, straight to an app, to another machine,
+# or to none. The last rule has no hostname, because it catches everything else.
+# Croft doesn't look at that one.
+links:
+  - job: reverse-proxy
+    call: config
+    each: config.ingress
+    only: [{at: hostname, exists: true}]
+    name: hostname
+    url: service
+    elsewhere: true

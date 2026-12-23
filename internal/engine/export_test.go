@@ -5,6 +5,9 @@ import (
 	"time"
 )
 
+// HostIn lets a test read many addresses at once.
+var HostIn = hostIn
+
 // LimitSpeed makes the speed test stop sooner, until the test ends.
 func LimitSpeed(t *testing.T, long, all time.Duration) {
 	t.Helper()

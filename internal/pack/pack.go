@@ -81,10 +81,18 @@ const (
 	ChallengeSolver Job = "challenge-solver"
 	// Scraper finds releases itself, and an indexer manager searches it like a site.
 	Scraper Job = "scraper"
+	// Tunnel lets people in from the internet without an open port.
+	Tunnel Job = "tunnel"
+	// SignInPage asks who somebody is before a reverse proxy lets them through.
+	SignInPage Job = "sign-in"
+	// ProxyManager is a page to change the settings of a reverse proxy.
+	ProxyManager Job = "proxy-manager"
+	// DatabaseAdmin is a page to look inside a database.
+	DatabaseAdmin Job = "database-admin"
 )
 
 // Jobs lists every job, from request to playback.
-var Jobs = []Job{RequestManager, SeriesManager, FilmManager, IndexerManager, DownloadClient, VPN, StreamMount, MediaServer, MusicManager, MusicServer, BookManager, BookServer, Subtitles, Statistics, ReverseProxy, Database, ChallengeSolver, Scraper}
+var Jobs = []Job{RequestManager, SeriesManager, FilmManager, IndexerManager, DownloadClient, VPN, StreamMount, MediaServer, MusicManager, MusicServer, BookManager, BookServer, Subtitles, Statistics, ReverseProxy, Database, ChallengeSolver, Scraper, Tunnel, SignInPage, ProxyManager, DatabaseAdmin}
 
 // A Source is how films arrive. A download client has one, and so has an app
 // that mounts films which it gets itself, but that takes no downloads.
@@ -143,7 +151,7 @@ func (p Pack) Group() Group {
 		return Music
 	case BookManager, BookServer:
 		return Books
-	case VPN, ReverseProxy:
+	case VPN, ReverseProxy, Tunnel, SignInPage, ProxyManager:
 		return Network
 	default:
 		return Extras
@@ -554,7 +562,7 @@ type Names struct {
 // A KeySource is one place to read the app's key, or its port. Exactly one of File and Env is set.
 // In XML, "/@Name" at the end of At is an attribute.
 //
-// Only a Setting can have a Flag. Alone, it is an argument of the container, such
+// Only a Setting, or a place for a port, can have a Flag. Alone, it is an argument of the container, such
 // as "cache-mode" for "--cache-mode full". With File, it is one in the text at At.
 type KeySource struct {
 	File   string            `yaml:"file"`

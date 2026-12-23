@@ -1,0 +1,62 @@
+# Sources, read 22 December 2026, at commit 55f0038. There is no release yet, and
+# Silo calls itself pre-release, so any of this can change:
+#   Health    https://github.com/Silo-Server/silo-server/blob/55f0038c91347880e6783616021aa8ff543e82b8/internal/api/handlers/health.go
+#             https://github.com/Silo-Server/silo-server/blob/55f0038c91347880e6783616021aa8ff543e82b8/internal/api/router.go
+#   Name      https://github.com/Silo-Server/silo-server/blob/55f0038c91347880e6783616021aa8ff543e82b8/internal/config/db_loader.go
+#   Settings  https://github.com/Silo-Server/silo-server/blob/55f0038c91347880e6783616021aa8ff543e82b8/internal/config/bootstrap.go
+#   Image     https://github.com/Silo-Server/silo-server/blob/55f0038c91347880e6783616021aa8ff543e82b8/Dockerfile
+#             https://github.com/Silo-Server/silo-server/blob/55f0038c91347880e6783616021aa8ff543e82b8/omnibus/Dockerfile
+#             https://github.com/Silo-Server/silo-server/blob/55f0038c91347880e6783616021aa8ff543e82b8/docker-compose.yml
+#
+# The rig has a test for it that never ran.
+format: 1
+id: silo
+name: Silo
+what: Watch films and TV
+job: media-server
+
+recognise:
+  images: ["*/silo-server"]
+
+# There is no image here, so Croft only checks it. There is no release to pin.
+run:
+  ports: {web: 8080}
+  folders: {config: /config}
+  user_env: [PUID, PGID]
+
+needs:
+  - folder: library
+    access: read
+  - folder: streams
+    access: read
+    optional: true
+
+api:
+  port: web
+  port_in: [{env: PORT}]
+
+# Silo also has /api/v1/ready. Croft doesn't use it, because it writes a file to
+# test the storage. Silo's libraries and films need a login, so Croft can't say
+# whether its folders are right or whether a film plays.
+calls:
+  health: {get: /api/v1/health, effect: none, open: true}
+
+# Silo works on its database before it answers. After an update of a large
+# library, that can take 20 minutes or more.
+checks:
+  - id: answers
+    call: health
+    only: [{at: server_id, exists: true}]
+    must: {at: status, is: ok}
+    empty: {status: unknown, say: "This Silo only helps another one, so Croft can't tell whether it works."}
+    ok: Silo answers.
+    broken: Silo isn't answering. After an update, it can work on its database for many minutes first.
+    short: {broken: Silo isn't answering, empty: Silo only helps another one}
+
+# Without this variable, Silo runs its own PostgreSQL in the same container.
+links:
+  - job: database
+    settings:
+      host: [{env: DATABASE_URL}]
+      usual_port: 5432
+    elsewhere: true

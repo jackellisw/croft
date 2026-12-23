@@ -101,7 +101,7 @@ func (s *stack) onlyProblem(t *testing.T, problem, say string, waiting ...string
 	t.Helper()
 	eventually(t, "Croft to say "+problem+" "+say, func() error {
 		out, _ := s.command(s.croft, "check", "--json", "--keys", s.keys)
-		for _, password := range []string{cometToken, "rig-only-database"} {
+		for _, password := range []string{cometToken, "rig-only-database", "rig-only-server"} {
 			if strings.Contains(out, password) {
 				t.Fatalf("Croft shows the password %s", password)
 			}

@@ -249,7 +249,8 @@ func TestAppsBesideTheChain(t *testing.T) {
 		job  pack.Job
 		name string
 	}{{pack.Statistics, "Statistics"}, {pack.ReverseProxy, "Reverse proxy"}, {pack.ChallengeSolver, "Challenge solver"}, {pack.Scraper, "Scrapers"},
-		{pack.MusicManager, "New music"}, {pack.MusicServer, "Music"}, {pack.BookManager, "New books"}, {pack.BookServer, "Books"}} {
+		{pack.MusicManager, "New music"}, {pack.MusicServer, "Music"}, {pack.BookManager, "New books"}, {pack.BookServer, "Books"},
+		{pack.Tunnel, "Remote access"}, {pack.SignInPage, "Sign-in"}, {pack.ProxyManager, "Proxy settings"}, {pack.DatabaseAdmin, "Database pages"}} {
 		r := stack()
 		r.Apps = append(r.Apps, engine.App{Container: "extra", Name: "Extra", Job: tt.job})
 		r.Results = append(r.Results, engine.Result{ID: "extra/running", Container: "extra", App: "Extra", Status: pack.OK, Say: "Extra is running."})

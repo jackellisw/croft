@@ -353,7 +353,7 @@ services:
   postgres:
     <<: *rig
     container_name: rig-postgres
-    profiles: [beside]
+    profiles: [beside, server]
     image: postgres:18.7-alpine3.25@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
     environment: {POSTGRES_USER: rig, POSTGRES_PASSWORD: rig-only-database, POSTGRES_DB: sonarr-main}
     healthcheck:
@@ -374,7 +374,7 @@ services:
   traefik:
     <<: *rig
     container_name: rig-traefik
-    profiles: [beside]
+    profiles: [beside, server]
     image: traefik:v3.8.3@sha256:1b619d8d1a5b81c0669c88bb131d09e8fbf578f5105e6d4bc516121ef7db0a09
     ports: ["127.0.0.1:18088:8080"]
     volumes: ["${RIG_DIR:?}/config/traefik:/etc/traefik:ro"]
@@ -628,6 +628,60 @@ services:
       test: [CMD, pg_isready, -h, 127.0.0.1, -U, rig, -d, comet]
       interval: 1s
       retries: 60
+
+  # Only TestServer starts the rest, with the PostgreSQL and the Traefik from above.
+  authelia:
+    <<: *rig
+    container_name: rig-authelia
+    profiles: [server]
+    image: authelia/authelia:4.39.28@sha256:bd97cff4fcbf715b5ff1f9ae286afbe6033afce385302520b0368122d43a6f54
+    environment: {PUID: "${RIG_UID:?}", PGID: "${RIG_UID:?}"}
+    volumes: ["${RIG_DIR:?}/config/authelia:/config"]
+
+  pgadmin:
+    <<: *rig
+    container_name: rig-pgadmin
+    profiles: [server]
+    image: dpage/pgadmin4:9.20@sha256:be5b963a2c81bef2aef121e88d0258842b9594f096d83eb95ab6b11f071e1077
+    environment: {PGADMIN_DEFAULT_EMAIL: rig@example.com, PGADMIN_DEFAULT_PASSWORD: rig-only-server}
+
+  # Its health answer says nothing about its database, so the rig needs a real one.
+  traefik-proxy-admin:
+    <<: *rig
+    container_name: rig-traefik-proxy-admin
+    profiles: [server]
+    image: iampuid0/traefik-proxy-admin:1.24.1@sha256:28c6f95efbf3a085b5b9064900a78ea3d2f447d9f59bdb558040f2c4d8927399
+    environment:
+      DATABASE_URL: postgresql://rig:rig-only-database@postgres:5432/proxy-admin
+      ADMIN_AUTH_ENABLED: "true"
+      ADMIN_AUTH_SECRET: rig-only-server-with-enough-letters-for-a-secret
+
+  # It has no release yet, so this is a build. It runs its own database.
+  silo:
+    <<: *rig
+    container_name: rig-silo
+    profiles: [server]
+    image: ghcr.io/silo-server/silo-server:build-1302@sha256:f84ff66c707f70f3a6ba006743161bc468095b66829d60613fe4aa000a7a813c
+    environment:
+      PUID: "${RIG_UID:?}"
+      PGID: "${RIG_UID:?}"
+      SECRET_KEY: rig-only-server-with-enough-letters-for-a-secret
+    volumes:
+      - "${RIG_DIR:?}/config/silo:/config"
+      - "${RIG_DIR:?}/library:/library:ro"
+
+  # Nobody has an account for this tunnel. It looks for Cloudflare in its own
+  # container, and has no DNS server, so the rig sends nothing there.
+  cloudflared:
+    <<: *rig
+    container_name: rig-cloudflared
+    profiles: [server]
+    image: cloudflare/cloudflared:2026.12.2@sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4
+    user: "${RIG_UID:?}"
+    command: tunnel --no-autoupdate --protocol http2 --metrics 0.0.0.0:20300 --config /etc/cloudflared/config.yml run
+    environment: {TUNNEL_EDGE: "127.0.0.1:7844", TUNNEL_RETRIES: "1000"}
+    dns: [127.0.0.1]
+    volumes: ["${RIG_DIR:?}/config/cloudflared:/etc/cloudflared:ro"]
 
 networks:
   # The VPN server needs an address that doesn't change. Docker hands out the

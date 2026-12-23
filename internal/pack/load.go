@@ -354,23 +354,26 @@ func (c *checker) api() {
 	c.sources("api.key", a.Key)
 	c.sources("api.key_for_apps", a.KeyForApps)
 	c.require(len(a.KeyForApps) == 0 || len(c.pack.Offers) > 0, "api.key_for_apps needs offers, which says what the other apps use")
-	c.sources("api.port_in", a.PortIn)
+	c.places("api.port_in", a.PortIn)
 }
 
 func (c *checker) sources(where string, sources []KeySource) {
 	for i, k := range sources {
-		where := fmt.Sprintf("%s[%d]", where, i)
-		c.require((k.File == "") != (k.Env == ""), "%s: set file or env, not both", where)
-		c.require(k.Flag == "", "%s: flag is only for a setting in keeps", where)
-		if k.File == "" {
-			continue
-		}
-		c.require(c.inFolders(k.File), "%s: %q is not inside run.folders", where, k.File)
-		c.require(slices.Contains(keyFormats, k.Format), "%s: format must be one of %v", where, keyFormats)
-		c.require(k.At != "", "%s: at is missing", where)
-		c.require((k.Format == "sqlite") == (k.Table != ""), "%s: table is required for sqlite, and only for sqlite", where)
-		c.require(k.Inside == "" || k.Format == "sqlite", "%s: inside is only for sqlite", where)
+		c.source(fmt.Sprintf("%s[%d]", where, i), k)
 	}
+}
+
+func (c *checker) source(where string, k KeySource) {
+	c.require((k.File == "") != (k.Env == ""), "%s: set file or env, not both", where)
+	c.require(k.Flag == "", "%s: flag is only for a setting in keeps, or alone in port_in", where)
+	if k.File == "" {
+		return
+	}
+	c.require(c.inFolders(k.File), "%s: %q is not inside run.folders", where, k.File)
+	c.require(slices.Contains(keyFormats, k.Format), "%s: format must be one of %v", where, keyFormats)
+	c.require(k.At != "", "%s: at is missing", where)
+	c.require((k.Format == "sqlite") == (k.Table != ""), "%s: table is required for sqlite, and only for sqlite", where)
+	c.require(k.Inside == "" || k.Format == "sqlite", "%s: inside is only for sqlite", where)
 }
 
 func (c *checker) call(name string, call Call) {
@@ -680,13 +683,24 @@ func (c *checker) setting(where string, k Keep, s Setting) {
 	c.require(len(s.In) > 0 || s.At != "" || s.Usual != "", "%s needs in, at or usual", where)
 	c.require(s.At == "" || k.Call != "", "%s: at needs a call", where)
 	c.require(s.Unit == "" || s.At != "", "%s: unit goes with at", where)
-	for i, source := range s.In {
-		if source.Flag == "" || source.File != "" {
-			source.Flag = ""
-			c.sources(fmt.Sprintf("%s.in[%d]", where, i), []KeySource{source})
-		} else {
-			c.require(source.Env == "", "%s.in[%d]: set flag or env, not both", where, i)
+	places := slices.Clone(s.In)
+	for i := range places {
+		if places[i].File != "" {
+			places[i].Flag = "" // The text in the file can have flags too.
 		}
+	}
+	c.places(where+".in", places)
+}
+
+// places checks sources that can also be a flag in the container's command.
+func (c *checker) places(where string, sources []KeySource) {
+	for i, source := range sources {
+		where := fmt.Sprintf("%s[%d]", where, i)
+		if source.Flag != "" && source.File == "" {
+			c.require(source.Env == "", "%s: set flag or env, not both", where)
+			continue
+		}
+		c.source(where, source)
 	}
 }
 

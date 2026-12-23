@@ -1,0 +1,50 @@
+# Sources, read 22 December 2026. The first one is by Janhouse, at release v0.2.2.
+# The other is a fork of it by I-am-PUID-0, at release v1.24.1.
+#   Health    https://github.com/Janhouse/traefik-proxy-admin/blob/cb03bdee3eb3ff666ea54cf122769841e158d0b1/app/api/health/route.ts
+#             https://github.com/I-am-PUID-0/traefik-proxy-admin/blob/fdb1b619b908480751215bf29610316185000a57/src/app/api/health/route.ts
+#   Database  https://github.com/Janhouse/traefik-proxy-admin/blob/cb03bdee3eb3ff666ea54cf122769841e158d0b1/lib/db/index.ts
+#             https://github.com/I-am-PUID-0/traefik-proxy-admin/blob/fdb1b619b908480751215bf29610316185000a57/src/lib/db/index.ts
+#   Image     https://github.com/Janhouse/traefik-proxy-admin/blob/cb03bdee3eb3ff666ea54cf122769841e158d0b1/Dockerfile
+#             https://github.com/I-am-PUID-0/traefik-proxy-admin/blob/fdb1b619b908480751215bf29610316185000a57/Dockerfile
+#
+# The rig has a test for the fork that never ran. It has none for the first one.
+format: 1
+id: traefik-proxy-admin
+name: Traefik Proxy Admin
+what: Sets up web addresses in Traefik
+job: proxy-manager
+
+# Both have the same port, settings and answer, so one pack is enough.
+recognise:
+  images: ["*/traefik-proxy-admin"]
+
+# There is no image here, so Croft only checks it. It decides which apps the
+# internet can reach, and only its owner can say that.
+run:
+  ports: {web: 3000}
+
+api:
+  port: web
+  port_in: [{env: PORT}]
+
+calls:
+  health: {get: /api/health, effect: none, open: true}
+
+# This answer says that its page runs. It says nothing about its database, or
+# about the routes that it gives to Traefik.
+checks:
+  - id: answers
+    call: health
+    must: {at: status, is: ok}
+    ok: Traefik Proxy Admin answers. Croft doesn't test the routes in it.
+    broken: Traefik Proxy Admin isn't answering.
+    short: {ok: Traefik Proxy Admin answers}
+
+# Traefik asks this app for its routes. The address for that is in Traefik's own
+# settings, so Croft doesn't check that link.
+links:
+  - job: database
+    settings:
+      host: [{env: DATABASE_URL}]
+      usual_port: 5432
+    elsewhere: true

@@ -1,10 +1,14 @@
 package engine
 
 import (
+	"cmp"
 	"context"
+	"net"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/jackellisw/croft/internal/appkey"
 	"github.com/jackellisw/croft/internal/pack"
@@ -21,11 +25,11 @@ func (p planner) namedDatabase(ctx context.Context, a app) *connection {
 			continue
 		}
 		for _, source := range l.Settings.Host {
-			host := p.fromSettings(ctx, a, source)
+			host, port := hostIn(p.fromSettings(ctx, a, source))
 			if host == "" {
 				continue
 			}
-			found := &connection{name: host, host: host, port: l.Settings.UsualPort}
+			found := &connection{name: host, host: host, port: cmp.Or(port, l.Settings.UsualPort)}
 			for _, source := range l.Settings.Port {
 				if port, err := strconv.Atoi(p.fromSettings(ctx, a, source)); err == nil && port > 0 {
 					found.port = port
@@ -36,6 +40,43 @@ func (p planner) namedDatabase(ctx context.Context, a app) *connection {
 		}
 	}
 	return nil
+}
+
+// hostIn takes the host out of a setting such as "db", "db:5432" or
+// "sql://name:password@db:5432/app", and the port if it has one. People
+// see the host, so when any part of a login could be in its place, there is none.
+func hostIn(text string) (host string, port int) {
+	text = strings.TrimSpace(text)
+	if strings.Contains(text, "://") {
+		at, err := url.Parse(text)
+		// A "/" or "#" that nobody escaped in a password ends the host too soon.
+		// The "@" after it is then in the wrong place.
+		if err != nil || strings.Count(text, "@") > 1 || strings.Contains(text, "@") != (at.User != nil) {
+			return "", 0
+		}
+		host, port = at.Hostname(), portIn(at.Port())
+	} else if name, after, err := net.SplitHostPort(text); err == nil {
+		if host, port = name, portIn(after); port == 0 {
+			return "", 0
+		}
+	} else {
+		host = text
+	}
+	if strings.ContainsFunc(host, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !strings.ContainsRune(".-_:", r)
+	}) {
+		return "", 0
+	}
+	return host, port
+}
+
+// portIn reads a port. It returns 0 for any other text.
+func portIn(text string) int {
+	n, err := strconv.Atoi(text)
+	if err != nil || n < 1 || n > 65535 {
+		return 0
+	}
+	return n
 }
 
 // inDatabase reports whether a keeps its data in a database, even in one that

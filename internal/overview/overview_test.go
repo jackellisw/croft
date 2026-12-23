@@ -275,6 +275,18 @@ func TestStoppedMountExplainsItself(t *testing.T) {
 	}
 }
 
+// Croft can't ask every media server for a film. The reason isn't in the films then.
+func TestPlayerThatCroftCantTest(t *testing.T) {
+	r := stack()
+	r.Results = slices.DeleteFunc(r.Results, func(res engine.Result) bool { return res.Place != "" })
+	for _, source := range overview.Build(r, stopped).Sources {
+		play := source.Steps[len(source.Steps)-1]
+		if got := play.Details[0]; play.Status != pack.Unknown || got.Title != "Playback wasn't checked" || got.Text != "Croft has no way to test whether Player plays a film." {
+			t.Errorf("%s: %s, %+v", source.Name, play.Status, got)
+		}
+	}
+}
+
 // One yes reads a film from every mount, so Croft must say how many before it asks.
 func TestAskingToReadSaysHowMuch(t *testing.T) {
 	r := stack()

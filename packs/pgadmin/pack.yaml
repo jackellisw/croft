@@ -1,0 +1,43 @@
+# Sources, read 22 December 2026, at release REL-9_20:
+#   Ping      https://github.com/pgadmin-org/pgadmin4/blob/16a44d654d79d33252601472869fc3617ede4284/web/pgadmin/misc/__init__.py
+#             https://github.com/pgadmin-org/pgadmin4/blob/16a44d654d79d33252601472869fc3617ede4284/web/config.py#L654
+#   Port      https://github.com/pgadmin-org/pgadmin4/blob/16a44d654d79d33252601472869fc3617ede4284/pkg/docker/entrypoint.sh
+#   Image     https://github.com/pgadmin-org/pgadmin4/blob/16a44d654d79d33252601472869fc3617ede4284/Dockerfile
+#
+# The rig has a test for it that never ran.
+format: 1
+id: pgadmin
+name: pgAdmin
+what: Shows what is in PostgreSQL
+job: database-admin
+
+recognise:
+  images: ["*/pgadmin4"]
+
+# There is no image here, so Croft only checks it. Who signs in can read and
+# delete what other apps keep in PostgreSQL. No app needs it.
+run:
+  ports: {web: 80}
+  folders: {data: /var/lib/pgadmin}
+  user_env: [PUID, PGID]
+
+# With the Docker option no-new-privileges, it takes port 8080 in place of 80.
+# With its own certificate it speaks only HTTPS.
+api:
+  port: web
+  port_in: [{env: PGADMIN_LISTEN_PORT}]
+  optional: true
+  ask: Give the pgAdmin container the variable PGADMIN_LISTEN_PORT with the port that it uses. That is 8080 if Docker runs it with no-new-privileges. Croft can't ask a pgAdmin that uses HTTPS itself.
+
+# pgAdmin makes no session for this call.
+calls:
+  ping: {get: /misc/ping, effect: none, open: true, text: true}
+
+# The databases in pgAdmin belong to a person's login, so Croft can't see them.
+checks:
+  - id: answers
+    call: ping
+    must: {at: ., is: PING}
+    ok: pgAdmin answers. Croft doesn't test the databases in it.
+    broken: pgAdmin isn't answering.
+    short: {ok: pgAdmin answers}

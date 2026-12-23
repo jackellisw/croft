@@ -1,0 +1,58 @@
+# Sources, read 22 December 2026, at release v4.39.28:
+#   Health    https://github.com/authelia/authelia/blob/8da42b2348b0351c6284a2940a9c5eec3d4cd3fd/internal/handlers/handler_health.go
+#             https://github.com/authelia/authelia/blob/8da42b2348b0351c6284a2940a9c5eec3d4cd3fd/internal/server/handlers.go
+#   Paths     https://github.com/authelia/authelia/blob/8da42b2348b0351c6284a2940a9c5eec3d4cd3fd/internal/middlewares/strip_path.go
+#   Settings  https://github.com/authelia/authelia/blob/8da42b2348b0351c6284a2940a9c5eec3d4cd3fd/config.template.yml
+#             https://github.com/authelia/authelia/blob/8da42b2348b0351c6284a2940a9c5eec3d4cd3fd/internal/configuration/schema/server.go
+#   Image     https://github.com/authelia/authelia/blob/8da42b2348b0351c6284a2940a9c5eec3d4cd3fd/Dockerfile
+#
+# The rig has a test for it that never ran.
+format: 1
+id: authelia
+name: Authelia
+what: Asks visitors to sign in
+job: sign-in
+
+recognise:
+  images: ["*/authelia"]
+
+# There is no image here, so Croft only checks it. Authelia needs a domain, a
+# certificate and rules for who may open what, and only its owner knows those.
+#
+# The port isn't called "web", because Authelia's page works only at the address
+# in its own settings. Croft doesn't know that one, so it gives no link.
+run:
+  ports: {portal: 9091}
+  folders: {config: /config}
+  user_env: [PUID, PGID]
+
+# The file holds many secrets. Croft reads only the two addresses in it.
+api:
+  port: portal
+  port_in:
+    - {env: AUTHELIA_SERVER_ADDRESS} # It wins over the file.
+    - {file: /config/configuration.yml, format: yaml, at: server.address}
+
+calls:
+  health: {get: /api/health, effect: none, open: true}
+
+# This answer says that Authelia runs. It doesn't say that its rules are right,
+# that a reverse proxy asks it, or that it can reach Redis or LDAP.
+checks:
+  - id: answers
+    call: health
+    must: {at: status, is: OK}
+    ok: Authelia answers. Croft doesn't test who it lets in.
+    broken: Authelia isn't answering.
+    short: {ok: Authelia answers}
+
+# Without this address, it keeps its data in a file or in MySQL. Croft doesn't
+# check either.
+links:
+  - job: database
+    settings:
+      host:
+        - {env: AUTHELIA_STORAGE_POSTGRES_ADDRESS}
+        - {file: /config/configuration.yml, format: yaml, at: storage.postgres.address}
+      usual_port: 5432
+    elsewhere: true

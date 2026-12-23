@@ -27,6 +27,15 @@
 		"usual": false
 	},
 	{
+		"pack": "silo",
+		"name": "Silo",
+		"what": "Watch films and TV",
+		"group": "Watch",
+		"installed": false,
+		"support": "checks only",
+		"usual": false
+	},
+	{
 		"pack": "seerr",
 		"name": "Seerr",
 		"what": "Ask for films and TV",
@@ -261,6 +270,24 @@
 		"usual": false
 	},
 	{
+		"pack": "authelia",
+		"name": "Authelia",
+		"what": "Asks visitors to sign in",
+		"group": "Network",
+		"installed": false,
+		"support": "checks only",
+		"usual": false
+	},
+	{
+		"pack": "cloudflared",
+		"name": "cloudflared",
+		"what": "Lets you in from outside",
+		"group": "Network",
+		"installed": false,
+		"support": "checks only",
+		"usual": false
+	},
+	{
 		"pack": "gluetun",
 		"name": "Gluetun",
 		"what": "VPN for torrents",
@@ -279,6 +306,15 @@
 		"usual": false
 	},
 	{
+		"pack": "traefik-proxy-admin",
+		"name": "Traefik Proxy Admin",
+		"what": "Sets up web addresses in Traefik",
+		"group": "Network",
+		"installed": false,
+		"support": "checks only",
+		"usual": false
+	},
+	{
 		"pack": "bazarr",
 		"name": "Bazarr",
 		"what": "Finds subtitles",
@@ -291,6 +327,15 @@
 		"pack": "byparr",
 		"name": "Byparr",
 		"what": "Gets past site checks",
+		"group": "Extras",
+		"installed": false,
+		"support": "checks only",
+		"usual": false
+	},
+	{
+		"pack": "pgadmin",
+		"name": "pgAdmin",
+		"what": "Shows what is in PostgreSQL",
 		"group": "Extras",
 		"installed": false,
 		"support": "checks only",

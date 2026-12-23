@@ -366,6 +366,8 @@ func TestParseRejects(t *testing.T) {
 		{"a place that somebody left, and no call for it", "episode: number}", "episode: number, stopped: at}", "stopped and item.stopped go together"},
 		{"a cache in an app that streams nothing", "next:\n", keepsFilms[1:] + "next:\n", "keeps is only for an app that streams"},
 		{"a flag for a key", "{file: /config/app.json, format: json, at: key}", "{file: /config/app.json, format: json, at: key, flag: key}", "flag is only for a setting in keeps"},
+		{"a port in a flag of a file", "  port: web\n", "  port: web\n  port_in: [{file: /config/app.json, format: json, at: args, flag: port}]\n", "flag is only for a setting in keeps"},
+		{"a port in a flag that is also a variable", "  port: web\n", "  port: web\n  port_in: [{flag: port, env: PORT}]\n", "set flag or env"},
 		{"a speed without a pace", "values: {fastest: 3, balanced: 2, light: null}", "values: {fastest: 3, balanced: 2}", "values has nothing for light"},
 		{"a speed with another pace", "values: {fastest: 3, balanced: 2, light: null}", "values: {fastest: 3, balanced: 2, light: null, warp: 9}", "values can only have"},
 		{"a speed that nobody changes", "    by_hand: Set it in your Compose file\n", "", "set save, or by_hand"},

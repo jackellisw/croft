@@ -364,12 +364,12 @@ func TestPlayerWithoutAKey(t *testing.T) {
 
 func TestAppsBesideTheRoutes(t *testing.T) {
 	r := pictured()
-	for _, job := range []pack.Job{pack.Subtitles, pack.Statistics, pack.ReverseProxy, pack.ChallengeSolver, pack.Scraper, pack.VPN, pack.Database, pack.MusicManager, pack.MusicServer, pack.BookManager, pack.BookServer} {
+	for _, job := range []pack.Job{pack.Subtitles, pack.Statistics, pack.ReverseProxy, pack.ChallengeSolver, pack.Scraper, pack.VPN, pack.Database, pack.MusicManager, pack.MusicServer, pack.BookManager, pack.BookServer, pack.Tunnel, pack.SignInPage, pack.ProxyManager, pack.DatabaseAdmin} {
 		r.Apps = append(r.Apps, engine.App{Container: string(job), Name: "Helper", Job: job})
 		put(&r, string(job), "running", pack.Running, pack.OK, "Helper is running.", nil)
 	}
 	got := paint(r)
-	if !slices.Equal(ways(got), []string{streamWorks, diskWorks}) || len(got.Apps) != 16 {
+	if !slices.Equal(ways(got), []string{streamWorks, diskWorks}) || len(got.Apps) != 20 {
 		t.Errorf("%d apps, routes %q", len(got.Apps), ways(got))
 	}
 	set(&r, "vpn/running", func(res *engine.Result) { res.Status, res.Down, res.Say = pack.Broken, true, "Helper stopped." })

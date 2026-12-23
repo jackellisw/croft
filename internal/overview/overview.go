@@ -111,6 +111,10 @@ var (
 	proxy        = kind{name: "Reverse proxy", beside: pack.ReverseProxy}
 	solver       = kind{name: "Challenge solver", beside: pack.ChallengeSolver}
 	scrapers     = kind{name: "Scrapers", beside: pack.Scraper}
+	tunnel       = kind{name: "Remote access", beside: pack.Tunnel}
+	signIn       = kind{name: "Sign-in", beside: pack.SignInPage}
+	proxyManager = kind{name: "Proxy settings", beside: pack.ProxyManager}
+	databaseUI   = kind{name: "Database pages", beside: pack.DatabaseAdmin}
 	// No app that Croft knows uses these.
 	unusedDatabase = kind{name: "Database", beside: pack.Database}
 	unusedVPN      = kind{name: "VPN", beside: pack.VPN}
@@ -137,7 +141,7 @@ var stages = []struct {
 	{fetch, "Fetch", []pack.Job{pack.DownloadClient, pack.Subtitles}},
 	{mount, "Mount", []pack.Job{pack.StreamMount}},
 	{play, "Play", []pack.Job{pack.MediaServer}},
-	{aside, "Run", []pack.Job{pack.MusicManager, pack.MusicServer, pack.BookManager, pack.BookServer, pack.Statistics, pack.ReverseProxy, pack.Database, pack.ChallengeSolver, pack.Scraper}},
+	{aside, "Run", []pack.Job{pack.MusicManager, pack.MusicServer, pack.BookManager, pack.BookServer, pack.Statistics, pack.ReverseProxy, pack.Database, pack.ChallengeSolver, pack.Scraper, pack.Tunnel, pack.SignInPage, pack.ProxyManager, pack.DatabaseAdmin}},
 }
 
 // Build makes the overview of a report.
@@ -179,7 +183,7 @@ func sourcesIn(r engine.Report) []kind {
 	if !has(false) && (diskFilms || len(found) == 0 && shows(unknownDisk)) {
 		found = append(found, unknownDisk)
 	}
-	for _, k := range []kind{newMusic, music, newBooks, books, subtitles, statistics, proxy, solver, scrapers, unusedDatabase, unusedVPN} {
+	for _, k := range []kind{newMusic, music, newBooks, books, subtitles, statistics, proxy, solver, scrapers, tunnel, signIn, proxyManager, databaseUI, unusedDatabase, unusedVPN} {
 		if shows(k) {
 			found = append(found, k)
 		}
@@ -203,7 +207,7 @@ func usersOf(r engine.Report, helper engine.App) []engine.App {
 var musicAndBooks = []pack.Job{pack.MusicManager, pack.MusicServer, pack.BookManager, pack.BookServer}
 
 // alone lists the jobs that are never part of the way films arrive.
-var alone = append([]pack.Job{pack.Subtitles, pack.Statistics, pack.ReverseProxy, pack.ChallengeSolver, pack.Scraper}, musicAndBooks...)
+var alone = append([]pack.Job{pack.Subtitles, pack.Statistics, pack.ReverseProxy, pack.ChallengeSolver, pack.Scraper, pack.Tunnel, pack.SignInPage, pack.ProxyManager, pack.DatabaseAdmin}, musicAndBooks...)
 
 // belongs reports whether an app is part of a stage for a source. A VPN or a
 // database is part of every stage that has an app which uses it.
@@ -370,6 +374,11 @@ func (s *Step) explain(r engine.Report, k kind, results []engine.Result) {
 		// Something may answer, but nothing has shown that a film plays.
 		s.Status, s.Word = pack.Unknown, "Not checked"
 		text := "Croft can't tell which films come from this source."
+		for _, name := range appsWith(r, pack.MediaServer) {
+			if !slices.ContainsFunc(r.Results, func(res engine.Result) bool { return res.App == name && res.Place != "" }) {
+				text = "Croft has no way to test whether " + name + " plays a film."
+			}
+		}
 		for _, res := range by[pack.Skipped] {
 			if !slices.Contains(s.players, res.App) {
 				text = res.Say

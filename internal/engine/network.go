@@ -48,11 +48,18 @@ func (p planner) findPorts(ctx context.Context) {
 }
 
 // setPort returns the port in the app's own settings, or 0 if there is none.
-// Some apps put an address in front of the port, as in "127.0.0.1:80". inward
-// is true if nothing outside the app's network can use that address.
+// Some apps put an address around the port, as in "127.0.0.1:80" or
+// "tcp://:80/path". inward is true if nothing outside the app's network can use
+// that address.
 func (p planner) setPort(ctx context.Context, a app) (port int, inward bool) {
 	for _, source := range a.pack.API.PortIn {
 		text := p.fromSettings(ctx, a, source)
+		if _, rest, ok := strings.Cut(text, "://"); ok {
+			text = rest
+			if end := strings.IndexAny(rest, "/?#"); end >= 0 {
+				text = rest[:end]
+			}
+		}
 		host, number, err := net.SplitHostPort(text)
 		if err != nil {
 			host, number = "", text
@@ -73,6 +80,9 @@ func (p planner) fromSettings(ctx context.Context, a app, source pack.KeySource)
 
 // look does the same, and also says how reading it went.
 func (p planner) look(ctx context.Context, a app, source pack.KeySource) (string, appkey.State) {
+	if source.File == "" && source.Flag != "" {
+		return flagIn(a.container.Args, source.Flag), appkey.Found
+	}
 	if source.File == "" {
 		return a.container.Env[source.Env], appkey.Found
 	}

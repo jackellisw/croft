@@ -108,8 +108,9 @@ func (p planner) connections(ctx context.Context, a app, l pack.Link) ([]connect
 		} else {
 			c.port, _ = strconv.Atoi(text(l.Port))
 		}
-		if c.host == "" && text(l.URL) == "" {
-			continue // The app has a place for this connection, but nobody filled it in.
+		if c.host == "" && (text(l.URL) == "" || l.Elsewhere) {
+			// Nobody filled it in, or it leads to no machine, such as a socket or a fixed answer.
+			continue
 		}
 		if !ok || c.port == 0 {
 			return nil, confused(a, k)
@@ -136,8 +137,15 @@ func (p planner) reach(ctx context.Context, a app, l pack.Link, b app) answer {
 		case r.why != "":
 			return answer{status: pack.Broken, say: a.name + " can't reach " + b.name + ".", evidence: append(evidence, r.why)}
 		case r.port != b.port && !p.listens(ctx, b, r.port):
-			return answer{status: pack.Broken, say: fmt.Sprintf("%s looks for %s on the wrong port.", a.name, b.name),
-				evidence: append(evidence, fmt.Sprintf("Nothing answers on port %d. %s normally uses %d.", r.port, b.name, b.port)), fix: p.rightPort(a, l, c, b)}
+			found := answer{status: pack.Broken, say: fmt.Sprintf("%s looks for %s on the wrong port.", a.name, b.name)}
+			why := fmt.Sprintf("Nothing answers on port %d.", r.port)
+			// Visitors use another port of a reverse proxy than Croft, and must never end up at its API.
+			if b.pack.Job != pack.ReverseProxy {
+				why += fmt.Sprintf(" %s normally uses %d.", b.name, b.port)
+				found.fix = p.rightPort(a, l, c, b)
+			}
+			found.evidence = append(evidence, why)
+			return found
 		}
 		peer := p.clients[b.container.Name]
 		if peer.refuses(ctx, net.JoinHostPort(c.host, strconv.Itoa(c.port))) {
