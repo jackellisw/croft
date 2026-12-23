@@ -23,13 +23,15 @@ import {
 	picked,
 	pickedAll,
 	pickedSites,
+	qualityLacks,
+	qualityOf,
 	rowOf,
 	scraperSites,
 	wants,
 } from "@/setup";
 import { list } from "@/words";
 import { No, type Plan } from "@/work";
-import { hasAccounts, missing } from "./accounts";
+import { hasAccounts, missing, within } from "./accounts";
 import { kindsOf, titleOf } from "./steps";
 
 /** One choice, and the step where the person can change it. */
@@ -61,6 +63,8 @@ export function Review({
 		...pickedAll(found.apps, draft, "scraper"),
 		...pickedSites(found, draft),
 	];
+	const quality = qualityOf(found, draft);
+	const lacks = qualityLacks(found, draft).map(within);
 	const names = (all: { name: string }[]) => all.map((a) => a.name).join(", ");
 	const rows = [
 		row("For", kindsOf(draft).join(", "), "library"),
@@ -106,6 +110,15 @@ export function Review({
 			<LogoRow apps={rowOf(found, draft)} className="flex-wrap" />,
 			extras(found.apps, draft).length ? "extras" : "library",
 		),
+		// Without that login, Croft would promise something that it can't do.
+		quality &&
+			row(
+				"Quality",
+				lacks.length
+					? `${quality.name}, but it needs ${list(lacks)}`
+					: `${quality.name}, with ${found.quality?.name}`,
+				"quality",
+			),
 		// Without anything to ask, there is no such step.
 		hasAccounts(found, draft) &&
 			row(
@@ -120,7 +133,7 @@ export function Review({
 		row("Stored in", draft.folder ?? found.folder, "server"),
 		hasPace(found, draft) &&
 			row("Speed", paceName(paceOf(found, draft)), "server"),
-	].filter((r) => r !== false);
+	].filter((r) => !!r);
 	return (
 		<>
 			<Card className="divide-y divide-line">

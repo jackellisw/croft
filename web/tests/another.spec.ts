@@ -37,10 +37,10 @@ const row = (page: Page, name: string) =>
 		.last();
 
 /** open goes to the step with the usenet services. */
-async function open(page: Page, player = "Jellyfin") {
+async function open(page: Page, player = "Jellyfin", found = knowing()) {
 	const asked = await pretend(page, {
 		scope: [{ body: unchosen }, { body: null }, { body: chosen }],
-		setup: [{ body: knowing() }],
+		setup: [{ body: found }],
 		plan: [{ body: read("setup-plan") }],
 	});
 	await page.goto("/#/setup");
@@ -378,7 +378,8 @@ test("an empty form is no reason to stop", async ({ page }) => {
 test("without anything else to ask, there is no accounts step", async ({
 	page,
 }) => {
-	const asked = await open(page, "Plex");
+	// The app that brings the quality would want a login.
+	const asked = await open(page, "Plex", { ...knowing(), quality: null });
 	const names = () => page.locator("header li").allTextContents();
 	await add(page, "news.example.com");
 	await addIndexer(page, "indexer.example.com");

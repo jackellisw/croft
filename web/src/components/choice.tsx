@@ -11,6 +11,8 @@ type Props = {
 	title: string;
 	line: string;
 	note?: string;
+	/** aside is a short fact at the end of the row, such as a size. */
+	aside?: ReactNode;
 	children?: ReactNode;
 };
 
@@ -30,7 +32,11 @@ export function PickRow({
 	title,
 	line,
 	note,
-}: Pick<Props, "group" | "on" | "onPick" | "title" | "line" | "note"> &
+	aside,
+}: Pick<
+	Props,
+	"group" | "on" | "onPick" | "title" | "line" | "note" | "aside"
+> &
 	Partial<Pick<Props, "kind">>) {
 	return (
 		<label
@@ -53,6 +59,9 @@ export function PickRow({
 				</span>
 				<span className="text-soft">{line}</span>
 			</span>
+			{aside && (
+				<span className="shrink-0 text-right font-medium">{aside}</span>
+			)}
 			<PickMark on={on} square={kind === "checkbox"} />
 		</label>
 	);

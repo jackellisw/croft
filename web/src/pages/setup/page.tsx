@@ -32,7 +32,6 @@ import { cn } from "@/lib/utils";
 import {
 	askFor,
 	type Choices,
-	chosen,
 	type Draft,
 	empty,
 	extras,
@@ -42,8 +41,10 @@ import {
 	listed,
 	picked,
 	pickedAll,
+	qualityOf,
 	rowOf,
 	sourced,
+	stackOf,
 	wants,
 	wayOf,
 } from "@/setup";
@@ -59,6 +60,7 @@ import {
 	Extras,
 	Library,
 	Music,
+	Quality,
 	Server,
 	Source,
 	Torrents,
@@ -147,6 +149,14 @@ const all: Step[] = [
 		when: (draft, found) =>
 			!found || !sourced(draft) || extras(found.apps, draft).length > 0,
 		Body: Extras,
+	},
+	{
+		id: "quality",
+		name: "Quality",
+		title: "How good should it look?",
+		line: "You can still pick another for each film or show.",
+		when: (draft, found) => !found || !!qualityOf(found, draft),
+		Body: Quality,
 	},
 	{
 		id: "accounts",
@@ -618,7 +628,7 @@ type SummaryProps = { found: Choices; draft: Draft; checked?: boolean };
 /** The chosen apps. Once Croft has checked them, each stop has the status that Home shows. */
 function Summary({ found, draft, checked }: SummaryProps) {
 	const { apps } = useWorld();
-	const count = chosen(found.apps, draft).length;
+	const count = stackOf(found, draft).length;
 	const stops = wayOf(found, draft, (pack) =>
 		checked ? apps.find((a) => a.pack === pack)?.health : undefined,
 	);

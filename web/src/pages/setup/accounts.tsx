@@ -18,6 +18,7 @@ import {
 	has,
 	type Role,
 	roleOf,
+	stackOf,
 	withRole,
 } from "@/setup";
 import { list } from "@/words";
@@ -36,9 +37,7 @@ const why: Record<string, string> = {
 };
 
 function whyOf(found: Choices, draft: Draft, e: Entry) {
-	const users = chosen(found.apps, draft).filter((a) =>
-		a.accounts.includes(e.of),
-	);
+	const users = stackOf(found, draft).filter((a) => a.accounts.includes(e.of));
 	const say =
 		e.why ??
 		why[e.site ? `${e.of}@` : e.of] ??
@@ -47,7 +46,7 @@ function whyOf(found: Choices, draft: Draft, e: Entry) {
 }
 
 /** within is a name inside a sentence. */
-const within = (name: string) => name.replace(/^Your/, "your");
+export const within = (name: string) => name.replace(/^Your/, "your");
 
 const takersOf = (found: Choices, draft: Draft) =>
 	chosen(found.apps, draft).filter((a) => a.takes);

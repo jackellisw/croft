@@ -85,6 +85,8 @@ export type Ask = {
 		apps: string[];
 		/** Without one, the stack keeps its speed. */
 		speed?: string;
+		/** Without one, the stack keeps its quality. */
+		quality?: string;
 		typed: Record<string, string>;
 	};
 };

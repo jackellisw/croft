@@ -109,6 +109,9 @@ test("a new server goes from Home to running apps", async ({ page }) => {
 	await expect(page.getByRole("checkbox", { name: /^VPN/ })).toBeChecked();
 	await next(page);
 
+	await expect(title(page)).toHaveText("How good should it look?");
+	await next(page);
+
 	// The VPN can't wait. Everything else can.
 	await expect(button(page, "Continue")).toBeDisabled();
 	await button(page, "Add your VPN").click();
@@ -156,6 +159,7 @@ test("a new server goes from Home to running apps", async ({ page }) => {
 					"bazarr",
 				],
 				speed: "fastest",
+				quality: "best",
 				typed: {
 					gluetun: wireGuard.buffer.toString(),
 					"usenet-provider@other.address": "news.example.com",
@@ -238,7 +242,7 @@ test("usenet needs no VPN, and no file", async ({ page }) => {
 	const asked = await pretend(page, all);
 	await walk(page, "Usenet", "Extras");
 	await expect(page.getByText("VPN for torrents")).toHaveCount(0);
-	await next(page);
+	await onTo(page, "Accounts");
 	await expect(button(page, "Add your VPN")).toHaveCount(0);
 	await button(page, "Skip the rest").click();
 	await next(page);
@@ -266,7 +270,7 @@ test("Croft says what it can't enter", async ({ page }) => {
 	await expect(
 		page.getByText("SABnzbd saves films on your disk"),
 	).toBeVisible();
-	await next(page);
+	await onTo(page, "Accounts");
 	await expect(page.getByText("You add your usenet provider")).toBeVisible();
 	await expect(button(page, "Add your usenet provider")).toHaveCount(0);
 });
@@ -306,7 +310,7 @@ test("only the steps that apply are there", async ({ page }) => {
 	await page.goto("/#/setup");
 	const last = ["Accounts", "Server", "Review"];
 	expect(await steps(page)).toEqual([
-		...["Library", "Watch", "Source", "Extras"],
+		...["Library", "Watch", "Source", "Extras", "Quality"],
 		...last,
 	]);
 	await choice(page, "Films and TV");
@@ -686,7 +690,7 @@ test("new apps for torrents appear by themselves", async ({ page }) => {
 	// Nobody else sees who streams, so only an app that shares files gets a VPN.
 	await onTo(page, "Extras");
 	await expect(page.getByText("VPN for torrents")).toHaveCount(0);
-	await next(page);
+	await onTo(page, "Accounts");
 	await button(page, "Add your debrid service").click();
 	await page.getByLabel("API token").fill("a token");
 	await button(page, "Add account").click();

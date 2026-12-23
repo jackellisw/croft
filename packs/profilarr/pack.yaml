@@ -207,9 +207,9 @@ connect:
 # with where it says so. The sizes were seen in a real stack on 23 December 2026.
 quality:
   choices:
-    - {id: best, name: 4K best, say: "Untouched 4K, with Dolby Vision and Atmos if there is one.", size: About 75 GB a film, profile: 2160p Remux, usual: true}
-    - {id: lighter, name: 4K lighter, say: "4K from streaming services, with Dolby Vision and Atmos if there is one.", size: About 40 GB a film, profile: 2160p Balanced}
-    - {id: small, name: 1080p, say: "Full HD without HDR, for any screen.", size: About 11 GB a film, profile: 1080p Balanced}
+    - {id: best, name: 4K best, say: "Remux, with Dolby Vision and Atmos if there is one.", size: About 75 GB a film, profile: 2160p Remux, usual: true}
+    - {id: lighter, name: 4K lighter, say: Easier to stream over Wi-Fi., size: About 40 GB a film, profile: 2160p Balanced}
+    - {id: small, name: 1080p, say: Plays on almost anything., size: About 11 GB a film, profile: 1080p Balanced}
   from: {call: status, each: databases, only: [{at: name, is: Dictionarry}, {at: enabled, is: true}, {at: counts.qualityProfiles, not_in: [0]}]}
   before: {call: general, must: {at: generalSettings.apply_default_delay_profiles, is: false}, save: no-delay}
   state: {call: status, each: arrs}

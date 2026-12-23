@@ -105,6 +105,7 @@ const wizard: [step: string, does?: (page: Page) => Promise<void>][] = [
 	["Torrents"],
 	["Usenet", (page) => pick(page, "Alpha", "Bravo", "Foxtrot")],
 	["Extras"],
+	["Quality"],
 	["Accounts", handOver],
 	["Server"],
 	["Review"],
@@ -596,6 +597,7 @@ const views: Record<string, View> = {
 		await button(page, "Add another indexer").click();
 	}),
 	"setup-extras": setup("Extras"),
+	"setup-quality": setup("Quality"),
 	"setup-accounts": setup("Accounts", async (page) => {
 		await handOver(page);
 		await button(page, "Add Bravo").click();

@@ -64,6 +64,15 @@ export type Account = {
 	needed?: boolean;
 };
 
+/** A Quality is one answer to how good films and shows should look. */
+export type Quality = {
+	id: string;
+	name: string;
+	say: string;
+	size: string;
+	usual: boolean;
+};
+
 export type Choices = {
 	why: string;
 	folder: string;
@@ -73,6 +82,14 @@ export type Choices = {
 	fits: Pace | "";
 	apps: Choice[];
 	accounts: Account[];
+	/** quality is null if no app can bring it about. Croft adds that app by itself, and "for"
+	    lists the apps that can use it. */
+	quality: {
+		app: string;
+		name: string;
+		choices: Quality[];
+		for: string[];
+	} | null;
 };
 
 export type Review = {
@@ -129,6 +146,8 @@ export type Draft = {
 	folder?: string;
 	/** pace is empty until the person picks another one than Croft suggests. */
 	pace?: Pace;
+	/** quality is empty until the person picks another one than the usual. */
+	quality?: string;
 	/** typed holds the files that the person handed over, by app. */
 	typed: Record<string, { name: string; text: string }>;
 	/** answers holds what they typed for the accounts, by a name such as "login.password". */
@@ -311,6 +330,35 @@ export const chosen = (apps: Choice[], draft: Draft): Choice[] => [
 	...new Set(needed(draft).flatMap((way) => appsFor(apps, draft, way))),
 ];
 
+/** qualityOf is how good films and shows will be. It is empty if none of the apps can use that. */
+export function qualityOf(found: Choices, draft: Draft): Quality | undefined {
+	const { quality } = found;
+	if (!chosen(found.apps, draft).some((a) => quality?.for.includes(a.id)))
+		return undefined;
+	return (
+		quality?.choices.find((c) => c.id === draft.quality) ??
+		quality?.choices.find((c) => c.usual)
+	);
+}
+
+/** stackOf is every app of the stack: the chosen ones, and the one that the quality brings. */
+export function stackOf(found: Choices, draft: Draft): Choice[] {
+	const { quality } = found;
+	const brings = qualityOf(found, draft) ? quality?.app : undefined;
+	return [
+		...chosen(found.apps, draft),
+		...found.apps.filter((a) => a.id === brings),
+	];
+}
+
+/** qualityLacks names the accounts without which Croft can't set up the quality. */
+export function qualityLacks(found: Choices, draft: Draft): string[] {
+	const app = found.apps.find((a) => a.id === found.quality?.app);
+	return entries(found, draft)
+		.filter((e) => app?.accounts.includes(e.of) && filled(draft, e) !== "all")
+		.map((e) => e.name);
+}
+
 export type Extra = {
 	way: Way;
 	app: Choice;
@@ -338,7 +386,7 @@ export function extras(apps: Choice[], draft: Draft): Extra[] {
 
 /** taken lists the accounts that the chosen apps can use. */
 function taken(found: Choices, draft: Draft): Account[] {
-	const apps = chosen(found.apps, draft);
+	const apps = stackOf(found, draft);
 	return found.accounts
 		.filter(
 			(a) =>
@@ -513,6 +561,7 @@ export function askFor(found: Choices, draft: Draft): Ask {
 			folder: draft.folder ?? found.folder,
 			apps,
 			speed: hasPace(found, draft) ? paceOf(found, draft) : undefined,
+			quality: qualityOf(found, draft)?.id,
 			typed,
 		},
 	};
@@ -568,7 +617,7 @@ export function wayOf(
 export function rowOf(found: Choices, draft: Draft): AppRef[] {
 	const refs = [
 		...wayOf(found, draft, () => undefined).flatMap((stop) => stop.apps),
-		...chosen(found.apps, draft).map(refOf),
+		...stackOf(found, draft).map(refOf),
 	];
 	return refs.filter((a, i) => refs.findIndex((b) => b.id === a.id) === i);
 }

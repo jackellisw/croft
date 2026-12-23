@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import type { Choices } from "@/setup";
 import type { Job, Plan } from "@/work";
 import {
 	button,
@@ -68,15 +69,22 @@ test("one login opens the apps that people use", async ({ page }) => {
 	expect(JSON.stringify(others)).not.toContain("not for you");
 });
 
-// Plex has its accounts on its own website. Emby makes one like Jellyfin does.
-for (const [app, logins] of [
-	["Plex", 0],
-	["Emby", 1],
+// Plex has its accounts on its own website. Emby makes one like Jellyfin does. The app that
+// brings the quality needs one too, whatever plays the films.
+const choices = read<Choices>("choices");
+for (const [app, logins, quality] of [
+	["Plex", 0, null],
+	["Plex", 1, choices.quality],
+	["Emby", 1, null],
+	["Emby", 1, choices.quality],
 ] as const)
-	test(`somebody with ${app} is asked for ${logins} logins`, async ({
+	test(`somebody with ${app} is asked for ${logins} logins ${quality ? "with" : "without"} a quality`, async ({
 		page,
 	}) => {
-		await pretend(page, all);
+		await pretend(page, {
+			...all,
+			setup: [{ body: { ...choices, quality } }],
+		});
 		await page.goto("/#/setup");
 		await onTo(page, "Watch");
 		await page.locator("label").filter({ hasText: app }).first().click();

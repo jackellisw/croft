@@ -20,6 +20,7 @@ import {
 	picked,
 	pickedAll,
 	pickedSites,
+	qualityOf,
 	saver,
 	scraperSites,
 	type Way,
@@ -382,6 +383,43 @@ export function Extras({ found, draft, change }: StepProps) {
 			/>
 		);
 	});
+}
+
+/** The amount stands out in a size such as "About 75 GB a film". */
+function Size({ size }: { size: string }) {
+	const [, amount = size, per] = size.match(/^(.+? [KMGT]B) (.+)$/) ?? [];
+	return (
+		<>
+			{amount}{" "}
+			{per && (
+				<span className="block font-normal text-soft text-xs">{per}</span>
+			)}
+		</>
+	);
+}
+
+export function Quality({ found, draft, change }: StepProps) {
+	const on = qualityOf(found, draft);
+	return (
+		<Card
+			role="radiogroup"
+			aria-label="How good should it look?"
+			className="overflow-hidden"
+		>
+			{found.quality?.choices.map((c) => (
+				<PickRow
+					key={c.id}
+					group="quality"
+					on={c === on}
+					onPick={() => change({ quality: c.id })}
+					title={c.name}
+					line={c.say.replace(/\.$/, "")}
+					note={c.usual ? "Best picture" : undefined}
+					aside={<Size size={c.size} />}
+				/>
+			))}
+		</Card>
+	);
 }
 
 const Tile = ({ Icon }: { Icon: typeof HardDrive }) => (
