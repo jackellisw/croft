@@ -1,5 +1,6 @@
 import { ArrowRight, ChevronRight } from "lucide-react";
 import { Collapsible } from "radix-ui";
+import { HandOffButton } from "@/components/hand-off";
 import { Logo } from "@/components/logo";
 import { Mark } from "@/components/mark";
 import { Left } from "@/components/plan-dialog";
@@ -93,15 +94,15 @@ export function Finish({ job, found }: { job: Job; found?: Choices }) {
 				</Card>
 			)}
 			<Left lines={job.more} />
-			<Button
-				look="primary"
-				size="lg"
-				className="mt-3 self-start max-sm:w-full"
-				onClick={() => go("/")}
-			>
-				Go to Home
-				<ArrowRight />
-			</Button>
+			<div className="mt-3 flex flex-wrap gap-2 max-sm:*:w-full">
+				<Button look="primary" size="lg" onClick={() => go("/")}>
+					Go to Home
+					<ArrowRight />
+				</Button>
+				{!job.running && !job.worked && (
+					<HandOffButton size="lg" issue={{ job: job.plan }} />
+				)}
+			</div>
 		</>
 	);
 }

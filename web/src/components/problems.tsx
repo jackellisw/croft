@@ -5,6 +5,7 @@ import { useApp, useStore, useWorld } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import type { Problem } from "@/model";
 import { CopyLine } from "./copy-line";
+import { HandOffButton } from "./hand-off";
 import { Logo } from "./logo";
 import { Saw } from "./saw";
 import { Status, StatusIcon } from "./status";
@@ -143,7 +144,6 @@ function Panel({
 }) {
 	const world = useWorld();
 	const nameOf = useApp();
-	const canAct = useAction(problem) !== null;
 	const hit = world.routes.filter((r) => problem.routes.includes(r.id));
 	const involved = world.apps.filter((a) => problem.apps.includes(a.id));
 	return (
@@ -155,13 +155,17 @@ function Panel({
 			line={problem.why || undefined}
 			before={<StatusIcon health={problem.health} className="mt-0.5 size-5" />}
 			footer={
-				canAct && (
+				<>
+					<HandOffButton
+						issue={{ problem: problem.id }}
+						className="h-10 flex-1"
+					/>
 					<ProblemButton
 						problem={problem}
 						look="primary"
 						className="h-10 flex-1"
 					/>
-				)
+				</>
 			}
 		>
 			<div className="flex flex-col gap-6">

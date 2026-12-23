@@ -28,10 +28,18 @@ function useStillPage(open: boolean) {
 /** Where the keyboard was on the page. One panel can lead to another, and they share this. */
 let place: Element | null = null;
 
-const keepPlace = () => {
-	if (!document.activeElement?.closest("[role=dialog]"))
-		place = document.activeElement;
-};
+function start(e: Event) {
+	const now = document.activeElement;
+	// The panel that led here can be gone already, and then nothing has the keyboard.
+	if (now !== document.body && !now?.closest("[role=dialog]")) place = now;
+	// A person who comes back goes on at the button that they left with.
+	const left =
+		e.currentTarget instanceof Element &&
+		e.currentTarget.querySelector<HTMLElement>("[data-back]");
+	if (!left) return;
+	e.preventDefault();
+	left.focus();
+}
 
 function goBack(e: Event) {
 	e.preventDefault();
@@ -73,7 +81,7 @@ export function Overlay({
 					className="fixed inset-0 z-40 bg-[oklch(0.1_0.01_240/55%)] data-[state=closed]:animate-fade-out data-[state=open]:animate-fade-in"
 				/>
 				<Dialog.Content
-					onOpenAutoFocus={keepPlace}
+					onOpenAutoFocus={start}
 					onCloseAutoFocus={goBack}
 					{...(line ? {} : { "aria-describedby": undefined })}
 					className={cn(
@@ -110,7 +118,7 @@ export function Overlay({
 						</div>
 					)}
 					{footer && (
-						<div className="flex items-center gap-2 border-line border-t p-4 max-md:pb-[max(1rem,env(safe-area-inset-bottom))]">
+						<div className="flex flex-wrap items-center gap-2 border-line border-t p-4 max-md:pb-[max(1rem,env(safe-area-inset-bottom))]">
 							{footer}
 						</div>
 					)}

@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect } from "react";
+import { HandOffDialog } from "./components/hand-off";
 import { KeyDialog } from "./components/key-dialog";
 import { PlanDialog } from "./components/plan-dialog";
 import { ProblemPanel } from "./components/problems";
@@ -100,6 +101,7 @@ export function App() {
 			<SpeedDialog />
 			<ConnectionsDialog />
 			<KeyDialog />
+			<HandOffDialog />
 			<Toast />
 		</StoreProvider>
 	);

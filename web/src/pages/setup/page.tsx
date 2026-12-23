@@ -17,6 +17,7 @@ import {
 } from "react";
 import { forgotten } from "@/another";
 import { useApproval } from "@/components/approve";
+import { HandOffButton } from "@/components/hand-off";
 import { LogoRow } from "@/components/logo";
 import { Mark } from "@/components/mark";
 import { Left, Progress } from "@/components/plan-dialog";
@@ -471,6 +472,7 @@ function Building({
 							Try again
 						</Button>
 					)}
+					<HandOffButton size="lg" issue={{ job: job.plan }} />
 					<Button size="lg" onClick={() => go("/")}>
 						Go to Home
 					</Button>

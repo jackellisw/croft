@@ -39,6 +39,7 @@ import {
 } from "@/work";
 import { ApprovalField, useApproval } from "./approve";
 import { PickRow } from "./choice";
+import { HandOffButton } from "./hand-off";
 import { Logo } from "./logo";
 import { Bar, doneOf, Steps } from "./steps";
 import { Button } from "./ui/button";
@@ -517,9 +518,12 @@ function Running({ app, open, onClose: close }: Props) {
 								Undo
 							</Button>
 						)}
-						<Button look="primary" onClick={onClose} className="ml-auto">
-							Done
-						</Button>
+						<div className="ml-auto flex gap-2">
+							{!worked && <HandOffButton issue={{ job: job.plan }} />}
+							<Button look="primary" onClick={onClose}>
+								Done
+							</Button>
+						</div>
 					</>
 				)
 			}

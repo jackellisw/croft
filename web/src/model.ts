@@ -425,3 +425,12 @@ export type Settings = {
 
 // POST /api/password {current: string, next: string}, answers null
 // POST /api/key {app: string, key: string}, answers null once the app takes the key
+
+// POST /api/handoff {problem: string} or {job: string}, which is a problem's ID or the last job's plan
+
+export type Handoff = {
+	/** Markdown, without secrets. It has lines from logs in it, so show it only as plain text. */
+	text: string;
+	/** What to read before sharing the text. It can be empty. */
+	note: string;
+};

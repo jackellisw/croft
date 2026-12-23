@@ -52,6 +52,7 @@ const usual: Record<string, () => unknown> = {
 	access: () => ({ on: false, address: "", problem: "" }),
 	setup: () => read("choices"),
 	plan: () => read("plan"),
+	handoff: () => read("handoff-problem"),
 };
 
 export type Reply = { status?: number; body: unknown };

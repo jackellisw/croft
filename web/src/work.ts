@@ -2,6 +2,7 @@ import { sessionKey, signedIn, signedOut } from "@/lib/session";
 import type {
 	CatalogApp,
 	Event,
+	Handoff,
 	Journey,
 	Kind as MediaKind,
 	Move,
@@ -175,6 +176,9 @@ export type Job = {
 	finish: string[];
 };
 
+/** What a person hands to their own AI agent: a problem by its ID, or the last job by its plan. */
+export type Issue = { problem: string } | { job: string };
+
 /** No is an answer that isn't what the person asked for. */
 export class No extends Error {
 	constructor(
@@ -186,7 +190,11 @@ export class No extends Error {
 	}
 }
 
-async function call<T>(path: string, body?: unknown): Promise<T> {
+async function call<T>(
+	path: string,
+	body?: unknown,
+	signal?: AbortSignal,
+): Promise<T> {
 	let answer: Response;
 	const key = sessionKey();
 	try {
@@ -197,6 +205,7 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
 				...(key && { "X-Croft-Key": key }),
 			},
 			body: body === undefined ? undefined : JSON.stringify(body),
+			signal,
 		});
 	} catch {
 		throw new No("Croft isn't running. Start it with croft serve.", "gone");
@@ -260,5 +269,8 @@ export const croft = {
 	approve: (plan: string, password: string, typed?: Record<string, string>) =>
 		call<Job>("approve", { plan, password, typed }),
 	job: () => call<Job | null>("job"),
+	/** Croft runs a whole check for this, so ask only when a person wants it. */
+	handoff: (issue: Issue, signal: AbortSignal) =>
+		call<Handoff>("handoff", issue, signal),
 	setup: () => call<import("@/setup").Choices>("setup"),
 };

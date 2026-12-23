@@ -28,6 +28,7 @@ import {
 	type Access,
 	type Ask,
 	croft,
+	type Issue,
 	type Job,
 	No,
 	or,
@@ -36,9 +37,11 @@ import {
 
 /** What is open on top of the page. Only one thing at a time. */
 export type Open =
-	| { kind: "problem"; id: string }
+	/** back means that the person was here before, and closed what this led to. */
+	| { kind: "problem"; id: string; back?: boolean }
 	| { kind: "plan"; ask: Ask; app?: AppRef }
-	| { kind: "job" }
+	| { kind: "job"; back?: boolean }
+	| { kind: "handoff"; issue: Issue; after: Open }
 	| { kind: "test"; route?: string; costs?: string }
 	| { kind: "speed"; costs: string }
 	| { kind: "connections"; provider: string; name: string }
