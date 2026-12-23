@@ -243,6 +243,33 @@ func (c Changer) try(ctx context.Context, client http.Client, door engine.Door, 
 	return nil
 }
 
+// look finds out what an app needs to know about the other one, and fills it in.
+func (c Changer) look(ctx context.Context, client http.Client, door engine.Door, app string, e engine.Entry, body []byte, key string) ([]byte, error) {
+	asking, err := e.Asking(key)
+	if err != nil {
+		return nil, err
+	}
+	res, err := send(ctx, client, door, http.MethodPost, app+e.Look.Post, asking, false)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = res.Body.Close() }()
+	if res.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("%s can't look at %s, and answered with HTTP status %d%s", e.App, e.What, res.StatusCode, complaint(res.Body, append(c.keys(e, door), key)...))
+	}
+	var said any
+	numbers := json.NewDecoder(io.LimitReader(res.Body, maxAnswer))
+	numbers.UseNumber() // A large ID must not turn into 1e+06.
+	if err := numbers.Decode(&said); err != nil {
+		return nil, fmt.Errorf("croft doesn't understand the answer from %s", e.App)
+	}
+	item, err := e.Pick(said)
+	if err != nil {
+		return nil, err
+	}
+	return e.With(body, item)
+}
+
 // no says that an app didn't accept an entry. A busy app, or one whose settings
 // changed in the meantime, can accept it later.
 func (c Changer) no(e engine.Entry, res *http.Response, door engine.Door, more ...string) error {
@@ -362,6 +389,11 @@ func (c Changer) entryOnce(ctx context.Context, step engine.Step) error {
 		if body, err = e.Fill(body, c.Typed, answer); err != nil {
 			return refused{err}
 		}
+		if e.Look != nil {
+			if body, err = c.look(ctx, client, door, app, *e, body, key); err != nil {
+				return err
+			}
+		}
 		if e.Try != nil {
 			if err := c.try(ctx, client, door, app, *e, answer); err != nil {
 				return err
@@ -420,6 +452,9 @@ func list(ctx context.Context, client http.Client, door engine.Door, e engine.En
 		return nil, "", err
 	}
 	defer func() { _ = res.Body.Close() }()
+	if e.Blank && res.StatusCode == http.StatusNoContent {
+		return nil, base(res, e.List), nil
+	}
 	if res.StatusCode != http.StatusOK {
 		return nil, "", fmt.Errorf("%s answered with HTTP status %d", e.App, res.StatusCode)
 	}

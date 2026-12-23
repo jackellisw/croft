@@ -98,7 +98,8 @@ const (
 	AdultManager Job = "adult-manager"
 	// LibraryCleaner deletes films and shows by rules that a person made.
 	LibraryCleaner Job = "library-cleaner"
-	// Helper looks after the apps that find films, such as their queue or settings.
+	// Helper works for the other apps and not for a person. It looks after their
+	// queue or settings, or copies what one of them knows to another.
 	Helper Job = "helper"
 )
 
@@ -596,7 +597,8 @@ type Names struct {
 }
 
 // A KeySource is one place to read the app's key, or its port. Exactly one of File and Env is set.
-// In XML, "/@Name" at the end of At is an attribute.
+// In XML, "/@Name" at the end of At is an attribute. In "env", which is a file of
+// NAME=value lines, At is the name.
 //
 // Only a Setting, or a place for a port, can have a Flag. Alone, it is an argument of the container, such
 // as "cache-mode" for "--cache-mode full". With File, it is one in the text at At.
@@ -649,6 +651,9 @@ type Call struct {
 	// Faults are HTTP statuses that come with a proper answer, for an app that
 	// uses them to say what is wrong with it.
 	Faults []int `yaml:"faults"`
+	// Blank means that the app can answer with the HTTP status 204 and no words,
+	// and that this is a proper answer with nothing in it.
+	Blank bool `yaml:"blank"`
 	// None is what the answer looks like when there is nothing to list, for an
 	// app that then leaves the list out.
 	None *Test `yaml:"none"`
@@ -704,6 +709,9 @@ type Check struct {
 	Each string `yaml:"each"`
 	// Only picks the items to look at. Without Each, the answer itself is the only one.
 	Only []Test `yaml:"only"`
+	// Then is a second call, which Croft makes once for each item that is left. The
+	// item fills its placeholders, and gets the answer as "answer".
+	Then string `yaml:"then"`
 	// Enough is "one" when a single passing item is enough.
 	Enough string `yaml:"enough"`
 	Must   *Test  `yaml:"must"`
@@ -820,9 +828,10 @@ func (p Pack) TopicOf(k Check) Topic {
 	}
 }
 
-// A Test looks at one value. Exactly one of Is, In, NotIn, Exists and Future is
-// set. A value that is missing makes the check unknown, unless the test is Exists
-// or Future. Future passes for a date that hasn't come yet.
+// A Test looks at one value. Exactly one of Is, In, NotIn, Exists, Future and
+// WithinHours is set. A value that is missing makes the check unknown, unless the
+// test is one of the last three. Future passes for a date that hasn't come yet,
+// and WithinHours for one that is at most that many hours ago.
 type Test struct {
 	At     string `yaml:"at"`
 	Is     any    `yaml:"is"`
@@ -830,7 +839,8 @@ type Test struct {
 	NotIn  []any  `yaml:"not_in"`
 	Exists bool   `yaml:"exists"`
 	// Plans hold tests, and a plan's ID comes from its text. So it is there only when set.
-	Future bool `yaml:"future" json:",omitempty"`
+	Future      bool `yaml:"future" json:",omitempty"`
+	WithinHours int  `yaml:"within_hours" json:",omitempty"`
 }
 
 // Empty is the result when a list has nothing to look at.
@@ -1284,6 +1294,10 @@ type Connect struct {
 	// On is for an entry that Call adds switched off, because this app refuses the
 	// other one until that is ready.
 	On *SwitchOn `yaml:"on"`
+	// Later means that the other app has no key before a person has set it up. So
+	// a new stack starts without this connection.
+	Later bool  `yaml:"later"`
+	Look  *Look `yaml:"look"`
 }
 
 // SwitchOn says how to switch on an entry that is there. Call replaces the whole
@@ -1291,6 +1305,16 @@ type Connect struct {
 type SwitchOn struct {
 	Call string `yaml:"call"`
 	At   string `yaml:"at"`
+}
+
+// A Look asks the app for something about the other one before it connects them,
+// such as the number that the other app gives a person. It changes nothing.
+// Exactly one item may pass the tests in Only. The body of the call that connects
+// them can use it, as in {found id}.
+type Look struct {
+	Call string `yaml:"call"`
+	Each string `yaml:"each"`
+	Only []Test `yaml:"only"`
 }
 
 // First is a call that a new app needs once, such as the one that adds its

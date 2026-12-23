@@ -142,6 +142,10 @@ type Entry struct {
 	Form bool `json:"form,omitempty"`
 	// None is what the answer to List looks like when there is nothing in it.
 	None *pack.Test `json:"none,omitempty"`
+	// Blank means that the app can answer List with a status and no words, when it has nothing.
+	Blank bool `json:"blank,omitempty"`
+	// Look finds out something about the other app that the body needs.
+	Look *Look `json:"look,omitempty"`
 	// Ours picks out an entry that Croft made. Croft removes no other.
 	Ours []pack.Test `json:"ours,omitempty"`
 	// Drop removes the entry, for an app that has no Delete.
@@ -167,6 +171,16 @@ type Try struct {
 	Must  *pack.Test      `json:"must,omitempty"`
 }
 
+// A Look is a call that changes nothing and lists what the app sees in the other
+// one. Its body can have the other app's key, as the entry's can. The one item that
+// passes the tests in Only fills the placeholders such as {found id} in the entry.
+type Look struct {
+	Post string          `json:"post"`
+	Body json.RawMessage `json:"body"`
+	Each string          `json:"each"`
+	Only []pack.Test     `json:"only"`
+}
+
 // A Label is an entry in the app's list of tags.
 type Label struct {
 	Entry
@@ -187,6 +201,7 @@ var (
 	inTyped    = regexp.MustCompile(`\{typed ([a-z0-9@.-]+)\}`)
 	allTyped   = regexp.MustCompile(`"\{typed ([a-z0-9@.-]+)\}"`)
 	answerText = regexp.MustCompile(`^\{answer ([A-Za-z_.]+)\}$`)
+	foundText  = regexp.MustCompile(`^\{found ([A-Za-z_.]+)\}$`)
 )
 
 // theOthers is a placeholder in a list. It stands for all the entries that the app
@@ -251,6 +266,9 @@ func (e Entry) command(container string) string {
 	if e.Try != nil {
 		try = fmt.Sprintf("POST %s to container %s, with %s. This only tests what you typed.\n   ", e.Try.Post, container, e.Try.Body)
 	}
+	if e.Look != nil {
+		try = fmt.Sprintf("POST %s to container %s, with %s. This changes nothing.\n   ", e.Look.Post, container, e.Look.Body)
+	}
 	return fmt.Sprintf("%s%s %s to container %s, with %s.%s", try, e.Method(), e.Address(), container, e.Body, key)
 }
 
@@ -307,7 +325,7 @@ func (e Entry) Moved(answer any) (bool, error) {
 }
 
 func (e Entry) find(answer any, same []pack.Test) (any, error) {
-	if e.None != nil && test(e.None, answer) == yes {
+	if e.None != nil && test(e.None, answer) == yes || e.Blank && answer == nil {
 		return nil, nil
 	}
 	items, ok := list(answer, e.Each)
@@ -415,6 +433,53 @@ func (e Entry) at(tests []pack.Test) string {
 // sendsKey reports whether the body has a place for the other app's key. Some apps have none.
 func (e Entry) sendsKey() bool { return e.KeyOf != "" && bytes.Contains(e.Body, []byte(peerKey)) }
 
+// Pick finds the one item in the answer to a Look that fits.
+func (e Entry) Pick(answer any) (any, error) {
+	items, ok := list(answer, e.Look.Each)
+	if !ok {
+		return nil, fmt.Errorf("%w from %s", errNotUnderstood, e.App)
+	}
+	items = slices.DeleteFunc(slices.Clone(items), func(item any) bool { return all(e.Look.Only, item) != yes })
+	switch len(items) {
+	case 1:
+		return items[0], nil
+	case 0:
+		return nil, fmt.Errorf("%s finds nobody in %s that Croft can use", e.App, e.What)
+	default:
+		return nil, fmt.Errorf("%s finds %d people in %s, and Croft can't tell which one you are", e.App, len(items), e.What)
+	}
+}
+
+// With fills in what Pick found.
+func (e Entry) With(body []byte, item any) ([]byte, error) {
+	var decoded any
+	if err := json.Unmarshal(body, &decoded); err != nil {
+		return nil, err
+	}
+	var bad error
+	filled := replaceIn(decoded, func(text string) any {
+		m := foundText.FindStringSubmatch(text)
+		if m == nil {
+			return text
+		}
+		value, ok := lookup(item, m[1])
+		if !ok || value == nil || value == "" {
+			bad = fmt.Errorf("%w from %s", errNotUnderstood, e.App)
+		}
+		return value
+	})
+	if bad != nil {
+		return nil, bad
+	}
+	return json.Marshal(filled)
+}
+
+// Asking returns the body of the entry's Look, with the key filled in.
+func (e Entry) Asking(key string) ([]byte, error) {
+	e.Body = e.Look.Body
+	return e.Request(key)
+}
+
 // Request returns the body of the call, with the key filled in.
 func (e Entry) Request(key string) ([]byte, error) {
 	if !e.sendsKey() {
@@ -514,7 +579,7 @@ func Fill(body any, values map[string]any) (any, error) {
 	var bad error
 	value := func(name string) (any, bool) {
 		v, ok := values[name]
-		if !ok && "{"+name+"}" != peerKey && "{"+name+"}" != theOthers && !strings.HasPrefix(name, "random ") && !strings.HasPrefix(name, "answer ") {
+		if !ok && "{"+name+"}" != peerKey && "{"+name+"}" != theOthers && !strings.HasPrefix(name, "random ") && !strings.HasPrefix(name, "answer ") && !strings.HasPrefix(name, "found ") {
 			bad = fmt.Errorf("there is no value for {%s}. There is %v", name, slices.Sorted(maps.Keys(values)))
 		}
 		return v, ok

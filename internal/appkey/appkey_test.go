@@ -40,6 +40,7 @@ func TestRead(t *testing.T) {
 	write(filepath.Join(root, "a.json"), `{"main":{"apiKey":"right"},"number":5}`, 0o600)
 	write(filepath.Join(root, "a.ini"), "[other]\napi_key = no\n[misc]\n# api_key = no\napi_key = \"right\"\nWebUI\\Key=right\n", 0o600)
 	write(filepath.Join(root, "a.yaml"), "other:\n  apikey: no\nauth:\n  apikey: 1234e5\n  type: null\n  quoted: '0012'\nwords: [--one, \"2\"]\n", 0o600)
+	write(filepath.Join(root, "a.env"), "# API_KEY=no\nMY_API_KEY=no\nAPI_KEY = no\nAPI_KEY=\nAPI_KEY=right\nWORDS='a = b'\nHALF=\"a\nNONE=\n", 0o600)
 	write(filepath.Join(root, "bad.yaml"), "auth: [\n", 0o600)
 	write(filepath.Join(root, "empty.yaml"), "", 0o600)
 	write(filepath.Join(root, "bad.json"), `{"main":`, 0o600)
@@ -67,6 +68,11 @@ func TestRead(t *testing.T) {
 		{"json with a number", "a.json", pack.KeySource{Format: "json", At: "number"}, "", appkey.Missing},
 		{"ini", "a.ini", pack.KeySource{Format: "ini", At: "misc/api_key"}, "right", appkey.Found},
 		{"ini with a backslash", "a.ini", pack.KeySource{Format: "ini", At: `misc/WebUI\Key`}, "right", appkey.Found},
+		{"env", "a.env", pack.KeySource{Format: "env", At: "API_KEY"}, "right", appkey.Found},
+		{"env with quotes", "a.env", pack.KeySource{Format: "env", At: "WORDS"}, "a = b", appkey.Found},
+		{"env with one quote", "a.env", pack.KeySource{Format: "env", At: "HALF"}, `"a`, appkey.Found},
+		{"env with nothing there", "a.env", pack.KeySource{Format: "env", At: "NONE"}, "", appkey.Missing},
+		{"env without the name", "a.env", pack.KeySource{Format: "env", At: "KEY"}, "", appkey.Missing},
 		{"yaml with a key that looks like a number", "a.yaml", pack.KeySource{Format: "yaml", At: "auth.apikey"}, "1234e5", appkey.Found},
 		{"yaml with quotes", "a.yaml", pack.KeySource{Format: "yaml", At: "auth.quoted"}, "0012", appkey.Found},
 		{"yaml with a list", "a.yaml", pack.KeySource{Format: "yaml", At: "words"}, "--one 2", appkey.Found},

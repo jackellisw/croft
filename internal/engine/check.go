@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"time"
 
@@ -70,7 +71,47 @@ func (p planner) items(ctx context.Context, a app, c *client, k pack.Check) ([]a
 			return nil, confused(a, k)
 		}
 	}
-	return a.kept(k, items)
+	items, early := a.kept(k, items)
+	if early != nil || k.Then == "" {
+		return items, early
+	}
+	return c.then(ctx, k, items)
+}
+
+// maxThen is how many items Croft asks an app about, one by one.
+const maxThen = 20
+
+// then asks about each item, and adds the answer to it. An item without an answer
+// makes the check unknown, unless another one shows a fault.
+func (c *client) then(ctx context.Context, k pack.Check, items []any) ([]any, *answer) {
+	if len(items) > maxThen {
+		return nil, c.app.confusing(fmt.Sprintf("The %s check found more than %d things to ask about.", k.ID, maxThen))
+	}
+	var known []any
+	var silent *answer
+	broken := false
+	for _, item := range items {
+		object, ok := item.(map[string]any)
+		if !ok {
+			return nil, confused(c.app, k)
+		}
+		said, failed := c.askAbout(ctx, c.app.pack.Calls[k.Then], item)
+		if failed != nil {
+			if silent = c.app.silent(failed); failed.refused || failed.unsent {
+				unclear, _ := failed.unclear(c)
+				silent = &unclear
+			}
+			continue
+		}
+		object = maps.Clone(object)
+		object["answer"] = said
+		known = append(known, object)
+		broken = broken || test(k.Must, object) == no
+	}
+	if silent != nil && !broken {
+		return nil, silent
+	}
+	return known, nil
 }
 
 // set lists the variables of a's container that are there. The values can be
@@ -315,6 +356,8 @@ func test(t *pack.Test, item any) verdict {
 		pass = found && value != nil && value != ""
 	case t.Future:
 		pass = found && dateOf(fmt.Sprint(value)).After(time.Now())
+	case t.WithinHours > 0:
+		pass = found && time.Since(dateOf(fmt.Sprint(value))) <= time.Duration(t.WithinHours)*time.Hour
 	case !found:
 		return missing
 	case t.Is != nil:

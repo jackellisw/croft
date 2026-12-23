@@ -395,6 +395,16 @@ func TestParseRejects(t *testing.T) {
 		{"an entry without a name", "    which: id\n    title: name\n    at: ahead", "    which: id\n    at: ahead", "each, which and title go together"},
 		{"a usual value of an entry", "    values: {fastest: 3,", "    usual: 1\n    values: {fastest: 3,", "usual needs save"},
 		{"connections without a provider", "host: host, at: most", "at: most", "connections needs each, host and save"},
+		{"a second call that isn't listed", "    refresh: recheck\n", "    then: secret\n", `no call named "secret"`},
+		{"a second call that changes the app", "    refresh: recheck\n", "    then: remove\n", `"remove" must have effect none`},
+		{"a second call that reads media", "    refresh: recheck\n", "    then: file\n", "then can't read media"},
+		{"a second call with no list", "    call: status\n    must: {at: ready, is: true}\n", "    call: status\n    then: progress\n    must: {at: ready, is: true}\n", "then needs each"},
+		{"a second call about nothing in the list", "    refresh: recheck\n", "    then: status\n", "then needs a call with a placeholder"},
+		{"a number of hours that isn't one", "{at: ready, is: true}", "{at: ready, within_hours: -1}", "set one of is"},
+		{"no answer from a call that changes the app", "add: {post: /links,", "add: {post: /links, blank: true,", "blank is only for a get"},
+		{"a look at the other app that changes something", "{call: add, undo: remove}", "{call: add, undo: remove, look: {call: add, each: ., only: [{at: id, is: 1}]}}", `"add" must have effect none`},
+		{"a look at the other app that isn't a post", "{call: add, undo: remove}", "{call: add, undo: remove, look: {call: items, each: ., only: [{at: id, is: 1}]}}", "look needs a post"},
+		{"a look at the other app that picks nothing", "{call: add, undo: remove}", "{call: add, undo: remove, look: {call: items}}", "look needs each and only"},
 		{"a key in two places", "  header: X-Key\n", "  header: X-Key\n  param: apikey\n", "param needs key"},
 	}
 	for _, tt := range tests {

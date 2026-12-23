@@ -68,7 +68,7 @@ var (
 	envPattern    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 	namesOnly     = regexp.MustCompile(`^[^.\[]+(\.[^.\[]+)*$`)
 	digestPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
-	keyFormats    = []string{"xml", "ini", "json", "yaml", "sqlite"}
+	keyFormats    = []string{"xml", "ini", "json", "yaml", "env", "sqlite"}
 )
 
 // taken lists the results that the engine gives itself.
@@ -166,6 +166,13 @@ func (c *checker) run() {
 		if on := p.Connect[api].On; on != nil {
 			c.uses("connect."+api+".on.call", on.Call, Change)
 			c.require(strings.Count(p.Calls[on.Call].Put, "{") == 1 && namesOnly.MatchString(on.At), "connect.%s.on needs at, and a put call with one placeholder", api)
+		}
+		if l := p.Connect[api].Look; l != nil {
+			where := "connect." + api + ".look"
+			c.uses(where, l.Call, None)
+			c.require(p.Calls[l.Call].Post != "", "%s: look needs a post, so that no key ends up in an address", where)
+			c.require(l.Each != "" && len(l.Only) > 0, "%s: look needs each and only", where)
+			c.tests(where+".only", l.Only)
 		}
 	}
 	for i, f := range p.First {
@@ -405,6 +412,7 @@ func (c *checker) call(name string, call Call) {
 	c.require(!call.Form || call.Body != nil && call.Post != "", "%s: form needs post and a body", where)
 	c.require(!call.ReadsMedia || call.Get != "", "%s: only get can read media", where)
 	c.test(where+".none", call.None)
+	c.require(!call.Blank || call.Get != "" && !call.Redirect && !call.Text && !call.ReadsMedia, "%s: blank is only for a get call that answers in JSON", where)
 	c.require(!call.Redirect || call.Get != "" && call.Open && !call.Text && !call.ReadsMedia && call.Faults == nil, "%s: redirect needs an open get call without text, faults or reads_media", where)
 	c.require(!slices.ContainsFunc(call.Faults, func(status int) bool { return status < 500 || status > 599 }), "%s: faults must be HTTP statuses from 500 to 599", where)
 	c.require((call.Done != nil) == (call.Effect == Refresh), "%s: done belongs to a call with effect refresh, and each needs one", where)
@@ -464,6 +472,9 @@ func (c *checker) checks() {
 		if k.Refresh != "" {
 			c.uses(where+".refresh", k.Refresh, Refresh)
 		}
+		if k.Then != "" {
+			c.then(where, k)
+		}
 		kinds := 0
 		for _, set := range []bool{k.Must != nil, k.Paths != "", k.Read != "", k.Listens} {
 			if set {
@@ -505,6 +516,15 @@ func (c *checker) checks() {
 	}
 }
 
+// then checks what a check says about its second call.
+func (c *checker) then(where string, k Check) {
+	c.uses(where+".then", k.Then, None)
+	call := c.pack.Calls[k.Then]
+	c.require(!call.ReadsMedia, "%s: then can't read media", where)
+	c.require(strings.Contains(call.Get, "{"), "%s: then needs a call with a placeholder in its path", where)
+	c.require(k.Each != "" && k.Must != nil && k.Paths == "" && k.Enough == "", "%s: then needs each and must, and no paths or enough", where)
+}
+
 // variables checks what a check says about the variables of the app's container.
 func (c *checker) variables(where string, k Check) {
 	if len(k.Variables) == 0 {
@@ -536,12 +556,12 @@ func (c *checker) test(where string, t *Test) {
 	}
 	c.require(t.At != "", "%s: at is missing", where)
 	kinds := 0
-	for _, set := range []bool{t.Is != nil, len(t.In) > 0, len(t.NotIn) > 0, t.Exists, t.Future} {
+	for _, set := range []bool{t.Is != nil, len(t.In) > 0, len(t.NotIn) > 0, t.Exists, t.Future, t.WithinHours > 0} {
 		if set {
 			kinds++
 		}
 	}
-	c.require(kinds == 1, "%s: set one of is, in, not_in, exists and future", where)
+	c.require(kinds == 1, "%s: set one of is, in, not_in, exists and future, or within_hours", where)
 }
 
 // fill adds what a pack doesn't have to say.

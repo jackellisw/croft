@@ -113,6 +113,8 @@ func (p place) read() (string, error) {
 		return fromJSON(data, p.Source.At)
 	case "yaml":
 		return fromYAML(data, p.Source.At)
+	case "env":
+		return fromEnv(data, p.Source.At), nil
 	case "ini":
 		return fromINI(data, p.Source.At), nil
 	default:
@@ -242,6 +244,28 @@ func fromINI(data []byte, at string) string {
 		}
 	}
 	return ""
+}
+
+// fromEnv returns the value of a name in a file of NAME=value lines. A name can be
+// there twice, and then the last value that isn't empty counts.
+func fromEnv(data []byte, name string) string {
+	found := ""
+	lines := bufio.NewScanner(bytes.NewReader(data))
+	lines.Buffer(nil, maxFile)
+	for lines.Scan() {
+		left, value, ok := strings.Cut(lines.Text(), "=")
+		if !ok || left != name {
+			continue
+		}
+		value = strings.TrimSpace(value)
+		if n := len(value); n > 1 && value[0] == value[n-1] && (value[0] == '"' || value[0] == '\'') {
+			value = strings.TrimSpace(value[1 : n-1])
+		}
+		if value != "" {
+			found = value
+		}
+	}
+	return found
 }
 
 // fromSQLite reads one value from a database that its app may have open. It

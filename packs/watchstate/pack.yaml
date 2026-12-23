@@ -1,0 +1,204 @@
+# Sources, read 23 December 2026, two commits after release v1.11.3 (MIT):
+#   Login       https://github.com/arabcoders/watchstate/blob/166612b9396df14f2b79f08e54cf7442d4c96971/src/API/System/Auth.php
+#               https://github.com/arabcoders/watchstate/blob/166612b9396df14f2b79f08e54cf7442d4c96971/src/Libs/Middlewares/AuthorizationMiddleware.php
+#   Key         https://github.com/arabcoders/watchstate/blob/166612b9396df14f2b79f08e54cf7442d4c96971/src/Commands/System/APIKeyCommand.php
+#               https://github.com/arabcoders/watchstate/blob/166612b9396df14f2b79f08e54cf7442d4c96971/src/Libs/Initializer.php
+#   Servers     https://github.com/arabcoders/watchstate/blob/166612b9396df14f2b79f08e54cf7442d4c96971/src/Libs/Traits/APITraits.php
+#               https://github.com/arabcoders/watchstate/blob/166612b9396df14f2b79f08e54cf7442d4c96971/src/API/Backend/Info.php
+#               https://github.com/arabcoders/watchstate/blob/166612b9396df14f2b79f08e54cf7442d4c96971/src/API/Backends/Add.php
+#               https://github.com/arabcoders/watchstate/blob/166612b9396df14f2b79f08e54cf7442d4c96971/src/API/Backends/Users.php
+#   Copies      https://github.com/arabcoders/watchstate/blob/166612b9396df14f2b79f08e54cf7442d4c96971/src/Commands/State/ImportCommand.php
+#               https://github.com/arabcoders/watchstate/blob/166612b9396df14f2b79f08e54cf7442d4c96971/src/Commands/State/ExportCommand.php
+#   Jobs        https://github.com/arabcoders/watchstate/blob/166612b9396df14f2b79f08e54cf7442d4c96971/src/API/Tasks.php
+#               https://github.com/arabcoders/watchstate/blob/166612b9396df14f2b79f08e54cf7442d4c96971/src/Commands/System/TasksCommand.php
+#               https://github.com/arabcoders/watchstate/blob/166612b9396df14f2b79f08e54cf7442d4c96971/src/Model/Events/EventStatus.php
+#   Directions  https://github.com/arabcoders/watchstate/blob/166612b9396df14f2b79f08e54cf7442d4c96971/guides/one-way-sync.md
+#   Image       https://github.com/arabcoders/watchstate/blob/166612b9396df14f2b79f08e54cf7442d4c96971/Dockerfile
+#
+# The rig's test for it hasn't run. Nobody has tested it with Plex or Emby.
+format: 1
+id: watchstate
+name: WatchState
+what: Copies watch history between media servers
+job: helper
+
+recognise:
+  images: ["*/watchstate"]
+
+run:
+  image: ghcr.io/arabcoders/watchstate
+  version: v1.11.3
+  digest: sha256:1ddbbcf7d064ae132abe544e7267713840a0e964d70809a9d2af12bf3118f36e
+  any_user: true
+  ports: {web: 8080}
+  folders: {config: /config}
+  finish: "Open WatchState at {page} to make your login and add your media servers. What it copies to a server replaces what that one has, so turn on export only for a server that may change. Its import and export jobs are off until you turn them on."
+  left: "Open WatchState at {page} to add your media servers. What it copies to a server replaces what that one has, so turn on export only for a server that may change. Its import and export jobs are off until you turn them on."
+  # Until somebody makes the login, anyone who can open the page can do it. The
+  # name can have only small letters, numbers and _.
+  accounts:
+    - {ask: login, call: make-login, list: login, each: ., same: [{at: oidc_available, exists: true}]}
+
+needs:
+  - job: media-server
+    many: true
+
+offers: [watchstate]
+
+# It makes the key when it first starts. The file wins over the variable.
+api:
+  port: web
+  header: X-APIKEY
+  value: "{key}"
+  key:
+    - {file: /config/config/.env, format: env, at: WS_API_KEY}
+    - {env: WS_API_KEY}
+  ask: Run "docker exec -ti watchstate console system:apikey", with the name of your container, to see WatchState's API key.
+
+# The list of servers holds their tokens. Croft keeps none of them. A GET starts
+# no copy, but some posts do, such as /v1/api/tasks/import/queue. None is here.
+calls:
+  health: {get: /v1/api/system/healthcheck, effect: none, open: true}
+  # It answers 204 before there is a login.
+  login: {get: /v1/api/system/auth/has_user, effect: none, open: true, blank: true}
+  make-login:
+    post: /v1/api/system/auth/signup
+    body: {username: "{login.name}", password: "{login.password}"}
+    effect: change
+    why: Makes the one login that can open WatchState.
+  servers: {get: /v1/api/backends, effect: none}
+  # WatchState asks the server for its name and version, with the token that it
+  # has for it. It answers 500 if that goes wrong. No film is touched.
+  server: {get: "/v1/api/backend/{name}/info", effect: none, faults: [500]}
+  jobs: {get: /v1/api/tasks, effect: none}
+  run: {get: "/v1/api/system/events/{prev_run_event_id}", effect: none}
+
+  # Only the server knows the number of the person who owns it, and WatchState
+  # refuses a server without one.
+  jellyfin-people: {post: /v1/api/backends/users/jellyfin, body: &server {url: "http://{peer.host}:{peer.port}", token: "{peer.key}"}, effect: none}
+  emby-people: {post: /v1/api/backends/users/emby, body: *server, effect: none}
+  plex-people: {post: /v1/api/backends/users/plex, body: *server, effect: none}
+  # A new server is only read. WatchState writes to one with "export", and Croft
+  # leaves that to a choice of its own, because it replaces what is there.
+  add-jellyfin:
+    post: /v1/api/backends
+    body: &add
+      name: jellyfin
+      type: jellyfin
+      url: "http://{peer.host}:{peer.port}"
+      token: "{peer.key}"
+      user: "{found id}"
+      import: {enabled: true}
+      export: {enabled: false}
+    effect: change
+    why: Lets WatchState read what has been watched in Jellyfin.
+  add-emby: {post: /v1/api/backends, body: {<<: *add, name: emby, type: emby}, effect: change, why: Lets WatchState read what has been watched in Emby.}
+  add-plex: {post: /v1/api/backends, body: {<<: *add, name: plex, type: plex}, effect: change, why: Lets WatchState read what has been watched in Plex.}
+  remove-server: {delete: "/v1/api/backend/{name}", effect: change, why: Makes WatchState forget a server and what it read there. The server itself keeps its history.}
+
+# These look at the main person. WatchState can keep a list of servers for each
+# other person too, and Croft doesn't see those.
+checks:
+  - id: answers
+    call: health
+    must: {at: status, is: ok}
+    ok: WatchState answers.
+    broken: WatchState isn't answering.
+  - id: set-up
+    after: [answers]
+    call: login
+    must: {at: oidc_available, exists: true}
+    topic: running
+    ok: WatchState has a login.
+    broken: Nobody has made the login for WatchState.
+  - id: servers
+    after: [answers]
+    call: servers
+    each: .
+    must: {at: name, exists: true}
+    empty: {status: broken, say: "WatchState has no media servers, so it copies nothing."}
+    topic: connections
+    short: {empty: WatchState has no media servers}
+    ok: WatchState has media servers.
+    broken: WatchState has a media server without a name.
+  - id: server-answers
+    after: [servers, reaches-media-server, reaches-jellyfin-server, reaches-emby-server]
+    call: servers
+    each: .
+    then: server
+    must: {at: answer.version, exists: true}
+    empty: {status: unknown, say: WatchState has no media servers.}
+    topic: connections
+    short: {ok: WatchState can use its media servers, broken: WatchState can't use a media server}
+    ok: WatchState's media servers answer it and accept its tokens.
+    broken: "WatchState can't use {name}. Its token or address may be wrong."
+  # An import with an error keeps the old date. A date is also how Croft sees that
+  # the job is off, or that it stopped. It runs every hour unless somebody changes that.
+  - id: reads
+    after: [servers, server-answers]
+    call: servers
+    each: .
+    only: [{at: import.enabled, is: true}]
+    must: {at: import.lastSync, within_hours: 48}
+    empty: {status: broken, say: "WatchState reads from none of its servers, so it copies nothing."}
+    short: {ok: WatchState has read the latest history, broken: WatchState hasn't read history in two days, empty: WatchState reads from none of its servers}
+    ok: WatchState read the watch history of its servers in the last two days.
+    broken: "WatchState hasn't read the watch history of {name} in two days."
+  # This date is the one of the newest thing that WatchState knows, and not of the
+  # copy. So Croft can only see that there was one.
+  - id: writes
+    after: [servers, server-answers]
+    call: servers
+    each: .
+    only: [{at: export.enabled, is: true}]
+    must: {at: export.lastSync, exists: true}
+    empty: {status: broken, say: "WatchState writes to none of its servers, so it copies nothing."}
+    short: {ok: WatchState has copied history before, broken: WatchState has never copied to a server, empty: WatchState writes to none of its servers}
+    ok: WatchState has copied to its servers at least once. It doesn't say when it last did.
+    broken: "WatchState has never copied history to {name}."
+  - id: jobs
+    after: [answers]
+    call: jobs
+    each: tasks
+    only: [{at: name, in: [import, export]}]
+    must: {at: name, exists: true}
+    note: {only: [{at: enabled, is: false}], say: "The {name} job is off, so it doesn't run by itself."}
+    empty: {status: unknown, say: Croft can't find WatchState's import and export jobs.}
+    short: {note: A copy job of WatchState is off, empty: Croft can't find WatchState's copy jobs}
+    ok: WatchState has an import and an export job.
+    broken: WatchState has a job without a name.
+  # 3 is a run that failed. A run can also end well after one server gave an error.
+  - id: last-run
+    after: [answers]
+    call: jobs
+    each: tasks
+    only: [{at: name, in: [import, export]}, {at: prev_run_event_id, exists: true}]
+    then: run
+    must: {at: answer.status, not_in: [3]}
+    empty: {status: unknown, say: WatchState's copy jobs haven't run yet.}
+    short: {ok: WatchState's last runs finished, broken: WatchState's last copy failed}
+    ok: WatchState's last import and export finished.
+    broken: "WatchState's last {name} failed."
+
+# There is no "key". A server accepts many tokens at the same time, so another one
+# than Croft's isn't wrong. The check "server-answers" shows whether it works.
+links:
+  - &server-link
+    job: media-server
+    call: servers
+    each: .
+    only: [{at: type, is: plex}]
+    name: name
+    url: url
+    elsewhere: true
+  - {<<: *server-link, as: jellyfin-server, only: [{at: type, is: jellyfin}]}
+  - {<<: *server-link, as: emby-server, only: [{at: type, is: emby}]}
+
+connect:
+  jellyfin: {call: add-jellyfin, undo: remove-server, later: true, look: {call: jellyfin-people, each: ., only: &owner [{at: admin, is: true}, {at: disabled, is: false}]}}
+  emby: {call: add-emby, undo: remove-server, later: true, look: {call: emby-people, each: ., only: *owner}}
+  plex: {call: add-plex, undo: remove-server, later: true, look: {call: plex-people, each: ., only: [{at: admin, is: true}]}}
+
+backup:
+  include: [/config]
+  skip: [/config/logs, /config/cache, /config/debug, /config/profiler, /config/webhooks]

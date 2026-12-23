@@ -457,5 +457,14 @@
 		"installed": false,
 		"support": "checks only",
 		"usual": false
+	},
+	{
+		"pack": "watchstate",
+		"name": "WatchState",
+		"what": "Copies watch history between media servers",
+		"group": "Extras",
+		"installed": false,
+		"support": "sets up",
+		"usual": false
 	}
 ]

@@ -222,6 +222,23 @@ func (s Stack) entries() ([]engine.Step, error) {
 			steps = append(steps, engine.Step{Do: engine.Add, Container: s.container(p), Entry: &e})
 		}
 	}
+	links, err := s.connections(false)
+	if err != nil {
+		return nil, err
+	}
+	// The apps are connected by now, so they pass an account on to each other.
+	accounts, err := s.typedAccounts()
+	return slices.Concat(steps, links, accounts), err
+}
+
+// Later lists the connections that a new stack starts without, because a person
+// has to set up the other app before it has a key. Each needs a plan of its own.
+func (s Stack) Later() ([]engine.Step, error) { return s.connections(true) }
+
+// connections lists what tells the apps about each other: those that wait for a
+// person, or all others.
+func (s Stack) connections(later bool) ([]engine.Step, error) {
+	var steps []engine.Step
 	for _, p := range s.Apps {
 		for _, peer := range s.peers(p) {
 			l, offer := link(p, peer)
@@ -229,12 +246,22 @@ func (s Stack) entries() ([]engine.Step, error) {
 				continue
 			}
 			connect, same := p.Connect[offer], s.findsBy(*l, peer)
+			if connect.Later != later {
+				continue
+			}
 			if s.takesUsenetToo(peer) && connect.Kind != nil {
 				same = append(same, *connect.Kind) // Both entries have the same address.
 			}
 			e, err := s.entry(p, connect.Call, connect.Undo, peer.Name, l.Call, l.Each, same, &peer)
 			if err != nil {
 				return nil, err
+			}
+			if look := connect.Look; look != nil {
+				body, err := s.body(p, look.Call, &peer)
+				if err != nil {
+					return nil, err
+				}
+				e.Look = &engine.Look{Post: p.Calls[look.Call].Address(), Body: body, Each: look.Each, Only: look.Only}
 			}
 			e.Named = &pack.Test{At: l.Name, Is: peer.Name}
 			if l.Save != nil {
@@ -252,9 +279,7 @@ func (s Stack) entries() ([]engine.Step, error) {
 			steps = append(steps, step)
 		}
 	}
-	// The apps are connected by now, so they pass an account on to each other.
-	accounts, err := s.typedAccounts()
-	return append(steps, accounts...), err
+	return steps, nil
 }
 
 // peers lists the apps that p can use, as p sees them.
@@ -276,7 +301,7 @@ func (s Stack) entry(p pack.Pack, call, undo, what, list, each string, same []pa
 		return engine.Entry{}, err
 	}
 	c := p.Calls[call]
-	e := engine.Entry{App: p.Name, What: what, Post: c.Post, Query: c.Query, Body: body, Delete: p.Calls[undo].Delete, List: p.Calls[list].Address(), None: p.Calls[list].None, Each: each}
+	e := engine.Entry{App: p.Name, What: what, Post: c.Post, Query: c.Query, Body: body, Delete: p.Calls[undo].Delete, List: p.Calls[list].Address(), None: p.Calls[list].None, Blank: p.Calls[list].Blank, Each: each}
 	if e.Same, err = s.tests(p, same, peer); err != nil {
 		return engine.Entry{}, err
 	}

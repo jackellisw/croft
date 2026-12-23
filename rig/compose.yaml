@@ -809,6 +809,15 @@ services:
     ports: ["127.0.0.1:19705:9705"]
     volumes: ["${RIG_DIR:?}/config/neutarr:/config"]
 
+  watchstate:
+    <<: *rig
+    container_name: rig-watchstate
+    profiles: [helpers]
+    image: ghcr.io/arabcoders/watchstate:v1.11.3@sha256:1ddbbcf7d064ae132abe544e7267713840a0e964d70809a9d2af12bf3118f36e
+    user: "${RIG_UID:?}:${RIG_UID:?}"
+    ports: ["127.0.0.1:18081:8080"]
+    volumes: ["${RIG_DIR:?}/config/watchstate:/config"]
+
 networks:
   # The VPN server needs an address that doesn't change. Docker hands out the
   # upper half.

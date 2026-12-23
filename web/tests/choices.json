@@ -352,6 +352,19 @@
 			"accounts": []
 		},
 		{
+			"id": "watchstate",
+			"name": "WatchState",
+			"job": "helper",
+			"source": "",
+			"short": "",
+			"say": "",
+			"usual": false,
+			"takes": null,
+			"accounts": [
+				"login"
+			]
+		},
+		{
 			"id": "whisparr",
 			"name": "Whisparr",
 			"job": "adult-manager",

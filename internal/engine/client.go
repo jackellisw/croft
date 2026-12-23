@@ -141,6 +141,9 @@ func (c *client) askWith(ctx context.Context, call pack.Call, item any, change f
 		return nil, failed
 	}
 	defer func() { _ = res.Body.Close() }()
+	if res.StatusCode == http.StatusNoContent {
+		return nil, nil
+	}
 	if call.Redirect {
 		to, err := res.Location()
 		if err != nil {
@@ -247,10 +250,13 @@ func (c *client) openWith(ctx context.Context, call pack.Call, item any, change 
 	if failed != nil {
 		return nil, failed
 	}
-	expected := res.StatusCode == http.StatusOK || slices.Contains(call.Faults, res.StatusCode) || call.Redirect && res.StatusCode >= 300 && res.StatusCode < 400
+	expected := res.StatusCode == http.StatusOK || call.Blank && res.StatusCode == http.StatusNoContent || slices.Contains(call.Faults, res.StatusCode) || call.Redirect && res.StatusCode >= 300 && res.StatusCode < 400
 	if !expected {
 		_ = res.Body.Close()
 		failed := badStatus(res)
+		if c.app.pack.API.Header != "" && !call.Open && c.key(ctx).key == "" && res.StatusCode == http.StatusBadRequest {
+			failed.refused = true // Without a key, the request is a bad one.
+		}
 		if failed.refused {
 			c.denied.Store(true)
 		}

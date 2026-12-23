@@ -98,6 +98,10 @@ type stack struct {
 	faulty string
 	// locked is a path that needs a login which Croft can't have.
 	locked string
+	// wordless is a path that answers with the status 204, and keyless the status
+	// for a call without the right key, if it isn't 401.
+	wordless string
+	keyless  int
 	// moved holds the page that the player sends a caller to, for each path.
 	moved map[string]string
 	key   string
@@ -278,7 +282,11 @@ func (s *stack) serveApp(t *testing.T) string {
 			return
 		}
 		if r.URL.Path != "/info" && r.Header.Get("X-Key") != cmp.Or(s.want, "right") {
-			w.WriteHeader(http.StatusUnauthorized)
+			w.WriteHeader(cmp.Or(s.keyless, http.StatusUnauthorized))
+			return
+		}
+		if s.wordless != "" && r.URL.Path == s.wordless {
+			w.WriteHeader(http.StatusNoContent)
 			return
 		}
 		body, ok := s.answers[r.URL.RequestURI()]
@@ -725,6 +733,106 @@ func TestAnswerWithAFault(t *testing.T) {
 		if got := r.Results[slices.IndexFunc(r.Results, func(r engine.Result) bool { return r.ID == "films/shelf" })].Say; got != want {
 			t.Errorf("with %q, Croft says %q, want %q", faults, got, want)
 		}
+	}
+}
+
+// Some apps say how a thing is only when they are asked about that one.
+func TestAsksAboutEachItem(t *testing.T) {
+	s := healthy()
+	s.faulty = "/rooms/attic/door"
+	s.extraCalls = "  rooms: {get: /rooms, effect: none}\n  door: {get: \"/rooms/{name}/door\", effect: none, faults: [503]}\n"
+	s.checks = `  - id: doors
+    after: [answers]
+    call: rooms
+    each: .
+    only: [{at: used, is: true}]
+    then: door
+    must: {at: answer.lock, exists: true}
+    empty: {status: skipped, say: Player uses no rooms.}
+    ok: Player can open its rooms.
+    broken: "Player can't open the {name}."
+`
+	const cellar, hall = `{"name":"cellar","used":true}`, `{"name":"hall","used":true}`
+	s.answers["/rooms/cellar/door"], s.answers["/rooms/attic/door"] = `{"lock":"new"}`, `{"error":"no lock"}`
+	for _, tt := range []struct{ rooms, want string }{
+		{"[" + cellar + "]", "Player can open its rooms."},
+		{"[" + cellar + `,{"name":"attic","used":true}]`, "Player can't open the attic."},
+		{"[" + cellar + `,{"name":"attic","used":false}]`, "Player can open its rooms."},
+		{`[{"name":"attic","used":false}]`, "Player uses no rooms."},
+		// The hall gives no answer, which says nothing about its door.
+		{"[" + cellar + "," + hall + "]", "Croft didn't get an answer from Player."},
+		{"[" + hall + `,{"name":"attic","used":true}]`, "Player can't open the attic."},
+		{`[{"name":"..","used":true}]`, "Croft can't reach Player to ask."},
+		{`["cellar"]`, "Croft doesn't understand an answer from Player."},
+		{"[" + strings.Repeat(cellar+",", 20) + cellar + "]", "Croft doesn't understand an answer from Player."},
+	} {
+		s.answers["/rooms"], s.calls = tt.rooms, nil
+		r := s.check(t)
+		if got := r.Results[slices.IndexFunc(r.Results, func(r engine.Result) bool { return r.ID == "films/doors" })].Say; got != tt.want {
+			t.Errorf("with %.80s, Croft says %q, want %q", tt.rooms, got, tt.want)
+		}
+		if strings.Contains(tt.rooms, `"attic","used":false`) && slices.Contains(s.calls, "GET /rooms/attic/door") {
+			t.Error("Croft asked about a room that isn't used")
+		}
+	}
+}
+
+// A date can be too long ago to be good news.
+func TestDateIsRecent(t *testing.T) {
+	s := healthy()
+	s.extraCalls = "  copy: {get: /copy, effect: none}\n"
+	s.checks = `  - id: copied
+    after: [answers]
+    call: copy
+    must: {at: at, within_hours: 48}
+    ok: Player made a copy.
+    broken: Player made no copy in two days.
+`
+	ago := func(hours int) string {
+		return `"` + time.Now().Add(-time.Duration(hours)*time.Hour).Format(time.RFC3339) + `"`
+	}
+	for at, want := range map[string]pack.Status{ago(1): pack.OK, ago(47): pack.OK, ago(49): pack.Broken, "null": pack.Broken, `"Never"`: pack.Broken} {
+		s.answers["/copy"] = `{"at":` + at + `}`
+		if got := statuses(s.check(t))["films/copied"]; got != string(want) {
+			t.Errorf("with a copy at %s, the check is %s, want %s", at, got, want)
+		}
+	}
+}
+
+// An app can say "nothing" with a status and no words at all.
+func TestAnswerWithoutWords(t *testing.T) {
+	s := healthy()
+	s.wordless = "/owner"
+	s.checks = `  - id: owned
+    after: [answers]
+    call: owner
+    must: {at: name, exists: true}
+    ok: Player has an owner.
+    broken: Player has no owner.
+`
+	for blank, want := range map[string]string{", blank: true": "Player has no owner.", "": "Croft didn't get an answer from Player."} {
+		s.extraCalls = "  owner: {get: /owner, effect: none" + blank + "}\n"
+		r := s.check(t)
+		if got := r.Results[slices.IndexFunc(r.Results, func(r engine.Result) bool { return r.ID == "films/owned" })].Say; got != want {
+			t.Errorf("with %q, Croft says %q, want %q", blank, got, want)
+		}
+	}
+}
+
+// Some apps call a request without a key a bad one, and not one that is refused.
+func TestNoKeyIsABadRequest(t *testing.T) {
+	s := healthy()
+	s.key, s.keyless = "", http.StatusBadRequest
+	r := s.check(t)
+	got := r.Results[slices.IndexFunc(r.Results, func(r engine.Result) bool { return r.ID == "films/folders" })]
+	if got.Status != pack.Unknown || got.Say != "Croft needs a key for Player." {
+		t.Errorf("without a key, got %s %q", got.Status, got.Say)
+	}
+	s.key, s.want = "wrong", "right"
+	r = s.check(t)
+	got = r.Results[slices.IndexFunc(r.Results, func(r engine.Result) bool { return r.ID == "films/folders" })]
+	if got.Say == "Croft needs a key for Player." {
+		t.Errorf("with a key, a bad request says nothing about it, but Croft says %q", got.Say)
 	}
 }
 
