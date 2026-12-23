@@ -1,64 +1,195 @@
-<img src="assets/icon.svg" width="64" height="64" alt="">
+<div align="center">
 
-# Croft
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
+  <img src="assets/logo-light.svg" alt="Croft" height="96">
+</picture>
 
-Croft looks after the apps in a home media stack. It shows whether a request can get all the way to playback. When something breaks, it names the cause.
+### Your home media server, set up and looked after
 
-Croft is at an early stage, and there is no release to download. [How a release is made](docs/releasing.md) is ready for the first one. It can look at a stack, fix some problems, update apps, and build a new stack. The branch `milestone-1` holds a version that can only look. Read [the plan](docs/plan.md) and [the decisions](docs/decisions/) to see where it's going.
+Croft builds the whole stack, connects every app, and tells you what broke when a film won't play.
 
-## What it knows
+[![Licence: Apache 2.0](https://img.shields.io/badge/licence-Apache_2.0-3d86bd)](LICENSE) ![Platform: Linux](https://img.shields.io/badge/platform-Linux-3d86bd) ![Status: pre-release](https://img.shields.io/badge/status-pre--release-e0a040)
 
-Sonarr, Radarr, Prowlarr, Bazarr, Seerr, SABnzbd, InfiniDysk 1.x and 2.x, Decypharr, qBittorrent, Gluetun, Jellyfin, Emby, Plex, Tautulli, Traefik, PostgreSQL, Byparr and rclone are tested against the real apps on every change. For usenet, the test runs its own small provider, so no real provider has been tested yet. For Decypharr, the test plays the part of Real-Debrid, so no real debrid service has been tested either. Plex is tested without an account, so nothing that needs one has been tested, in Tautulli either. Croft only checks Decypharr, Tautulli, Traefik, PostgreSQL and Byparr. It can't set them up or update them. It sees that Byparr answers, not that it gets past a challenge. Croft lists every other container in the stack as not checked.
+[Features](#features) · [Get started](#get-started) · [Apps](#apps) · [Safety](#safety) · [Docs](#documentation) · [Contributing](#contributing)
 
-## Try it
+<br>
 
-You need Linux, Go 1.27 and Node.js 26, and a user who can run `docker ps`.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/home-dark.png">
+  <img src="docs/images/home-light.png" alt="Croft's Home page. It says that streamed films won't play because rclone stopped, and offers to fix it." width="900">
+</picture>
+
+</div>
+
+> [!WARNING]
+> Croft is a pre-release. There is nothing to download yet, so you build it yourself. Some apps are still drafts. [What was tested](docs/tested.md) lists every one.
+
+## Features
+
+- **Set up a server from one page.** Choose what you want to watch, read or hear. Croft installs the apps and connects them.
+- **See the real cause.** One dead mount is one problem, not nine red apps.
+- **Fix it from the page.** Croft shows each step first, and asks for your password.
+- **Update with a way back.** Croft copies an app's data, updates it, and checks it. If something broke, it puts the old version back.
+- **Follow a request.** See where a film, show, album or book got stuck on its way to your screen.
+- **Try another media server.** Run Plex or Emby next to Jellyfin, with the same library.
+- **Bring your own AI agent.** It can look at your stack over MCP. It can't change anything.
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/setup-dark.png">
+        <img src="docs/images/setup-light.png" alt="A step of the setup that asks how good films should look.">
+      </picture>
+      <br><b>Set up a server</b>
+    </td>
+    <td width="50%" align="center">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/requests-dark.png">
+        <img src="docs/images/requests-light.png" alt="The Requests page, which shows where each title got stuck.">
+      </picture>
+      <br><b>Follow a request</b>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/fix-dark.png">
+        <img src="docs/images/fix-light.png" alt="A fix that waits for a password, with its three steps.">
+      </picture>
+      <br><b>Fix a problem</b>
+    </td>
+    <td width="50%" align="center">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/activity-dark.png">
+        <img src="docs/images/activity-light.png" alt="The Activity page, with every step of an update and a button to undo it.">
+      </picture>
+      <br><b>Undo a change</b>
+    </td>
+  </tr>
+</table>
+
+## Get started
+
+You need:
+
+- Linux with Docker and Docker Compose, and a user who can run `docker ps`
+- [Go](https://go.dev/dl/) 1.27 and [Node.js](https://nodejs.org) 26, to build it
+
+**1. Build Croft**
 
 ```sh
-cd web && npm ci && npm run build && cd ..
+git clone https://github.com/jackellisw/croft.git
+cd croft/web
+npm ci
+npm run build
+cd ..
 go build -o croft ./cmd/croft
 ```
 
-| Command | What it does |
-|---|---|
-| `./croft use` | Lists the stacks on this machine. `croft use PROJECT` chooses the one that Croft looks after, and `croft use --all` chooses all containers |
-| `./croft check` | Checks the stack and prints what it found |
-| `./croft check --read-media` | Also reads about 1 MB of a real film from each source. Your provider can charge for that |
-| `./croft check --fresh` | First asks Sonarr, Radarr and Prowlarr to check themselves again. What they say about themselves can be up to six hours old. They may send their own notifications. If Prowlarr uses a challenge solver, it also makes that open a website |
-| `./croft trace "A Film (1999)"` | Follows one film from the request to your media server, and says where it stopped |
-| `./croft fix` | Shows how Croft would fix a problem, and does it once you type your Croft password |
-| `./croft update` | Lists the apps that have a newer image. With a container's name, it copies the app's data, updates it, checks it, and puts everything back if something broke |
-| `./croft undo` | Takes back the last thing that Croft changed. After an update, everything the app accepted since then is lost, and Croft says so first |
-| `./croft password` | Sets that password |
-| `./croft history` | Lists what Croft changed |
-| `./croft setup croft.yaml` | Builds a new stack from the apps you list, and links them to each other. If you change the list and run it again, Croft [changes the stack](docs/decisions/0011-how-croft-changes-a-stack-it-built.md) |
-| `./croft compose croft.yaml` | Only prints the Compose file for that stack. [Decision 10](docs/decisions/0010-how-a-new-stack-is-laid-out.md) has an example |
-| `./croft serve` | Shows the check on a page at `http://localhost:4747`. On that page you can also fix a problem, update an app, set up a new stack, and take back what you just did |
-| `./croft key CONTAINER` | Saves an API key that Croft couldn't find by itself |
-| `./croft mcp` | Lets an AI agent look at the stack |
+**2. Start it**
 
-Croft looks after one stack, and never looks into another. If it built one, that is the one. Otherwise it asks you to choose before it looks into any app. In a script, set `CROFT_STACK` to the name of the Compose project, or to `all containers`.
+```sh
+./croft serve
+```
 
-A new stack can stand beside one that you have. Its containers are called `croft-radarr` and so on, and each app gets a port that nothing else uses. The plan shows the ports. Give the new stack a folder that the other one doesn't use. [Decision 25](docs/decisions/0025-croft-looks-after-one-stack.md) says more.
+**3. Open <http://localhost:4747>**
 
-To try another media server, add `emby` to the `apps` in `croft.yaml` and run `croft setup` again. It gets the same library and its own port, and the first server stays as it is. Accounts and watch history don't move with it.
+Set up a new server, or choose the stack that you already have.
 
-Croft asks for your password before every change, on the page too, and shows the exact commands first. Don't give the password to an AI agent. It can't stop a program that already runs as you. Such a program could change Croft's files, or use Docker without Croft.
+<details>
+<summary><b>Open Croft from another device at home</b></summary>
+<br>
 
-Croft reads API keys from the apps' own settings where it can. It never writes a key to its output.
+By default, only the server itself can open the page. This turns on access from your home network, with a sign-in:
 
-Only this machine can open the page. To see it from another computer, use an SSH tunnel:
+```sh
+./croft access on
+```
+
+The connection isn't encrypted, so use it only on a network that you trust. Never forward a port to Croft. From outside your home, use an SSH tunnel:
 
 ```sh
 ssh -L 4747:localhost:4747 YOUR_SERVER
 ```
 
-To add Croft to an agent that supports MCP, give it the command `/path/to/croft mcp`. The agent can look, and it can't change anything. It can find out where a film got stuck. It can read the last lines of an app's log, where Croft hides keys, passwords and email addresses. For a problem that Croft can fix, it gives you the `croft fix` command to approve.
+</details>
 
-## What it doesn't do
+## Apps
 
-Croft doesn't supply content, and it doesn't recommend or link to places to get it.
+| Job | Tested with the real app | Draft |
+|---|---|---|
+| **Watch** | Jellyfin, Plex, Emby | Silo |
+| **Request** | Seerr | Pulsarr |
+| **Films and TV** | Radarr, Sonarr, Bazarr | |
+| **Adult videos** | | Whisparr |
+| **Music** | Lidarr, Navidrome | |
+| **Books and comics** | Bindery, LazyLibrarian | Audiobookshelf, Kavita, Komga, Calibre-Web, Calibre-Web Automated, Chaptarr, BookOrbit, Grimmory |
+| **Search** | Prowlarr, Byparr | Comet, StremThru, AIOStreams |
+| **Usenet** | SABnzbd, InfiniDysk | AltMount |
+| **Torrents** | qBittorrent, Gluetun, Decypharr | Zurg |
+| **Helpers** | Tautulli | Profilarr, Cleanuparr, Maintainerr, NeutArr, WatchState |
+| **Server** | rclone, Traefik, PostgreSQL | Authelia, cloudflared, pgAdmin, Traefik Proxy Admin |
+| **Find and stream by themselves** | | Riven, Clyde, mediastorm |
+
+"Tested" means that Croft passed its tests with the real app, last on 22 December 2026. The code has changed since, and paid accounts haven't been tested. [What was tested](docs/tested.md) has the details.
+
+Is your app missing? [An app is one YAML file](docs/packs.md).
+
+## Safety
+
+- **Croft is never in the way.** Delete it, and your apps keep running.
+- **Nothing changes without your password.** You see the exact commands first.
+- **You can go back.** If Croft can't undo a step, it says so before you start.
+- **It doesn't guess.** What Croft didn't check says "Not checked", never "Working".
+- **It stays at home.** Croft has no telemetry and needs no Croft account.
+
+Croft controls Docker, and whoever controls Docker controls the machine. [SECURITY.md](SECURITY.md) says what Croft can and can't protect you from.
+
+## Command line
+
+The page is optional. These are the commands you need most:
+
+| Command | What it does |
+|---|---|
+| `croft check` | Checks the stack and names what broke |
+| `croft trace "A Film (1999)"` | Shows where a title got stuck |
+| `croft fix` | Fixes a problem, after your password |
+| `croft update` | Lists updates, or updates one app |
+| `croft undo` | Takes back the last change |
+| `croft setup croft.yaml` | Builds a stack from a [short file](docs/decisions/0010-how-a-new-stack-is-laid-out.md) |
+
+Run `croft help` for the rest.
+
+### AI agents
+
+Add this command to any agent that supports MCP:
+
+```sh
+/path/to/croft mcp
+```
+
+The agent can read the health of your stack, follow a title, and read logs. Croft hides the keys and passwords that it recognises. Don't give an agent your Croft password.
+
+## Documentation
+
+- [What was tested](docs/tested.md): every app and feature, and what is still a draft
+- [The pack format](docs/packs.md): how to teach Croft a new app
+- [The plan](docs/plan.md): where Croft is going
+- [Decisions](docs/decisions/): why Croft works the way it does
+- [Releasing](docs/releasing.md): how releases are built and signed
+
+## Contributing
+
+Bug reports, new apps and fixes are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to build Croft, run the tests and send a change.
+
+Found a security problem? Please [report it privately](SECURITY.md).
 
 ## Licence
 
-[Apache-2.0](LICENSE)
+Croft is under the [Apache License 2.0](LICENSE).
+
+Croft supplies no films, shows, music or books. You bring your own accounts.
+
+The names and logos of the apps belong to their owners, who don't make or endorse Croft. See [NOTICE](NOTICE).
