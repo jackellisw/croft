@@ -138,6 +138,9 @@ func (d *Door) Enter(r *http.Request) (context.Context, error) {
 	}
 	// Whoever guesses through a proxy must not make the person at this machine wait.
 	who := approval.Who{Name: from.Addr().Unmap().String(), Stranger: !here || passedOn(r)}
+	if here {
+		who.Name = "this machine" // A program here can call from any address in 127.0.0.0/8.
+	}
 	return approval.As(ctx, who), api.ErrSignIn
 }
 

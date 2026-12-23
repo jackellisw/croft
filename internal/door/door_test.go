@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -367,6 +368,18 @@ func TestGuessingAtTheDoor(t *testing.T) {
 	h.signIn(t, call{from: "192.168.1.21:50000"})
 	h.now = h.now.Add(31 * time.Second)
 	h.signIn(t, call{from: "192.168.1.66:3"})
+}
+
+// A program on this machine can call from 127.0.0.2, 127.0.0.3 and so on.
+func TestGuessingFromManyLocalAddresses(t *testing.T) {
+	h := newHouse(t, true)
+	guess := call{at: here, host: "localhost", path: "/api/signin", body: `{"password": "a guess"}`}
+	for i := range 5 {
+		guess.from = fmt.Sprintf("127.0.0.%d:50000", i+1)
+		expect(t, h.do(t, guess), 403, "isn't the Croft password")
+	}
+	guess.from = "127.0.0.9:50000"
+	expect(t, h.do(t, guess), 409, "Wait half a minute")
 }
 
 // Everybody behind a proxy on this machine has the same address as the person here.

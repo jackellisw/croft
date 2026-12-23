@@ -186,7 +186,7 @@ func (s Stack) Move(m engine.Moving, now Now) (w Work, parts []string, err error
 			do(partDownload, step)
 		}
 	}
-	do(partDownload, engine.Step{Do: engine.MakeFolders, Folders: &engine.Folders{In: s.Folder, Paths: s.folders(), UID: s.UID, GID: s.GID}})
+	do(partDownload, engine.Step{Do: engine.MakeFolders, Folders: &engine.Folders{In: s.Folder, Paths: s.folders(), Private: []string{s.Folder + settings}, UID: s.UID, GID: s.GID}})
 	var copies []engine.Step
 	for _, a := range m.Apps {
 		to := path.Dir(s.onMachine(a.Pack, a.Pack.Moves.To+"/x"))
@@ -195,12 +195,12 @@ func (s Stack) Move(m engine.Moving, now Now) (w Work, parts []string, err error
 		}
 		image := s.image(a.Pack)
 		copies = append(copies,
-			engine.Step{Do: engine.Copy, Image: image, Container: s.container(a.Pack), From: engine.Folder{Path: a.Folder}, To: engine.Folder{Path: to}},
+			engine.Step{Do: engine.Copy, Image: image, Container: s.container(a.Pack), From: engine.Folder{Path: a.Folder, Exact: true}, To: engine.Folder{Path: to}},
 			engine.Step{Do: engine.GiveOwner, Image: image, Container: s.container(a.Pack), Folders: &engine.Folders{In: to, UID: s.UID, GID: s.GID}})
 	}
 	measure := engine.Step{Do: engine.Measure, Image: copies[0].Image, From: copies[0].From, To: engine.Folder{Path: s.Folder}}
 	for _, a := range m.Apps[1:] {
-		measure.Also = append(measure.Also, engine.Folder{Path: a.Folder})
+		measure.Also = append(measure.Also, engine.Folder{Path: a.Folder, Exact: true})
 	}
 	do(partDownload, measure)
 

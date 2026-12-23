@@ -197,6 +197,41 @@ func TestNewStack(t *testing.T) {
 	}
 }
 
+// While access is off, any program on this machine can ask for a plan. Its file
+// must not take the place of the one that the owner approves.
+func TestNobodySwapsWhatWasTyped(t *testing.T) {
+	r := newRoom(t)
+	r.Make = func(_ context.Context, ask api.Ask) (desk.Work, error) {
+		return desk.Work{Plan: plan(start), Typed: ask.Setup.Typed}, nil
+	}
+	got := ""
+	r.Apply = func(_ context.Context, id string, work desk.Work, yes *approval.Approval, _ func(change.Point)) (change.Outcome, error) {
+		got = work.Typed["tunnel"]
+		return change.Outcome{Result: history.Worked}, errors.Join(yes.Use(work.Plan.ID), yes.Use(id))
+	}
+	ask := func(text string) api.Plan {
+		p, err := r.Plan(t.Context(), api.Ask{Kind: api.KindSetup, Setup: &api.Wanted{Typed: map[string]string{"tunnel": text}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	owner, other := ask("the owner's"), ask("somebody else's")
+	if owner.ID == other.ID {
+		t.Error("two plans with different files look the same")
+	}
+	if err := r.Approve(t.Context(), owner.ID, password); err != nil {
+		t.Fatal(err)
+	}
+	r.Wait()
+	if got != "the owner's" {
+		t.Errorf("Croft used %q", got)
+	}
+	if r.Job().Plan != owner.ID {
+		t.Errorf("the page waits for %s and sees %s", owner.ID, r.Job().Plan)
+	}
+}
+
 // "croft undo" takes back the last change that it can. After a change that has
 // no way back, that would be an older one, which nobody asked about.
 func TestOnlyAChangeWithAWayBackCanBePutBack(t *testing.T) {

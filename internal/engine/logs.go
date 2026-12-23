@@ -41,7 +41,13 @@ func Logs(ctx context.Context, cfg Config, container string, lines int) ([]strin
 
 // These find secrets by how they look. They hide too much rather than too little.
 var (
-	named  = regexp.MustCompile(`(?i)((?:api[-_ ]?key|token|passw(?:or)?d|pass|secret|cookie|session|user(?:name)?|e-?mail)["']?\s*[:=]\s*["']?)[^\s"',;&<>()\[\]{}]+`)
+	// A cookie is a row of names and values, and all of it is secret.
+	cookies = regexp.MustCompile(`(?i)(cookie["']?\s*[:=]\s*)[^\s=]+=.+`)
+	named   = regexp.MustCompile(`(?i)(?:key|token|passw(?:or)?d|pass(?:phrase)?|pwd|auth|secret|cookie|session|user(?:name)?|e-?mail|[?&]r)(?:\\*["'])?\s*[:=]\s*`)
+	quote   = regexp.MustCompile(`^\\*["']`)
+	// next is where a value without quotes ends, because another one begins.
+	next   = regexp.MustCompile(`[&,;](?:["']?[\w.-]+["']?\s*[:=]|$)|["'\s]|$`)
+	base64 = regexp.MustCompile(`[A-Za-z0-9+/]{43}=`)
 	bearer = regexp.MustCompile(`(?i)(authorization["']?\s*[:=]\s*["']?(?:[a-z]+\s+)?|bearer\s+|basic\s+)[a-z0-9+/=._~-]{6,}`)
 	random = regexp.MustCompile(`\b(?:[0-9a-fA-F]{20,}|[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}|[A-Za-z0-9_-]{32,})\b`)
 	email  = regexp.MustCompile(`[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}`)
@@ -63,9 +69,51 @@ func scrub(line string) string {
 	}, colour.ReplaceAllString(line, ""))
 	line = clean(line)
 	line = bearer.ReplaceAllString(line, "$1"+hidden)
-	line = named.ReplaceAllString(line, "$1"+hidden)
+	line = cookies.ReplaceAllString(line, "$1"+hidden)
+	line = hideNamed(line)
+	line = base64.ReplaceAllString(line, hidden)
 	line = pair.ReplaceAllString(line, "$1"+hidden)
 	line = inPath.ReplaceAllString(line, "$1"+hidden)
 	line = email.ReplaceAllString(line, hidden)
 	return random.ReplaceAllString(line, hidden)
+}
+
+// hideNamed hides each value that has the name of a secret. A password can have
+// spaces in it if it has quotes, and most other signs if it hasn't.
+func hideNamed(line string) string {
+	var out strings.Builder
+	for {
+		at := named.FindStringIndex(line)
+		if at == nil {
+			return out.String() + line
+		}
+		_, _ = out.WriteString(line[:at[1]])
+		line = line[at[1]:]
+		if open := quote.FindString(line); open != "" {
+			line = line[len(open):]
+			end := closing(line, open)
+			_, _ = out.WriteString(open + hidden)
+			line = line[end:]
+			continue
+		}
+		if end := next.FindStringIndex(line)[0]; end > 0 {
+			_, _ = out.WriteString(hidden)
+			line = line[end:]
+		}
+	}
+}
+
+// closing finds the end of a text in quotes. Without one, the text goes on to the
+// end of the line.
+func closing(text, quote string) int {
+	for from := 0; ; {
+		i := strings.Index(text[from:], quote)
+		if i < 0 {
+			return len(text)
+		}
+		if i += from; i == 0 || text[i-1] != '\\' {
+			return i
+		}
+		from = i + len(quote)
+	}
 }

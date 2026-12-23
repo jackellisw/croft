@@ -365,6 +365,11 @@ func (a app) data(table []mounts.Entry) ([]Folder, error) {
 		}
 		// The table has real paths, and Docker keeps the one from the Compose file.
 		if real, err := filepath.EvalSymlinks(host); err == nil {
+			// The way to the shared folder is the owner's. What is below it is the app's.
+			top, err := filepath.EvalSymlinks(m.Source)
+			if err == nil && m.Name == "" && path.Join(top, strings.TrimPrefix(path.Clean(host), path.Clean(m.Source))) != real {
+				return nil, Refusal(fmt.Sprintf("A part of %s is a link, and %s could change where it leads. Croft copies and empties only real folders", clean(host), a.name))
+			}
 			host = real
 		} else if errors.Is(err, os.ErrPermission) && m.Name == "" {
 			return nil, Refusal(fmt.Sprintf("Croft isn't allowed to look at %s, so it can't tell whether it is safe to copy", clean(host)))
@@ -375,7 +380,7 @@ func (a app) data(table []mounts.Entry) ([]Folder, error) {
 		}
 		folder := Folder{Volume: m.Name}
 		if m.Name == "" {
-			folder.Path, _ = a.hostPath(inside)
+			folder.Path, folder.Exact = host, true
 		} else if path.Clean(m.Destination) != path.Clean(inside) {
 			return nil, Refusal(a.name + "'s data is only part of a volume, and Croft can't copy a part")
 		}

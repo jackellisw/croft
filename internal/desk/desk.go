@@ -5,6 +5,11 @@ package desk
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -94,7 +99,11 @@ type Desk struct {
 	Life context.Context //nolint:containedctx // A plan outlives the request that starts it.
 	Now  func() time.Time
 
-	mu    sync.Mutex
+	once   sync.Once
+	secret string
+
+	mu sync.Mutex
+	// plans has them by the ID on the page.
 	plans map[string]shown
 	job   *api.Job
 	// doing is the plan of the job. stop ends its wait for a new app, and over is
@@ -123,7 +132,7 @@ func (d *Desk) Plan(ctx context.Context, ask api.Ask) (api.Plan, error) {
 		return api.Plan{}, api.Refusal("There is nothing for Croft to do here any more. Check again.")
 	}
 	view := api.Plan{
-		ID: p.ID, Kind: ask.Kind, Of: ask.Of, Title: work.Title, Why: work.Why, Steps: lines(p, work.Parts), Stops: slices.Concat(p.Affects, work.Stops), Undo: p.Undo,
+		ID: d.handle(work), Kind: ask.Kind, Of: ask.Of, Title: work.Title, Why: work.Why, Steps: lines(p, work.Parts), Stops: slices.Concat(p.Affects, work.Stops), Undo: p.Undo,
 		Back: []string{}, CanRead: work.CanRead, Reads: p.Reads, CanFinish: work.CanFinish, Finishes: work.Finishes, Expires: d.Now().Add(lasts), Review: work.Review,
 	}
 	for _, step := range p.Back {
@@ -142,8 +151,23 @@ func (d *Desk) Plan(ctx context.Context, ask api.Ask) (api.Plan, error) {
 			delete(d.plans, id)
 		}
 	}
-	d.plans[p.ID] = shown{work, view}
+	d.plans[view.ID] = shown{work, view}
 	return view, nil
+}
+
+// handle is the ID that a plan has on the page. The ID of the plan itself leaves
+// out what a person typed. So with only that one, a program on this machine could
+// ask for the same plan with a file of its own, and that would take the place of
+// the one that the owner approves.
+func (d *Desk) handle(work Work) string {
+	if len(work.Typed) == 0 {
+		return work.Plan.ID
+	}
+	d.once.Do(func() { d.secret = rand.Text() }) // Without it, somebody could try passwords against an ID.
+	typed, _ := json.Marshal(work.Typed)         // Plain texts never fail.
+	sum := hmac.New(sha256.New, []byte(d.secret))
+	_, _ = sum.Write(typed)
+	return work.Plan.ID + hex.EncodeToString(sum.Sum(nil)[:6])
 }
 
 // lines describes the steps of a plan, and the checks.
@@ -255,7 +279,7 @@ func (d *Desk) Approve(ctx context.Context, id, password string) error {
 	}
 	var yes *approval.Approval
 	err := d.Guesses.Try(ctx, d.Now(), func() (err error) {
-		yes, err = approval.Give(d.Password, password, id)
+		yes, err = approval.Give(d.Password, password, plan.work.Plan.ID)
 		return err
 	})
 	if errors.Is(err, approval.ErrNoPassword) {
@@ -282,7 +306,7 @@ func (d *Desk) Approve(ctx context.Context, id, password string) error {
 	d.work.Go(func() {
 		defer close(over)
 		defer stop(nil)
-		out, err := d.Apply(ctx, id, plan.work, yes, d.reach)
+		out, err := d.Apply(ctx, plan.work.Plan.ID, plan.work, yes, d.reach)
 		d.end(out, err, plan)
 	})
 	return nil

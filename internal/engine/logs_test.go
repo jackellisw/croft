@@ -28,6 +28,14 @@ func TestLogs(t *testing.T) {
 		"  someone:Zx9Zx9Zx9Zx9Zx9Zx9Zx9Zx9Zx9\n"+
 		"GET /s/short-one/api?t=caps from 10.0.0.2:51234\n"+
 		"\x1b[31mred\x1b[0m \x1b]0;title\x07text\n"+
+		"password=Tr0ub(4dor&3xyz for admin\n"+
+		"password=\"correct horse battery staple\" port=80\n"+
+		"PrivateKey = yAnz5TF+lXXJte14tji3zlMNq/hd2rYUIgJBgB3fBmk=\n"+
+		"wg yAnz5TF+lXXJte14tji3zlMNq/hd2rYUIgJBgB3fBmk= up\n"+
+		"pwd=hunter22 passphrase: opensesame auth=hunter2\n"+
+		"GET /rss?i=1&r=Zx9Zx9Zx9&key=abc&password=a&q=x\n"+
+		"Set-Cookie: SID=abc; other=def\n"+
+		"the key: C major\n"+
 		"The Long Film Title (2020) imported to /library/films in 1200ms\n0123456789\n")}
 	cfg := engine.Config{Packs: []pack.Pack{parse(t, fetcherPackAt("80"))}, Docker: docker.New(d.serveDocker(t)), HostMounts: noMounts}
 	got, err := engine.Logs(t.Context(), cfg, "fetcher", 20)
@@ -42,6 +50,14 @@ func TestLogs(t *testing.T) {
 		"  someone:[hidden]",
 		"GET /s/[hidden]/api?t=caps from 10.0.0.2:51234",
 		"red ]0;titletext",
+		"password=[hidden] for admin",
+		`password="[hidden]" port=80`,
+		"PrivateKey = [hidden]",
+		"wg [hidden] up",
+		"pwd=[hidden] passphrase: [hidden] auth=[hidden]",
+		"GET /rss?i=1&r=[hidden]&key=[hidden]&password=[hidden]&q=x",
+		"Set-Cookie: [hidden]",
+		"the key: [hidden] major",
 		"The Long Film Title (2020) imported to /library/films in 1200ms", "0123456789",
 	}
 	if err != nil || !slices.Equal(got, want) {

@@ -96,6 +96,9 @@ type Step struct {
 type Folder struct {
 	Path   string `json:"path,omitempty"`
 	Volume string `json:"volume,omitempty"`
+	// Exact means that no part of Path may be a link. An app can put one in place
+	// of a folder that it can change, and Croft would copy or empty another one.
+	Exact bool `json:"exact,omitempty"`
 }
 
 func (f Folder) String() string {

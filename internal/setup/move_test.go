@@ -81,6 +81,14 @@ func TestMoveOver(t *testing.T) {
 	if folders := w.Steps[2].Folders.Paths; !slices.Equal(folders, []string{"/srv/croft/settings/getter/config", "/srv/croft/settings/shows/config"}) {
 		t.Errorf("made %v", folders)
 	}
+	if private := w.Steps[2].Folders.Private; !slices.Equal(private, []string{"/srv/croft/settings"}) {
+		t.Errorf("only the owner can open %v", private)
+	}
+	for _, folder := range []engine.Folder{w.Steps[3].From, w.Steps[3].Also[0], w.Steps[5].From, w.Steps[7].From} {
+		if !folder.Exact {
+			t.Errorf("the old container can put a link in place of %s", folder)
+		}
+	}
 	if got := strings.Join(w.Steps[3].Docker(), " "); !strings.Contains(got, "source=/srv/old/getter,target=/croft/1,readonly") || !strings.HasSuffix(got, "-x -s -k /croft/1 /croft/2") {
 		t.Errorf("measures with %s", got)
 	}

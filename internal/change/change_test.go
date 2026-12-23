@@ -323,6 +323,44 @@ func updateOf(data, copies string) engine.Update {
 	}
 }
 
+// The app puts a link in place of its data while it runs. An undo must not empty
+// the folder that the link leads to.
+func TestDataTurnsIntoALink(t *testing.T) {
+	top, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, copies := filepath.Join(top, "data"), filepath.Join(top, "copies", "1")
+	if err := errors.Join(os.Mkdir(data, 0o700), os.MkdirAll(copies, 0o700), os.WriteFile(filepath.Join(copies, "films.db"), nil, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	u := updateOf(data, copies)
+	for i := range u.Steps {
+		u.Steps[i].From.Exact = u.Steps[i].From.Path == data
+	}
+	for i := range u.Back {
+		u.Back[i].To.Exact = u.Back[i].To.Path == data
+	}
+	s := &stack{looks: []engine.Report{report(ok("films/answers")), report(broken("films/answers"))}}
+	s.during = func() {
+		if len(s.ran) == 4 { // The new version starts now.
+			if err := errors.Join(os.Remove(data), os.Symlink(top, data)); err != nil {
+				t.Error(err)
+			}
+		}
+	}
+	s.again = func(context.Context) (change.Plan, error) { return change.Update(u, false), nil }
+	out, _, err := s.apply(t, t.Context())
+	if err != nil || out.Result != history.Failed || !strings.Contains(out.Say, "is a link now") {
+		t.Errorf("got %+v, %v", out, err)
+	}
+	for _, line := range s.ran {
+		if strings.Contains(line, "--entrypoint find") {
+			t.Errorf("Croft emptied a folder: %s", line)
+		}
+	}
+}
+
 func TestUpdate(t *testing.T) {
 	works := report(ok("films/answers"), ok("shows/answers"))
 	down := report(broken("films/answers"), ok("shows/answers"))

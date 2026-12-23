@@ -190,7 +190,7 @@ func (s Stack) Work(old *Stack, now Now) (Work, error) {
 	}
 	do := func(step engine.Step) { w.Steps = append(w.Steps, step) }
 
-	do(engine.Step{Do: engine.MakeFolders, Folders: &engine.Folders{In: s.Folder, Paths: s.folders(), UID: s.UID, GID: s.GID}})
+	do(engine.Step{Do: engine.MakeFolders, Folders: &engine.Folders{In: s.Folder, Paths: s.folders(), Private: []string{s.Folder + settings}, UID: s.UID, GID: s.GID}})
 	added := without(s.Apps, old)
 	if was == text {
 		added = s.Apps // The last try may have stopped halfway.

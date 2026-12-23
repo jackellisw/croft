@@ -42,8 +42,10 @@ type Folders struct {
 	// In is the folder that holds them all. Croft may have to make it too.
 	In    string   `json:"in"`
 	Paths []string `json:"paths"`
-	UID   int      `json:"uid"`
-	GID   int      `json:"gid"`
+	// Private are the ones that only their owner can open.
+	Private []string `json:"private,omitempty"`
+	UID     int      `json:"uid"`
+	GID     int      `json:"gid"`
 }
 
 // A File is a file to write.

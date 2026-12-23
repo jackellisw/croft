@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -26,23 +27,27 @@ func makeFolders(f engine.Folders) error {
 		return err
 	}
 	for _, folder := range append([]string{f.In}, f.Paths...) {
-		if err := makeFolder(f.In, folder, f.UID, f.GID); err != nil {
+		if err := makeFolder(f, folder); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func makeFolder(in, folder string, uid, gid int) error {
-	if folder != in {
-		if !strings.HasPrefix(folder, in+"/") {
-			return fmt.Errorf("%s isn't inside %s", folder, in)
+func makeFolder(f engine.Folders, folder string) error {
+	if folder != f.In {
+		if !strings.HasPrefix(folder, f.In+"/") {
+			return fmt.Errorf("%s isn't inside %s", folder, f.In)
 		}
-		if err := makeFolder(in, filepath.Dir(folder), uid, gid); err != nil {
+		if err := makeFolder(f, filepath.Dir(folder)); err != nil {
 			return err
 		}
 	}
-	err := os.Mkdir(folder, 0o755) //nolint:gosec // The apps run as other users.
+	mode := os.FileMode(0o755)
+	if slices.Contains(f.Private, folder) {
+		mode = 0o700
+	}
+	err := os.Mkdir(folder, mode)
 	if errors.Is(err, os.ErrExist) {
 		info, err := os.Lstat(folder)
 		if err == nil && !info.IsDir() {
@@ -53,7 +58,7 @@ func makeFolder(in, folder string, uid, gid int) error {
 	if err != nil {
 		return err
 	}
-	return os.Lchown(folder, uid, gid)
+	return os.Lchown(folder, f.UID, f.GID)
 }
 
 // randomText is a placeholder for a new key, such as "{random 32}". One with a

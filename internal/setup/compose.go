@@ -198,9 +198,14 @@ func (s Stack) service(p pack.Pack) (service, error) {
 	return made, nil
 }
 
+// settings holds the folders of all apps. Only the owner can open it, because some
+// apps let everybody read the file with their key. Docker shares the folders in it
+// one by one, so the apps don't notice.
+const settings = "/settings"
+
 // settings is where the machine keeps one of the app's own folders.
 func (s Stack) settings(p pack.Pack, name string) string {
-	return s.Folder + "/settings/" + p.ID + "/" + name
+	return s.Folder + settings + "/" + p.ID + "/" + name
 }
 
 // detailsFile is what only the user knows, such as the login for a VPN.

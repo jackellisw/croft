@@ -5,6 +5,7 @@ package engine_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -78,6 +79,38 @@ func TestMountInDataBehindALink(t *testing.T) {
 		table:      []mounts.Entry{{Path: filepath.Join(dir, "disk", "films", "library"), Type: "ext4"}}}
 	if _, err := s.plan(t, "films"); err == nil {
 		t.Error("something is mounted inside the data folder, and Croft would copy it and empty it")
+	}
+}
+
+// The Compose file shares a folder above the one with the data. The app can put a
+// link in place of that one, and an undo would empty the folder it leads to.
+func TestDataBehindALinkOfTheApp(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(os.Mkdir(filepath.Join(dir, "app"), 0o700), os.Mkdir(filepath.Join(dir, "other"), 0o700),
+		os.Symlink(filepath.Join(dir, "other"), filepath.Join(dir, "app", "config"))); err != nil {
+		t.Fatal(err)
+	}
+	s := composed{newest: "sha256:second", containers: []object{service("films", player, object{"Mounts": []object{
+		{"Type": "bind", "Source": filepath.Join(dir, "app", "config"), "Destination": "/config", "Propagation": "rprivate", "RW": true},
+	}})}}
+	u, err := s.plan(t, "films") // This link is the owner's, and is in the Compose file.
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range u.Steps {
+		if step.Do == engine.Copy && step.From != (engine.Folder{Path: filepath.Join(dir, "other"), Exact: true}) {
+			t.Errorf("Croft copies %+v", step.From)
+		}
+	}
+	s = composed{newest: "sha256:second", packs: []pack.Pack{parse(t, strings.ReplaceAll(strings.ReplaceAll(playerPack, "PORT", "80"), "/config", "/app/config"))},
+		containers: []object{service("films", player, object{"Mounts": []object{
+			{"Type": "bind", "Source": filepath.Join(dir, "app"), "Destination": "/app", "Propagation": "rprivate", "RW": true},
+		}})}}
+	if u, err := s.plan(t, "films"); err == nil || !strings.Contains(err.Error(), "is a link") {
+		t.Errorf("Croft would copy and empty another folder: %v, %+v", err, u.Steps)
 	}
 }
 

@@ -246,7 +246,12 @@ func (p planner) leavers(ctx context.Context, m Moving) []*leaver {
 		c.Name = h.Pack.ID
 		c.Mounts = append([]docker.Mount{{Source: h.Folder, Destination: h.Pack.Moves.To, RW: true}}, old.Mounts...)
 		a := app{container: c, pack: h.Pack, name: h.Pack.Name}
-		all = append(all, &leaver{app: a, folder: h.Folder})
+		l := &leaver{app: a, folder: h.Folder}
+		// Croft copies only from real folders, and the table of mounts has those too.
+		if real, err := filepath.EvalSymlinks(h.Folder); err == nil {
+			l.folder = real
+		}
+		all = append(all, l)
 		inside.apps = append(inside.apps, a)
 	}
 	inside.findPorts(ctx)
@@ -357,10 +362,6 @@ func (p planner) ask(ctx context.Context, l *leaver, m Moving) {
 
 // cantCopy says why Croft can't copy a folder with settings whole, or "".
 func (p planner) cantCopy(folder string) string {
-	// The table has real paths.
-	if real, err := filepath.EvalSymlinks(folder); err == nil {
-		folder = real
-	}
 	switch {
 	case !copyable(folder):
 		return "Its folder has an odd name"

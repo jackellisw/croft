@@ -84,7 +84,7 @@ func newStack(folder string) ([]engine.Step, engine.Step) {
 	uid, gid := os.Getuid(), os.Getgid()
 	compose := &docker.Compose{Project: "croft", Dir: folder, Files: []string{folder + "/compose.yaml"}}
 	return []engine.Step{
-		{Do: engine.MakeFolders, Folders: &engine.Folders{In: folder, Paths: []string{folder + "/data/films", folder + "/settings/fetcher"}, UID: uid, GID: gid}},
+		{Do: engine.MakeFolders, Folders: &engine.Folders{In: folder, Paths: []string{folder + "/data/films", folder + "/settings/fetcher"}, Private: []string{folder + "/settings"}, UID: uid, GID: gid}},
 		{Do: engine.WriteFile, Container: "fetcher", File: &engine.File{Path: folder + "/settings/fetcher/app.ini", Text: "key={random 9}\nport=1\none={random 8 apps}\nother={random 8 apps}\nthird={random 8}\n", UID: uid, GID: gid, Settings: true}},
 		{Do: engine.WriteFile, File: &engine.File{Path: folder + "/compose.yaml", Text: "name: croft\n", UID: uid, GID: gid}},
 		{Do: engine.ComposeAll, Compose: compose},
@@ -131,6 +131,11 @@ func TestBuild(t *testing.T) {
 	found := regexp.MustCompile(`^key=[0-9a-f]{9}\nport=1\none=([0-9a-f]{8})\nother=([0-9a-f]{8})\nthird=([0-9a-f]{8})\n$`).FindStringSubmatch(string(settings))
 	if err != nil || found == nil || found[1] != found[2] || found[1] == found[3] {
 		t.Errorf("the settings are %q, %v", settings, err)
+	}
+	for name, want := range map[string]os.FileMode{"": 0o755, "/data": 0o755, "/settings": 0o700, "/settings/fetcher": 0o755} {
+		if info, err := os.Stat(folder + name); err != nil || info.Mode().Perm() != want {
+			t.Errorf("%s has %v, %v", name, info.Mode(), err)
+		}
 	}
 	if info, err := os.Stat(folder + "/settings/fetcher/app.ini"); err != nil || info.Mode().Perm() != 0o600 {
 		t.Errorf("others can read the settings: %v %v", info.Mode(), err)

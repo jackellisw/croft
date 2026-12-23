@@ -325,6 +325,9 @@ func (c Changer) do(ctx context.Context, step engine.Step) error {
 	case engine.MakeInMount:
 		limit = 2 * time.Minute // It gives up by itself after one.
 	}
+	if err := exact(append([]engine.Folder{step.From, step.To}, step.Also...)...); err != nil {
+		return err
+	}
 	switch step.Do {
 	case engine.Copy:
 		// Croft makes the folder for a copy itself, so that only its owner can look
@@ -591,6 +594,27 @@ func containerOf(r engine.Report, id string) string {
 		}
 	}
 	return ""
+}
+
+// exact makes sure that folders are still where the plan says. The app is stopped
+// by the time that Croft copies or empties one, so it can't change them after this.
+func exact(folders ...engine.Folder) error {
+	for _, f := range folders {
+		if !f.Exact {
+			continue
+		}
+		real, err := filepath.EvalSymlinks(f.Path)
+		if errors.Is(err, os.ErrNotExist) {
+			continue // Docker says so too.
+		}
+		if err != nil {
+			return unchanged{fmt.Errorf("croft can't look at %s, so it leaves it alone: %w", f.Path, err)}
+		}
+		if real != filepath.Clean(f.Path) {
+			return unchanged{fmt.Errorf("a part of %s is a link now, so croft leaves it alone", f.Path)}
+		}
+	}
+	return nil
 }
 
 // hasCopy makes sure there is something to put back before a folder is emptied.
