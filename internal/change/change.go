@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -61,6 +62,8 @@ type Changer struct {
 	// Ours reports whether Croft gave the app in a container its owner before. Only a
 	// plan with that step needs it.
 	Ours func(container string) bool
+	// Web downloads the files that an app needs from the internet. It can be nil.
+	Web *http.Client
 	// Longest is how long Croft waits for new apps in all, and Between the time
 	// between two questions.
 	Longest, Between time.Duration
@@ -332,6 +335,9 @@ func (c Changer) do(ctx context.Context, step engine.Step) error {
 	case engine.MakeFolders:
 		return makeFolders(*step.Folders)
 	case engine.WriteFile:
+		if step.File.From != "" {
+			return c.fetch(ctx, step)
+		}
 		if step.File.Typed != "" {
 			return writeTyped(*step.File, c.Typed[step.Container])
 		}

@@ -63,6 +63,9 @@ func (s shut) miss(step engine.Step, no refused) missed {
 	e := step.Entry
 	said := no.Error()
 	say := strings.ToUpper(said[:1]) + strings.TrimSuffix(said[1:], ".") + "."
+	if step.File != nil {
+		return missed{say: say} // The app itself says what a person can do.
+	}
 	if step.Claim != nil {
 		s[step.Container] = true
 		return missed{say: say, todo: step.Claim.SignInFirst()}
@@ -146,6 +149,9 @@ func hasLogin(ctx context.Context, client http.Client, door engine.Door, e engin
 	if e.List == "" {
 		return false, door.URL, nil // Only the call that makes one can tell.
 	}
+	if known := e.Login.Known; known != nil {
+		door.Header, door.Value = "Authorization", basicAuth(*known)
+	}
 	if !e.Login.Closed {
 		answer, app, err := list(ctx, client, door, e)
 		if err != nil {
@@ -179,6 +185,10 @@ type visit struct {
 	hide   []string
 	// cookie is what the app gave Croft when it signed in, if the app uses one.
 	cookie string
+	// said is the app's answer to the call that signs in. Croft's own key can need it.
+	said any
+	// browser keeps the cookies for the calls that send back a form of a page.
+	browser *http.Client
 	// key is the one of the app that knows the login, if it goes by that.
 	key string
 }
@@ -187,7 +197,7 @@ type visit struct {
 func (v *visit) call(ctx context.Context, door engine.Door, r engine.Request) (status int, answer any, said string, err error) {
 	var body []byte
 	if len(r.Body) > 0 {
-		if body, err = v.e.Fill(r.Body, v.c.Typed, nil); err != nil {
+		if body, err = v.e.Fill(r.Body, v.c.Typed, v.said); err != nil {
 			return 0, nil, "", refused{err}
 		}
 		if body, err = v.e.WithKey(body, v.key); err != nil {
@@ -197,12 +207,20 @@ func (v *visit) call(ctx context.Context, door engine.Door, r engine.Request) (s
 	if r.Page {
 		return v.page(ctx, door, r, body)
 	}
+	if r.Sheet != "" {
+		status, said, err = v.sheet(ctx, door, r, body)
+		return status, nil, said, err
+	}
 	return v.send(ctx, door, r, body)
 }
 
 // send is call for a request that is filled in.
 func (v *visit) send(ctx context.Context, door engine.Door, r engine.Request, body []byte) (status int, answer any, said string, err error) {
-	res, err := send(ctx, v.client, door, r.Method, v.app+r.Path, body, r.Form)
+	extras, err := v.extras(r)
+	if err != nil {
+		return 0, nil, "", err
+	}
+	res, err := send(ctx, v.client, door, r.Method, v.app+r.Path, body, r.Form, extras)
 	if err != nil {
 		return 0, nil, "", err
 	}
@@ -259,6 +277,11 @@ func (v *visit) make(ctx context.Context, door engine.Door) (token string, err e
 		if token, err = v.enter(ctx, door); err != nil {
 			if _, no := errors.AsType[refused](err); !no {
 				err = fmt.Errorf("%s answered with HTTP status %d%s", v.e.App, status, said)
+			} else if v.e.List != "" && status != http.StatusForbidden && status != http.StatusConflict {
+				// Any other status can also be about a name that the app doesn't take.
+				if there, _, bad := hasLogin(ctx, v.client, door, v.e); bad == nil && !there {
+					err = refused{fmt.Errorf("%s didn't accept your login, and answered with HTTP status %d%s", v.e.App, status, said)}
+				}
 			}
 			return "", err
 		}
@@ -268,14 +291,25 @@ func (v *visit) make(ctx context.Context, door engine.Door) (token string, err e
 		return "", fmt.Errorf("%s answered with HTTP status %d%s", v.e.App, status, said)
 	}
 	for _, r := range l.Then {
-		if err := v.must(ctx, door, r); err != nil {
+		then := func() error { return v.must(ctx, door, r) }
+		if l.Known != nil { // Another try of it all would find the new login, and leave this out.
+			err = v.c.until(ctx, then)
+		} else {
+			err = then()
+		}
+		if err != nil {
 			return "", err
 		}
 	}
-	if token = cmp.Or(token, v.cookie); token == "" && l.Token+l.Cookie != "" {
-		return v.enter(ctx, door)
+	if token = cmp.Or(token, v.cookie); token != "" || l.Through {
+		return token, nil
 	}
-	return token, nil
+	if token, err = v.enter(ctx, door); err != nil {
+		if _, no := errors.AsType[refused](err); no {
+			err = refused{fmt.Errorf("%s didn't take your login, so Croft can't sign in with it", v.e.App)}
+		}
+	}
+	return token, err
 }
 
 // enter signs in with what the person typed. If the app says no, the login that
@@ -299,6 +333,7 @@ func (v *visit) enter(ctx context.Context, door engine.Door) (token string, err 
 	case l.Token == "":
 		return v.cookie, nil
 	}
+	v.said = answer
 	if token, err = engine.TextAt(answer, l.Token); err == nil {
 		v.hide = append(v.hide, token)
 	}

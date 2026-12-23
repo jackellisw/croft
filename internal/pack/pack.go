@@ -284,6 +284,9 @@ type Run struct {
 	Choice *Choice `yaml:"choice"`
 	// Makes lists folders inside the shared folders that the app expects.
 	Makes []string `yaml:"makes"`
+	// Gives are files that the app can't start its work without, and that Croft
+	// downloads. It leaves one that is there.
+	Gives []Given `yaml:"gives"`
 	// Ready is for an app that needs long after its first start before another app
 	// can use it, if no check says so.
 	Ready *Ready `yaml:"ready"`
@@ -489,6 +492,15 @@ type Try struct {
 type File struct {
 	Path string `yaml:"path"`
 	Text string `yaml:"text"`
+}
+
+// A Given is a file from the internet. Path is below the shared folders, From is
+// an address whose file never changes, and SHA256 is what the file must be.
+type Given struct {
+	Path   string `yaml:"path"`
+	What   string `yaml:"what"`
+	From   string `yaml:"from"`
+	SHA256 string `yaml:"sha256"`
 }
 
 // A Choice helps a person choose the app for a job. Usual marks the one that
@@ -717,7 +729,14 @@ type Call struct {
 	// Page marks a call that the page of an app built with SvelteKit makes itself,
 	// for an app whose API can't do it. A get reads what the page shows, and a post
 	// sends one of its forms.
-	Page   bool   `yaml:"page"`
+	Page bool `yaml:"page"`
+	// Sheet is a page of the app with a form that this call sends back, for an app
+	// without an API. Only the fields in Body change. See internal/engine/sheet.go.
+	Sheet string `yaml:"sheet"`
+	// Headers go with the call, for an app that wants what somebody typed there.
+	Headers map[string]string `yaml:"headers"`
+	// Basic signs in for this one call.
+	Basic  *Basic `yaml:"basic"`
 	Effect Effect `yaml:"effect"`
 	Why    string `yaml:"why"`
 	// Open marks a call that the app answers without a key.
@@ -740,6 +759,12 @@ type Call struct {
 	Done *Done `yaml:"done"`
 	// ReadsMedia marks a call that may fetch data from a paid provider.
 	ReadsMedia bool `yaml:"reads_media"`
+}
+
+// Basic is a name and a password that go with a call, as in RFC 7617.
+type Basic struct {
+	Name     string `yaml:"name" json:"name"`
+	Password string `yaml:"password" json:"password"`
 }
 
 // Address is the path of the call, with its query.
@@ -1412,6 +1437,12 @@ type First struct {
 	// With is an API that another app offers. Croft does this only in a stack with
 	// such an app, and after what that app needs itself.
 	With string `yaml:"with"`
+	// Folder is a folder such as library/music. Croft does this only in a stack
+	// where an app makes that one.
+	Folder string `yaml:"folder"`
+	// Then is a post call for once the entry is there, such as the one that looks
+	// for books in a new library. The entry fills its placeholders.
+	Then string `yaml:"then"`
 	// On is for an entry that Call adds switched off.
 	On *SwitchOn `yaml:"on"`
 	// InMount is for what a stack needs only if its library is in a mount, or if a

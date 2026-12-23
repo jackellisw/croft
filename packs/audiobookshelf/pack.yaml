@@ -7,6 +7,11 @@
 #   3.0.0    https://github.com/advplyr/audiobookshelf/releases/tag/v3.0.0
 # One login, read 23 December 2026, at the same release:
 #   https://github.com/advplyr/audiobookshelf/blob/b92e7516cdc9c865a2ba6d8b19b3042155ae3fda/server/Server.js
+# The first library, read 23 December 2026, at the same release:
+#   Sign-in  https://github.com/advplyr/audiobookshelf/blob/b92e7516cdc9c865a2ba6d8b19b3042155ae3fda/server/auth/LocalAuthStrategy.js
+#            https://github.com/advplyr/audiobookshelf/blob/b92e7516cdc9c865a2ba6d8b19b3042155ae3fda/server/Auth.js
+#   Keys     https://github.com/advplyr/audiobookshelf/blob/b92e7516cdc9c865a2ba6d8b19b3042155ae3fda/server/models/ApiKey.js
+#   Library  https://github.com/advplyr/audiobookshelf/blob/b92e7516cdc9c865a2ba6d8b19b3042155ae3fda/server/controllers/LibraryController.js
 format: 1
 id: audiobookshelf
 name: Audiobookshelf
@@ -28,9 +33,13 @@ run:
       list: status
       each: .
       same: [{at: isInit, is: true}]
+      # What a sign-in gives stops working by itself within the hour, and a sign-out
+      # doesn't change that.
+      session: {call: sign-in, token: user.accessToken, taken: 500} # The same number as for any other mistake.
+      # Audiobookshelf shows the key once.
+      key: {call: make-key, at: apiKey.apiKey}
       refuses: {call: libraries}
   finish: "Open Audiobookshelf at {page} to make your account. Add {library}/audiobooks as a library."
-  left: "Add {library}/audiobooks as a library in Audiobookshelf, at {page}."
   # The image uses port 80, which not every user may open.
   env: {PORT: "13378"}
   any_user: true
@@ -60,6 +69,23 @@ calls:
     body: {newRoot: {username: "{login.name}", password: "{login.password}"}}
     effect: change
     why: Makes the first account of a new Audiobookshelf.
+  sign-in:
+    post: /login
+    body: {username: "{login.name}", password: "{login.password}"}
+    effect: change
+    why: Signs in to Audiobookshelf.
+  # A key does what this person can, and is off unless the call says otherwise.
+  make-key:
+    post: /api/api-keys
+    body: {name: Croft, userId: "{answer user.id}", isActive: true}
+    effect: change
+    why: Makes a key for Croft.
+  add-audiobooks:
+    post: /api/libraries
+    body: {name: Audiobooks, mediaType: book, icon: audiobookshelf, provider: audible, folders: [{fullPath: "{library}/audiobooks"}]}
+    effect: change
+    why: Adds a library to Audiobookshelf.
+  scan: {post: "/api/libraries/{id}/scan", effect: change, why: Makes Audiobookshelf look through one library.}
 
 checks:
   - id: answers
@@ -83,6 +109,15 @@ checks:
     empty: {status: broken, say: Audiobookshelf shows Croft no libraries.}
     ok: Audiobookshelf can see its library folders.
     broken: "Audiobookshelf can't see a folder in its {name} library."
+
+# Audiobookshelf notices new books by itself, but not the ones that are there already.
+first:
+  - call: add-audiobooks
+    what: your library of audiobooks
+    list: libraries
+    each: libraries
+    same: [{at: folders.fullPath, is: "{library}/audiobooks"}]
+    then: scan
 
 # There is no "follow", so Croft doesn't say whether a book arrived here.
 # Audiobookshelf lists books only for one library at a time, and "follow" asks an

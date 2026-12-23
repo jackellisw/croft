@@ -388,9 +388,9 @@ func TestAddBookServers(t *testing.T) {
 		{"audiobookshelf", "library/audiobooks", "Open Audiobookshelf at http://localhost:13378 "},
 		{"kavita", "library/books", "Open Kavita at http://localhost:5000 "},
 		{"komga", "library/comics", "Open Komga at http://localhost:25600 "},
-		{"calibre-web-automated", "library/books", "Open Calibre-Web Automated at http://localhost:8083 and sign in as admin "},
-		{"calibre-web-automated", "downloads/books-to-add", "Open Calibre-Web Automated at http://localhost:8083 and sign in as admin "},
-		{"calibre-web", "library/books", "Calibre-Web needs a library that you made with Calibre. "},
+		{"calibre-web-automated", "library/books", "Open Calibre-Web Automated at http://localhost:8083 to sign in as admin "},
+		{"calibre-web-automated", "downloads/books-to-add", "Open Calibre-Web Automated at http://localhost:8083 to sign in as admin "},
+		{"calibre-web", "library/books", "Open Calibre-Web at http://localhost:8083 to sign in as admin "},
 	} {
 		t.Run(tt.app, func(t *testing.T) {
 			old, all := readerStack(t, "jellyfin")

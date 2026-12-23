@@ -9,6 +9,11 @@
 # One login, read 23 December 2026, at the same release:
 #   https://github.com/Kareadita/Kavita/blob/4eac603f61e17a9813dd26f0b5bdd5f519a1bd52/Kavita.Server/Controllers/AccountController.cs
 #   https://github.com/Kareadita/Kavita/blob/4eac603f61e17a9813dd26f0b5bdd5f519a1bd52/Kavita.Server/Controllers/AdminController.cs
+# The first libraries, read 23 December 2026, at the same release:
+#   https://github.com/Kareadita/Kavita/blob/4eac603f61e17a9813dd26f0b5bdd5f519a1bd52/Kavita.Server/Controllers/LibraryController.cs
+#   https://github.com/Kareadita/Kavita/blob/4eac603f61e17a9813dd26f0b5bdd5f519a1bd52/Kavita.Models/Entities/Enums/LibraryType.cs
+#   https://github.com/Kareadita/Kavita/blob/4eac603f61e17a9813dd26f0b5bdd5f519a1bd52/Kavita.API/Services/Plus/KavitaPlusConfiguration.cs
+#   https://github.com/Kareadita/Kavita/blob/4eac603f61e17a9813dd26f0b5bdd5f519a1bd52/Kavita.Services/AccountService.cs
 format: 1
 id: kavita
 name: Kavita
@@ -33,9 +38,10 @@ run:
       list: exists
       each: .
       same: [{at: ., is: true}]
+      # Kavita gives its first account a key at once, and Croft can read that one.
+      session: {call: sign-in, taken: 400}
       refuses: {call: libraries}
   finish: "Open Kavita at {page} to make your account. Add {library}/books as a library of books, and {library}/comics as one of comics."
-  left: "In Kavita, at {page}, add {library}/books as a library of books, and {library}/comics as one of comics."
   user_env: [PUID, PGID]
   ports: {web: 5000}
   folders: {config: /config}
@@ -64,6 +70,39 @@ calls:
     body: {username: "{login.name}", password: "{login.password}"}
     effect: change
     why: Makes the first account of a new Kavita.
+  sign-in:
+    post: /api/account/login
+    body: {username: "{login.name}", password: "{login.password}"}
+    effect: change
+    why: Signs in to Kavita.
+  # Kavita wants every one of these. They are what its own page fills in for a
+  # library of this kind. It looks through a new library by itself.
+  add-books: &add-library
+    post: /api/library/create
+    body: &library
+      id: 0
+      name: Books
+      type: 2 # Books. 1 is comics.
+      folders: ["{library}/books"]
+      fileGroupTypes: [3, 2] # PDF and EPUB. 1 is archives, such as CBZ.
+      metadataProvider: 2 # Each kind takes only some of these.
+      excludePatterns: []
+      folderWatchMode: 1
+      includeInDashboard: true
+      includeInSearch: true
+      manageCollections: false
+      manageReadingLists: false
+      allowScrobbling: false
+      allowMetadataMatching: true
+      enableMetadata: true
+      removePrefixForSortName: false
+      inheritWebLinksFromFirstChapter: false
+      defaultLanguage: ""
+    effect: change
+    why: Adds a library to Kavita.
+  add-comics:
+    <<: *add-library
+    body: {<<: *library, name: Comics, type: 1, folders: ["{library}/comics"], fileGroupTypes: [1], metadataProvider: 4}
 
 checks:
   - id: answers
@@ -87,6 +126,10 @@ checks:
     empty: {status: broken, say: Kavita shows Croft no libraries.}
     ok: Kavita can see its library folders.
     broken: "Kavita can't see a folder in its {name} library."
+
+first:
+  - &books {call: add-books, what: your library of books, list: libraries, each: ., same: [{at: folders, is: "{library}/books"}]}
+  - {<<: *books, call: add-comics, what: your library of comics, same: [{at: folders, is: "{library}/comics"}]}
 
 # There is no "follow", so Croft doesn't say whether a book arrived here.
 # Kavita's full list needs a POST, which Croft sends only to change something. It

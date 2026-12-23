@@ -309,7 +309,7 @@ people:
 first:
   - &films {call: add-films, what: your library of films, list: libraries, each: ., same: [{at: Locations, is: "{films}"}]}
   - {<<: *films, call: add-shows, what: your library of shows, same: [{at: Locations, is: "{tv}"}]}
-  - {<<: *films, call: add-music, what: your library of music, same: [{at: Locations, is: "{library}/music"}], with: lidarr}
+  - {<<: *films, call: add-music, what: your library of music, same: [{at: Locations, is: "{library}/music"}], folder: library/music}
 
 backup:
   include: [/config]

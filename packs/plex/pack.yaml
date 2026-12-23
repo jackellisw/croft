@@ -5,6 +5,7 @@
 #            https://github.com/pkkid/python-plexapi/blob/faa3bdccfc61a9b19824c98553e0b9f5dbb58dd0/plexapi/media.py#L571
 #   Next     https://developer.plex.tv/pms/#tag/Library/operation/libraryMetadataGetAllLeaves
 #   Numbers  https://github.com/pkkid/python-plexapi/blob/faa3bdccfc61a9b19824c98553e0b9f5dbb58dd0/plexapi/library.py
+#   Music    https://github.com/pkkid/python-plexapi/blob/faa3bdccfc61a9b19824c98553e0b9f5dbb58dd0/tools/plex-bootstraptest.py#L604
 #   Speed    https://developer.plex.tv/pms/#tag/Preferences
 #            https://github.com/pkkid/python-plexapi/blob/faa3bdccfc61a9b19824c98553e0b9f5dbb58dd0/docs/settingslist.rst
 #   Token    https://github.com/linuxserver/docker-plex/blob/cac3823c935a9c12af019a4bcdf1a4b0f12f217d/root/etc/s6-overlay/s6-rc.d/init-plex-claim/run
@@ -122,6 +123,9 @@ calls:
   add-shows:
     <<: *add-library
     query: {name: Shows, type: "2", agent: tv.plex.agents.series, scanner: Plex TV Series, language: en-US, location: "{tv}"}
+  add-music:
+    <<: *add-library
+    query: {name: Music, type: "8", agent: tv.plex.agents.music, scanner: Plex Music, language: en-US, location: "{library}/music"}
   # 1 is a film, and 4 is an episode.
   newest-video:
     get: /library/all
@@ -270,6 +274,7 @@ first:
     same: [{at: Location.path, is: "{films}"}]
     note: Plex then reads a little of each file in it.
   - {<<: *films, call: add-shows, what: your library of shows, same: [{at: Location.path, is: "{tv}"}]}
+  - {<<: *films, call: add-music, what: your library of music, same: [{at: Location.path, is: "{library}/music"}], folder: library/music}
   - call: set-address
     what: "its address at home to {home}"
     list: preferences

@@ -451,6 +451,14 @@ func (s Stack) compose() *docker.Compose {
 
 // firstFiles writes the settings that an app needs before its first start.
 func (s Stack) firstFiles(p pack.Pack, do func(engine.Step)) error {
+	for _, g := range p.Run.Gives {
+		if s.cameOver(p) {
+			break
+		}
+		do(engine.Step{Do: engine.WriteFile, Container: s.container(p), File: &engine.File{
+			Path: s.Folder + shared + "/" + g.Path, From: g.From, SHA256: g.SHA256, What: g.What, UID: s.UID, GID: s.GID,
+		}})
+	}
 	for _, f := range p.Run.Files {
 		values := s.values(p, nil)
 		for _, q := range p.Run.Asks {

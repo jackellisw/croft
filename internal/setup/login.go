@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 
@@ -147,15 +148,20 @@ func (s Stack) loginEntry(p pack.Pack, how pack.Account, what string) (engine.En
 	if peer != nil {
 		e.Needs = []string{s.container(*peer)}
 	}
-	l := engine.Login{Header: p.API.Header, Value: p.API.Value, Taken: how.Taken}
+	e.Sheet = call.Sheet
+	l := engine.Login{Through: how.Through != "", Header: p.API.Header, Value: p.API.Value, Taken: how.Taken}
 	if l.Now, err = s.tests(p, how.Now, peer); err != nil {
 		return e, err
 	}
 	if in := how.Session; in != nil {
 		l.As, l.AsHeader, l.Closed, l.FirstPage, l.Taken, l.Token, l.Cookie = in.Value, in.Header, in.Closed, in.FirstPage, in.Taken, in.Token, in.Cookie
+		l.Known = in.Known
 	}
 	if l.Cookie != "" {
 		l.Header, l.Value = "Cookie", l.Cookie+"={key}"
+	}
+	if e.Headers, e.Basic, err = s.extras(p, call, peer); err != nil {
+		return e, err
 	}
 	request := func(call string) engine.Request {
 		var r engine.Request
@@ -193,7 +199,7 @@ func (s Stack) loginEntry(p pack.Pack, how pack.Account, what string) (engine.En
 // request fills in one of p's calls.
 func (s Stack) request(p pack.Pack, name string, peer *pack.Pack) (engine.Request, error) {
 	call := p.Calls[name]
-	r := engine.Request{Method: http.MethodPost, Path: call.Address(), Form: call.Form, Page: call.Page}
+	r := engine.Request{Method: http.MethodPost, Path: call.Address(), Form: call.Form, Page: call.Page, Sheet: call.Sheet}
 	switch {
 	case call.Get != "" && call.Page:
 		r.Method, r.Path = http.MethodGet, engine.PagePath(call.Get)
@@ -205,6 +211,9 @@ func (s Stack) request(p pack.Pack, name string, peer *pack.Pack) (engine.Reques
 		r.Method = http.MethodDelete
 	}
 	var err error
+	if r.Headers, r.Basic, err = s.extras(p, call, peer); err != nil {
+		return r, err
+	}
 	if call.Items != nil {
 		var items any
 		if items, err = engine.Fill(call.Items, s.values(p, peer)); err != nil {
@@ -218,6 +227,33 @@ func (s Stack) request(p pack.Pack, name string, peer *pack.Pack) (engine.Reques
 	}
 	r.Body, err = s.body(p, name, peer)
 	return r, err
+}
+
+// extras fills in the headers of a call and who signs in for it.
+func (s Stack) extras(p pack.Pack, call pack.Call, peer *pack.Pack) (map[string]string, *pack.Basic, error) {
+	fill := func(text string) (string, error) {
+		value, err := engine.Fill(text, s.values(p, peer))
+		if err != nil {
+			return "", fmt.Errorf("%s: %w", p.Name, err)
+		}
+		return fmt.Sprint(value), nil
+	}
+	headers := maps.Clone(call.Headers)
+	for name, text := range headers {
+		var err error
+		if headers[name], err = fill(text); err != nil {
+			return nil, nil, err
+		}
+	}
+	if call.Basic == nil {
+		return headers, nil, nil
+	}
+	name, err := fill(call.Basic.Name)
+	if err != nil {
+		return nil, nil, err
+	}
+	password, err := fill(call.Basic.Password)
+	return headers, &pack.Basic{Name: name, Password: password}, err
 }
 
 // finishOf fills in what is left to do in an app.
@@ -237,13 +273,13 @@ func (s Stack) finishOf(p pack.Pack, say string) (string, error) {
 // firstsOf lists what p needs once it runs. with is true for what comes after
 // another app, and false for the rest.
 func (s Stack) firstsOf(p pack.Pack, with bool) ([]engine.Step, error) {
-	if !with && s.cameOver(p) {
-		return nil, nil // It has these from before.
-	}
 	var steps []engine.Step
 	for _, f := range p.First {
 		if (f.With != "") != with || !s.openTo(p) || !s.takesSetting(p, f) {
 			continue
+		}
+		if f.Folder != "" && !s.needsFolder(p, f.Folder) || !with && f.Folder == "" && s.cameOver(p) {
+			continue // An app that came over has the rest from before.
 		}
 		var peer *pack.Pack
 		if with {
@@ -265,6 +301,9 @@ func (s Stack) firstsOf(p pack.Pack, with bool) ([]engine.Step, error) {
 		if !bytes.Contains(e.Body, []byte("{peer.key}")) {
 			e.KeyOf = "" // It is about p alone.
 		}
+		if e.Sure = p.Claims(); f.Then != "" {
+			e.Then = p.Calls[f.Then].Post
+		}
 		if e.Note = f.Note; f.Chosen != nil {
 			e.One, e.Named = true, f.Chosen
 		}
@@ -275,6 +314,14 @@ func (s Stack) firstsOf(p pack.Pack, with bool) ([]engine.Step, error) {
 		steps = append(steps, engine.Step{Do: engine.Add, Container: s.container(p), Entry: &e})
 	}
 	return steps, nil
+}
+
+// needsFolder reports whether an app in the stack makes a folder that p doesn't
+// have from before.
+func (s Stack) needsFolder(p pack.Pack, folder string) bool {
+	return slices.ContainsFunc(s.Apps, func(other pack.Pack) bool {
+		return slices.Contains(other.Run.Makes, folder) && (!s.cameOver(p) || !s.cameOver(other))
+	})
 }
 
 // waits reports whether something that p needs has to wait for a mount.

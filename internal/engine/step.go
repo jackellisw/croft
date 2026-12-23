@@ -180,6 +180,9 @@ func (s Step) Say() string {
 	case MakeFolders:
 		return "Make the folders that aren't there yet in " + s.Folders.In + "."
 	case WriteFile:
+		if s.File.From != "" {
+			return "Download " + s.File.What + " for " + s.Container + ", unless it has one."
+		}
 		if s.File.Typed != "" && s.File.Over {
 			return "Put your " + s.File.Typed + " in the settings of " + s.Container + ". It takes the place of the one that is there, and Croft keeps no copy of that."
 		}
@@ -338,6 +341,9 @@ func (s Step) Command() string {
 	case MakeFolders:
 		return strings.Join(s.Folders.Paths, "\n   ")
 	case WriteFile:
+		if s.File.From != "" {
+			return s.File.Path + "\n     from " + s.File.From + "\n     Croft uses it only if its SHA-256 is " + s.File.SHA256 + "."
+		}
 		if s.File.Typed != "" {
 			return s.File.Path + "\n     | (your " + s.File.Typed + ", which Croft doesn't show because it holds a key)"
 		}

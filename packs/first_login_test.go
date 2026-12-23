@@ -1,9 +1,11 @@
 package packs_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"maps"
 	"net/http"
 	"os"
@@ -111,7 +113,9 @@ func (s *freshStack) start(t *testing.T, n int, apps []pretendApp) {
 				t.Errorf("%s has a secret in its address", call)
 			}
 			var body m
-			_ = json.NewDecoder(r.Body).Decode(&body)
+			sent, _ := io.ReadAll(r.Body)
+			_ = json.Unmarshal(sent, &body)
+			r.Body = io.NopCloser(bytes.NewReader(sent)) // Some apps take a form.
 			if status := s.answer[call]; status != 0 {
 				reply(w, status, m{"message": fmt.Sprint("no, ", body["Password"], body["password"])}) // The worst that an app can quote.
 				return

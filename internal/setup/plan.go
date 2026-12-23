@@ -63,6 +63,11 @@ func (s Stack) Details() []Detail {
 // finish says what the user still has to do in each of the apps.
 func (s Stack) finish(apps []pack.Pack) ([]string, error) {
 	var list []string
+	for _, a := range s.typedIn {
+		if a.ask == pack.Login {
+			s = s.filling(a.ask, a.values) // An app can have another name for the person.
+		}
+	}
 	apps = slices.DeleteFunc(slices.Clone(apps), s.cameOver) // Their settings are there already.
 	for _, p := range apps {
 		say := p.Run.Finish

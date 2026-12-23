@@ -6,6 +6,12 @@
 #   Port      https://github.com/janeczku/calibre-web/blob/c9b2e581bca0dc0825241fdfc46221fd941d9d35/cps/constants.py
 #   Image     https://github.com/linuxserver/docker-calibre-web/blob/03fd8cd9d0410f9ca7ee10fe934d1b9891c82fcd/Dockerfile
 #             https://github.com/linuxserver/docker-calibre-web/blob/03fd8cd9d0410f9ca7ee10fe934d1b9891c82fcd/README.md
+# One login, read 23 December 2026, at the same release:
+#   Accounts  https://github.com/janeczku/calibre-web/blob/c9b2e581bca0dc0825241fdfc46221fd941d9d35/cps/ub.py
+#             https://github.com/janeczku/calibre-web/blob/c9b2e581bca0dc0825241fdfc46221fd941d9d35/cps/usermanagement.py
+#   Forms     https://github.com/janeczku/calibre-web/blob/c9b2e581bca0dc0825241fdfc46221fd941d9d35/cps/admin.py
+#             https://github.com/janeczku/calibre-web/blob/c9b2e581bca0dc0825241fdfc46221fd941d9d35/cps/helper.py
+#   Library   https://github.com/janeczku/calibre-web/blob/c9b2e581bca0dc0825241fdfc46221fd941d9d35/library/metadata.db
 format: 1
 id: calibre-web
 name: Calibre-Web
@@ -15,18 +21,40 @@ job: book-server
 recognise:
   images: ["*/calibre-web"]
 
-# Calibre-Web can't make a library. It starts without one, and then asks the
-# person who signs in where it is.
+# Calibre-Web can't make a library, and its image has none. Croft downloads the
+# empty one that Calibre-Web's own source has. Its license is the GPL, version 3, so
+# it isn't a part of Croft.
 run:
   image: ghcr.io/linuxserver/calibre-web
   version: 0.6.28-ls415
   digest: sha256:280408b88e21b7ea835ab8b2840ac042fe82b22dfa06623439dafe1c88ead430
-  choice: {short: "For a library made with Calibre", say: "It opens a library that you made with Calibre, and can't make a new one."}
-  finish: "Calibre-Web needs a library that you made with Calibre. Copy it to your stack's folder data/library/books. Then open Calibre-Web at {page} and sign in as admin with the password admin123. Give it the folder {library}/books, and change that password."
+  choice: {short: "For a library made with Calibre", say: "It opens a library that you made with Calibre, or starts an empty one."}
+  # It starts with a login that everybody can look up, and Croft changes that one.
+  # Its feed for reading apps takes a name and a password, so Croft can see there
+  # which login works, without a form.
+  accounts:
+    - ask: login
+      call: change-login
+      list: feed
+      each: .
+      before: [first-sign-in, choose-library, any-password]
+      then: [strong-passwords]
+      session:
+        call: sign-in
+        closed: true
+        first_page: /admin/dbconfig # It has no library yet.
+        known: {name: admin, password: admin123}
+      refuses: {call: feed}
+  finish: "Open Calibre-Web at {page} to sign in as admin with the password admin123. Give it the folder {library}/books, and change that password."
   user_env: [PUID, PGID]
   ports: {web: 8083}
   folders: {config: /config}
   makes: [library/books]
+  gives:
+    - path: library/books/metadata.db
+      what: an empty Calibre library
+      from: https://raw.githubusercontent.com/janeczku/calibre-web/c9b2e581bca0dc0825241fdfc46221fd941d9d35/library/metadata.db
+      sha256: fac2f7e37ef4bc0fb2955e9a3f612604707d4ef573af5c28bd7a8369339f4bd4
 
 needs:
   # It changes the database of the library when somebody edits a book.
@@ -41,6 +69,44 @@ api:
 calls:
   login: {get: /login, effect: none, open: true, text: true}
   settings: {get: /admin/view, effect: none, open: true, redirect: true}
+  feed: {get: /opds, effect: none, text: true}
+  sign-in: {get: /opds, basic: {name: "{login.name}", password: "{login.password}"}, effect: none, text: true}
+  # The rest are forms of its pages.
+  first-sign-in:
+    post: /login
+    sheet: /login
+    body: {username: admin, password: admin123}
+    effect: change
+    why: Signs in to a new Calibre-Web with the login that it starts with.
+  choose-library:
+    post: /admin/ajaxdbconfig
+    sheet: /admin/dbconfig
+    body: {config_calibre_dir: "{library}/books"}
+    effect: change
+    why: Tells Calibre-Web where its library is.
+  # It wants a capital, a number and a sign in a password. Croft switches that off
+  # for the one that the person chose, and on again after it. It also lets people add
+  # books, because nothing else puts any in an empty library. The two files stay out,
+  # because an empty name for one would make it restart.
+  any-password:
+    post: /admin/ajaxconfig
+    sheet: /admin/config
+    body: {config_password_policy: false, config_uploading: true, config_certfile: null, config_keyfile: null}
+    effect: change
+    why: Lets Calibre-Web take the password that you chose.
+  strong-passwords:
+    post: /admin/ajaxconfig
+    sheet: /admin/config
+    body: {config_password_policy: true, config_certfile: null, config_keyfile: null}
+    effect: change
+    why: Makes Calibre-Web ask for strong passwords again.
+  # The first account has the number 1.
+  change-login:
+    post: /admin/user/1
+    sheet: /admin/user/1
+    body: {name: "{login.name}", password: "{login.password}"}
+    effect: change
+    why: Changes the login that everybody knows to yours.
 
 checks:
   - id: answers

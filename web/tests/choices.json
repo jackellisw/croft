@@ -50,10 +50,12 @@
 			"job": "book-server",
 			"source": "",
 			"short": "For a library made with Calibre",
-			"say": "It opens a library that you made with Calibre, and can't make a new one.",
+			"say": "It opens a library that you made with Calibre, or starts an empty one.",
 			"usual": false,
 			"takes": null,
-			"accounts": []
+			"accounts": [
+				"login"
+			]
 		},
 		{
 			"id": "calibre-web-automated",
@@ -61,10 +63,12 @@
 			"job": "book-server",
 			"source": "",
 			"short": "Calibre-Web that sorts new books itself",
-			"say": "You put new books in a folder, and it moves them to its library.",
+			"say": "Put new books in data/downloads/books-to-add, and it moves them to its library.",
 			"usual": false,
 			"takes": null,
-			"accounts": []
+			"accounts": [
+				"login"
+			]
 		},
 		{
 			"id": "chaptarr",
@@ -206,7 +210,9 @@
 			"say": "You read in your browser. You make your own login on your own server.",
 			"usual": false,
 			"takes": null,
-			"accounts": []
+			"accounts": [
+				"login"
+			]
 		},
 		{
 			"id": "lazylibrarian",

@@ -66,10 +66,8 @@ func locks() map[string]lock {
 			list: "/api/v2/app/preferences", before: `{"web_ui_username":"admin"}`, after: `{"web_ui_username":"sam"}`,
 			sets: []string{`POST /api/v2/app/setPreferences json={"web_ui_password":"made-up-password-1","web_ui_username":"sam"}`}, try: "/api/v2/app/webapiVersion",
 		},
-		"audiobookshelf": {list: "/status", before: `{"isInit":false}`, after: `{"isInit":true}`, sets: []string{`POST /init {"newRoot":` + twoFields + "}"}, try: "/api/libraries"},
-		"navidrome":      {sets: []string{"POST /auth/createAdmin " + twoFields}, try: "/api/user", taken: 403},
-		"kavita":         {list: "/api/admin/exists", before: "false", after: "true", sets: []string{"POST /api/account/register " + twoFields}, try: "/api/library/libraries"},
-		"bindery":        {list: "/api/v1/auth/status", before: `{"setupRequired":true}`, after: `{"setupRequired":false}`, sets: []string{"POST /api/v1/auth/setup " + twoFields}, try: "/api/v1/rootfolder"},
+		"navidrome": {sets: []string{"POST /auth/createAdmin " + twoFields}, try: "/api/user", taken: 403},
+		"bindery":   {list: "/api/v1/auth/status", before: `{"setupRequired":true}`, after: `{"setupRequired":false}`, sets: []string{"POST /api/v1/auth/setup " + twoFields}, try: "/api/v1/rootfolder"},
 		"cleanuparr": {
 			list: "/api/auth/status", before: `{"setupCompleted":false}`, after: `{"setupCompleted":true}`,
 			sets: []string{"POST /api/auth/setup/account " + twoFields, "POST /api/auth/setup/complete "}, try: "/api/configuration/sonarr", taken: 409,
@@ -252,11 +250,11 @@ func TestWhichAppsTakeTheLogin(t *testing.T) {
 		t.Fatal(err)
 	}
 	takes := locks()
-	for _, id := range []string{"jellyfin", "emby", "seerr", "profilarr"} { // Their first login also gives Croft a session.
+	for _, id := range []string{"jellyfin", "emby", "seerr", "profilarr", "audiobookshelf", "kavita", "komga", "calibre-web", "calibre-web-automated"} { // Croft signs in to these, in readers_ready_test.go and first_login_test.go.
 		takes[id] = lock{}
 	}
 	stays := []string{
-		"calibre-web", "calibre-web-automated", "comet", "decypharr", "gluetun", "infinidysk-v1", "komga", "lazylibrarian", "maintainerr", "neutarr", "plex",
+		"comet", "decypharr", "gluetun", "infinidysk-v1", "lazylibrarian", "maintainerr", "neutarr", "plex",
 		"stremthru", "zurg", "zurg-free",
 	}
 	for _, p := range all {

@@ -240,7 +240,13 @@ func (c *checker) first(where string, f First) {
 	c.tests(where+".same", f.Same)
 	c.test(where+".chosen", f.Chosen)
 	c.require(call.Put == "" || c.pack.HasOwner() && f.With == "", "%s: a put call is only for an app with run.owner, and not after another app", where)
+	c.require(f.With == "" || f.Folder == "", "%s: with and folder don't go together", where)
 	c.on(where, f.On)
+	if f.Then != "" {
+		c.uses(where+".then", f.Then, Change)
+		then := c.pack.Calls[f.Then]
+		c.require(strings.Count(then.Post, "{") == 1 && then.Body == nil && f.On == nil && call.Put == "", "%s: then must be a post call with one placeholder and no body, after a post call without on", where)
+	}
 	if f.Undo != "" {
 		c.uses(where+".undo", f.Undo, Change)
 		c.require(strings.Count(c.pack.Calls[f.Undo].Delete, "{") == 1, "%s: undo must be a delete call with one placeholder", where)
@@ -354,6 +360,7 @@ func (c *checker) runSection() {
 	if o := r.Shortcut; o != nil {
 		c.require(o.Say != "" && strings.HasPrefix(o.Path, "/") && !strings.HasPrefix(o.Path, "//") && c.pack.API != nil, "run.shortcut needs say and a path in the app, such as /settings")
 	}
+	c.gives(r)
 	for i, a := range r.Accounts {
 		where := fmt.Sprintf("run.accounts[%d]", i)
 		c.require(slices.Contains(Asks, a.Ask), "%s: ask must be one of %v", where, Asks)
@@ -486,6 +493,11 @@ func (c *checker) call(name string, call Call) {
 	c.require(call.Items == nil || call.Body == nil && call.Post+call.Patch != "", "%s: only post and patch can have items, and not with a body", where)
 	c.require(!call.Form || call.Body != nil && call.Post != "", "%s: form needs post and a body", where)
 	c.require(!call.Page || call.Get+call.Post != "" && !call.Form && !call.Text && !call.Redirect && !call.Blank && !call.ReadsMedia && call.Items == nil, "%s: page is only for a get or post, and takes the place of form", where)
+	c.require(call.Sheet == "" || strings.HasPrefix(call.Sheet, "/") && !strings.ContainsAny(call.Sheet, "?#{") && call.Post != "" && len(call.Body) > 0 && !call.Form && !call.Page, "%s: sheet is the path of a page, and needs post and a body, without form and page", where)
+	for _, header := range slices.Sorted(maps.Keys(call.Headers)) {
+		c.require(headerName.MatchString(header) && !strings.Contains(call.Headers[header], "\n") && c.forLogin(name), "%s: headers are for the login of an app, and %q must be a name", where, header)
+	}
+	c.require(call.Basic == nil || call.Basic.Name != "" && call.Basic.Password != "" && c.forLogin(name), "%s: basic is for the login of an app, and needs a name and a password", where)
 	c.require(!call.Page || call.Get == "" || len(call.Query) == 0, "%s: a page that Croft reads has no query", where)
 	c.require(!call.ReadsMedia || call.Get != "", "%s: only get can read media", where)
 	c.test(where+".none", call.None)
@@ -508,6 +520,27 @@ func (c *checker) call(name string, call Call) {
 		c.require(false, "%s: effect must be none, refresh or change", where)
 	}
 }
+
+var headerName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9-]*$`)
+
+// forLogin reports whether only the first login of the app makes a call. No other
+// call can hold what somebody typed outside its body.
+func (c *checker) forLogin(name string) bool {
+	return c.pack.Run != nil && slices.ContainsFunc(c.pack.Run.Accounts, func(a Account) bool {
+		return a.Session != nil && (a.Call == name || a.Session.Call == name || a.Key != nil && a.Key.Call == name)
+	})
+}
+
+func (c *checker) gives(r *Run) {
+	for i, g := range r.Gives {
+		where := fmt.Sprintf("run.gives[%d]", i)
+		inside := slices.ContainsFunc(r.Makes, func(folder string) bool { return path.Dir(g.Path) == folder })
+		c.require(inside && path.Clean(g.Path) == g.Path && g.What != "", "%s needs what, and a path in one of run.makes", where)
+		c.require(strings.HasPrefix(g.From, "https://") && fileSum.MatchString(g.SHA256), "%s needs from, which starts with https://, and sha256 with 64 hex digits", where)
+	}
+}
+
+var fileSum = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 func (c *checker) checks() {
 	c.require(len(c.pack.Checks) > 0 || len(c.pack.Provides) > 0, "a pack needs checks, or a folder it provides")

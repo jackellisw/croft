@@ -6,6 +6,11 @@
 #   Settings  https://github.com/gotson/komga/blob/d47baee44c8382b3d2eb66d4b65a14d1dc9d6f30/komga/src/main/resources/application.yml
 #   Image     https://github.com/gotson/komga/blob/d47baee44c8382b3d2eb66d4b65a14d1dc9d6f30/komga/docker/Dockerfile.tpl
 #             https://komga.org/docs/installation/docker
+# One login and the first library, read 23 December 2026, at the same release:
+#   https://github.com/gotson/komga/blob/d47baee44c8382b3d2eb66d4b65a14d1dc9d6f30/komga/src/main/kotlin/org/gotson/komga/interfaces/api/rest/ClaimController.kt
+#   https://github.com/gotson/komga/blob/d47baee44c8382b3d2eb66d4b65a14d1dc9d6f30/komga/src/main/kotlin/org/gotson/komga/interfaces/api/rest/UserController.kt
+#   https://github.com/gotson/komga/blob/d47baee44c8382b3d2eb66d4b65a14d1dc9d6f30/komga/src/main/kotlin/org/gotson/komga/infrastructure/security/SecurityConfiguration.kt
+#   https://github.com/gotson/komga/blob/d47baee44c8382b3d2eb66d4b65a14d1dc9d6f30/komga/src/main/kotlin/org/gotson/komga/interfaces/api/rest/LibraryController.kt
 format: 1
 id: komga
 name: Komga
@@ -20,6 +25,19 @@ run:
   version: 1.30.3
   digest: sha256:3585021bc37f2a6dd4247c7501c918cf5d760f4e20aaded6cbdc02730369e115
   choice: {short: "Comics and manga", say: "You read in your browser. You make your own login on your own server."}
+  # A new Komga belongs to whoever opens it first. Its name for a person is an
+  # email address, and it never sends anything there.
+  accounts:
+    - ask: login
+      call: make-account
+      list: claim
+      each: .
+      same: [{at: isClaimed, is: true}]
+      session: {call: sign-in, taken: 400}
+      refuses: {call: libraries}
+      # Komga shows the key once, and wants another name for each.
+      key: {call: make-key, at: key}
+  left: "Open Komga at {page} to sign in as {login.email}. Use the password that you chose."
   finish: "Open Komga at {page} to make your account. Add {library}/comics as a library."
   any_user: true
   ports: {web: 25600}
@@ -45,6 +63,23 @@ api:
 calls:
   claim: {get: /api/v1/claim, effect: none, open: true}
   libraries: {get: /api/v1/libraries, effect: none}
+  make-account:
+    post: /api/v1/claim
+    headers: {X-Komga-Email: "{login.email}", X-Komga-Password: "{login.password}"}
+    effect: change
+    why: Makes the first account of a new Komga.
+  sign-in: {get: /api/v2/users/me, basic: &me {name: "{login.email}", password: "{login.password}"}, effect: none}
+  make-key:
+    post: /api/v2/users/me/api-keys
+    basic: *me
+    body: {comment: "Croft {random 4}"}
+    effect: change
+    why: Makes a key for Croft.
+  add-comics:
+    post: /api/v1/libraries
+    body: {name: Comics, root: "{library}/comics"}
+    effect: change
+    why: Adds a library to Komga, which then looks through it.
 
 checks:
   - id: answers
@@ -78,6 +113,9 @@ checks:
     empty: {status: skipped, say: Komga has no libraries to scan.}
     ok: Komga could open its libraries at its last scan.
     broken: "Komga couldn't open its {name} library at its last scan."
+
+first:
+  - {call: add-comics, what: your library of comics, list: libraries, each: ., same: [{at: root, is: "{library}/comics"}]}
 
 # There is no "follow", so Croft doesn't say whether a book arrived here.
 # Komga is for comics, which none of the apps that find books looks for. Its list

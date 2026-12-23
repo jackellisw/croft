@@ -97,8 +97,9 @@ func base(res *http.Response, path string) string {
 	return at.String() + strings.TrimSuffix(res.Request.URL.Path, path)
 }
 
-// send makes one call. form turns the JSON in body into a web form.
-func send(ctx context.Context, client http.Client, door engine.Door, method, address string, body []byte, form bool) (*http.Response, error) {
+// send makes one call. form turns the JSON in body into a web form, and extras
+// are headers that only this call has.
+func send(ctx context.Context, client http.Client, door engine.Door, method, address string, body []byte, form bool, extras ...map[string]string) (*http.Response, error) {
 	if form {
 		var err error
 		if body, err = engine.WebForm(body); err != nil {
@@ -114,6 +115,11 @@ func send(ctx context.Context, client http.Client, door engine.Door, method, add
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	case method != http.MethodGet:
 		req.Header.Set("Content-Type", "application/json")
+	}
+	for _, all := range extras {
+		for name, value := range all {
+			req.Header.Set(name, value)
+		}
 	}
 	return do(client, req)
 }

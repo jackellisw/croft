@@ -460,6 +460,9 @@ func (c Changer) entryOnce(ctx context.Context, step engine.Step) error {
 	if step.Do == engine.Add && e.On != "" {
 		return c.switched(ctx, client, door, *e)
 	}
+	if step.Do == engine.Add && e.Sure {
+		return c.kept(ctx, client, door, *e, made)
+	}
 	return nil
 }
 
@@ -469,13 +472,41 @@ func (c Changer) entryOnce(ctx context.Context, step engine.Step) error {
 func (c Changer) kept(ctx context.Context, client http.Client, door engine.Door, e engine.Entry, made *http.Response) error {
 	said := complaint(made.Body, c.keys(e, door)...)
 	client.CheckRedirect = engine.SameApp
-	answer, _, err := list(ctx, client, door, e)
+	answer, app, err := list(ctx, client, door, e)
 	if err != nil {
 		return err
 	}
 	there, err := e.Find(answer)
 	if err == nil && there == nil {
 		err = refused{fmt.Errorf("%s answered%s, but it doesn't have %s now", e.App, said, e.What)}
+	}
+	if err != nil || e.Then == "" {
+		return err
+	}
+	return c.after(ctx, client, door, app, e, there)
+}
+
+// after makes the call that an entry needs once it is there. A second try of the
+// whole step would find the entry and stop, so this one tries by itself.
+func (c Changer) after(ctx context.Context, client http.Client, door engine.Door, app string, e engine.Entry, there any) error {
+	path, err := e.After(there)
+	if err != nil {
+		return err
+	}
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	err = c.until(ctx, func() error {
+		res, err := send(ctx, client, door, http.MethodPost, app+path, nil, false)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = res.Body.Close() }()
+		if !good(res.StatusCode) {
+			return fmt.Errorf("%s answered with HTTP status %d%s", e.App, res.StatusCode, complaint(res.Body, c.keys(e, door)...))
+		}
+		return nil
+	})
+	if err != nil {
+		err = already{fmt.Errorf("%s has %s, but hasn't looked through it yet: %w", e.App, e.What, err)}
 	}
 	return err
 }

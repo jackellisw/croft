@@ -127,6 +127,10 @@ calls:
     <<: *add-library
     query: {name: Shows, collectionType: tvshows, refreshLibrary: "false"}
     body: {LibraryOptions: {<<: *library-options, PathInfos: [{Path: "{tv}"}]}}
+  add-music:
+    <<: *add-library
+    query: {name: Music, collectionType: music, refreshLibrary: "false"}
+    body: {LibraryOptions: {PathInfos: [{Path: "{library}/music"}], EnableRealtimeMonitor: true}}
   newest-video:
     get: /Items
     query: {IncludeItemTypes: "Movie,Episode", Recursive: "true", SortBy: DateCreated, SortOrder: Descending, Limit: "20", Fields: Path}
@@ -291,6 +295,7 @@ people:
 first:
   - &films {call: add-films, what: your library of films, list: libraries, each: Items, same: [{at: Locations, is: "{films}"}]}
   - {<<: *films, call: add-shows, what: your library of shows, same: [{at: Locations, is: "{tv}"}]}
+  - {<<: *films, call: add-music, what: your library of music, same: [{at: Locations, is: "{library}/music"}], folder: library/music}
 
 backup:
   include: [/config]

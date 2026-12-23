@@ -282,6 +282,7 @@ func read(q pack.Question, name string, typed map[string]string) (*account, erro
 		if !loginName.MatchString(typed["name"]) {
 			return nil, errors.New("the name can have letters, numbers, spaces and any of these: - _ . ' @ +")
 		}
+		a.values["email"] = emailFor(typed["name"])
 	case pack.UsenetIndexer, pack.ScraperSite:
 		address, host, err := readIndexer(typed["address"])
 		if err != nil {
@@ -308,6 +309,22 @@ func read(q pack.Question, name string, typed map[string]string) (*account, erro
 	}
 	return a, nil
 }
+
+// emailFor is the name for an app that takes only an email address. Nobody gets
+// mail at an address that ends in .invalid, https://www.rfc-editor.org/rfc/rfc6761#section-6.4.
+func emailFor(name string) string {
+	if realEmail.MatchString(name) {
+		return name
+	}
+	words := notInEmail.Split(name, -1)
+	words = slices.DeleteFunc(words, func(word string) bool { return word == "" })
+	return strings.ToLower(cmp.Or(strings.Join(words, "."), "me")) + "@croft.invalid"
+}
+
+var (
+	realEmail  = regexp.MustCompile(`^[A-Za-z0-9_+-]+(\.[A-Za-z0-9_+-]+)*@[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$`)
+	notInEmail = regexp.MustCompile(`[^A-Za-z0-9_+-]+`)
+)
 
 func checkPassword(password string) error {
 	if len([]rune(password)) < 8 {

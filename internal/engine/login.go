@@ -33,6 +33,9 @@ type Login struct {
 	AsHeader string `json:"as_header,omitempty"`
 	// Closed means that the app shuts strangers out of the entry's List once it has a login.
 	Closed bool `json:"closed,omitempty"`
+	// Known is the login that the app starts with, and that everybody can look up.
+	// The app has one of its own once this no longer opens the entry's List.
+	Known *pack.Basic `json:"known,omitempty"`
 	// FirstPage is where a closed app sends everybody while it has no login.
 	FirstPage string `json:"first_page,omitempty"`
 	// Token is where the answer has the token that takes the place of the key in
@@ -44,6 +47,8 @@ type Login struct {
 	Leave  *Request `json:"leave,omitempty"`
 	// Key makes Croft's own key, if Croft can't read one.
 	Key *NewKey `json:"key,omitempty"`
+	// Through means that another app knows the login, so signing in is what makes it.
+	Through bool `json:"through,omitempty"`
 	// Else says what a person does if this doesn't work.
 	Else string `json:"else,omitempty"`
 }
@@ -58,12 +63,26 @@ type Request struct {
 	Page bool `json:"page,omitempty"`
 	// Form sends the body as a web form.
 	Form bool `json:"form,omitempty"`
+	// Sheet is the page whose form the call sends back. See sheet.go.
+	Sheet string `json:"sheet,omitempty"`
+	// Headers and Basic go with the call, and can have placeholders too.
+	Headers map[string]string `json:"headers,omitempty"`
+	Basic   *pack.Basic       `json:"basic,omitempty"`
 }
 
 func (r Request) String() string {
 	say := r.Method + " " + r.Path
 	if len(r.Body) > 0 {
 		say += ", with " + string(r.Body)
+	}
+	if r.Sheet != "" {
+		say += " in the form of the page " + r.Sheet + ", and the rest of it as it is"
+	}
+	for _, name := range slices.Sorted(maps.Keys(r.Headers)) {
+		say += ", with " + name + ": " + r.Headers[name]
+	}
+	if r.Basic != nil {
+		say += ", signed in as " + r.Basic.Name
 	}
 	return say
 }
@@ -140,6 +159,9 @@ func (l Login) command(e Entry, container string) string {
 	}
 	if l.Leave != nil {
 		calls = append(calls, l.Leave.String())
+	}
+	if l.Known != nil {
+		calls = append(calls, "GET "+e.List+", signed in as "+l.Known.Name+" with the password that the app starts with. It must be refused.")
 	}
 	say := "To container " + container + ":\n   " + strings.Join(calls, "\n   ")
 	if e.Method() == http.MethodPut {

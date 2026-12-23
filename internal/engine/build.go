@@ -67,6 +67,11 @@ type File struct {
 	Over  bool   `json:"over,omitempty"`
 	// Ports are the ports in the text that OpenUp may have opened since then.
 	Ports []string `json:"ports,omitempty"`
+	// From is where Croft downloads the file, in place of Text. SHA256 is what it
+	// must be, and What names it in a sentence.
+	From   string `json:"from,omitempty"`
+	SHA256 string `json:"sha256,omitempty"`
+	What   string `json:"what,omitempty"`
 }
 
 // change shows the whole new text, and the lines that go away.
@@ -166,6 +171,14 @@ type Entry struct {
 	Set bool `json:"set,omitempty"`
 	// Note is a sentence about what else the call sets off.
 	Note string `json:"note,omitempty"`
+	// Sure means that Croft reads the entry back once the app has taken it. Then is
+	// a post call to make after that. The entry fills its placeholder.
+	Sure bool   `json:"sure,omitempty"`
+	Then string `json:"then,omitempty"`
+	// Sheet, Headers and Basic are those of a Request. Only a Login can have them.
+	Sheet   string            `json:"sheet,omitempty"`
+	Headers map[string]string `json:"headers,omitempty"`
+	Basic   *pack.Basic       `json:"basic,omitempty"`
 }
 
 // A Drop is a call that removes an entry. Its body can have placeholders for
@@ -260,6 +273,11 @@ func (e Entry) Secrets() []string {
 	for _, m := range allTyped.FindAllSubmatch(e.Body, -1) {
 		names = append(names, string(m[1]))
 	}
+	for _, text := range e.Headers {
+		if m := typedText.FindStringSubmatch(text); m != nil {
+			names = append(names, m[1])
+		}
+	}
 	return names
 }
 
@@ -301,6 +319,9 @@ func (e Entry) command(container string) string {
 	if e.Post != "" && e.On != "" {
 		key += fmt.Sprintf(" Then PUT %s, with %q changed to true.", e.Put, e.On)
 	}
+	if e.Then != "" {
+		key += " Then POST " + e.Then + ", with the number that " + e.App + " gave it."
+	}
 	try := ""
 	if e.Asked {
 		key = " Croft fills in the passwords and keys that you typed. It doesn't show them, or keep them in its history."
@@ -322,7 +343,7 @@ func (e Entry) Address() string { return withQuery(e.Post+e.Patch, e.Query) } //
 
 // Call is the call that adds the entry.
 func (e Entry) Call() Request {
-	return Request{Method: e.Method(), Path: e.Address(), Body: e.Body, Form: e.Form, Page: e.Page}
+	return Request{Method: e.Method(), Path: e.Address(), Body: e.Body, Form: e.Form, Page: e.Page, Sheet: e.Sheet, Headers: e.Headers, Basic: e.Basic}
 }
 
 // Method goes with Address.
@@ -397,6 +418,9 @@ func (e Entry) find(answer any, same []pack.Test) (any, error) {
 	}
 	return nil, nil
 }
+
+// After is the path of Then for an entry that Find found.
+func (e Entry) After(item any) (string, error) { return fillPath(e.Then, item) }
 
 // Gone is the call that removes an entry that FindOurs found in the app's answer to List.
 func (e Entry) Gone(answer, item any) (Drop, error) {

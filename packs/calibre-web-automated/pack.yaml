@@ -7,6 +7,11 @@
 #   Folders   https://github.com/crocodilestick/Calibre-Web-Automated/blob/3ce7bf80c8c66485eec7218c6b6c3fef8e6e6ba5/dirs.json
 #   Image     https://github.com/crocodilestick/Calibre-Web-Automated/blob/3ce7bf80c8c66485eec7218c6b6c3fef8e6e6ba5/Dockerfile
 #             https://github.com/crocodilestick/Calibre-Web-Automated/blob/3ce7bf80c8c66485eec7218c6b6c3fef8e6e6ba5/docker-compose.yml
+# One login, read 23 December 2026, at the same release:
+#   Accounts  https://github.com/crocodilestick/Calibre-Web-Automated/blob/3ce7bf80c8c66485eec7218c6b6c3fef8e6e6ba5/cps/ub.py
+#             https://github.com/crocodilestick/Calibre-Web-Automated/blob/3ce7bf80c8c66485eec7218c6b6c3fef8e6e6ba5/cps/usermanagement.py
+#   Forms     https://github.com/crocodilestick/Calibre-Web-Automated/blob/3ce7bf80c8c66485eec7218c6b6c3fef8e6e6ba5/cps/admin.py
+#             https://github.com/crocodilestick/Calibre-Web-Automated/blob/3ce7bf80c8c66485eec7218c6b6c3fef8e6e6ba5/cps/helper.py
 format: 1
 id: calibre-web-automated
 name: Calibre-Web Automated
@@ -21,8 +26,24 @@ run:
   image: crocodilestick/calibre-web-automated
   version: v4.0.8
   digest: sha256:5e00373854247750cc3e4479b492ae09293ff5e06ed10177f226634d97888679
-  choice: {short: "Calibre-Web that sorts new books itself", say: "You put new books in a folder, and it moves them to its library."}
-  finish: "Open Calibre-Web Automated at {page} and sign in as admin with the password admin123. Change that password first. Put new books in your stack's folder data/downloads/books-to-add, and Calibre-Web Automated moves them to its library."
+  choice: {short: "Calibre-Web that sorts new books itself", say: "Put new books in data/downloads/books-to-add, and it moves them to its library."}
+  # It starts with a login that everybody can look up, and Croft changes that one.
+  # Its feed for reading apps takes a name and a password, so Croft can see there
+  # which login works, without a form.
+  accounts:
+    - ask: login
+      call: change-login
+      list: feed
+      each: .
+      before: [first-sign-in, any-password]
+      then: [strong-passwords]
+      session:
+        call: sign-in
+        closed: true
+        first_page: /admin/dbconfig # It is still making its library.
+        known: {name: admin, password: admin123}
+      refuses: {call: feed}
+  finish: "Open Calibre-Web Automated at {page} to sign in as admin with the password admin123. Change that password first."
   user_env: [PUID, PGID]
   ports: {web: 8083}
   folders: {config: /config}
@@ -44,6 +65,37 @@ api:
 calls:
   login: {get: /login, effect: none, open: true, text: true}
   settings: {get: /admin/view, effect: none, open: true, redirect: true}
+  feed: {get: /opds, effect: none, text: true}
+  sign-in: {get: /opds, basic: {name: "{login.name}", password: "{login.password}"}, effect: none, text: true}
+  # The rest are forms of its pages.
+  first-sign-in:
+    post: /login
+    sheet: /login
+    body: {username: admin, password: admin123}
+    effect: change
+    why: Signs in to a new Calibre-Web Automated with the login that it starts with.
+  # It wants a capital, a number and a sign in a password. Croft switches that off
+  # for the one that the person chose, and on again after it. The two files stay
+  # out, because an empty name for one would make it restart.
+  any-password:
+    post: /admin/ajaxconfig
+    sheet: /admin/config
+    body: {config_password_policy: false, config_certfile: null, config_keyfile: null}
+    effect: change
+    why: Lets Calibre-Web Automated take the password that you chose.
+  strong-passwords:
+    post: /admin/ajaxconfig
+    sheet: /admin/config
+    body: {config_password_policy: true, config_certfile: null, config_keyfile: null}
+    effect: change
+    why: Makes Calibre-Web Automated ask for strong passwords again.
+  # The first account has the number 1.
+  change-login:
+    post: /admin/user/1
+    sheet: /admin/user/1
+    body: {name: "{login.name}", password: "{login.password}"}
+    effect: change
+    why: Changes the login that everybody knows to yours.
 
 checks:
   - id: answers
