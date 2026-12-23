@@ -47,7 +47,7 @@ func findChoices(ctx context.Context, keysFile string) (api.Choices, error) {
 	case os.Getuid() == 0:
 		found.Why = "Croft runs as root now, and root would then own your films. Stop Croft, and start it as an ordinary user who can use Docker."
 	}
-	known, err := pack.LoadKnown(packs.FS)
+	known, err := packs.Known()
 	if err != nil {
 		return api.Choices{}, err
 	}
@@ -83,7 +83,7 @@ func planNew(ctx context.Context, keysFile string, wanted api.Wanted) (desk.Work
 			return change.Plan{}, no(err)
 		}
 		cfg.SignIns.Typed = wanted.Typed
-		known, err := pack.LoadKnown(packs.FS)
+		known, err := packs.Known()
 		if err != nil {
 			return change.Plan{}, err
 		}

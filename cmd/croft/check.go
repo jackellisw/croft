@@ -152,7 +152,7 @@ func rememberPlays(ctx context.Context, plays []engine.Play) error {
 
 // configure connects the engine to this machine, and to one stack on it.
 func configure(keysFile string, readMedia bool) (engine.Config, error) {
-	known, err := pack.Load(packs.FS)
+	known, err := packs.All()
 	if err != nil {
 		return engine.Config{}, err
 	}

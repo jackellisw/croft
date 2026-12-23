@@ -22,7 +22,7 @@ import (
 // wait for the last app. It returns its list, its containers and that app's name.
 func halfDone(t *testing.T, state, folder string) (list string, containers []string, slow string) {
 	t.Helper()
-	known, err := pack.Load(packs.FS)
+	known, err := packs.All()
 	if err != nil {
 		t.Fatal(err)
 	}

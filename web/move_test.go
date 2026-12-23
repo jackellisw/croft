@@ -23,7 +23,7 @@ import (
 // What the page shows while the apps move out of a container that holds several, and back.
 func TestMove(t *testing.T) {
 	at := time.Date(2026, 12, 21, 21, 31, 0, 0, time.UTC)
-	all, err := pack.Load(packs.FS)
+	all, err := packs.All()
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -28,7 +28,7 @@ const typedToken = "made-up-image-token" //nolint:gosec // It is made up.
 // private returns an app whose image isn't public.
 func private(t *testing.T) pack.Pack {
 	t.Helper()
-	known, err := pack.Load(packs.FS)
+	known, err := packs.All()
 	if err != nil {
 		t.Fatal(err)
 	}

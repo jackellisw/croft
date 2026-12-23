@@ -53,7 +53,7 @@ order = 1
 // imageOf returns the image that Croft starts for an app, so that the old one has the same version.
 func imageOf(t *testing.T, id string) string {
 	t.Helper()
-	known, err := pack.Load(packs.FS)
+	known, err := packs.All()
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -205,7 +205,7 @@ func isRefusal(err error) bool {
 
 // A pack that finds things says how to search again, or why it can't is in the list here.
 func TestEveryFinderCanSearch(t *testing.T) {
-	all, err := pack.Load(packs.FS)
+	all, err := packs.All()
 	if err != nil {
 		t.Fatal(err)
 	}

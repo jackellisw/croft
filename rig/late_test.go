@@ -23,7 +23,7 @@ import (
 func TestMakeInMount(t *testing.T) {
 	s, home := building(t)
 	s.vpn = noVPN
-	known, err := pack.Load(packs.FS)
+	known, err := packs.All()
 	if err != nil {
 		t.Fatal(err)
 	}

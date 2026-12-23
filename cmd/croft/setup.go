@@ -26,7 +26,7 @@ func readWanted(file string) (setup.Stack, error) {
 	if err != nil {
 		return setup.Stack{}, err
 	}
-	known, err := pack.Load(packs.FS)
+	known, err := packs.All()
 	if err != nil {
 		return setup.Stack{}, err
 	}
@@ -42,7 +42,7 @@ func readBuilt(file string) (*setup.Stack, error) {
 	if err != nil {
 		return nil, err
 	}
-	known, err := pack.Load(packs.FS)
+	known, err := packs.All()
 	if err != nil {
 		return nil, err
 	}
@@ -309,7 +309,7 @@ func canTakeBack(ctx context.Context, cfg engine.Config, plan change.Plan) error
 	if err != nil {
 		return err
 	}
-	packs, err := pack.Load(packs.FS)
+	packs, err := packs.All()
 	if err != nil {
 		return err
 	}

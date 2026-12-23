@@ -504,7 +504,7 @@ func TestNewStackHasItsSpeed(t *testing.T) {
 
 // Nobody loses a choice of their own when Croft goes on with a stack.
 func TestSpeedOfARunningStack(t *testing.T) {
-	all, err := pack.Load(packs.FS)
+	all, err := packs.All()
 	if err != nil {
 		t.Fatal(err)
 	}

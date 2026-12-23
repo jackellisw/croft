@@ -16,11 +16,11 @@ import (
 // usenet is a new stack that both saves and streams, with what somebody typed.
 func usenet(t *testing.T, typed map[string]string) ([]engine.Entry, setup.Work) {
 	t.Helper()
-	all, err := pack.Load(packs.FS)
+	all, err := packs.All()
 	if err != nil {
 		t.Fatal(err)
 	}
-	known, err := pack.LoadKnown(packs.FS)
+	known, err := packs.Known()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +111,7 @@ func TestSeveralUsenetAccounts(t *testing.T) {
 
 // Everybody who picks a service sends a password to its address.
 func TestKnownServices(t *testing.T) {
-	known, err := pack.LoadKnown(packs.FS)
+	known, err := packs.Known()
 	if err != nil {
 		t.Fatal(err)
 	}

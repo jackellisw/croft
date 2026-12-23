@@ -167,7 +167,7 @@ func findStacks(ctx context.Context, client *docker.Client, known []pack.Pack) (
 }
 
 func findScope(ctx context.Context) (api.Scope, error) {
-	known, err := pack.Load(packs.FS)
+	known, err := packs.All()
 	if err != nil {
 		return api.Scope{}, err
 	}

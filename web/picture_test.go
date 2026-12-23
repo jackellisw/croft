@@ -16,7 +16,7 @@ import (
 func TestPicture(t *testing.T) {
 	at := time.Date(2026, 12, 21, 21, 30, 0, 0, time.UTC)
 	stopped := at.Add(-16 * time.Minute)
-	all, err := pack.Load(packs.FS)
+	all, err := packs.All()
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -106,7 +106,7 @@ func TestCanMake(t *testing.T) {
 // set it up, and returns what Docker says about its containers.
 func builtStack(t *testing.T, folder, more string, apps ...string) []string {
 	t.Helper()
-	known, err := pack.Load(packs.FS)
+	known, err := packs.All()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +132,7 @@ func builtStack(t *testing.T, folder, more string, apps ...string) []string {
 // startableWith returns an app that Croft can start.
 func startableWith(t *testing.T, job pack.Job, source pack.Source) string {
 	t.Helper()
-	known, err := pack.Load(packs.FS)
+	known, err := packs.All()
 	if err != nil {
 		t.Fatal(err)
 	}

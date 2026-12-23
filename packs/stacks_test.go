@@ -115,7 +115,7 @@ type world struct {
 
 func (w world) config(t *testing.T) engine.Config {
 	t.Helper()
-	all, err := pack.Load(packs.FS)
+	all, err := packs.All()
 	if err != nil {
 		t.Fatal(err)
 	}

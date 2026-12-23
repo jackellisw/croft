@@ -139,7 +139,7 @@ func TestBinderyWithoutKey(t *testing.T) {
 // bookStack is a new stack that also finds books.
 func bookStack(t *testing.T, app string) setup.Work {
 	t.Helper()
-	all, err := pack.Load(packs.FS)
+	all, err := packs.All()
 	if err != nil {
 		t.Fatal(err)
 	}

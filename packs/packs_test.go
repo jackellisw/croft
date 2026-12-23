@@ -4,6 +4,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -12,14 +13,73 @@ import (
 )
 
 func TestEveryPackLoads(t *testing.T) {
-	if _, err := pack.Load(packs.FS); err != nil {
+	if _, err := packs.All(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Everybody gets a copy, so nobody changes what the others see.
+func TestPacksAreYourOwn(t *testing.T) {
+	fresh, err := pack.Load(packs.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	freshKnown, err := pack.LoadKnown(packs.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		all, err := packs.All()
+		if err != nil || !reflect.DeepEqual(all, fresh) {
+			t.Fatalf("the packs aren't what the files say, %v", err)
+		}
+		known, err := packs.Known()
+		if err != nil || !reflect.DeepEqual(known, freshKnown) {
+			t.Fatalf("the services aren't what the files say, %v", err)
+		}
+		for i := range all {
+			spoil(reflect.ValueOf(&all[i]).Elem())
+		}
+		spoil(reflect.ValueOf(&known).Elem())
+	}
+}
+
+// spoil empties everything that v leads to, from the inside out.
+func spoil(v reflect.Value) {
+	switch v.Kind() {
+	case reflect.Struct:
+		for i := range v.NumField() {
+			spoil(v.Field(i))
+		}
+	case reflect.Pointer:
+		if !v.IsNil() {
+			spoil(v.Elem())
+		}
+	case reflect.Interface:
+		if !v.IsNil() {
+			spoil(v.Elem())
+		}
+		return
+	case reflect.Slice:
+		for i := range v.Len() {
+			spoil(v.Index(i))
+		}
+	case reflect.Map:
+		for key, value := range v.Seq2() {
+			spoil(value)
+			v.SetMapIndex(key, reflect.Value{})
+		}
+		return
+	default:
+	}
+	if v.CanSet() {
+		v.SetZero()
 	}
 }
 
 // The page shows these texts as they are, so each has to be there and be short.
 func TestShortTexts(t *testing.T) {
-	all, err := pack.Load(packs.FS)
+	all, err := packs.All()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +111,7 @@ func TestShortTexts(t *testing.T) {
 
 // An answer has the name of its question, so two packs can't use the same one.
 func TestEachQuestionHasItsOwnName(t *testing.T) {
-	all, err := pack.Load(packs.FS)
+	all, err := packs.All()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +131,7 @@ func TestEachQuestionHasItsOwnName(t *testing.T) {
 
 // Rule 6: the engine must not know which app it is talking to.
 func TestNoAppNamesOutsidePacks(t *testing.T) {
-	all, err := pack.Load(packs.FS)
+	all, err := packs.All()
 	if err != nil {
 		t.Fatal(err)
 	}

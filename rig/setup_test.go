@@ -330,7 +330,7 @@ func TestSetupBesideAnotherStack(t *testing.T) {
 	s.must(t, "go", "build", "-o", s.croft, "../cmd/croft")
 	s.setPassword(t)
 
-	known, err := pack.Load(packs.FS)
+	known, err := packs.All()
 	if err != nil {
 		t.Fatal(err)
 	}

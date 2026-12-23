@@ -370,7 +370,7 @@ func TestCalibreLibraries(t *testing.T) {
 // readerStack reads a croft.yaml with these apps.
 func readerStack(t *testing.T, apps string) (setup.Stack, []pack.Pack) {
 	t.Helper()
-	all, err := pack.Load(packs.FS)
+	all, err := packs.All()
 	if err != nil {
 		t.Fatal(err)
 	}

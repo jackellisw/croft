@@ -415,11 +415,11 @@ func TestNewStackWithComet(t *testing.T) {
 // person picked theirs already, whichever app it was for.
 func TestScraperWithAKey(t *testing.T) {
 	const secret = "made-up-key" //nolint:gosec // It is made up.
-	known, err := pack.LoadKnown(packs.FS)
+	known, err := packs.Known()
 	if err != nil {
 		t.Fatal(err)
 	}
-	all, err := pack.Load(packs.FS)
+	all, err := packs.All()
 	if err != nil {
 		t.Fatal(err)
 	}

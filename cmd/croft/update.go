@@ -96,7 +96,7 @@ func newer(c docker.Container) (engine.Pinned, error) {
 	if err != nil || stack == nil || stack.File() != c.Compose.Files[0] {
 		return engine.Pinned{}, engine.Refusal(c.Name + no)
 	}
-	known, err := pack.Load(packs.FS)
+	known, err := packs.All()
 	if err != nil {
 		return engine.Pinned{}, err
 	}

@@ -15,7 +15,7 @@ import (
 
 // A new stack with torrents and downloaded usenet, from the real packs.
 func TestNewStack(t *testing.T) {
-	all, err := pack.Load(packs.FS)
+	all, err := packs.All()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +75,7 @@ apps: [seerr, sonarr, radarr, prowlarr, sabnzbd, qbittorrent, gluetun, jellyfin]
 
 // Somebody has a stack, and wants to try a second media server beside the first.
 func TestTrySecondServer(t *testing.T) {
-	all, err := pack.Load(packs.FS)
+	all, err := packs.All()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +129,7 @@ func TestTrySecondServer(t *testing.T) {
 
 // A new stack that streams films from usenet, and saves none.
 func TestNewStreamingStack(t *testing.T) {
-	all, err := pack.Load(packs.FS)
+	all, err := packs.All()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +187,7 @@ apps: [seerr, sonarr, radarr, prowlarr, infinidysk-v2, jellyfin]
 // Sonarr and Radarr follow only the clients that they have and that are switched on.
 // So the entry has to stay, or what SABnzbd still downloads never gets into the library.
 func TestNoNewDownloads(t *testing.T) {
-	all, err := pack.Load(packs.FS)
+	all, err := packs.All()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -233,7 +233,7 @@ func TestNoNewDownloads(t *testing.T) {
 // The page suggests one app for each job, and one for each way to get films. It
 // asks once which app handles torrents, whether that streams them or saves them.
 func TestOneUsualApp(t *testing.T) {
-	all, err := pack.Load(packs.FS)
+	all, err := packs.All()
 	if err != nil {
 		t.Fatal(err)
 	}

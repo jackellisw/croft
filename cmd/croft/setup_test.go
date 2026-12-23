@@ -27,7 +27,7 @@ import (
 )
 
 func TestCanBuild(t *testing.T) {
-	known, err := pack.Load(packs.FS)
+	known, err := packs.All()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,7 +179,7 @@ func serveSocket(t *testing.T, containers ...string) string {
 }
 
 func TestCanTakeBack(t *testing.T) {
-	known, err := pack.Load(packs.FS)
+	known, err := packs.All()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -219,7 +219,7 @@ func TestCanTakeBack(t *testing.T) {
 // player returns the pack of a media server that Croft can set up.
 func player(t *testing.T) pack.Pack {
 	t.Helper()
-	known, err := pack.Load(packs.FS)
+	known, err := packs.All()
 	if err != nil {
 		t.Fatal(err)
 	}

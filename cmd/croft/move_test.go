@@ -36,7 +36,7 @@ type oldOne struct {
 // holdsSeveral makes the folders of such a container and the apps in it.
 func holdsSeveral(t *testing.T) *oldOne {
 	t.Helper()
-	known, err := pack.Load(packs.FS)
+	known, err := packs.All()
 	if err != nil {
 		t.Fatal(err)
 	}

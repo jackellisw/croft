@@ -14,7 +14,7 @@ import (
 )
 
 func TestRestartFromThePage(t *testing.T) {
-	known, err := pack.Load(packs.FS)
+	known, err := packs.All()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +48,7 @@ func TestRestartFromThePage(t *testing.T) {
 
 // Without an app that finds things, or while it is stopped, there is nothing to search with.
 func TestSearchFromThePage(t *testing.T) {
-	known, err := pack.Load(packs.FS)
+	known, err := packs.All()
 	if err != nil {
 		t.Fatal(err)
 	}

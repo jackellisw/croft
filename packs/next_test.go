@@ -234,7 +234,7 @@ func TestWhatMountsKeep(t *testing.T) {
 
 // The review of a new stack says that warm up starts on, if it can help there.
 func TestNewStackWarmsUp(t *testing.T) {
-	all, err := pack.Load(packs.FS)
+	all, err := packs.All()
 	if err != nil {
 		t.Fatal(err)
 	}

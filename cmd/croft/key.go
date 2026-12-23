@@ -23,7 +23,6 @@ import (
 	"github.com/jackellisw/croft/internal/api"
 	"github.com/jackellisw/croft/internal/docker"
 	"github.com/jackellisw/croft/internal/engine"
-	"github.com/jackellisw/croft/internal/pack"
 	"github.com/jackellisw/croft/packs"
 )
 
@@ -84,7 +83,7 @@ func savedKeys(file string) (map[string]string, error) {
 // inStack makes sure that a container is in the stack that Croft looks after.
 // If Docker doesn't run, Croft keeps the key for later.
 func inStack(container string) error {
-	known, err := pack.Load(packs.FS)
+	known, err := packs.All()
 	if err != nil {
 		return err
 	}

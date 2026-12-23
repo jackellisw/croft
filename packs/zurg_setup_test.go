@@ -11,7 +11,6 @@ import (
 	"go.yaml.in/yaml/v4"
 
 	"github.com/jackellisw/croft/internal/engine"
-	"github.com/jackellisw/croft/internal/pack"
 	"github.com/jackellisw/croft/internal/setup"
 	"github.com/jackellisw/croft/internal/signin"
 	"github.com/jackellisw/croft/packs"
@@ -19,7 +18,7 @@ import (
 
 func zurgStack(t *testing.T, apps string) (setup.Stack, error) {
 	t.Helper()
-	all, err := pack.Load(packs.FS)
+	all, err := packs.All()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +166,7 @@ func TestFinishTheStackWithZurg(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	all, err := pack.Load(packs.FS)
+	all, err := packs.All()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +205,7 @@ func zurgWork(t *testing.T, apps string, typed map[string]string) (setup.Stack, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	all, err := pack.LoadKnown(packs.FS)
+	all, err := packs.Known()
 	if err != nil {
 		t.Fatal(err)
 	}

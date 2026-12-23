@@ -193,11 +193,11 @@ func change(r *engine.Report, id string, f func(*engine.Result)) {
 // The same for a new stack. The apps and their words come from the packs.
 func TestNewStack(t *testing.T) {
 	at := time.Date(2026, 12, 21, 21, 31, 0, 0, time.UTC)
-	all, err := pack.Load(packs.FS)
+	all, err := packs.All()
 	if err != nil {
 		t.Fatal(err)
 	}
-	known, err := pack.LoadKnown(packs.FS)
+	known, err := packs.Known()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,7 +257,7 @@ func TestNewStack(t *testing.T) {
 // The same for an app that leaves the stack.
 func TestLeavingStack(t *testing.T) {
 	at := time.Date(2026, 12, 21, 21, 31, 0, 0, time.UTC)
-	all, err := pack.Load(packs.FS)
+	all, err := packs.All()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -323,7 +323,7 @@ func TestLeavingStack(t *testing.T) {
 // The same for a new search. Croft says only that the app took it.
 func TestSearchAgain(t *testing.T) {
 	at := time.Date(2026, 12, 21, 21, 31, 0, 0, time.UTC)
-	all, err := pack.Load(packs.FS)
+	all, err := packs.All()
 	if err != nil {
 		t.Fatal(err)
 	}

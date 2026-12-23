@@ -21,7 +21,6 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/jackellisw/croft/internal/approval/approvaltest"
-	"github.com/jackellisw/croft/internal/pack"
 	"github.com/jackellisw/croft/packs"
 )
 
@@ -39,7 +38,7 @@ func session(t *testing.T, line, dockerScript string, running *atomic.Bool) (tty
 	if err != nil {
 		t.Fatal(err)
 	}
-	apps, err := pack.Load(packs.FS)
+	apps, err := packs.All()
 	if err != nil {
 		t.Fatal(err)
 	}

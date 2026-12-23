@@ -95,7 +95,7 @@ func TestInfiniDyskVersionsAreApart(t *testing.T) {
 // An update must never replace version 1 with version 2. The two have different
 // image names, and an update keeps the name that is in the Compose file.
 func TestInfiniDyskUpdateStaysOnItsVersion(t *testing.T) {
-	all, err := pack.Load(packs.FS)
+	all, err := packs.All()
 	if err != nil {
 		t.Fatal(err)
 	}

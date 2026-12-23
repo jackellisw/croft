@@ -22,7 +22,7 @@ import (
 // person made a login before Croft could.
 func TestFirstLogin(t *testing.T) {
 	at := time.Date(2026, 12, 23, 21, 31, 0, 0, time.UTC)
-	all, err := pack.Load(packs.FS)
+	all, err := packs.All()
 	if err != nil {
 		t.Fatal(err)
 	}

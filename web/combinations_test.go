@@ -119,11 +119,11 @@ func (o offers) everyScraper(c combination, known pack.Known) combination {
 
 // Whatever a person chooses, Croft has a plan for it once the accounts are typed.
 func TestEveryCombination(t *testing.T) {
-	all, err := pack.Load(packs.FS)
+	all, err := packs.All()
 	if err != nil {
 		t.Fatal(err)
 	}
-	known, err := pack.LoadKnown(packs.FS)
+	known, err := packs.Known()
 	if err != nil {
 		t.Fatal(err)
 	}

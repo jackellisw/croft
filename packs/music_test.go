@@ -227,7 +227,7 @@ func TestMusicServer(t *testing.T) {
 
 // Somebody adds music to a stack that Croft built. Nobody else hears about it.
 func TestMusicInANewStack(t *testing.T) {
-	all, err := pack.Load(packs.FS)
+	all, err := packs.All()
 	if err != nil {
 		t.Fatal(err)
 	}

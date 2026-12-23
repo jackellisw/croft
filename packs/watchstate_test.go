@@ -211,7 +211,7 @@ func TestWatchState(t *testing.T) {
 // new stack makes WatchState's login, and connects it to nothing.
 func TestNewStackWithWatchState(t *testing.T) {
 	s, _ := readerStack(t, "jellyfin, emby, plex, watchstate")
-	known, err := pack.LoadKnown(packs.FS)
+	known, err := packs.Known()
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -9,7 +9,6 @@ import (
 
 	"github.com/jackellisw/croft/internal/engine"
 	"github.com/jackellisw/croft/internal/mounts"
-	"github.com/jackellisw/croft/internal/pack"
 	"github.com/jackellisw/croft/internal/setup"
 	"github.com/jackellisw/croft/packs"
 )
@@ -157,7 +156,7 @@ func TestPlexTrace(t *testing.T) {
 
 // Nobody has to give Croft a claim token. The user signs in afterwards.
 func TestSetupPlexAlone(t *testing.T) {
-	all, err := pack.Load(packs.FS)
+	all, err := packs.All()
 	if err != nil {
 		t.Fatal(err)
 	}

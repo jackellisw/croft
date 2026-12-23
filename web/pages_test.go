@@ -92,7 +92,7 @@ func configure(t *testing.T, answers map[string]http.HandlerFunc, more ...part) 
 // configureFor does the same for other containers.
 func configureFor(t *testing.T, list []object, answers map[string]http.HandlerFunc) engine.Config {
 	t.Helper()
-	all, err := pack.Load(packs.FS)
+	all, err := packs.All()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -448,7 +448,7 @@ func TestRequestAnswers(t *testing.T) {
 // newStack is the plan for a stack of a few apps.
 func newStack(t *testing.T) changes.Plan {
 	t.Helper()
-	all, err := pack.Load(packs.FS)
+	all, err := packs.All()
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -125,7 +125,7 @@ func check(t *testing.T, id string, answers map[string]string) []engine.Result {
 		_, _ = w.Write([]byte(answer))
 	}))
 	t.Cleanup(app.Close)
-	all, err := pack.Load(packs.FS)
+	all, err := packs.All()
 	if err != nil {
 		t.Fatal(err)
 	}

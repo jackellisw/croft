@@ -19,7 +19,6 @@ import (
 	"github.com/jackellisw/croft/internal/change"
 	"github.com/jackellisw/croft/internal/engine"
 	"github.com/jackellisw/croft/internal/history"
-	"github.com/jackellisw/croft/internal/pack"
 	"github.com/jackellisw/croft/internal/setup"
 	"github.com/jackellisw/croft/internal/signin"
 	"github.com/jackellisw/croft/packs"
@@ -483,7 +482,7 @@ func TestFirstLogin(t *testing.T) {
 		if strings.Contains(string(text), ownerPassword) || strings.Contains(string(text), ownerName) {
 			t.Error("the Compose file has the login in it")
 		}
-		all, err := pack.Load(packs.FS)
+		all, err := packs.All()
 		if err != nil {
 			t.Fatal(err)
 		}
