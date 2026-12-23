@@ -586,8 +586,10 @@ export function partsOf(steps: Step[]): Part[] {
 	const isPull = (s: Step) => s.command.startsWith("docker pull ");
 	const pulls = steps.filter(isPull).length;
 	const starts = steps.findIndex((s) => s.command.startsWith("docker compose"));
+	const waits = steps.findIndex((s) => s.waits);
 	const nameOf = (step: Step, i: number) => {
-		if (!step.command) return step.say;
+		if (!step.command || step.waits) return step.say;
+		if (waits >= 0 && i > waits) return "Link it to the others";
 		if (isPull(step)) return `Download ${pulls} ${pulls > 1 ? "apps" : "app"}`;
 		if (i === 0) return "Make the folders";
 		if (starts < 0 || i < starts) return "Write their first settings";

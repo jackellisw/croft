@@ -282,27 +282,39 @@ function useMessage() {
 
 const forgot = "Croft was stopped. Activity shows how far it got.";
 
-/** useJob follows the plan that runs, about once a second. It stops asking when the plan is
-    done, and "ended" then looks at how things are now. */
+/** useJob follows the plan that runs, about once a second, and less often while it only waits. It
+    stops asking when the plan is done, and "ended" then looks at how things are now. */
 function useJob(ended: () => void) {
 	const [job, setJob] = useState<Job | null>(null);
 	const [lost, setLost] = useState("");
 	const timer = useRef(0);
 	const gone = useRef(false);
+	const turn = useRef(0);
 
 	const follow = useCallback(
 		(first: Job) => {
+			// A plan that waits can make way for another one, and then nobody follows the old one.
+			const mine = ++turn.current;
+			let waited = false;
 			const next = (now: Job) => {
 				setLost("");
 				setJob(now);
-				if (now.running) timer.current = window.setTimeout(ask, 1000);
-				else ended();
+				// The apps run once Croft waits, so there is something to look at.
+				if (!now.running || (now.waiting && !waited)) ended();
+				waited = now.waiting;
+				if (now.running)
+					timer.current = window.setTimeout(ask, waited ? 5000 : 1000);
 			};
 			const ask = async () => {
 				const now = await or(croft.job());
-				if (gone.current) return;
+				if (gone.current || mine !== turn.current) return;
 				if (now === null)
-					return next({ ...first, running: false, say: forgot });
+					return next({
+						...first,
+						running: false,
+						waiting: false,
+						say: forgot,
+					});
 				if (!(now instanceof No)) return next(now);
 				// Croft carries on without the page, so a lost answer isn't the end.
 				setLost(now.message);

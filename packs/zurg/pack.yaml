@@ -174,7 +174,7 @@ checks:
     after: [answers]
     call: ready
     must: {at: ., exists: true}
-    loading: {status: 503, say: Zurg is still loading its library.}
+    loading: {status: 503, say: Zurg is still loading its library., until: load its library}
     topic: storage
     ok: Zurg has loaded its library.
     broken: Zurg hasn't loaded its library.

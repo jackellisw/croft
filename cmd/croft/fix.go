@@ -18,6 +18,7 @@ import (
 
 	"github.com/jackellisw/croft/internal/approval"
 	"github.com/jackellisw/croft/internal/change"
+	"github.com/jackellisw/croft/internal/desk"
 	"github.com/jackellisw/croft/internal/docker"
 	"github.com/jackellisw/croft/internal/engine"
 	"github.com/jackellisw/croft/internal/history"
@@ -67,36 +68,62 @@ func fix(ctx context.Context, args []string, in *os.File, out, errOut io.Writer)
 		plan, _, _ := choose(report, plan.Problem)
 		return plan, nil
 	}
-	return carryOut(ctx, plan, again, *keysFile, nil, in, out, errOut)
+	return carryOut(ctx, desk.Work{Plan: plan, Again: again}, *keysFile, in, out, errOut)
 }
 
-// carryOut shows a plan, asks for the password, and does it. typed is what the
-// person typed for it.
-func carryOut(ctx context.Context, plan change.Plan, again func(context.Context) (change.Plan, error), keysFile string, typed map[string]string, in *os.File, out, errOut io.Writer) int {
+// carryOut shows a plan, asks for the password, and does it. At the end it says
+// what is left for the person to do.
+func carryOut(ctx context.Context, work desk.Work, keysFile string, in *os.File, out, errOut io.Writer) int {
 	// If whatever reads Croft's output goes away, Croft still has to finish. This
 	// makes a write fail instead of ending Croft.
 	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
-	_, _ = fmt.Fprint(out, describePlan(plan))
+	_, _ = fmt.Fprint(out, describePlan(work.Plan))
+	finish := work.Finish
+	reach := func(p change.Point) {
+		if p.Stage != change.Waiting {
+			return
+		}
+		list(out, "You can do this in the meantime:", finish)
+		finish = nil
+		_, _ = fmt.Fprintln(out, "\nTo stop here, press Ctrl+C. Your apps keep running.")
+	}
 	outcome, err := func() (change.Outcome, error) {
-		yes, err := askYes(in, out, plan.ID)
+		yes, err := askYes(in, out, work.Plan.ID)
 		if err != nil {
 			return change.Outcome{}, err
 		}
-		return apply(ctx, keysFile, plan, again, yes, typed, func(step string) { _, _ = fmt.Fprintln(out, step) }, nil)
+		return apply(ctx, keysFile, work, yes, func(step string) { _, _ = fmt.Fprintln(out, step) }, reach)
 	}()
 	if err != nil {
 		_, _ = fmt.Fprintf(errOut, "Croft didn't change anything: %v.\n", err)
 		return 2
 	}
 	_, _ = fmt.Fprint(out, describeOutcome(outcome))
+	if outcome.Result == history.Unfinished {
+		list(out, toDo, slices.Concat(desk.Rest(work, outcome), finish))
+	}
 	if outcome.Result != history.Worked || len(outcome.Worse) > 0 {
 		return 1
 	}
+	list(out, toDo, finish)
 	return 0
 }
 
+const toDo = "This is left for you to do:"
+
+// list writes lines below a title, if there are any.
+func list(out io.Writer, title string, lines []string) {
+	if len(lines) == 0 {
+		return
+	}
+	_, _ = fmt.Fprintf(out, "\n%s\n", title)
+	for _, say := range lines {
+		_, _ = fmt.Fprintln(out, "  "+say)
+	}
+}
+
 // apply carries out an approved plan on this machine.
-func apply(ctx context.Context, keysFile string, plan change.Plan, again func(context.Context) (change.Plan, error), yes *approval.Approval, typed map[string]string, tell func(string), reach func(change.Point)) (change.Outcome, error) {
+func apply(ctx context.Context, keysFile string, work desk.Work, yes *approval.Approval, tell func(string), reach func(change.Point)) (change.Outcome, error) {
 	log, err := openHistory(ctx)
 	if err != nil {
 		return change.Outcome{}, err
@@ -114,7 +141,7 @@ func apply(ctx context.Context, keysFile string, plan change.Plan, again func(co
 	if err != nil {
 		return change.Outcome{}, err
 	}
-	connect, err := staysIn(ctx, keysFile, plan)
+	connect, err := staysIn(ctx, keysFile, work.Plan)
 	if err != nil {
 		return change.Outcome{}, err
 	}
@@ -133,9 +160,17 @@ func apply(ctx context.Context, keysFile string, plan change.Plan, again func(co
 			}
 			return engine.Open(ctx, cfg, container)
 		},
+		Ready: func(ctx context.Context, container string) (bool, error) {
+			cfg, err := connect(false)
+			if err != nil {
+				return false, err
+			}
+			return engine.Ready(ctx, cfg, container)
+		},
+		Forget: work.Drop, Longest: engine.LongestWait, Between: engine.BetweenLooks,
 		Docker: change.CLI(socket), Log: log, Files: filepath.Join(dir, "files"), Settle: 3 * time.Minute, Pause: 2 * time.Second, Down: 30 * time.Second,
-		Tell: tell, Reach: reach, Typed: typed, Own: own,
-	}.Apply(ctx, plan.ID, again, yes)
+		Tell: tell, Reach: reach, Typed: work.Typed, Own: own,
+	}.Apply(ctx, work.Plan.ID, work.Again, yes)
 }
 
 // staysIn returns a configure that stays with the stack that a plan is for. The

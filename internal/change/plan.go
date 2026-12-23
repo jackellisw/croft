@@ -171,6 +171,34 @@ func Build(from Plan) Plan {
 	return sign(from)
 }
 
+// Late is the first step that has to wait until a new app is ready. Without one,
+// it is the number of steps.
+func (p Plan) Late() int {
+	at := slices.IndexFunc(p.Steps, func(s engine.Step) bool { return s.Do == engine.WaitFor })
+	if at < 0 {
+		return len(p.Steps)
+	}
+	return at
+}
+
+// Unfinished reports whether the last change to the stack with this Compose file
+// left the steps that wait for a new app.
+func Unfinished(entries []history.Entry, compose string) bool {
+	for _, e := range entries { // The newest comes first.
+		var p Plan
+		if json.Unmarshal(e.Plan, &p) != nil || !p.New {
+			continue
+		}
+		if e.Result != history.Unfinished {
+			return false
+		}
+		if at := slices.IndexFunc(p.Steps, writesCompose); at >= 0 {
+			return p.Steps[at].File.Path == compose
+		} // This one only went on with an older one.
+	}
+	return false
+}
+
 // TakeBack makes the plan that undoes the last change that can be undone. It returns why not if it can't.
 func TakeBack(entries []history.Entry, now time.Time) (Plan, error) {
 	undone := map[int64]bool{}

@@ -1,4 +1,4 @@
-import { Check, LoaderCircle, Undo2, X } from "lucide-react";
+import { Check, Clock, LoaderCircle, Undo2, X } from "lucide-react";
 import { useNames } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import type { Part, State, Step } from "@/work";
@@ -42,6 +42,10 @@ function Commands({ step, several }: { step: Step; several: boolean }) {
 	);
 }
 
+/** waitOf says what Croft waits for now. */
+export const waitOf = ({ say }: Step) =>
+	(say.split(". ")[0] ?? "").replace(/^Wait /, "Waiting ");
+
 /** The steps of a plan. "live" is true once it runs, and then each step says how far it is. */
 export function Steps({
 	lines,
@@ -58,6 +62,7 @@ export function Steps({
 			{lines.map(({ say, state, steps }, i) => {
 				const [first = "", ...rest] = say.split(/(?<=\.) /);
 				const now = steps.find((s) => s.state === "now");
+				const waits = live && now?.waits;
 				const fixed = steps.some((s) => s.effect === "Can't be undone");
 				return (
 					// biome-ignore lint/suspicious/noArrayIndexKey: a plan can have two equal steps, and they stay in order.
@@ -77,7 +82,13 @@ export function Steps({
 								live ? marks[state] : marks.todo,
 							)}
 						>
-							{live && state !== "todo" ? signs[state] : i + 1}
+							{waits ? (
+								<Clock className="size-3.5" />
+							) : live && state !== "todo" ? (
+								signs[state]
+							) : (
+								i + 1
+							)}
 						</span>
 						<span className="min-w-0 flex-1 pt-0.5">
 							<span
@@ -86,7 +97,7 @@ export function Steps({
 									live && state === "todo" && "text-soft",
 								)}
 							>
-								{named(first.replace(/\.$/, ""))}
+								{named(waits ? waitOf(now) : first.replace(/\.$/, ""))}
 							</span>
 							{live && steps.length > 1 && now && (
 								<span className="mt-0.5 block text-soft text-sm">
@@ -96,11 +107,12 @@ export function Steps({
 							{!live && fixed && (
 								<span className="ml-2 text-soft text-sm">Can't be undone</span>
 							)}
-							{commands && rest.length > 0 && (
-								<span className="mt-0.5 block text-soft text-sm">
-									{rest.join(" ")}
-								</span>
-							)}
+							{(commands || waits || (!live && steps[0]?.waits)) &&
+								rest.length > 0 && (
+									<span className="mt-0.5 block text-soft text-sm">
+										{rest.join(" ")}
+									</span>
+								)}
 							{commands &&
 								steps.map((step) => (
 									<Commands

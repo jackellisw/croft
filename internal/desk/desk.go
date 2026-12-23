@@ -22,8 +22,12 @@ import (
 // lasts is how long a person can take to read a plan.
 const lasts = 10 * time.Minute
 
-// check is the last line of every plan.
-const check = "Check that everything works"
+// check is the last line of every plan. A plan that waits for a new app also has
+// checkApps, before the wait.
+const (
+	check     = "Check that everything works"
+	checkApps = "Check that the apps run"
+)
 
 // Work is a plan, and how to make it again from how things are now.
 type Work struct {
@@ -43,6 +47,18 @@ type Work struct {
 	Typed  map[string]string
 	Review *api.Review
 	Finish []string
+	// GoOn is the command that finishes a setup which left something to do.
+	GoOn string
+	// Forget drops what the person typed from wherever else it is.
+	Forget func()
+}
+
+// Drop forgets what the person typed. The plan doesn't need it any more.
+func (w Work) Drop() {
+	clear(w.Typed)
+	if w.Forget != nil {
+		w.Forget()
+	}
 }
 
 // A Desk implements api.Desk.
@@ -72,6 +88,11 @@ type Desk struct {
 	mu    sync.Mutex
 	plans map[string]shown
 	job   *api.Job
+	// doing is the plan of the job. stop ends its wait for a new app, and over is
+	// closed after its end.
+	doing shown
+	stop  context.CancelCauseFunc
+	over  chan struct{}
 	work  sync.WaitGroup
 	// keeping stops two keys from being saved over each other.
 	keeping sync.Mutex
@@ -116,11 +137,14 @@ func (d *Desk) Plan(ctx context.Context, ask api.Ask) (api.Plan, error) {
 	return view, nil
 }
 
-// lines describes the steps of a plan, and the check at the end.
+// lines describes the steps of a plan, and the checks.
 func lines(p change.Plan, parts []string) []api.Step {
 	var list []api.Step
 	for i, s := range p.Steps {
-		line := api.Step{Say: strings.TrimSuffix(s.Say(), "."), Command: s.Command(), Effect: effect(p, s), State: api.Todo}
+		if i > 0 && i == p.Late() {
+			list = append(list, api.Step{Say: checkApps, Effect: "Changes nothing", State: api.Todo})
+		}
+		line := api.Step{Say: strings.TrimSuffix(s.Say(), "."), Command: s.Command(), Effect: effect(p, s), State: api.Todo, Waits: s.Do == engine.WaitFor}
 		if len(parts) > 0 {
 			line.Part = parts[i]
 		}
@@ -129,10 +153,29 @@ func lines(p change.Plan, parts []string) []api.Step {
 	return append(list, api.Step{Say: check, Effect: "Changes nothing", State: api.Todo})
 }
 
+// lineOf finds the line of a point among the lines of a plan.
+func lineOf(p change.Plan, at change.Point) int {
+	late := p.Late()
+	between := 0 // The check before a wait is a line, and no step.
+	if late > 0 && late < len(p.Steps) {
+		between = 1
+	}
+	switch {
+	case at.Stage == change.Checking && at.Soon:
+		return late
+	case at.Stage == change.Checking:
+		return len(p.Steps) + between
+	case at.Step >= late:
+		return at.Step + between
+	default:
+		return at.Step
+	}
+}
+
 // effect is the short warning beside a step.
 func effect(p change.Plan, s engine.Step) string {
 	switch s.Do {
-	case engine.Pull, engine.Measure:
+	case engine.Pull, engine.Measure, engine.WaitFor:
 		return "Changes nothing"
 	case engine.Unmount, engine.Empty, engine.Forget, engine.Seek:
 		return "Can't be undone"
@@ -194,8 +237,8 @@ func (d *Desk) Approve(ctx context.Context, id, password string) error {
 	defer d.mu.Unlock()
 	plan, ok := d.plans[id]
 	switch {
-	case d.job != nil && d.job.Running:
-		return api.Refusal("Croft is busy with another plan. Wait until it's done.")
+	case d.busy():
+		return errBusy
 	case d.Life.Err() != nil:
 		return api.Refusal("Croft is stopping.")
 	case !ok || d.Now().After(plan.view.Expires):
@@ -212,17 +255,58 @@ func (d *Desk) Approve(ctx context.Context, id, password string) error {
 	if err != nil {
 		return api.AboutPassword(err)
 	}
+	left := d.endWait()
+	if d.busy() {
+		return errBusy // Someone else approved a plan at the same moment.
+	}
 	delete(d.plans, id) // An approval works once, and so does what it is for.
 	d.job = &api.Job{
 		Plan: id, Kind: plan.view.Kind, Of: plan.view.Of, Title: plan.view.Title, Started: d.Now(), Running: true,
 		Steps: slices.Clone(plan.view.Steps), More: []string{}, Finish: []string{},
 	}
+	if left != "" && !plan.work.Plan.New { // Another setup does the rest too, and an undo takes the stack away.
+		d.job.More = append(d.job.More, "The setup isn't finished. "+left)
+	}
+	ctx, stop := context.WithCancelCause(d.Life)
+	over := make(chan struct{})
+	d.doing, d.stop, d.over = plan, stop, over
 	d.work.Go(func() {
-		out, err := d.Apply(d.Life, id, plan.work, yes, d.reach)
+		defer close(over)
+		defer stop(nil)
+		out, err := d.Apply(ctx, id, plan.work, yes, d.reach)
 		d.end(out, err, plan)
 	})
 	return nil
 }
+
+const errBusy api.Refusal = "Croft is busy with another plan. Wait until it's done."
+
+// busy reports whether a plan runs that another one can't interrupt.
+func (d *Desk) busy() bool { return d.job != nil && d.job.Running && !d.job.Waiting }
+
+// endWait ends the wait for a new app, if there is one. It returns how a person
+// goes on with that setup later. It lets go of the desk until that plan is over.
+func (d *Desk) endWait() (left string) {
+	if d.job == nil || !d.job.Waiting {
+		return ""
+	}
+	waited, work, over := d.job, d.doing.work, d.over
+	d.stop(change.ErrAnother)
+	d.mu.Unlock()
+	<-over
+	d.mu.Lock()
+	if !waited.Unfinished {
+		return "" // It was just done.
+	}
+	return goOn(work)
+}
+
+// Rest says what is left of a setup that isn't finished, and how to let Croft do it.
+func Rest(work Work, out change.Outcome) []string {
+	return append([]string{goOn(work)}, engine.Instructions(out.Rest)...)
+}
+
+func goOn(work Work) string { return "To let Croft do the rest, run: " + work.GoOn }
 
 // SetPassword sets the first password, or replaces the current one. A wrong
 // current one counts like a wrong one at a plan, or this would be the easy way
@@ -258,7 +342,17 @@ func (d *Desk) Wait() { d.work.Wait() }
 func (d *Desk) reach(p change.Point) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	p.Step = lineOf(d.doing.work.Plan, p)
 	d.job.Steps = move(d.job.Steps, p)
+	if d.job.Waiting = p.Stage == change.Waiting; !d.job.Waiting {
+		return
+	}
+	d.job.Finish = slices.Clone(d.doing.work.Finish) // The person needn't wait with that.
+	for id, plan := range d.plans {
+		if plan.view.Kind == api.KindSetup {
+			delete(d.plans, id) // These have what the person typed.
+		}
+	}
 }
 
 // move returns the steps at a new point. The step that was running is done,
@@ -284,8 +378,6 @@ func move(steps []api.Step, p change.Point) []api.Step {
 		return append(steps, api.Step{Say: strings.TrimSuffix(p.Say, "."), State: api.Now})
 	case p.Stage == change.Checking && back:
 		return append(steps, api.Step{Say: "Check again", State: api.Now})
-	case p.Stage == change.Checking:
-		steps[len(steps)-1].State = api.Now
 	default:
 		steps[p.Step].State = api.Now
 	}
@@ -296,7 +388,7 @@ func (d *Desk) end(out change.Outcome, err error, was shown) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	job := d.job
-	job.Running = false
+	job.Running, job.Waiting, job.Finish = false, false, []string{}
 	last := api.Done
 	switch {
 	case err != nil:
@@ -309,6 +401,13 @@ func (d *Desk) end(out change.Outcome, err error, was shown) {
 		job.Worked = true
 		job.Finish = append(job.Finish, was.work.Finish...)
 		job.CanUndo = job.Kind != api.KindUndo && len(was.work.Plan.Back) > 0
+	case out.Result == history.Unfinished:
+		job.Unfinished = true
+		job.Finish = append(Rest(was.work, out), was.work.Finish...)
+		job.CanUndo = len(was.work.Plan.Back) > 0
+		if last = api.Todo; out.Broke {
+			last = api.Failed
+		}
 	case out.Result == history.NotFixed, out.Result == history.Failed:
 		last = api.Failed
 	}

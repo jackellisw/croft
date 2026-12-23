@@ -1,6 +1,7 @@
 # Sources, read 22 December 2026, at release 0.106.0:
 #   Health    https://github.com/MunifTanjim/stremthru/blob/c40a8e79e6adff095fcc7ea403179edd6a1501d8/internal/endpoint/health.go
 #   Count     https://github.com/MunifTanjim/stremthru/blob/c40a8e79e6adff095fcc7ea403179edd6a1501d8/internal/endpoint/torrent.go
+#   One film  https://github.com/MunifTanjim/stremthru/blob/c40a8e79e6adff095fcc7ea403179edd6a1501d8/internal/buddy/torrent.go
 #   Torznab   https://github.com/MunifTanjim/stremthru/blob/c40a8e79e6adff095fcc7ea403179edd6a1501d8/docs/api/torz.md
 #             https://github.com/MunifTanjim/stremthru/blob/c40a8e79e6adff095fcc7ea403179edd6a1501d8/internal/endpoint/torznab.go
 #   Lists     https://github.com/MunifTanjim/stremthru/blob/c40a8e79e6adff095fcc7ea403179edd6a1501d8/internal/worker/sync_dmm_hashlist.go
@@ -21,7 +22,9 @@ run:
   image: ghcr.io/muniftanjim/stremthru
   version: 0.106.0
   digest: sha256:cf2cb61ee80142c102b0a3be73885b528959e04944cc9e0280a8f39401ef53bf
-  finish: "StremThru first fills its own list of releases, and Prowlarr refuses it until then. After that, open Prowlarr's indexers and switch StremThru on."
+  # Prowlarr refuses it while it finds nothing. The count below says nothing new for
+  # six hours, and counts what StremThru can't find by title yet.
+  ready: {call: one-film, must: {at: data.total_items, not_in: [0]}, until: fill its own list of releases}
   choice: {short: "Searches lists that others share", say: "It finds releases for your debrid service in lists that people share for free. It fills its own list first.", usual: true}
   any_user: true
   ports: {web: 8080}
@@ -41,6 +44,9 @@ api:
 calls:
   health: {get: /v0/health, effect: none}
   count: {get: /v0/torrents/stats, effect: none}
+  # With local_only it looks only in its own database, and asks nobody. The film is
+  # Night of the Living Dead, which is free for everybody and in every big list.
+  one-film: {get: /v0/torrents, query: {sid: tt0063350, local_only: "1"}, effect: none}
 
 checks:
   - id: answers

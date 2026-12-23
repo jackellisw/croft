@@ -42,7 +42,12 @@ var twofold = made("twofold", "download-client", "source: debrid\nprovides: [str
         others: {backups}
       loads: {key: "{random 8 apps}"}
     backup: '{host: "{usenet-provider.host}", password: "{usenet-provider.password}", most: {usenet-provider.connections}}'
-`)+api)
+`)+slowly(api))
+
+// slowly is an API that says when its app has loaded everything.
+func slowly(api string) string {
+	return strings.Replace(api, "  - {id: answers, call: info,", "  - {id: answers, call: info, loading: {status: 503, say: It still loads., until: load its library},", 1)
+}
 
 // finder looks for books. It can't open what is in a mount.
 var finder = made("finder", "book-manager", run("finder", "  ports: {web: 7100}\n  folders: {config: /config}\n")+

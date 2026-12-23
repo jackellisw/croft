@@ -71,7 +71,7 @@ func update(ctx context.Context, args []string, in *os.File, out, errOut io.Writ
 		_, _ = fmt.Fprintf(errOut, "Croft can't update %s. %v.\n", name, err)
 		return 2
 	}
-	return carryOut(ctx, plan, again, *keysFile, cfg.SignIns.Typed, in, out, errOut)
+	return carryOut(ctx, desk.Work{Plan: plan, Again: again, Typed: cfg.SignIns.Typed}, *keysFile, in, out, errOut)
 }
 
 func planUpdate(ctx context.Context, cfg engine.Config, container string) (engine.Update, error) {
@@ -210,7 +210,7 @@ func undo(ctx context.Context, args []string, in *os.File, out, errOut io.Writer
 		_, _ = fmt.Fprintf(errOut, "Croft can't undo anything. %v.\n", err)
 		return 2
 	}
-	return carryOut(ctx, plan, again, *keysFile, nil, in, out, errOut)
+	return carryOut(ctx, desk.Work{Plan: plan, Again: again}, *keysFile, in, out, errOut)
 }
 
 // planUndo returns what makes the plan to take back the last change.

@@ -3,6 +3,7 @@ package packs_test
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -69,7 +70,8 @@ func TestNewStackWithZurg(t *testing.T) {
 			Devices        []string
 		}
 	}
-	clients, roots := map[string]string{}, []string{}
+	clients, late := map[string]string{}, []string{}
+	loads := false
 	for _, step := range work.Steps {
 		if strings.Contains(step.Say()+step.Command(), secret) {
 			t.Errorf("the plan shows a key: %s", step.Command())
@@ -90,7 +92,17 @@ func TestNewStackWithZurg(t *testing.T) {
 		case step.Do == engine.Add && step.Entry.KeyOf == "croft-zurg":
 			clients[step.Container] = string(step.Entry.Body)
 		case step.Do == engine.Add && step.Entry.List == "/api/v3/rootfolder":
-			roots = append(roots, string(step.Entry.Body))
+			if !loads {
+				t.Errorf("Croft would add a folder that isn't there yet: %s", step.Entry.Body)
+			}
+			late = append(late, step.Container+" "+string(step.Entry.Body))
+		case step.Do == engine.MakeInMount:
+			if !loads || step.InMount.In != "/srv/media/data/streams" || step.InMount.UID != 1000 || step.InMount.GID != 1000 {
+				t.Errorf("Croft would make a folder too early, or in the wrong place: %+v", step.InMount)
+			}
+			late = append(late, step.InMount.Path)
+		case step.Do == engine.WaitFor:
+			loads = step.Container == "croft-zurg"
 		}
 	}
 	if len(config.Providers) != 1 || config.Providers[0].Type != "torbox" || config.Providers[0].Token != secret || config.DMM != secret {
@@ -127,15 +139,63 @@ func TestNewStackWithZurg(t *testing.T) {
 			t.Errorf("%s gets %v", app, got)
 		}
 	}
-	// The folders come with the mount, so a person has to add them later.
+	// The folders come with the mount, so Croft makes and adds them once Zurg has loaded.
+	if want := []string{
+		"zurg/__magic__/tv", `croft-sonarr {"path":"/data/streams/zurg/__magic__/tv"}`,
+		"zurg/__magic__/movies", `croft-radarr {"path":"/data/streams/zurg/__magic__/movies"}`,
+	}; !slices.Equal(late, want) {
+		t.Errorf("after the wait, Croft would do %q, want %q", late, want)
+	}
 	finish := strings.Join(work.Finish, "\n")
-	for _, want := range []string{"/srv/media/data/streams/zurg/__magic__/movies. In Radarr, add /data/streams/zurg/__magic__/movies", "In Sonarr, add /data/streams/zurg/__magic__/tv", "Add /data/streams/zurg/__magic__/movies as a library of films"} {
-		if !strings.Contains(finish, want) {
-			t.Errorf("Croft doesn't say %q:\n%s", want, finish)
+	if want := "Add /data/streams/zurg/__magic__/movies as a library of films"; !strings.Contains(finish, want) {
+		t.Errorf("Croft doesn't say %q:\n%s", want, finish)
+	}
+	for _, own := range []string{"In Radarr, add", "In Sonarr, add", "Make this folder"} {
+		if strings.Contains(finish, own) {
+			t.Errorf("Croft leaves its own work to the person:\n%s", finish)
 		}
 	}
-	if len(roots) != 0 {
-		t.Errorf("Croft would add folders that aren't there yet: %q", roots)
+}
+
+// Going on needs no account again, and touches nothing that is there.
+func TestFinishTheStackWithZurg(t *testing.T) {
+	const apps = "sonarr, radarr, prowlarr, stremthru, zurg, jellyfin"
+	s, first := zurgWork(t, apps, map[string]string{
+		"debrid.service": "torbox", "debrid.token": "made-up-token", "sign-in-zurg.name": "sam", "sign-in-zurg.token": "made-up-token",
+	})
+	file, err := s.Compose()
+	if err != nil {
+		t.Fatal(err)
+	}
+	all, err := pack.Load(packs.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, err := setup.Written(file, all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := zurgStack(t, apps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := again.Take(nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	now := setup.Now{
+		Containers: map[string]bool{}, Used: func(string) bool { return true }, Read: func(string) ([]byte, error) { return []byte("there: true\n"), nil },
+		Has: func(string) bool { return true }, Unfinished: true,
+	}
+	for _, name := range s.Containers() {
+		now.Containers[name] = true
+	}
+	work, err := again.Work(&old, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := slices.IndexFunc(first.Steps, func(step engine.Step) bool { return step.Do == engine.WaitFor })
+	if len(work.Steps) != 7 || !reflect.DeepEqual(work.Steps, first.Steps[at:]) || len(work.Back) != 0 {
+		t.Errorf("Croft would do %+v", work.Steps)
 	}
 }
 

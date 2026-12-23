@@ -26,6 +26,9 @@ const (
 	Failed   Result = "failed"
 	// Undone means that Croft put everything back.
 	Undone Result = "undone"
+	// Unfinished means that a new stack runs, and that the steps which wait for one
+	// of its apps are still to be done. That is also so if Croft was cut off then.
+	Unfinished Result = "unfinished"
 )
 
 // An Entry is one change.
@@ -68,7 +71,7 @@ func Open(ctx context.Context, dir string) (*Log, error) {
 		}
 		return nil, err
 	}
-	db, err := sql.Open("sqlite", "file:"+filepath.Join(dir, "history.db")+"?_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)")
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(dir, "history.db")+"?_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)&_pragma=busy_timeout(2000)")
 	if err == nil {
 		_, err = db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS changes (
 			id INTEGER PRIMARY KEY, title TEXT NOT NULL, plan TEXT NOT NULL,
@@ -89,6 +92,26 @@ func (l *Log) Close() error {
 		err = l.db.Close()
 	}
 	return errors.Join(err, l.lock.Close())
+}
+
+// Rest lets other copies of Croft make changes while this one only waits.
+func (l *Log) Rest() error {
+	return syscall.Flock(int(l.lock.Fd()), syscall.LOCK_UN) //nolint:gosec // A file number fits.
+}
+
+// Resume ends Rest. It returns ErrBusy if another Croft changes something now.
+func (l *Log) Resume() error {
+	err := syscall.Flock(int(l.lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) //nolint:gosec // A file number fits.
+	if errors.Is(err, syscall.EWOULDBLOCK) {
+		return ErrBusy
+	}
+	return err
+}
+
+// Newest returns the ID of the last change.
+func (l *Log) Newest(ctx context.Context) (id int64, err error) {
+	err = l.db.QueryRowContext(ctx, "SELECT COALESCE(MAX(id), 0) FROM changes").Scan(&id)
+	return id, err
 }
 
 // Begin records a change before its first step.

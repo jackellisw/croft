@@ -47,6 +47,14 @@ type Changer struct {
 	// Own is the folder for Croft's own keys. A sign-in for an image goes there
 	// while Docker needs it, or for longer if the person wants that.
 	Own signin.Folder
+	// Ready asks the app in a container whether the others can use it. Forget
+	// drops what the person typed, before a wait that can take hours. A plan
+	// without such a wait needs neither.
+	Ready  func(ctx context.Context, container string) (bool, error)
+	Forget func()
+	// Longest is how long Croft waits for new apps in all, and Between the time
+	// between two questions.
+	Longest, Between time.Duration
 	// Settle is how long the apps get to start working again. Pause is the
 	// time between looks. Down is how long an app may stay down before Croft
 	// stops waiting for it.
@@ -61,6 +69,8 @@ const (
 	Doing     Stage = "doing"
 	Checking  Stage = "checking"
 	GoingBack Stage = "going back"
+	// Waiting comes after the first check. The apps run, and other plans can go on.
+	Waiting Stage = "waiting"
 )
 
 // A Point is how far a plan is. Say describes a step that puts something back,
@@ -69,6 +79,8 @@ type Point struct {
 	Stage Stage
 	// Step counts from 0.
 	Step int
+	// Soon marks the check that comes before a wait. Another one comes at the end.
+	Soon bool
 	Say  string
 }
 
@@ -93,6 +105,10 @@ type Outcome struct {
 	// Left lists the accounts that an app didn't take, and the settings that
 	// Croft left alone, and why.
 	Left []string
+	// Rest are the steps that are left, if the result is Unfinished. Broke means
+	// that the first of them failed. Otherwise Croft never got to it.
+	Rest  []engine.Step
+	Broke bool
 }
 
 // Apply carries out a plan that a person approved. again makes the plan once
@@ -123,16 +139,25 @@ func (c Changer) Apply(ctx context.Context, id string, again func(context.Contex
 	}
 	// From here, a person who stops Croft still gets the step finished and written down.
 	whole := context.WithoutCancel(ctx)
-	went := c.run(ctx, whole, entry, plan)
+	soon := plan.Late()
+	went := c.run(ctx, whole, entry, plan, soon)
 	var out Outcome
 	switch {
 	case went.wrong == "":
 		// What the last look saw still counts if a person stops Croft here.
-		if out, _ = c.settle(ctx, plan, before); len(plan.Back) > 0 && len(out.Worse) > 0 {
-			out = c.goBack(whole, plan, went.started, before, fmt.Sprintf("Afterwards, something that worked was broken. %s", out.Worse[0].Say))
+		if soon == 0 {
+			out, _ = compare(plan, before, before) // It only finishes an earlier setup.
 		} else {
-			out.Left = went.left
+			out, _ = c.settle(ctx, plan, before, soon < len(plan.Steps))
 		}
+		if len(plan.Back) > 0 && len(out.Worse) > 0 {
+			out = c.goBack(whole, plan, went.started, before, fmt.Sprintf("Afterwards, something that worked was broken. %s", out.Worse[0].Say))
+			break
+		}
+		if soon < len(plan.Steps) {
+			out = c.finish(ctx, whole, entry, plan, before, out)
+		}
+		out.Left = append(went.left, out.Left...)
 	case plan.Stays > 0 && went.started > plan.Stays:
 		// The apps run, and only a link between them is missing. Every step can be done twice.
 		out = Outcome{Result: history.Failed, Say: went.wrong + " The apps are running, and Croft left them as they are. To go on, do the same again."}
@@ -189,10 +214,11 @@ type unchanged struct{ error }
 
 func (u unchanged) Unwrap() error { return u.error }
 
-func (c Changer) run(ctx, whole context.Context, entry int64, plan Plan) progress {
+// run does the steps before the one at end.
+func (c Changer) run(ctx, whole context.Context, entry int64, plan Plan, end int) progress {
 	all := len(plan.Steps)
 	var left []string
-	for i, step := range plan.Steps {
+	for i, step := range plan.Steps[:end] {
 		if ctx.Err() != nil {
 			return progress{started: i, next: i, wrong: fmt.Sprintf("You stopped Croft after %d of %d steps.", i, all)}
 		}
@@ -219,7 +245,7 @@ func (c Changer) run(ctx, whole context.Context, entry int64, plan Plan) progres
 			return progress{started: i + 1, next: i + 1, wrong: fmt.Sprintf("Croft did %d of %d steps, and then it couldn't write to its history: %v.", i+1, all, err)}
 		}
 	}
-	return progress{started: all, next: all, left: left}
+	return progress{started: end, next: end, left: left}
 }
 
 // goBack takes the steps back, and says whether everything is as it was.
@@ -233,7 +259,7 @@ func (c Changer) goBack(ctx context.Context, plan Plan, started int, before engi
 			return Outcome{Result: history.Failed, Say: fmt.Sprintf("%s Croft couldn't put everything back: %v. These commands are left to do:\n%s", why, err, commands(back[i:]))}
 		}
 	}
-	out, err := c.settle(ctx, plan, before)
+	out, err := c.settle(ctx, plan, before, false)
 	out.Result = history.Undone
 	switch {
 	case err != nil:
@@ -284,7 +310,7 @@ func (c Changer) do(ctx context.Context, step engine.Step) error {
 			}
 		}
 		return writeFile(file)
-	case engine.Add, engine.Remove, engine.Move, engine.Hold, engine.Release:
+	case engine.Add, engine.Remove, engine.Move, engine.Hold, engine.Release, engine.SwitchOn:
 		ctx, cancel := context.WithTimeout(ctx, c.Settle)
 		defer cancel()
 		return c.entry(ctx, step)
@@ -293,6 +319,8 @@ func (c Changer) do(ctx context.Context, step engine.Step) error {
 	switch step.Do {
 	case engine.Pull, engine.Measure, engine.Copy, engine.Empty, engine.Forget:
 		limit = 2 * time.Hour // These depend on how much there is.
+	case engine.MakeInMount:
+		limit = 2 * time.Minute // It gives up by itself after one.
 	}
 	switch step.Do {
 	case engine.Copy:
@@ -393,10 +421,10 @@ func busy(err error) bool {
 
 // settle looks at the stack until all is well or the time is up. Apps need a
 // moment to start. The error says why Croft couldn't look. The outcome then
-// still lists what the last look found.
-func (c Changer) settle(ctx context.Context, plan Plan, before engine.Report) (Outcome, error) {
+// still lists what the last look found. soon is true before a wait.
+func (c Changer) settle(ctx context.Context, plan Plan, before engine.Report, soon bool) (Outcome, error) {
 	c.Tell("Check that everything works.")
-	c.reach(Point{Stage: Checking})
+	c.reach(Point{Stage: Checking, Soon: soon})
 	deadline := time.Now().Add(c.Settle)
 	var down, since time.Time
 	var last Outcome

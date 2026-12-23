@@ -38,8 +38,14 @@ func newDesk(ctx context.Context, keysFile string, warmer *warm.Watcher) (*desk.
 		Stacks: findScope, Use: useStack,
 		Apply: func(ctx context.Context, _ string, work desk.Work, yes *approval.Approval, reach func(change.Point)) (change.Outcome, error) {
 			resume := warmer.Pause()
-			defer resume()
-			out, err := apply(ctx, keysFile, work.Plan, work.Again, yes, work.Typed, func(string) {}, reach)
+			defer func() { resume() }()
+			out, err := apply(ctx, keysFile, work, yes, func(string) {}, func(p change.Point) {
+				if p.Stage == change.Waiting { // That can take hours, and changes nothing.
+					resume()
+					resume = func() {}
+				}
+				reach(p)
+			})
 			if err == nil && startsWarm(work, out) {
 				if err := warmer.StartOn(setup.Project); err != nil { // The review said so.
 					log.Print("croft couldn't switch warm up on: ", err)
@@ -64,7 +70,7 @@ func newDesk(ctx context.Context, keysFile string, warmer *warm.Watcher) (*desk.
 // startsWarm reports whether a stack was just set up whose review said that warm
 // up starts on.
 func startsWarm(work desk.Work, out change.Outcome) bool {
-	return work.Review != nil && work.Review.WarmUp && out.Result == history.Worked
+	return work.Review != nil && work.Review.WarmUp && (out.Result == history.Worked || out.Result == history.Unfinished)
 }
 
 // makeWork makes the plan that a person asks for on the page.

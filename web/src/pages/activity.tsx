@@ -114,7 +114,7 @@ function EventDetail({ event }: { event: Event }) {
 							? "Croft put it back."
 							: "Croft can't take this one back."}
 				</p>
-				{event.can_undo && !job?.running && (
+				{event.can_undo && (!job?.running || job.waiting) && (
 					<Button
 						look="primary"
 						onClick={() => show({ kind: "plan", ask: undo, app })}

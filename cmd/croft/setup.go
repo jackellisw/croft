@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/jackellisw/croft/internal/change"
+	"github.com/jackellisw/croft/internal/desk"
 	"github.com/jackellisw/croft/internal/docker"
 	"github.com/jackellisw/croft/internal/engine"
 	"github.com/jackellisw/croft/internal/pack"
@@ -115,18 +116,7 @@ func setUp(ctx context.Context, args []string, in *os.File, out, errOut io.Write
 		_, _ = fmt.Fprintf(errOut, "Croft can't build this stack.\n%v\n", err)
 		return 2
 	}
-	code := carryOut(ctx, plan, again, "", typed, in, out, errOut)
-	if code != 0 {
-		return code
-	}
-	if len(finish) == 0 {
-		return 0
-	}
-	_, _ = fmt.Fprintln(out, "\nThis is left for you to do:")
-	for _, say := range finish {
-		_, _ = fmt.Fprintln(out, "  "+say)
-	}
-	return 0
+	return carryOut(ctx, desk.Work{Plan: plan, Again: again, Typed: typed, Finish: finish, GoOn: "croft setup " + args[0]}, "", in, out, errOut)
 }
 
 // ours reports whether a container belongs to the stack in a folder that Croft built.

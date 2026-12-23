@@ -110,8 +110,12 @@ func (s Stack) needed(app pack.Pack, err error) error {
 }
 
 // Parts names the line that a person reads for each step of the plan. Steps in
-// a row with the same name are one line.
+// a row with the same name are one line. The ones that wait for a new app have no
+// name, because they aren't about the app that leaves.
 func (l Leaving) Parts(steps []engine.Step) []string {
+	if at := slices.IndexFunc(steps, func(s engine.Step) bool { return s.Do == engine.WaitFor }); at >= 0 {
+		return append(l.Parts(steps[:at]), make([]string, len(steps)-at)...)
+	}
 	parts := slices.Repeat([]string{"Stop " + l.app + " and remove it"}, len(steps))
 	if l.Finishes {
 		return slices.Repeat([]string{strings.TrimSuffix(l.Title, ".")}, len(steps))

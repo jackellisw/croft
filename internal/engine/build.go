@@ -125,6 +125,8 @@ type Entry struct {
 	To []pack.Test `json:"to,omitempty"`
 	// Hold is the tag for Hold and Release.
 	Hold *Label `json:"hold,omitempty"`
+	// On is the field that SwitchOn sets to true.
+	On string `json:"on,omitempty"`
 	// Again means that Croft added it before, and only makes sure that it is there.
 	Again bool `json:"again,omitempty"`
 	// Patch changes the app's settings, in place of Post.

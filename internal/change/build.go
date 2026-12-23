@@ -180,6 +180,9 @@ func (c Changer) entry(ctx context.Context, step engine.Step) error {
 		if _, no := errors.AsType[refused](err); no {
 			return err // The same login again would only get the same answer.
 		}
+		if once, sent := errors.AsType[tried](err); sent {
+			return once.error
+		}
 		if last != nil && ctx.Err() != nil {
 			return asked(step, last) // It says more than that the time is up.
 		}
@@ -195,6 +198,10 @@ func (c Changer) entry(ctx context.Context, step engine.Step) error {
 // refused is an error about an account that a person typed. The rest of the
 // stack works without it, so it is no reason to stop.
 type refused struct{ error }
+
+// tried is an error of a call that Croft makes only once, because it makes the
+// app search.
+type tried struct{ error }
 
 // asked returns err as a refusal if the step is about such an account.
 func asked(step engine.Step, err error) error {
@@ -334,6 +341,15 @@ func (c Changer) entryOnce(ctx context.Context, step engine.Step) error {
 		if address, body, err = e.Tagged(there, tag, step.Do == engine.Hold); err != nil || address == "" {
 			return err
 		}
+	case engine.SwitchOn:
+		if there == nil {
+			c.Tell(e.Missing())
+			return nil
+		}
+		method = http.MethodPut
+		if address, body, err = e.SwitchedOn(there); err != nil || address == "" {
+			return err
+		}
 	default:
 		if there != nil {
 			return nil // It is there already.
@@ -358,12 +374,17 @@ func (c Changer) entryOnce(ctx context.Context, step engine.Step) error {
 	}
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	made, err := send(ctx, client, door, method, app+address, body, form)
+	if err == nil {
+		defer func() { _ = made.Body.Close() }()
+		if made.StatusCode < 200 || made.StatusCode > 299 {
+			err = c.no(*e, made, door, key)
+		}
+	}
+	if err != nil && step.Do == engine.SwitchOn {
+		return tried{err}
+	}
 	if err != nil {
 		return err
-	}
-	defer func() { _ = made.Body.Close() }()
-	if made.StatusCode < 200 || made.StatusCode > 299 {
-		return c.no(*e, made, door, key)
 	}
 	if step.Do == engine.Add && e.Asked {
 		return c.kept(ctx, client, door, *e, made)

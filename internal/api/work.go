@@ -106,6 +106,8 @@ type Step struct {
 	// Part is the line that a person reads for this step and the ones around it
 	// with the same Part. It is empty if the step is a line of its own.
 	Part string `json:"part,omitempty"`
+	// Waits marks a step that only waits for a new app. That can take hours.
+	Waits bool `json:"waits,omitempty"`
 }
 
 // A State says how far a step is.
@@ -129,8 +131,14 @@ type Job struct {
 	Title   string    `json:"title"`
 	Started time.Time `json:"started"`
 	Running bool      `json:"running"`
+	// Waiting means that the apps of a new stack run, and that Croft waits for one
+	// of them before it does the rest. Another plan can be approved, and ends that.
+	Waiting bool `json:"waiting"`
 	// Worked is true if the plan did what it was for.
 	Worked bool `json:"worked"`
+	// Unfinished means that the apps run, and that Finish has steps that Croft
+	// didn't get to.
+	Unfinished bool `json:"unfinished"`
 	// CanUndo means that it worked, and that Croft can take it back.
 	CanUndo bool   `json:"can_undo"`
 	Steps   []Step `json:"steps"`

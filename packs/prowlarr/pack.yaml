@@ -169,9 +169,10 @@ calls:
     effect: change
     why: Lets Prowlarr search the indexer, and pass it on to the other apps.
   # Prowlarr searches an indexer before it saves one that is switched on, and
-  # refuses one that finds nothing. A new StremThru has nothing yet, so a person
-  # switches it on later. Its results often don't say how many people share them,
-  # and with a minimum of 1 the other apps would refuse those.
+  # refuses one that finds nothing. A new StremThru has nothing yet, so it goes in
+  # switched off, and save-indexer switches it on once it has a list. Its results
+  # often don't say how many people share them, and with a minimum of 1 the other
+  # apps would refuse those.
   add-stremthru:
     post: /api/v1/indexer
     body:
@@ -186,7 +187,7 @@ calls:
         - {name: apiPath, value: /v0/torznab/api}
         - {name: torrentBaseSettings.appMinimumSeeders, value: 0}
     effect: change
-    why: Lets Prowlarr search StremThru, once a person switches it on there.
+    why: Lets Prowlarr search StremThru, once it is switched on there.
   # The same goes for a new Comet, until somebody has searched once. Its password
   # goes in the path and not in the address, because Croft looks at the address to
   # find the entry again.
@@ -222,6 +223,11 @@ calls:
         - {name: apiKey, value: "{scraper.key}"}
     effect: change
     why: Lets Prowlarr search the scraper, and pass it on to the other apps.
+  # Without forceSave, so that Prowlarr still tests it. That is one search.
+  save-indexer:
+    put: /api/v1/indexer/{id}
+    effect: change
+    why: Switches on an indexer that Croft added.
   remove-indexer:
     delete: /api/v1/indexer/{id}
     effect: change
@@ -369,8 +375,8 @@ links:
     url: "fields[name=host].value"
     elsewhere: true
   # A scraper goes in as a "Generic Torznab" indexer, like any other site with that
-  # API, so most of these lead elsewhere. There is no "save", because Prowlarr
-  # searches an indexer when it changes. The address can have a password in its
+  # API, so most of these lead elsewhere. There is no "save", because a repair
+  # would make Prowlarr search the indexer. The address can have a password in its
   # path. Croft reads only the host and the port, so it can't tell when the path is
   # wrong. Prowlarr says so itself.
   - job: scraper
@@ -387,7 +393,7 @@ connect:
   sonarr: {call: add-sonarr, undo: remove-application}
   lidarr: {call: add-lidarr, undo: remove-application}
   lazylibrarian: {call: add-lazylibrarian, undo: remove-application}
-  stremthru: {call: add-stremthru, undo: remove-indexer}
+  stremthru: {call: add-stremthru, undo: remove-indexer, on: {call: save-indexer, at: enable}}
   comet: {call: add-comet, undo: remove-indexer}
 
 backup:

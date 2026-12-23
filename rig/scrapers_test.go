@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 const (
@@ -150,35 +151,51 @@ func switchOn(t *testing.T, app service, indexer object) {
 	app.must(t, "PUT", fmt.Sprintf("/indexer/%v?forceSave=true", indexer["id"]), indexer, nil)
 }
 
-// fillStremThru gives StremThru one release that nobody has. It takes them from
-// other StremThrus that have a token, and there is no call that makes a token. It
-// counts them once after it starts.
+// feedStremThru gives StremThru one release that nobody has. It takes them from
+// other StremThrus that have a token, and there is no call that makes a token. A
+// real one works out later which film each release is. Here the rig says that this
+// one is the film that Croft asks about.
 //
 // Sources, read 22 December 2026:
 //
 //	https://github.com/MunifTanjim/stremthru/blob/c40a8e79e6adff095fcc7ea403179edd6a1501d8/internal/endpoint/torrent.go
 //	https://github.com/MunifTanjim/stremthru/blob/c40a8e79e6adff095fcc7ea403179edd6a1501d8/migrations/sqlite/20250101000000_init.sql
-func (s *stack) fillStremThru(t *testing.T) {
+//	https://github.com/MunifTanjim/stremthru/blob/c40a8e79e6adff095fcc7ea403179edd6a1501d8/migrations/sqlite/20250427112339_create_table_imdb_torrent.sql
+func (s *stack) feedStremThru(t *testing.T, container, page, database string) (peer service) {
 	t.Helper()
 	const token = "rig-only-peer" //nolint:gosec // It opens nothing outside the rig.
-	s.must(t, "docker", "stop", "rig-stremthru")
-	db, err := sql.Open("sqlite", filepath.Join(s.dir, "config/stremthru/stremthru.db"))
+	hash := strings.Repeat("0123456789", 4)
+	s.must(t, "docker", "stop", container)
+	db, err := sql.Open("sqlite", database)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.ExecContext(t.Context(), "INSERT INTO peer_token (id, name) VALUES (?, 'rig')", token); err != nil {
-		t.Fatal(errors.Join(err, db.Close()))
+	for query, values := range map[string][]any{
+		"INSERT INTO peer_token (id, name) VALUES (?, 'rig')": {token},
+		"INSERT INTO imdb_torrent (tid, hash) VALUES (?, ?)":  {"tt0063350", hash},
+	} {
+		if _, err := db.ExecContext(t.Context(), query, values...); err != nil {
+			t.Fatal(errors.Join(err, db.Close()))
+		}
 	}
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
-	s.must(t, "docker", "start", "rig-stremthru")
-	peer := service{url: stremthruPage, header: "X-StremThru-Peer-Token", login: token}
+	s.must(t, "docker", "start", container)
+	peer = service{url: page, header: "X-StremThru-Peer-Token", login: token}
 	eventually(t, "StremThru to take a release", func() error {
 		return peer.call(t, "POST", "/v0/torrents", object{"items": []object{{
-			"hash": strings.Repeat("0123456789", 4), "name": "Rig.Film.2020.1080p.WEB-DL.x264-RIG", "size": 1000000000, "src": "dmm", "category": "movie",
+			"hash": hash, "name": "Rig.Film.2020.1080p.WEB-DL.x264-RIG", "size": 1000000000, "src": "dmm", "category": "movie",
 		}}}, nil)
 	})
+	return peer
+}
+
+// fillStremThru does that for the rig's own StremThru, and lets it count again. It
+// counts once after it starts.
+func (s *stack) fillStremThru(t *testing.T) {
+	t.Helper()
+	peer := s.feedStremThru(t, "rig-stremthru", stremthruPage, filepath.Join(s.dir, "config/stremthru/stremthru.db"))
 	eventually(t, "StremThru to count it", func() error {
 		s.must(t, "docker", "restart", "rig-stremthru")
 		eventually(t, "StremThru to start again", func() error { return peer.call(t, "GET", "/v0/health", nil, nil) })
@@ -216,22 +233,49 @@ func (s *stack) quietStremThru(t *testing.T) string {
 	return overlay
 }
 
-// Croft adds StremThru to a stack that it built, links it to Prowlarr, updates it,
-// and takes all of that back.
+// Croft adds StremThru to a stack that it built and links it to Prowlarr. It
+// switches it on there only once StremThru can find something, because Prowlarr
+// refuses it before that. Then Croft updates it, and takes all of that back.
 func TestScrapersSetup(t *testing.T) {
 	s, home := building(t)
 	s.vpn = noVPN
 	s.must(t, "go", "build", "-overlay", s.quietStremThru(t), "-o", s.croft, "../cmd/croft")
 	s.setPassword(t)
 	s.setUp(t, home, "prowlarr", "")
-	if out := s.setUp(t, home, "prowlarr, stremthru", ""); !strings.Contains(strings.Join(strings.Fields(out), " "), "switch StremThru on") {
-		t.Error("Croft doesn't say that a person has to switch StremThru on")
-	}
 	app := withKey("http://127.0.0.1:9696/api/v1", madeKey(t, home+"/settings/prowlarr/config/config.xml"))
 	added := func() []object { return indexersIn(t, app) }
+	type end struct {
+		out string
+		err error
+	}
+	done := make(chan end, 1)
+	s.want(t, home, "prowlarr, stremthru", "")
+	go func() {
+		out, err := s.terminal(rigCroftPassword+"\n", "setup", s.dir+"/croft.yaml")
+		done <- end{out, err}
+	}()
+	eventually(t, "Croft to wait for StremThru", func() error {
+		out, _ := s.command(s.croft, "history")
+		if !strings.Contains(out, "The last steps wait for StremThru.") {
+			return errors.New(out)
+		}
+		return nil
+	})
 	first := added()
 	if len(first) != 1 || first[0]["enable"] != false {
-		t.Fatalf("Prowlarr has %v, want StremThru, switched off", first)
+		t.Fatalf("while Croft waits, Prowlarr has %v, want StremThru, switched off", first)
+	}
+	s.feedStremThru(t, "croft-stremthru", "http://127.0.0.1:8080", home+"/settings/stremthru/data/stremthru.db")
+	select {
+	case went := <-done:
+		if went.err != nil || strings.Contains(went.out, "left for you to do:\r\n  To let Croft") {
+			t.Fatalf("croft setup: %v\n%s", went.err, went.out)
+		}
+	case <-time.After(5 * time.Minute): // Croft asks once a minute.
+		t.Fatal("Croft still waits for StremThru")
+	}
+	if first = added(); len(first) != 1 || first[0]["enable"] != true {
+		t.Fatalf("after the wait, Prowlarr has %v, want StremThru, switched on", first)
 	}
 	values := valuesOf(first[0])
 	if values["baseUrl"] != "http://stremthru:8080" || values["apiPath"] != "/v0/torznab/api" || values["torrentBaseSettings.appMinimumSeeders"] != 0.0 {
@@ -239,7 +283,6 @@ func TestScrapersSetup(t *testing.T) {
 	}
 
 	const link = "croft-prowlarr/reaches-scraper@croft-stremthru"
-	switchOn(t, app, first[0])
 	s.expect(t, "Prowlarr to reach StremThru", []string{"croft-stremthru/answers", link}, nil)
 	s.setUp(t, home, "prowlarr, stremthru", "")
 	if again := added(); len(again) != 1 || again[0]["enable"] != true {

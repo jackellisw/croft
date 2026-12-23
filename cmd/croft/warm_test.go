@@ -67,6 +67,7 @@ func TestStartsWarm(t *testing.T) {
 		want   bool
 	}{
 		{"a new stack", said, history.Worked, true},
+		{"a new stack whose last steps are left", said, history.Unfinished, true},
 		{"a new stack that failed", said, history.Failed, false},
 		{"a new stack without streamed films", unsaid, history.Worked, false},
 		{"a fix", nil, history.Worked, false},

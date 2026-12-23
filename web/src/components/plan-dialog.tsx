@@ -1,6 +1,7 @@
 import {
 	CircleCheck,
 	CircleX,
+	Clock,
 	Film,
 	FolderOpen,
 	LoaderCircle,
@@ -295,14 +296,14 @@ function Running({ app, open, onClose: close }: Props) {
 	const nameOf = useApp();
 	const named = useNames();
 	if (!job) return null;
-	const { running, worked } = job;
+	const { running, worked, waiting, unfinished } = job;
 	const [said, rest] = headAndRest(job.say);
 	// A problem's ID starts with its container.
 	const [container] = job.of.split("/");
 	const about = app ?? (container ? nameOf(container) : undefined);
 	const onClose = () => {
 		close();
-		const gone = worked && job.kind === "remove";
+		const gone = (worked || waiting || unfinished) && job.kind === "remove";
 		// The page of an app that is gone has nothing to say.
 		if (gone && !apps.some((a) => a.id === job.of)) go("/apps");
 	};
@@ -325,6 +326,8 @@ function Running({ app, open, onClose: close }: Props) {
 					<Search className="mt-1 size-8 shrink-0 text-soft" />
 				) : worked ? (
 					<CircleCheck className="mt-1 size-8 shrink-0 text-ok" />
+				) : unfinished ? (
+					<Clock className="mt-1 size-8 shrink-0 text-soft" />
 				) : (
 					<CircleX className="mt-1 size-8 shrink-0 text-bad" />
 				)

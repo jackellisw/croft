@@ -196,12 +196,15 @@ export function Setup({ at }: { at?: string }) {
 	// Someone who opens the page again wants to see how it went, not start over.
 	const shown =
 		building &&
-		(building.running || following || (building.worked && !sourced(draft)));
+		(building.running ||
+			following ||
+			((building.worked || building.unfinished) && !sourced(draft)));
+	const forgets =
+		shown && !!(building.worked || building.waiting || building.unfinished);
 	useEffect(() => {
 		// The apps have what the person typed now, so the page forgets it.
-		if (shown && building.worked)
-			setDraft((old) => ({ ...old, typed: {}, answers: {} }));
-	}, [shown, building, setDraft]);
+		if (forgets) setDraft((old) => ({ ...old, typed: {}, answers: {} }));
+	}, [forgets, setDraft]);
 
 	const choices = found instanceof No ? undefined : found;
 	if (shown)
@@ -400,6 +403,27 @@ function Building({
 	const beside = found && sourced(draft) && (
 		<Beside found={found} draft={draft} checked={job.worked} />
 	);
+	if (job.waiting || job.unfinished)
+		return (
+			<Frame {...frame}>
+				<Body
+					key="later"
+					focus
+					title={job.waiting ? "Your apps are running" : said}
+					line={
+						job.waiting
+							? "Croft does the rest by itself. You can close this page."
+							: rest
+					}
+				>
+					<Card className="p-5">
+						<Progress job={job} lost={lost} />
+					</Card>
+					<Finish job={job} found={found} />
+				</Body>
+				{beside}
+			</Frame>
+		);
 	if (job.running)
 		return (
 			<Frame {...frame}>

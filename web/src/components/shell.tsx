@@ -1,4 +1,5 @@
 import {
+	Clock,
 	Gauge,
 	HardDrive,
 	History,
@@ -22,6 +23,7 @@ import { No } from "@/work";
 import { Logo } from "./logo";
 import { Mark } from "./mark";
 import { StatusIcon } from "./status";
+import { waitOf } from "./steps";
 import { Button } from "./ui/button";
 import { Card } from "./ui/card";
 
@@ -178,15 +180,24 @@ function Working() {
 	const { apps } = useWorld();
 	if (!job?.running || open?.kind === "plan" || open?.kind === "job")
 		return null;
+	const wait = job.waiting && job.steps.find((s) => s.state === "now");
 	return (
 		<Card className="flex items-center gap-3.5 py-2.5 pr-3 pl-4">
-			<LoaderCircle
-				aria-hidden
-				className="size-5 shrink-0 animate-spin text-accent"
-			/>
+			{wait ? (
+				<Clock aria-hidden className="size-5 shrink-0 text-soft" />
+			) : (
+				<LoaderCircle
+					aria-hidden
+					className="size-5 shrink-0 animate-spin text-accent"
+				/>
+			)}
 			<div className="min-w-0 flex-1">
-				<p className="font-medium">Croft is changing something</p>
-				<p className="truncate text-soft text-sm">{named(job.title)}</p>
+				<p className="font-medium">
+					{wait ? waitOf(wait) : "Croft is changing something"}
+				</p>
+				<p className="truncate text-soft text-sm">
+					{wait ? "Your apps are running already" : named(job.title)}
+				</p>
 			</div>
 			<Button
 				size="sm"

@@ -268,6 +268,9 @@ type Run struct {
 	Choice *Choice `yaml:"choice"`
 	// Makes lists folders inside the shared folders that the app expects.
 	Makes []string `yaml:"makes"`
+	// Ready is for an app that needs long after its first start before another app
+	// can use it, if no check says so.
+	Ready *Ready `yaml:"ready"`
 	// Files are the first settings of a new app.
 	Files []File `yaml:"files"`
 	// EnvFile is the path of the one in Files that holds variables. It is for an
@@ -292,6 +295,28 @@ type Run struct {
 type OwnLibrary struct {
 	Films string `yaml:"films"`
 	TV    string `yaml:"tv"`
+}
+
+// Ready says how to see that a new app has what the others need from it. Until
+// ends the sentence "Wait for the app to".
+type Ready struct {
+	Call  string `yaml:"call"`
+	Must  *Test  `yaml:"must"`
+	Until string `yaml:"until"`
+}
+
+// Slow returns the call that shows whether the app is ready for the others, and
+// what it does until then. Both are empty for an app that nothing waits for.
+func (p Pack) Slow() (call, until string) {
+	if p.Run != nil && p.Run.Ready != nil {
+		return p.Run.Ready.Call, p.Run.Ready.Until
+	}
+	for _, k := range p.Checks {
+		if k.Loading != nil && k.Loading.Until != "" {
+			return k.Call, k.Loading.Until
+		}
+	}
+	return "", ""
 }
 
 // Also says how a download client takes usenet too, once somebody has a provider
@@ -721,6 +746,9 @@ type Loading struct {
 	When   *Test  `yaml:"when"`
 	Say    string `yaml:"say"`
 	Short  string `yaml:"short"`
+	// Until ends the sentence "Wait for the app to". A new stack waits for that
+	// before it does what needs the app.
+	Until string `yaml:"until"`
 }
 
 // Refused says what it means that an app without a key for Croft wants a login.
@@ -1251,6 +1279,16 @@ type Connect struct {
 	Undo string `yaml:"undo"`
 	// Kind tells this entry from another one that leads to the same app.
 	Kind *Test `yaml:"kind"`
+	// On is for an entry that Call adds switched off, because this app refuses the
+	// other one until that is ready.
+	On *SwitchOn `yaml:"on"`
+}
+
+// SwitchOn says how to switch on an entry that is there. Call replaces the whole
+// entry, and At is the field that has to be true.
+type SwitchOn struct {
+	Call string `yaml:"call"`
+	At   string `yaml:"at"`
 }
 
 // First is a call that a new app needs once, such as the one that adds its

@@ -100,6 +100,14 @@ type Now struct {
 	// get one that isn't public.
 	Has     func(image string) bool
 	SignIns engine.SignIns
+	// Unfinished means that Croft built this stack, and stopped before the steps
+	// that wait for a new app.
+	Unfinished bool
+}
+
+// allRun reports whether every container of the stack runs.
+func (s *Stack) allRun(now Now) bool {
+	return s != nil && !slices.ContainsFunc(s.Containers(), func(name string) bool { return !now.Containers[name] })
 }
 
 // runs reports whether any container of the stack is there. If the apps never
@@ -149,6 +157,23 @@ func (s Stack) Work(old *Stack, now Now) (Work, error) {
 	links, err := s.entries()
 	if err != nil {
 		return Work{}, err
+	}
+	// If nothing else changes, the others count as done after they were in a plan once.
+	var had []engine.Step
+	if old != nil && was != text && !now.Unfinished {
+		if had, err = old.late(nil); err != nil {
+			return Work{}, err
+		}
+	}
+	late, err := s.late(had)
+	if err != nil {
+		return Work{}, err
+	}
+	if was == text && now.Unfinished && old.allRun(now) && len(s.typedIn) == 0 && len(late) > 0 {
+		return Work{
+			Title: "Finish the setup of the stack in " + s.Folder + ".", Steps: late, Done: "Your apps are running.", Ports: s.Ports(),
+			Undo: "There is nothing to undo here. To take the whole stack away, run: croft undo",
+		}, nil
 	}
 	w := Work{Title: "Build a new stack in " + s.Folder + ".", Done: cmp.Or(s.done, "Your apps are running."), Ports: s.Ports()}
 	var before []engine.Step
@@ -275,6 +300,9 @@ func (s Stack) Work(old *Stack, now Now) (Work, error) {
 		if was := earlier(before, step); step.Do == engine.Hold && (was == nil || was.Do != engine.Hold) {
 			continue // It has the tag now, or was never there.
 		}
+		do(step)
+	}
+	for _, step := range late {
 		do(step)
 	}
 
@@ -512,6 +540,6 @@ func (s Stack) older(old *Stack, now Now) []string {
 // same reports whether the list has the entry too.
 func same(list []engine.Step, step engine.Step) bool {
 	return slices.ContainsFunc(list, func(other engine.Step) bool {
-		return other.Container == step.Container && other.Entry.List == step.Entry.List && reflect.DeepEqual(other.Entry.Same, step.Entry.Same)
+		return other.Entry != nil && other.Container == step.Container && other.Entry.List == step.Entry.List && reflect.DeepEqual(other.Entry.Same, step.Entry.Same)
 	})
 }

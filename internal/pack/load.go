@@ -163,6 +163,10 @@ func (c *checker) run() {
 		c.uses("connect."+api+".call", p.Connect[api].Call, Change)
 		c.uses("connect."+api+".undo", p.Connect[api].Undo, Change)
 		c.test("connect."+api+".kind", p.Connect[api].Kind)
+		if on := p.Connect[api].On; on != nil {
+			c.uses("connect."+api+".on.call", on.Call, Change)
+			c.require(strings.Count(p.Calls[on.Call].Put, "{") == 1 && namesOnly.MatchString(on.At), "connect.%s.on needs at, and a put call with one placeholder", api)
+		}
 	}
 	for i, f := range p.First {
 		c.first(fmt.Sprintf("first[%d]", i), f)
@@ -239,6 +243,13 @@ func (c *checker) runSection() {
 	if l := r.Library; l != nil {
 		c.require(c.pack.Job == DownloadClient && slices.Contains(c.pack.Provides, Streams), "run.library is only for a download client that provides streams")
 		c.require(strings.HasPrefix(l.Films, "{streams}/") && strings.HasPrefix(l.TV, "{streams}/"), "run.library: films and tv must be folders in {streams}")
+		_, until := c.pack.Slow()
+		c.require(until != "", "run.library: its folders come late, so a check needs loading.until")
+	}
+	if a := r.Ready; a != nil {
+		c.uses("run.ready.call", a.Call, None)
+		c.test("run.ready.must", a.Must)
+		c.require(a.Must != nil && a.Until != "" && !c.pack.Calls[a.Call].ReadsMedia, "run.ready needs must and until, and a call that reads no media")
 	}
 	if r.Also != nil {
 		c.also(r)

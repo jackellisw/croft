@@ -75,8 +75,7 @@ func (s Stack) finish(apps []pack.Pack) ([]string, error) {
 		}
 		list = append(list, fmt.Sprint(text))
 	}
-	left, err := s.left(apps)
-	return slices.Concat(list, s.cantStream(apps), left), err
+	return append(list, s.cantStream(apps)...), nil
 }
 
 // cantStream says which download client an app needs that can't open films from
@@ -108,34 +107,6 @@ func (s Stack) ownLibrary() *pack.Pack {
 		}
 	}
 	return nil
-}
-
-// later returns the folder that an entry is about, if it is in a mount. It isn't
-// there before the app with the mount is ready, and that can take very long.
-func (s Stack) later(e engine.Entry) string {
-	for _, t := range e.Same {
-		if folder, ok := t.Is.(string); ok && strings.HasPrefix(folder, shared+"/"+pack.Streams+"/") {
-			return folder
-		}
-	}
-	return ""
-}
-
-// left says what a person does in the apps once the mount has the library.
-func (s Stack) left(apps []pack.Pack) ([]string, error) {
-	var list []string
-	for _, p := range apps {
-		for _, f := range p.First {
-			e, err := s.entry(p, f.Call, "", f.What, f.List, f.Each, f.Same, nil)
-			if err != nil {
-				return nil, err
-			}
-			if folder := s.later(e); folder != "" {
-				list = append(list, fmt.Sprintf("Wait until croft check says that %s has loaded its library. Then make this folder on this machine: %s%s. In %s, add %s as %s.", s.ownLibrary().Name, s.Folder, folder, p.Name, folder, f.What))
-			}
-		}
-	}
-	return list, nil
 }
 
 // folders lists every folder of the stack. Docker would make the ones that are
@@ -233,25 +204,18 @@ func (s Stack) entries() ([]engine.Step, error) {
 				return nil, err
 			}
 			if s.later(e) != "" {
-				continue // finish tells the person about it.
+				continue // late has it.
 			}
 			steps = append(steps, engine.Step{Do: engine.Add, Container: s.container(p), Entry: &e})
 		}
 	}
 	for _, p := range s.Apps {
 		for _, peer := range s.peers(p) {
-			i := slices.IndexFunc(p.Links, func(l pack.Link) bool { return l.Job == peer.Job })
-			offer := slices.IndexFunc(peer.Offers, func(api string) bool { return p.Connect[api].Call != "" })
-			if i < 0 || offer < 0 {
+			l, offer := link(p, peer)
+			if l == nil {
 				continue
 			}
-			connect := p.Connect[peer.Offers[offer]]
-			l, host, port := p.Links[i], "", 0
-			host, port = s.address(peer)
-			same := []pack.Test{{At: l.Host, Is: host}, {At: l.Port, Is: port}}
-			if l.URL != "" {
-				same = []pack.Test{{At: l.URL, Is: fmt.Sprintf("http://%s:%d", host, port)}}
-			}
+			connect, same := p.Connect[offer], s.findsBy(*l, peer)
 			if s.takesUsenetToo(peer) && connect.Kind != nil {
 				same = append(same, *connect.Kind) // Both entries have the same address.
 			}

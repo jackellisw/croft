@@ -84,6 +84,8 @@ export type Step = {
 	state: State;
 	/** The line that a person reads for this step and its neighbours with the same part. */
 	part?: string;
+	/** It only waits for a new app, which can take hours. */
+	waits?: boolean;
 };
 
 /** A Part is a few steps that a person reads as one. */
@@ -139,7 +141,11 @@ export type Job = {
 	title: string;
 	started: string;
 	running: boolean;
+	/** The apps of a new stack run, and Croft waits for one of them before it does the rest. Another plan can be approved. */
+	waiting: boolean;
 	worked: boolean;
+	/** The apps run, and finish has steps that Croft didn't get to. */
+	unfinished: boolean;
 	can_undo: boolean;
 	steps: Step[];
 	say: string;

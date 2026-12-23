@@ -35,10 +35,6 @@ const (
 func session(t *testing.T, line, dockerScript string, running *atomic.Bool) (tty *os.File, said func() string, done chan int, dir string) {
 	t.Helper()
 	dir = t.TempDir()
-	croft := filepath.Join(dir, "real-croft")
-	if out, err := exec.Command("go", "build", "-o", croft, ".").CombinedOutput(); err != nil { //nolint:gosec,noctx // The test chooses the arguments.
-		t.Fatalf("%v %s", err, out)
-	}
 	l, err := (&net.ListenConfig{}).Listen(t.Context(), "unix", filepath.Join(dir, "d.sock"))
 	if err != nil {
 		t.Fatal(err)
@@ -61,11 +57,22 @@ func session(t *testing.T, line, dockerScript string, running *atomic.Bool) (tty
 	daemon.Listener = l
 	daemon.Start()
 	t.Cleanup(daemon.Close)
-	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte(dockerScript), 0o700); err != nil { //nolint:gosec // It has to run.
+	tty, said, done = terminal(t, dir, line, dockerScript, dir+"/d.sock")
+	return tty, said, done, dir
+}
+
+// terminal builds Croft in a folder, which is also its home, and runs a shell
+// line there. docker is the script that it finds as Docker's own program.
+func terminal(t *testing.T, dir, line, docker, socket string) (tty *os.File, said func() string, done chan int) {
+	t.Helper()
+	if out, err := exec.Command("go", "build", "-o", filepath.Join(dir, "real-croft"), ".").CombinedOutput(); err != nil { //nolint:gosec,noctx // The test chooses the arguments.
+		t.Fatalf("%v %s", err, out)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte(docker), 0o700); err != nil { //nolint:gosec // It has to run.
 		t.Fatal(err)
 	}
 	approvaltest.Save(t, filepath.Join(dir, "croft", "password.json"), "a good one")
-	tty, err = os.OpenFile("/dev/ptmx", os.O_RDWR, 0)
+	tty, err := os.OpenFile("/dev/ptmx", os.O_RDWR, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +88,7 @@ func session(t *testing.T, line, dockerScript string, running *atomic.Bool) (tty
 		t.Fatal(err)
 	}
 	cmd := exec.Command("/bin/sh", "-c", line) //nolint:gosec,noctx // The test chooses the line.
-	cmd.Env = []string{"PATH=" + dir + ":/usr/bin:/bin", "HOME=" + dir, "XDG_CONFIG_HOME=" + dir, "XDG_STATE_HOME=" + dir, "DIR=" + dir, "DOCKER_HOST=unix://" + dir + "/d.sock", "CROFT_STACK=all containers"}
+	cmd.Env = []string{"PATH=" + dir + ":/usr/bin:/bin", "HOME=" + dir, "XDG_CONFIG_HOME=" + dir, "XDG_STATE_HOME=" + dir, "DIR=" + dir, "DOCKER_HOST=unix://" + socket, "CROFT_STACK=all containers"}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = end, end, end
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
 	if err := cmd.Start(); err != nil {
@@ -103,7 +110,7 @@ func session(t *testing.T, line, dockerScript string, running *atomic.Bool) (tty
 	done = make(chan int, 1)
 	go func() { _ = cmd.Wait(); done <- cmd.ProcessState.ExitCode() }()
 	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = tty.Close() })
-	return tty, func() string { return text.Load().(string) }, done, dir
+	return tty, func() string { return text.Load().(string) }, done
 }
 
 func waitFor(t *testing.T, what string, ok func() bool) {

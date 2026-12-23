@@ -1,0 +1,253 @@
+{
+	"id": "5f606699c4e0",
+	"kind": "setup",
+	"of": "",
+	"title": "Build a new stack in /srv/media.",
+	"why": "",
+	"steps": [
+		{
+			"say": "Make the folders that aren't there yet in /srv/media",
+			"command": "/srv/media/data/library\n   /srv/media/data/streams\n   /srv/media/settings/jellyfin/config\n   /srv/media/settings/seerr/config\n   /srv/media/data/downloads\n   /srv/media/data/library/films\n   /srv/media/settings/radarr/config\n   /srv/media/data/library/tv\n   /srv/media/settings/sonarr/config\n   /srv/media/settings/prowlarr/config\n   /srv/media/settings/stremthru/data\n   /srv/media/settings/zurg/config",
+			"effect": "",
+			"state": "todo"
+		},
+		{
+			"say": "Download the image for croft-jellyfin. Nothing uses it yet",
+			"command": "docker pull --quiet ghcr.io/linuxserver/jellyfin:12.4ubu2604-ls64@sha256:56ebae1f05cf14eee21da9321bc7e00f68c3522ac47091adb38b6104182710b9",
+			"effect": "Changes nothing",
+			"state": "todo"
+		},
+		{
+			"say": "Download the image for croft-seerr. Nothing uses it yet",
+			"command": "docker pull --quiet ghcr.io/seerr-team/seerr:v3.5.2@sha256:aadee014b40e28cf9aa4928bc9d1183a6eb08f8c44d543cddc9efdcb16549be2",
+			"effect": "Changes nothing",
+			"state": "todo"
+		},
+		{
+			"say": "Download the image for croft-radarr. Nothing uses it yet",
+			"command": "docker pull --quiet ghcr.io/linuxserver/radarr:7.0.3.10918-ls331@sha256:07d984c203ea7f124d7382cf8155b3a84737f2d7877447259c9d20b69702d994",
+			"effect": "Changes nothing",
+			"state": "todo"
+		},
+		{
+			"say": "Download the image for croft-sonarr. Nothing uses it yet",
+			"command": "docker pull --quiet ghcr.io/linuxserver/sonarr:4.0.20.3014-ls10@sha256:cc6192b35a9e29b784f7ea5f5d0aed048efbecc31289283c502814c51cb56ec7",
+			"effect": "Changes nothing",
+			"state": "todo"
+		},
+		{
+			"say": "Download the image for croft-prowlarr. Nothing uses it yet",
+			"command": "docker pull --quiet ghcr.io/linuxserver/prowlarr:3.1.0.5799-ls173@sha256:1aa1afd6c10534389d0659d61108d9a5a983dff0e7e03e39c93b53a64c2df0e0",
+			"effect": "Changes nothing",
+			"state": "todo"
+		},
+		{
+			"say": "Download the image for croft-stremthru. Nothing uses it yet",
+			"command": "docker pull --quiet ghcr.io/muniftanjim/stremthru:0.106.0@sha256:cf2cb61ee80142c102b0a3be73885b528959e04944cc9e0280a8f39401ef53bf",
+			"effect": "Changes nothing",
+			"state": "todo"
+		},
+		{
+			"say": "Download the image for croft-zurg. Nothing uses it yet. It isn't public, so Croft uses the GitHub sign-in for Zurg that you typed. Docker reads it from a file that only you can open, and Croft deletes that file right after",
+			"command": "docker --config 'a new folder with your GitHub sign-in for Zurg' pull --quiet ghcr.io/debridmediamanager/zurg:latest",
+			"effect": "Changes nothing",
+			"state": "todo"
+		},
+		{
+			"say": "Write the first settings for croft-zurg, with the key that you typed. Croft doesn't show that here, or keep it in its history",
+			"command": "/srv/media/settings/zurg/config/config.yml\n     | zurg: v1\n     | dmm_api_key: \"\"\n     | mount_path: \"/data/streams/zurg\"\n     | rclone_enabled: true\n     | # Zurg keeps what it reads from a film in its settings folder. Without a\n     | # limit, that grows to 256 GB.\n     | rclone_extra_args: [\"--vfs-read-ahead\", \"128M\", \"--vfs-cache-max-size\", \"50G\", \"--vfs-cache-min-free-space\", \"20G\"]\n     | # Sonarr and Radarr take Zurg for qBittorrent. They move a film from one\n     | # folder of the mount to another, so nothing is copied.\n     | magic:\n     |   enabled: true\n     | qbittorrent:\n     |   enabled: true\n     |   api_key: \"{random 32 apps}\"\n     |   categories: [movies, tv]\n     | directories:\n     |   shows:\n     |     group_order: 20\n     |     group: media\n     |     filters:\n     |       - has_episodes: true\n     |   movies:\n     |     group_order: 30\n     |     group: media\n     |     filters:\n     |       - regex: /.*/\n     | # The accounts go last, because Croft puts the one for usenet after them.\n     | providers:\n     | - type: torbox\n     |   token: \"{typed debrid.token}\"",
+			"effect": "",
+			"state": "todo"
+		},
+		{
+			"say": "Write /srv/media/croft.yaml",
+			"command": "/srv/media/croft.yaml\n     | # What Croft built this stack from. To change the stack, edit this file and run\n     | # croft setup with it.\n     | format: 1\n     | folder: /srv/media\n     | user: 1000:1000\n     | timezone: Europe/London\n     | apps:\n     | - jellyfin\n     | - seerr\n     | - radarr\n     | - sonarr\n     | - prowlarr\n     | - stremthru\n     | - zurg\n     | speed: fastest\n     | # Croft checks with this that it wrote the file: ec7caa0f6eb23b9d13f9fd1c042cac6c1fe048701e3be3adba3bb5ff18f936be",
+			"effect": "",
+			"state": "todo"
+		},
+		{
+			"say": "Write /srv/media/compose.yaml",
+			"command": "/srv/media/compose.yaml\n     | # Croft wrote this file. To change it, change croft.yaml and run croft setup again.\n     | name: croft\n     | services:\n     |   jellyfin:\n     |     image: ghcr.io/linuxserver/jellyfin:12.4ubu2604-ls64@sha256:56ebae1f05cf14eee21da9321bc7e00f68c3522ac47091adb38b6104182710b9\n     |     container_name: croft-jellyfin\n     |     restart: unless-stopped\n     |     environment:\n     |       PGID: \"1000\"\n     |       PUID: \"1000\"\n     |       TZ: Europe/London\n     |     ports:\n     |       - \"8096:8096\"\n     |     volumes:\n     |       - /srv/media/settings/jellyfin/config:/config\n     |       - /srv/media/data/library:/data/library:ro\n     |       - /srv/media/data/streams:/data/streams:ro,rslave\n     |   seerr:\n     |     image: ghcr.io/seerr-team/seerr:v3.5.2@sha256:aadee014b40e28cf9aa4928bc9d1183a6eb08f8c44d543cddc9efdcb16549be2\n     |     container_name: croft-seerr\n     |     restart: unless-stopped\n     |     user: \"1000:1000\"\n     |     environment:\n     |       TZ: Europe/London\n     |     ports:\n     |       - \"5055:5055\"\n     |     volumes:\n     |       - /srv/media/settings/seerr/config:/app/config\n     |   radarr:\n     |     image: ghcr.io/linuxserver/radarr:7.0.3.10918-ls331@sha256:07d984c203ea7f124d7382cf8155b3a84737f2d7877447259c9d20b69702d994\n     |     container_name: croft-radarr\n     |     restart: unless-stopped\n     |     environment:\n     |       PGID: \"1000\"\n     |       PUID: \"1000\"\n     |       TZ: Europe/London\n     |     ports:\n     |       - \"127.0.0.1:7878:7878\"\n     |     volumes:\n     |       - /srv/media/settings/radarr/config:/config\n     |       - /srv/media/data:/data:rslave\n     |   sonarr:\n     |     image: ghcr.io/linuxserver/sonarr:4.0.20.3014-ls10@sha256:cc6192b35a9e29b784f7ea5f5d0aed048efbecc31289283c502814c51cb56ec7\n     |     container_name: croft-sonarr\n     |     restart: unless-stopped\n     |     environment:\n     |       PGID: \"1000\"\n     |       PUID: \"1000\"\n     |       TZ: Europe/London\n     |     ports:\n     |       - \"127.0.0.1:8989:8989\"\n     |     volumes:\n     |       - /srv/media/settings/sonarr/config:/config\n     |       - /srv/media/data:/data:rslave\n     |   prowlarr:\n     |     image: ghcr.io/linuxserver/prowlarr:3.1.0.5799-ls173@sha256:1aa1afd6c10534389d0659d61108d9a5a983dff0e7e03e39c93b53a64c2df0e0\n     |     container_name: croft-prowlarr\n     |     restart: unless-stopped\n     |     environment:\n     |       PGID: \"1000\"\n     |       PUID: \"1000\"\n     |       TZ: Europe/London\n     |     ports:\n     |       - \"127.0.0.1:9696:9696\"\n     |     volumes:\n     |       - /srv/media/settings/prowlarr/config:/config\n     |   stremthru:\n     |     image: ghcr.io/muniftanjim/stremthru:0.106.0@sha256:cf2cb61ee80142c102b0a3be73885b528959e04944cc9e0280a8f39401ef53bf\n     |     container_name: croft-stremthru\n     |     restart: unless-stopped\n     |     user: \"1000:1000\"\n     |     environment:\n     |       TZ: Europe/London\n     |     ports:\n     |       - \"127.0.0.1:8080:8080\"\n     |     volumes:\n     |       - /srv/media/settings/stremthru/data:/app/data\n     |   # Zurg needs these to mount its films as a folder. SYS_ADMIN lets it do much of what root can do on this machine, so only give it to an app you trust.\n     |   zurg:\n     |     image: ghcr.io/debridmediamanager/zurg:latest\n     |     container_name: croft-zurg\n     |     restart: unless-stopped\n     |     cap_add:\n     |       - SYS_ADMIN\n     |     devices:\n     |       - /dev/fuse\n     |     security_opt:\n     |       - apparmor:unconfined\n     |     environment:\n     |       TZ: Europe/London\n     |     ports:\n     |       - \"127.0.0.1:9999:9999\"\n     |     volumes:\n     |       - /srv/media/settings/zurg/config:/config\n     |       - /srv/media/data/streams:/data/streams:rshared\n     | x-croft:\n     |   format: 1\n     |   folder: /srv/media\n     |   user: 1000:1000\n     |   timezone: Europe/London\n     |   apps:\n     |     - jellyfin\n     |     - seerr\n     |     - radarr\n     |     - sonarr\n     |     - prowlarr\n     |     - stremthru\n     |     - zurg\n     |   speed: fastest\n     |   ports:\n     |     jellyfin/web: 8096\n     |     prowlarr/web: 9696\n     |     radarr/web: 7878\n     |     seerr/web: 5055\n     |     sonarr/web: 8989\n     |     stremthru/web: 8080\n     |     zurg/web: 9999\n     | # Croft checks with this that it wrote the file: e347a2127454afb1dc4acb2532cfedb802a9f90d6bcc007cadb1bb238a2bb0c8",
+			"effect": "",
+			"state": "todo"
+		},
+		{
+			"say": "Start all the apps in the Compose file, and remove the containers of any others that it had",
+			"command": "docker compose --project-name croft --project-directory /srv/media --file /srv/media/compose.yaml up --detach --no-build --pull missing --remove-orphans",
+			"effect": "",
+			"state": "todo"
+		},
+		{
+			"say": "Add Zurg to Radarr, once both answer",
+			"command": "POST /api/v3/downloadclient to container croft-radarr, with {\"configContract\":\"QBittorrentSettings\",\"enable\":true,\"fields\":[{\"name\":\"host\",\"value\":\"zurg\"},{\"name\":\"port\",\"value\":9999},{\"name\":\"apiKey\",\"value\":\"{peer.key}\"},{\"name\":\"movieCategory\",\"value\":\"movies\"}],\"implementation\":\"QBittorrent\",\"name\":\"Zurg\",\"priority\":1,\"protocol\":\"torrent\"}. Croft fills in the key from the settings of container croft-zurg.",
+			"effect": "",
+			"state": "todo"
+		},
+		{
+			"say": "Add Zurg to Sonarr, once both answer",
+			"command": "POST /api/v3/downloadclient to container croft-sonarr, with {\"configContract\":\"QBittorrentSettings\",\"enable\":true,\"fields\":[{\"name\":\"host\",\"value\":\"zurg\"},{\"name\":\"port\",\"value\":9999},{\"name\":\"apiKey\",\"value\":\"{peer.key}\"},{\"name\":\"tvCategory\",\"value\":\"tv\"}],\"implementation\":\"QBittorrent\",\"name\":\"Zurg\",\"priority\":1,\"protocol\":\"torrent\"}. Croft fills in the key from the settings of container croft-zurg.",
+			"effect": "",
+			"state": "todo"
+		},
+		{
+			"say": "Add Radarr to Prowlarr, once both answer",
+			"command": "POST /api/v1/applications to container croft-prowlarr, with {\"configContract\":\"RadarrSettings\",\"fields\":[{\"name\":\"prowlarrUrl\",\"value\":\"http://prowlarr:9696\"},{\"name\":\"baseUrl\",\"value\":\"http://radarr:7878\"},{\"name\":\"apiKey\",\"value\":\"{peer.key}\"}],\"implementation\":\"Radarr\",\"name\":\"Radarr\",\"syncLevel\":\"fullSync\"}. Croft fills in the key from the settings of container croft-radarr.",
+			"effect": "",
+			"state": "todo"
+		},
+		{
+			"say": "Add Sonarr to Prowlarr, once both answer",
+			"command": "POST /api/v1/applications to container croft-prowlarr, with {\"configContract\":\"SonarrSettings\",\"fields\":[{\"name\":\"prowlarrUrl\",\"value\":\"http://prowlarr:9696\"},{\"name\":\"baseUrl\",\"value\":\"http://sonarr:8989\"},{\"name\":\"apiKey\",\"value\":\"{peer.key}\"}],\"implementation\":\"Sonarr\",\"name\":\"Sonarr\",\"syncLevel\":\"fullSync\"}. Croft fills in the key from the settings of container croft-sonarr.",
+			"effect": "",
+			"state": "todo"
+		},
+		{
+			"say": "Add StremThru to Prowlarr, once both answer",
+			"command": "POST /api/v1/indexer to container croft-prowlarr, with {\"appProfileId\":1,\"configContract\":\"TorznabSettings\",\"enable\":false,\"fields\":[{\"name\":\"baseUrl\",\"value\":\"http://stremthru:8080\"},{\"name\":\"apiPath\",\"value\":\"/v0/torznab/api\"},{\"name\":\"torrentBaseSettings.appMinimumSeeders\",\"value\":0}],\"implementation\":\"Torznab\",\"name\":\"StremThru\",\"priority\":25}.",
+			"effect": "",
+			"state": "todo"
+		},
+		{
+			"say": "Check that the apps run",
+			"command": "",
+			"effect": "Changes nothing",
+			"state": "todo"
+		},
+		{
+			"say": "Wait for Zurg to load its library. This can take over an hour. New films can't come in before that",
+			"command": "GET /ready to container croft-zurg, every 60 seconds and for at most 6 hours. This changes nothing.",
+			"effect": "Changes nothing",
+			"state": "todo",
+			"waits": true
+		},
+		{
+			"say": "Make the folder /srv/media/data/streams/zurg/__magic__/movies in the mount of Zurg. This uses a throwaway container that can see only /srv/media/data/streams",
+			"command": "docker run --rm --pull never --network none --user 1000:1000 --cap-drop ALL --mount type=bind,source=/srv/media/data/streams,target=/croft --entrypoint sh ghcr.io/linuxserver/radarr:7.0.3.10918-ls331@sha256:07d984c203ea7f124d7382cf8155b3a84737f2d7877447259c9d20b69702d994 -c 'trap '\\''echo \"the mount does not answer\" \u003e\u00262; exit 1'\\'' TERM\n(sleep 60; kill $$) \u003e/dev/null 2\u003e\u00261 \u0026 timer=$!\n( disk=$(stat -c %d \"$1\") \u0026\u0026 here=$(stat -c %d \"$2\") \u0026\u0026 [ \"$disk\" != \"$here\" ] || { echo \"nothing is mounted there\" \u003e\u00262; exit 1; }\n[ -d \"$3\" ] || mkdir \"$3\" ) \u0026 wait $!; code=$?\nkill $timer; exit $code' sh /croft /croft/zurg/__magic__ /croft/zurg/__magic__/movies",
+			"effect": "",
+			"state": "todo"
+		},
+		{
+			"say": "Add its library folder to Radarr, once it answers",
+			"command": "POST /api/v3/rootfolder to container croft-radarr, with {\"path\":\"/data/streams/zurg/__magic__/movies\"}.",
+			"effect": "",
+			"state": "todo"
+		},
+		{
+			"say": "Make the folder /srv/media/data/streams/zurg/__magic__/tv in the mount of Zurg. This uses a throwaway container that can see only /srv/media/data/streams",
+			"command": "docker run --rm --pull never --network none --user 1000:1000 --cap-drop ALL --mount type=bind,source=/srv/media/data/streams,target=/croft --entrypoint sh ghcr.io/linuxserver/sonarr:4.0.20.3014-ls10@sha256:cc6192b35a9e29b784f7ea5f5d0aed048efbecc31289283c502814c51cb56ec7 -c 'trap '\\''echo \"the mount does not answer\" \u003e\u00262; exit 1'\\'' TERM\n(sleep 60; kill $$) \u003e/dev/null 2\u003e\u00261 \u0026 timer=$!\n( disk=$(stat -c %d \"$1\") \u0026\u0026 here=$(stat -c %d \"$2\") \u0026\u0026 [ \"$disk\" != \"$here\" ] || { echo \"nothing is mounted there\" \u003e\u00262; exit 1; }\n[ -d \"$3\" ] || mkdir \"$3\" ) \u0026 wait $!; code=$?\nkill $timer; exit $code' sh /croft /croft/zurg/__magic__ /croft/zurg/__magic__/tv",
+			"effect": "",
+			"state": "todo"
+		},
+		{
+			"say": "Add its library folder to Sonarr, once it answers",
+			"command": "POST /api/v3/rootfolder to container croft-sonarr, with {\"path\":\"/data/streams/zurg/__magic__/tv\"}.",
+			"effect": "",
+			"state": "todo"
+		},
+		{
+			"say": "Wait for StremThru to fill its own list of releases. This can take over an hour",
+			"command": "GET /v0/torrents?local_only=1\u0026sid=tt0063350 to container croft-stremthru, every 60 seconds and for at most 6 hours. This changes nothing.",
+			"effect": "Changes nothing",
+			"state": "todo",
+			"waits": true
+		},
+		{
+			"say": "Switch StremThru on in Prowlarr. Prowlarr tests it with one search first",
+			"command": "PUT /api/v1/indexer/{id} to container croft-prowlarr. This sends the whole entry back, with only \"enable\" changed to true. Croft skips this if it is on already.",
+			"effect": "",
+			"state": "todo"
+		},
+		{
+			"say": "Check that everything works",
+			"command": "",
+			"effect": "Changes nothing",
+			"state": "todo"
+		}
+	],
+	"stops": [],
+	"undo": "To take the stack away again, run: croft undo. Everything in /srv/media stays, with the settings and films in it.",
+	"back": [
+		"docker compose --project-name croft --project-directory /srv/media --file /srv/media/compose.yaml down"
+	],
+	"can_read": false,
+	"reads": false,
+	"can_finish": false,
+	"finishes": false,
+	"expires": "2026-12-21T21:41:00Z",
+	"review": {
+		"apps": [
+			"Jellyfin",
+			"Seerr",
+			"Radarr",
+			"Sonarr",
+			"Prowlarr",
+			"StremThru",
+			"Zurg"
+		],
+		"folders": [
+			{
+				"path": "/srv/media/data/library",
+				"say": "for films and TV"
+			},
+			{
+				"path": "/srv/media/data/downloads",
+				"say": "for downloads"
+			},
+			{
+				"path": "/srv/media/data/streams",
+				"say": "where streamed films appear"
+			},
+			{
+				"path": "/srv/media/settings",
+				"say": "for each app's settings"
+			}
+		],
+		"compose": "# Croft wrote this file. To change it, change croft.yaml and run croft setup again.\nname: croft\nservices:\n  jellyfin:\n    image: ghcr.io/linuxserver/jellyfin:12.4ubu2604-ls64@sha256:56ebae1f05cf14eee21da9321bc7e00f68c3522ac47091adb38b6104182710b9\n    container_name: croft-jellyfin\n    restart: unless-stopped\n    environment:\n      PGID: \"1000\"\n      PUID: \"1000\"\n      TZ: Europe/London\n    ports:\n      - \"8096:8096\"\n    volumes:\n      - /srv/media/settings/jellyfin/config:/config\n      - /srv/media/data/library:/data/library:ro\n      - /srv/media/data/streams:/data/streams:ro,rslave\n  seerr:\n    image: ghcr.io/seerr-team/seerr:v3.5.2@sha256:aadee014b40e28cf9aa4928bc9d1183a6eb08f8c44d543cddc9efdcb16549be2\n    container_name: croft-seerr\n    restart: unless-stopped\n    user: \"1000:1000\"\n    environment:\n      TZ: Europe/London\n    ports:\n      - \"5055:5055\"\n    volumes:\n      - /srv/media/settings/seerr/config:/app/config\n  radarr:\n    image: ghcr.io/linuxserver/radarr:7.0.3.10918-ls331@sha256:07d984c203ea7f124d7382cf8155b3a84737f2d7877447259c9d20b69702d994\n    container_name: croft-radarr\n    restart: unless-stopped\n    environment:\n      PGID: \"1000\"\n      PUID: \"1000\"\n      TZ: Europe/London\n    ports:\n      - \"127.0.0.1:7878:7878\"\n    volumes:\n      - /srv/media/settings/radarr/config:/config\n      - /srv/media/data:/data:rslave\n  sonarr:\n    image: ghcr.io/linuxserver/sonarr:4.0.20.3014-ls10@sha256:cc6192b35a9e29b784f7ea5f5d0aed048efbecc31289283c502814c51cb56ec7\n    container_name: croft-sonarr\n    restart: unless-stopped\n    environment:\n      PGID: \"1000\"\n      PUID: \"1000\"\n      TZ: Europe/London\n    ports:\n      - \"127.0.0.1:8989:8989\"\n    volumes:\n      - /srv/media/settings/sonarr/config:/config\n      - /srv/media/data:/data:rslave\n  prowlarr:\n    image: ghcr.io/linuxserver/prowlarr:3.1.0.5799-ls173@sha256:1aa1afd6c10534389d0659d61108d9a5a983dff0e7e03e39c93b53a64c2df0e0\n    container_name: croft-prowlarr\n    restart: unless-stopped\n    environment:\n      PGID: \"1000\"\n      PUID: \"1000\"\n      TZ: Europe/London\n    ports:\n      - \"127.0.0.1:9696:9696\"\n    volumes:\n      - /srv/media/settings/prowlarr/config:/config\n  stremthru:\n    image: ghcr.io/muniftanjim/stremthru:0.106.0@sha256:cf2cb61ee80142c102b0a3be73885b528959e04944cc9e0280a8f39401ef53bf\n    container_name: croft-stremthru\n    restart: unless-stopped\n    user: \"1000:1000\"\n    environment:\n      TZ: Europe/London\n    ports:\n      - \"127.0.0.1:8080:8080\"\n    volumes:\n      - /srv/media/settings/stremthru/data:/app/data\n  # Zurg needs these to mount its films as a folder. SYS_ADMIN lets it do much of what root can do on this machine, so only give it to an app you trust.\n  zurg:\n    image: ghcr.io/debridmediamanager/zurg:latest\n    container_name: croft-zurg\n    restart: unless-stopped\n    cap_add:\n      - SYS_ADMIN\n    devices:\n      - /dev/fuse\n    security_opt:\n      - apparmor:unconfined\n    environment:\n      TZ: Europe/London\n    ports:\n      - \"127.0.0.1:9999:9999\"\n    volumes:\n      - /srv/media/settings/zurg/config:/config\n      - /srv/media/data/streams:/data/streams:rshared\nx-croft:\n  format: 1\n  folder: /srv/media\n  user: 1000:1000\n  timezone: Europe/London\n  apps:\n    - jellyfin\n    - seerr\n    - radarr\n    - sonarr\n    - prowlarr\n    - stremthru\n    - zurg\n  speed: fastest\n  ports:\n    jellyfin/web: 8096\n    prowlarr/web: 9696\n    radarr/web: 7878\n    seerr/web: 5055\n    sonarr/web: 8989\n    stremthru/web: 8080\n    zurg/web: 9999\n# Croft checks with this that it wrote the file: e347a2127454afb1dc4acb2532cfedb802a9f90d6bcc007cadb1bb238a2bb0c8\n",
+		"links": [
+			"Radarr to Zurg",
+			"Sonarr to Zurg",
+			"Prowlarr to Radarr",
+			"Prowlarr to Sonarr",
+			"Prowlarr to StremThru"
+		],
+		"accounts": null,
+		"access": [
+			"Zurg gets SYS_ADMIN, /dev/fuse, apparmor:unconfined. Zurg needs these to mount its films as a folder. SYS_ADMIN lets it do much of what root can do on this machine, so only give it to an app you trust."
+		],
+		"open": [
+			"Jellyfin",
+			"Seerr"
+		],
+		"ports": [
+			{
+				"app": "Jellyfin",
+				"port": 8096
+			},
+			{
+				"app": "Seerr",
+				"port": 5055
+			},
+			{
+				"app": "Radarr",
+				"port": 7878
+			},
+			{
+				"app": "Sonarr",
+				"port": 8989
+			},
+			{
+				"app": "Prowlarr",
+				"port": 9696
+			},
+			{
+				"app": "StremThru",
+				"port": 8080
+			},
+			{
+				"app": "Zurg",
+				"port": 9999
+			}
+		],
+		"warm_up": true
+	}
+}

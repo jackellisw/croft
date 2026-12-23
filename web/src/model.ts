@@ -141,7 +141,13 @@ export type Event = {
 	app: string;
 	pack: string;
 	started: string;
-	result: "worked" | "failed" | "undone" | "running" | "not fixed";
+	result:
+		| "worked"
+		| "failed"
+		| "undone"
+		| "running"
+		| "not fixed"
+		| "unfinished";
 	say: string;
 	/** Croft can take back only the newest change that has a way back. */
 	can_undo: boolean;

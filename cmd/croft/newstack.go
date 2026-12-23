@@ -18,6 +18,7 @@ import (
 	"github.com/jackellisw/croft/internal/desk"
 	"github.com/jackellisw/croft/internal/docker"
 	"github.com/jackellisw/croft/internal/engine"
+	"github.com/jackellisw/croft/internal/history"
 	hardware "github.com/jackellisw/croft/internal/machine"
 	"github.com/jackellisw/croft/internal/pack"
 	"github.com/jackellisw/croft/internal/pages"
@@ -60,6 +61,7 @@ func findChoices(ctx context.Context, keysFile string) (api.Choices, error) {
 // planNew plans the stack that a person put together on the page.
 func planNew(ctx context.Context, keysFile string, wanted api.Wanted) (desk.Work, error) {
 	var work desk.Work
+	work.Forget = func() { clear(wanted.Typed); clear(work.Typed) }
 	work.Again = func(ctx context.Context) (change.Plan, error) {
 		cfg, err := configure(keysFile, false)
 		if err != nil {
@@ -92,7 +94,7 @@ func planNew(ctx context.Context, keysFile string, wanted api.Wanted) (desk.Work
 		if err != nil {
 			return change.Plan{}, no(err)
 		}
-		work.Finish, work.Typed = finish, stack.Handed(wanted.Typed)
+		work.Finish, work.Typed, work.GoOn = finish, stack.Handed(wanted.Typed), "croft setup "+stack.List()
 		if there != nil {
 			if work.Stops, err = stack.Restarts(*there); err != nil {
 				return change.Plan{}, err
@@ -133,7 +135,7 @@ func planRemove(ctx context.Context, keysFile string, ask api.Ask) (desk.Work, e
 			return change.Plan{}, no(err)
 		}
 		work.Title, work.Why, work.Parts = leaving.Title, leaving.Why, leaving.Parts(plan.Steps)
-		work.CanFinish, work.Finishes = leaving.CanFinish, leaving.Finishes
+		work.CanFinish, work.Finishes, work.GoOn = leaving.CanFinish, leaving.Finishes, "croft setup "+stack.List()
 		work.Stops, err = stack.Restarts(*there)
 		return plan, err
 	}
@@ -154,6 +156,17 @@ func standing(ctx context.Context, cfg engine.Config) (*setup.Stack, error) {
 		return nil, nil
 	}
 	return readBuilt(setup.Stack{Folder: containers[i].Compose.Dir}.File())
+}
+
+// unfinished reports whether Croft built the stack with this Compose file, and
+// stopped before the steps that wait for a new app.
+func unfinished(ctx context.Context, compose string) (bool, error) {
+	dir, err := stateDir()
+	if err != nil {
+		return false, err
+	}
+	entries, _, err := history.Read(ctx, dir)
+	return change.Unfinished(entries, compose), err
 }
 
 // no turns everything that is wrong with somebody's choices into one answer.
@@ -264,6 +277,9 @@ func planStack(ctx context.Context, cfg engine.Config, stack *setup.Stack) (chan
 		return change.Plan{}, nil, err
 	}
 	now.SignIns = cfg.SignIns
+	if now.Unfinished, err = unfinished(ctx, stack.File()); err != nil {
+		return change.Plan{}, nil, err
+	}
 	now.Has = func(image string) bool {
 		_, err := cfg.Docker.ImageID(ctx, image)
 		return err == nil

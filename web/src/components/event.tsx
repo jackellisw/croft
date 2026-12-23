@@ -1,6 +1,7 @@
 import {
 	CircleCheck,
 	CircleX,
+	Clock,
 	LoaderCircle,
 	type LucideIcon,
 	Undo2,
@@ -16,6 +17,7 @@ export const results: Record<
 	failed: { word: "Failed", Icon: CircleX, look: "text-bad" },
 	undone: { word: "Undone", Icon: Undo2, look: "text-soft" },
 	"not fixed": { word: "Not fixed", Icon: CircleX, look: "text-bad" },
+	unfinished: { word: "Unfinished", Icon: Clock, look: "text-soft" },
 	running: {
 		word: "Running",
 		Icon: LoaderCircle,

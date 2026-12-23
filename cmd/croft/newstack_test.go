@@ -160,7 +160,7 @@ func TestPlanRemove(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !first.CanFinish || !first.Finishes || !strings.HasPrefix(first.Title, "Send nothing new to") || len(first.Parts) != len(first.Plan.Steps) {
+	if !first.CanFinish || !first.Finishes || !strings.HasPrefix(first.Title, "Send nothing new to") || len(first.Parts) != len(first.Plan.Steps) || first.GoOn != "croft setup "+folder+"/croft.yaml" {
 		t.Errorf("at first, got %+v", first)
 	}
 	at := make([]desk.Work, 2)

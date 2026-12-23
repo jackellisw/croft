@@ -75,6 +75,9 @@ type Step struct {
 	Folders *Folders `json:"folders,omitempty"`
 	File    *File    `json:"file,omitempty"`
 	Entry   *Entry   `json:"entry,omitempty"`
+	// Wait and InMount are for what comes once a new app is ready.
+	Wait    *Wait        `json:"wait,omitempty"`
+	InMount *MountFolder `json:"in_mount,omitempty"`
 }
 
 // A Folder is on this machine, or in one of Docker's volumes. One of the two is set.
@@ -174,6 +177,12 @@ func (s Step) Say() string {
 		return fmt.Sprintf("In %[1]s, give %[2]s %[3]s and no other. %[1]s then sends it nothing new, and still takes in what it has. Undo doesn't bring back other tags.", s.Entry.App, s.Entry.What, s.Entry.Hold.What)
 	case Release:
 		return fmt.Sprintf("In %s, take %s away from %s, so that it gets new downloads again.", s.Entry.App, s.Entry.Hold.What, s.Entry.What)
+	case WaitFor:
+		return s.Wait.say()
+	case MakeInMount:
+		return "Make the folder " + s.InMount.path() + " in the mount of " + s.InMount.App + ". This uses a throwaway container that can see only " + s.InMount.In + "."
+	case SwitchOn:
+		return s.Entry.sayOn()
 	case Forget:
 		return "Delete the copy in " + s.To.String() + ", which is from before the last update. There is a newer one now."
 	default:
@@ -207,6 +216,8 @@ func (s Step) Docker() []string {
 	case Copy:
 		return s.throwaway([]string{"CHOWN", "DAC_OVERRIDE", "FOWNER", "FSETID"},
 			[]string{s.From.at(inside+"/from", ",readonly"), s.To.at(inside+"/to", "")}, "cp", "-a", inside+"/from/.", inside+"/to/")
+	case MakeInMount:
+		return s.InMount.args(s)
 	case Empty, Forget:
 		return s.throwaway([]string{"DAC_OVERRIDE", "FOWNER"}, []string{s.To.at(inside, "")}, "find", inside, "-xdev", "-mindepth", "1", "-delete")
 	}
@@ -238,7 +249,11 @@ func (s Step) Peek() []string {
 // throwaway runs one program from an image that is already here. It gets no
 // network and only the permissions it needs.
 func (s Step) throwaway(permissions, mounts []string, program string, args ...string) []string {
-	list := []string{"run", "--rm", "--pull", "never", "--network", "none", "--user", "0", "--cap-drop", "ALL"}
+	user := "0"
+	if f := s.InMount; f != nil {
+		user = fmt.Sprintf("%d:%d", f.UID, f.GID)
+	}
+	list := []string{"run", "--rm", "--pull", "never", "--network", "none", "--user", user, "--cap-drop", "ALL"}
 	for _, p := range permissions {
 		list = append(list, "--cap-add", p)
 	}
@@ -282,6 +297,10 @@ func (s Step) Command() string {
 		return s.Entry.Hold.command(s.Container) + "\n   PUT " + withQuery(s.Entry.Put, s.Entry.PutQuery) + " to container " + s.Container + ". This sends the whole entry back, with only the tags changed. Croft skips what is done already."
 	case Release:
 		return "PUT " + withQuery(s.Entry.Put, s.Entry.PutQuery) + " to container " + s.Container + ". This sends the whole entry back, without that tag. Croft skips this if it doesn't have the tag."
+	case WaitFor:
+		return s.Wait.command(s.Container)
+	case SwitchOn:
+		return s.Entry.commandOn(s.Container)
 	case Set:
 		return fmt.Sprintf("PUT %s to container %s. This sends the whole entry back, with only the %s changed.", s.Setting.path(), s.Container, s.Setting.Field)
 	}

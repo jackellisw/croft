@@ -220,10 +220,46 @@ func TestNewStackWithStremThru(t *testing.T) {
 			t.Errorf("Croft would add it again: %v", err)
 		}
 	}
-	if !slices.ContainsFunc(work.Finish, func(say string) bool {
-		return strings.Contains(say, "switch StremThru on")
-	}) {
+	if slices.ContainsFunc(work.Finish, func(say string) bool { return strings.Contains(say, "StremThru") }) {
 		t.Errorf("left to do: %q", work.Finish)
+	}
+
+	// Croft switches it on at the end, once StremThru can find something.
+	last := work.Steps[len(work.Steps)-2:]
+	if wait, on := last[0], last[1]; wait.Do != engine.WaitFor || wait.Container != "croft-stremthru" || on.Do != engine.SwitchOn || on.Container != "croft-prowlarr" {
+		t.Fatalf("the last steps are %+v", last)
+	}
+	// Only its own list may answer that. Without local_only, it asks another server.
+	if call := last[0].Wait.Call; !strings.HasPrefix(call, "/v0/torrents?") || !strings.Contains(call, "local_only=1") {
+		t.Errorf("Croft would ask StremThru for %s", call)
+	}
+	var there any
+	if err := json.Unmarshal([]byte(`[{"id":3,`+torznab("StremThru", "http://stremthru:8080", "/v0/torznab/api", false)[1:]+"]"), &there); err != nil {
+		t.Fatal(err)
+	}
+	item, err := last[1].Entry.Find(there)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, saved, err := last[1].Entry.SwitchedOn(item)
+	if err != nil || path != "/api/v1/indexer/3" || !strings.Contains(string(saved), `"enable":true`) || !strings.Contains(string(saved), `"baseUrl"`) {
+		t.Errorf("Croft would send %s to %s, %v", saved, path, err)
+	}
+}
+
+// StremThru answers from its own list whether it can find a film yet.
+func TestStremThruFillsItsList(t *testing.T) {
+	for found, want := range map[int]bool{0: false, 7: true} {
+		port := fake(t, "127.0.0.1", 0, false, func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodGet || r.URL.Path != "/v0/torrents" || r.URL.Query().Get("local_only") == "" {
+				t.Errorf("Croft sent %s %s", r.Method, r.URL)
+			}
+			_, _ = fmt.Fprintf(w, `{"data":{"items":[],"total_items":%d}}`, found)
+		})
+		app := box("stremthru", stremthruImage, "media", "127.0.0.1", fmt.Sprintf("STREMTHRU_PORT=%d", port))
+		if got, err := engine.Ready(t.Context(), world{ports: map[string]int{"stremthru": 1}, boxes: []m{app}}.config(t), "stremthru"); err != nil || got != want {
+			t.Errorf("with %d releases of the film: ready is %t, %v", found, got, err)
+		}
 	}
 }
 
