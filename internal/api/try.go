@@ -8,7 +8,7 @@ import (
 )
 
 // A Trier compares two media servers. It only looks. Starting, switching and
-// stopping go through a Desk. See docs/decisions/0046-try-another-media-server.md.
+// stopping go through a Desk.
 type Trier interface {
 	// Try says what somebody can try, or how the trial goes.
 	Try(ctx context.Context) (Try, error)

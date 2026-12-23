@@ -1,5 +1,5 @@
 // Package door decides who may open Croft's page. By default that is only a
-// person on this machine. See docs/decisions/0038-open-from-other-devices.md.
+// person on this machine.
 package door
 
 import (

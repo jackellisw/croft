@@ -6,7 +6,6 @@ import (
 )
 
 // An Opener says which apps other devices at home can open.
-// See docs/decisions/0047-one-login.md.
 type Opener interface {
 	Open(ctx context.Context) (Opening, error)
 }

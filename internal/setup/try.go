@@ -13,7 +13,7 @@ import (
 )
 
 // A Trial is in the stack while somebody tries another media server next to
-// theirs. See docs/decisions/0046-try-another-media-server.md.
+// theirs.
 type Trial struct {
 	// Of is the server that was there, With the one they try, and Helper the app
 	// that copies the watch history. These are pack IDs.

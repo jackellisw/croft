@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// A Door decides who may ask Croft something. See docs/decisions/0038-open-from-other-devices.md.
+// A Door decides who may ask Croft something.
 type Door interface {
 	// Enter finds out who sent a request, and always returns the context to
 	// answer it in. The error is a Stranger if Croft answers nothing at all, and

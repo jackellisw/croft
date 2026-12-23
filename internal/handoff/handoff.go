@@ -2,7 +2,7 @@
 // solve a problem, for a person who gives it to their own agent. It only writes.
 //
 // What comes from the stack stands in blocks that it can't get out of, and goes
-// through internal/hide. See docs/decisions/0050-hand-a-problem-to-an-agent.md.
+// through internal/hide.
 package handoff
 
 import (

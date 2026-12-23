@@ -1,6 +1,6 @@
 # Working on Croft
 
-Croft finds, checks, repairs and updates the apps in a home media stack. Read `docs/plan.md` before you write code. Decisions and their reasons are in `docs/decisions/`.
+Croft finds, checks, repairs and updates the apps in a home media stack.
 
 ## Rules that don't bend
 
@@ -31,7 +31,7 @@ Croft finds, checks, repairs and updates the apps in a home media stack. Read `d
 - Never weaken, skip or delete a test to make it pass. If a test looks wrong, ask.
 - Read an app's current API docs or source before you write its pack. Link what you read.
 - Say why when you add a dependency.
-- Record a significant decision as one short file in `docs/decisions/`.
+- Explain a significant decision in its pull request.
 - Get a mockup approved before you build a screen.
 - Don't name or compare Croft with all-in-one container products.
 - If you're stuck or the plan looks wrong, stop and say so.

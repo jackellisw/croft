@@ -1,6 +1,6 @@
 # Work on Croft
 
-Read [the plan](docs/plan.md) first. The rules that every change has to keep are in [CLAUDE.md](CLAUDE.md), and the reasons behind larger choices are in [docs/decisions](docs/decisions).
+The rules that every change has to keep are in [CLAUDE.md](CLAUDE.md). Read them first.
 
 ## Build it
 
@@ -35,11 +35,11 @@ The rig starts real apps, breaks one thing, and checks that Croft names the caus
 CROFT_RIG=1 go test -tags rig -count=1 -v -timeout 28m -run '^TestFaults$' ./rig
 ```
 
-The apps need a lot of disk, so run a few tests at a time. `.github/workflows/ci.yml` shows which ones go together. [What was tested](docs/tested.md) lists the tests that still have to run for the first time.
+The apps need a lot of disk, so run a few tests at a time. `.github/workflows/ci.yml` shows which ones go together.
 
 ## Add an app
 
-An app is one file, `packs/<app>/pack.yaml`. [The pack format](docs/packs.md) explains it.
+An app is one file, `packs/<app>/pack.yaml`. Start from one that does the same job. `internal/pack` says what each field means.
 
 1. Read the app's own API docs or source, and link what you read at the top of the file.
 2. Write a test with answers that the app really gives.
@@ -56,6 +56,6 @@ If you want to put an app's name in `internal` or `cmd`, the pack format is miss
 - Don't weaken a test to make it pass. If you think it is wrong, say so.
 - Say why, if you add a dependency.
 - Agree on a picture of a new screen before you build it.
-- Write a short file in `docs/decisions` for a choice that others have to live with.
+- Explain a choice that others have to live with in the pull request.
 
 By sending a change, you agree that it is under the [Apache 2.0 licence](LICENSE).

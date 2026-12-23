@@ -11,7 +11,7 @@ import (
 // An Owner says how a new app gets its owner, if that is an account at the app's
 // maker. A person signs in there, on the maker's own page, and Croft exchanges that
 // for a code that makes the app theirs. Croft calls no address outside the stack but
-// the ones in here. See decision 48.
+// the ones in here.
 type Owner struct {
 	// Button and Say are what the person reads before they go there.
 	Button string `yaml:"button"`

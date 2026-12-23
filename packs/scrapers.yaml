@@ -5,7 +5,7 @@
 # Read on 22 December 2026. Nobody has tried it with an account.
 #
 # Torrentio isn't here, because it has no address that Prowlarr can search. Comet
-# asks it instead. See docs/decisions/0037-more-scrapers.md.
+# asks it instead.
 
 scraper:
   - id: dmm

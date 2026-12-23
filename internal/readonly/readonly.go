@@ -10,7 +10,7 @@ import (
 var ErrNotGet = errors.New("this version of Croft only sends GET requests")
 
 // Transport passes GET requests to Base and refuses everything else.
-// Every HTTP client in Croft uses it. See docs/decisions/0001-read-only-first-release.md.
+// Every HTTP client in Croft uses it.
 type Transport struct {
 	Base http.RoundTripper
 }

@@ -9,7 +9,8 @@ import (
 	"unicode"
 )
 
-// lookup finds a value in decoded JSON. See "at" in docs/packs.md for the path format.
+// lookup finds a value in decoded JSON. at is a path such as
+// fields[name=host].value, which takes the item in fields whose name is host.
 func lookup(value any, at string) (any, bool) {
 	if at == "." {
 		return value, true

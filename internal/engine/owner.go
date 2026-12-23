@@ -15,7 +15,7 @@ import (
 )
 
 // ClaimApp makes a new app belong to the person's account at its maker. The person
-// signs in there first. What comes after it needs that. See decision 48.
+// signs in there first. What comes after it needs that.
 const ClaimApp Action = "claim"
 
 // OwnerCode and OwnerIsMe are the names of what a sign-in leaves for the step that

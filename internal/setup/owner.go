@@ -11,7 +11,7 @@ import (
 )
 
 // hasOwner reports whether p belongs to the person's account at its maker, or will
-// once they have signed in there. See decision 48.
+// once they have signed in there.
 func (s Stack) hasOwner(p pack.Pack) bool { return slices.Contains(s.owners, p.ID) }
 
 // addOwners notes the apps for which the person signs in, and those for which they

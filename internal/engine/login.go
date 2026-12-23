@@ -14,7 +14,7 @@ import (
 
 // A Login makes the first login of a new app. Until somebody does, anyone who can
 // open the app's page can. It goes with an Entry, whose call makes the login and
-// whose tests tell that the app is set up. See docs/decisions/0044-first-login.md.
+// whose tests tell that the app is set up.
 type Login struct {
 	// Before and Then are what the app wants before and after that call.
 	Before []Request `json:"before,omitempty"`

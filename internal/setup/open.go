@@ -11,7 +11,7 @@ import (
 )
 
 // guard returns how Croft makes sure that p asks for a login. It is nil if Croft
-// can't set one there, or can't tell. See docs/decisions/0047-one-login.md.
+// can't set one there, or can't tell.
 func (s Stack) guard(p pack.Pack) *pack.Account {
 	all := s.accountsOf(p)
 	i := slices.IndexFunc(all, func(a pack.Account) bool { return a.Refuses != nil })

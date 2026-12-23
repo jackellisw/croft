@@ -1,7 +1,6 @@
 // Package pack loads and checks the files that describe apps.
 //
-// The engine learns everything about an app from its pack. See docs/packs.md
-// for the meaning of each field.
+// The engine learns everything about an app from its pack.
 package pack
 
 import (
@@ -1227,7 +1226,6 @@ func (p Pack) Follows(kind Kind) *Follow {
 
 // A Follow says how to follow one item through the app, such as a film or a
 // series. {item} in a sentence is its title and year, or one part of it.
-// docs/packs.md has an example for each kind.
 type Follow struct {
 	// Kind is only for an app whose job is about several kinds. For the others
 	// it follows from the job, and the loader fills it in.

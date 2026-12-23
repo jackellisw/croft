@@ -7,7 +7,7 @@ import (
 
 // An Owners lets a person sign in at an app's maker, so that Croft can make the app
 // theirs and finish the setup. It only asks. The changes go through a Desk, as a plan
-// of KindOwner. See decision 48.
+// of KindOwner.
 type Owners interface {
 	// Owner is the app that waits for somebody to sign in, or nil.
 	Owner(ctx context.Context) (*Owner, error)

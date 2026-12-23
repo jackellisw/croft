@@ -18,7 +18,7 @@ const MostSyncs = 3
 
 // A Sharing says how an app gives its quality profiles to another one. It goes
 // with an Entry, which says how to find that one in the app's list. Like an Entry,
-// it never holds a key or a password. See docs/decisions/0049-quality.md.
+// it never holds a key or a password.
 type Sharing struct {
 	// Login has the calls that sign in and out again.
 	Login Login `json:"login"`

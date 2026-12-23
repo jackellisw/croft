@@ -1,6 +1,6 @@
 // Package owner lets a person sign in at an app's maker, so that Croft can make the
 // app theirs. The pack says which addresses that takes, and Croft calls no other. It
-// calls them only while a page asks how the sign-in goes. See decision 48.
+// calls them only while a page asks how the sign-in goes.
 package owner
 
 import (

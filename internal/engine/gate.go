@@ -11,7 +11,7 @@ import (
 )
 
 // OpenUp lets other devices at home open the apps that ask for a login. Until
-// then, the Compose file keeps them on this machine. See docs/decisions/0047-one-login.md.
+// then, the Compose file keeps them on this machine.
 const OpenUp Action = "open up"
 
 // An Opening is the Compose file to change, and the apps that it is about.

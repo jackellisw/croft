@@ -68,7 +68,7 @@ run:
     env: {FILE__PLEX_CLAIM: /config/croft-claim}
   # A new Plex belongs to whoever gives it a code first, and it takes one only from
   # its own network. Plex documents neither "ask" nor "trade", so a code that the
-  # person copies does the same. See docs/decisions/0048-sign-in-to-plex.md.
+  # person copies does the same.
   owner:
     button: Sign in with Plex
     say: Opens Plex in a new tab
@@ -83,7 +83,7 @@ run:
     same: [{at: MediaContainer.claimed, is: true}]
     mine: preferences
   # Plex tells a TV where to find it, but in Docker's network it doesn't know this
-  # machine's address. See docs/decisions/0015-plex-and-its-account.md.
+  # machine's address.
   finish: "Plex needs a free account. Sign in at {page}/web in a browser on this machine, or through an SSH tunnel to it, because a new Plex lets nobody in from another computer. Add {films} as a library of films, and {tv} as one of shows. In Plex's network settings, add {page} to the custom server access URLs, with this machine's address instead of localhost, so that your TV can find it."
   # Plex makes pictures of the chapters at night, unless somebody turns that off.
   # See "speed" below. This is for a server that gets its code before it starts.

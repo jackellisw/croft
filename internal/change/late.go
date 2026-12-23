@@ -15,7 +15,7 @@ var ErrAnother = errors.New("you approved something else")
 
 // finish does the steps that have to wait until a new app is ready. The rest of
 // the plan is done, and soon says how that went. The apps run, so nothing that
-// happens here takes them away again. See docs/decisions/0036-steps-that-come-later.md.
+// happens here takes them away again.
 func (c Changer) finish(ctx, whole context.Context, entry int64, plan Plan, before engine.Report, soon Outcome, first progress) (out Outcome) {
 	var went progress
 	defer func() { out.Left = append(went.left, out.Left...) }()

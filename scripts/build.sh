@@ -40,7 +40,10 @@ mkdir -p "$out"
 	printf '\n## Inter, the typeface\n\n'
 	cat web/node_modules/@fontsource-variable/inter/LICENSE
 	printf '\n## The logos of the apps\n\n'
-	cat NOTICE
+	echo "The logos come from Dashboard Icons, under the Apache License, Version 2.0:"
+	echo "https://github.com/homarr-labs/dashboard-icons"
+	echo
+	echo "They are the trademarks of their owners, who don't make or endorse Croft."
 	echo
 	cat web/dist/licences.md
 } >"$out/LICENCES.md"

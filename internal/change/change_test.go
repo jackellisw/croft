@@ -255,7 +255,7 @@ func TestApplyStoppedHalfway(t *testing.T) {
 }
 
 // Looking must stay unable to change anything, so only the command itself may
-// use this package. See docs/decisions/0007-one-place-for-changes.md.
+// use this package.
 func TestLookingCannotChange(t *testing.T) {
 	const module = "github.com/jackellisw/croft/"
 	for _, looks := range []string{"internal/engine", "internal/docker", "internal/overview", "internal/api", "internal/pages", "internal/agent", "internal/mounts", "internal/appkey", "internal/handoff", "internal/hide"} {

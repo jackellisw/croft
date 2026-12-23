@@ -12,7 +12,7 @@ import (
 )
 
 // A Desk makes plans, and carries out the one that a person approves. This
-// package can't change anything itself. See docs/decisions/0019-the-page-can-approve.md.
+// package can't change anything itself.
 type Desk interface {
 	// Plan says what Croft would do. It changes nothing.
 	Plan(ctx context.Context, ask Ask) (Plan, error)

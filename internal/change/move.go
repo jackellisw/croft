@@ -17,7 +17,7 @@ import (
 // A move takes apps out of a container that holds several. The old container
 // only ever gets a stop and a start, so going back is always the same: take the
 // new containers away, and then start the old one. In that order, both never
-// have the same ports. See docs/decisions/0042-move-to-separate-apps.md.
+// have the same ports.
 
 // MoveOver makes the plan for a move out of a container. from fills in the words.
 func MoveOver(from Plan, container string) Plan {

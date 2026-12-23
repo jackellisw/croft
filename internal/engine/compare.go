@@ -17,7 +17,7 @@ type Person struct {
 }
 
 // A Comparer looks at two media servers for somebody who compares them. It
-// only looks, and reads no film. See docs/decisions/0046-try-another-media-server.md.
+// only looks, and reads no film.
 type Comparer struct{ p planner }
 
 // NewComparer finds out what is in the stack, and how to reach it.

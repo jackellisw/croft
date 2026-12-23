@@ -89,7 +89,6 @@ func allowWriting(options []string) []string {
 // editShare returns the steps that change the options of one of a's shared
 // folders in its Compose file, and make the container again. It returns nil if
 // Croft can't be sure that nothing else would change.
-// See docs/decisions/0003-patch-existing-compose-files.md.
 func (p planner) editShare(ctx context.Context, a app, m docker.Mount, change func([]string) []string) []Step {
 	c := a.container
 	if c.Compose == nil || p.cfg.ComposeFile == nil {

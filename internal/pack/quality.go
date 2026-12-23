@@ -7,7 +7,7 @@ import (
 )
 
 // Quality is for an app that keeps quality profiles and gives them to other apps.
-// Those are the ones that Connect names. See docs/decisions/0049-quality.md.
+// Those are the ones that Connect names.
 type Quality struct {
 	// Choices are what a person picks from. All of their profiles go to the other
 	// apps, and the chosen one is what new films and shows get.

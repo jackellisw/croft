@@ -20,7 +20,6 @@ import (
 )
 
 // A mover finds a container that holds several apps, and implements api.Mover.
-// See docs/decisions/0042-move-to-separate-apps.md.
 type mover struct{ keysFile string }
 
 // Several looks for the container without calling an app.

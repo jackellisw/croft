@@ -1,4 +1,4 @@
-// What Croft answers to the pages. See docs/decisions/0023-a-new-interface.md.
+// What Croft answers to the pages.
 // The Go side makes these, and web_test.go checks that the two agree. Plans,
 // jobs and the setup wizard are in work.ts and setup.ts.
 

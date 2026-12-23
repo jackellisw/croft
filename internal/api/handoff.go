@@ -7,7 +7,6 @@ import (
 )
 
 // A Teller writes down a problem for the AI agent of the person. It only looks.
-// See docs/decisions/0050-hand-a-problem-to-an-agent.md.
 type Teller interface {
 	// TellProblem is about a problem of a Picture. It checks the stack first.
 	TellProblem(ctx context.Context, id string) (Handoff, error)

@@ -1,5 +1,5 @@
 // Package change carries out what a person approved. It is the only part of
-// Croft that can change a stack. See docs/decisions/0007-one-place-for-changes.md.
+// Croft that can change a stack.
 package change
 
 import (

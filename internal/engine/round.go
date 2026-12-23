@@ -10,7 +10,7 @@ import (
 	"github.com/jackellisw/croft/internal/pack"
 )
 
-// The actions for trying another media server. See docs/decisions/0046-try-another-media-server.md.
+// The actions for trying another media server.
 const (
 	// Send makes the calls of a Round.
 	Send Action = "send"

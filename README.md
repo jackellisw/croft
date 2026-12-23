@@ -11,19 +11,19 @@ Croft builds the whole stack, connects every app, and tells you what broke when 
 
 [![Licence: Apache 2.0](https://img.shields.io/badge/licence-Apache_2.0-3d86bd)](LICENSE) ![Platform: Linux](https://img.shields.io/badge/platform-Linux-3d86bd) ![Status: pre-release](https://img.shields.io/badge/status-pre--release-e0a040)
 
-[Features](#features) · [Get started](#get-started) · [Apps](#apps) · [Safety](#safety) · [Docs](#documentation) · [Contributing](#contributing)
+[Features](#features) · [Get started](#get-started) · [Apps](#apps) · [Safety](#safety) · [Commands](#command-line) · [Contributing](#contributing)
 
 <br>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/home-dark.png">
-  <img src="docs/images/home-light.png" alt="Croft's Home page. It says that streamed films won't play because rclone stopped, and offers to fix it." width="900">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/images/home-dark.png">
+  <img src="assets/images/home-light.png" alt="Croft's Home page. It says that streamed films won't play because rclone stopped, and offers to fix it." width="900">
 </picture>
 
 </div>
 
 > [!WARNING]
-> Croft is a pre-release. There is nothing to download yet, so you build it yourself. Some apps are still drafts. [What was tested](docs/tested.md) lists every one.
+> Croft is a pre-release. There is nothing to download yet, so you build it yourself. Some [apps](#apps) are still drafts.
 
 ## Features
 
@@ -39,15 +39,15 @@ Croft builds the whole stack, connects every app, and tells you what broke when 
   <tr>
     <td width="50%" align="center">
       <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/images/setup-dark.png">
-        <img src="docs/images/setup-light.png" alt="A step of the setup that asks how good films should look.">
+        <source media="(prefers-color-scheme: dark)" srcset="assets/images/setup-dark.png">
+        <img src="assets/images/setup-light.png" alt="A step of the setup that asks how good films should look.">
       </picture>
       <br><b>Set up a server</b>
     </td>
     <td width="50%" align="center">
       <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/images/requests-dark.png">
-        <img src="docs/images/requests-light.png" alt="The Requests page, which shows where each title got stuck.">
+        <source media="(prefers-color-scheme: dark)" srcset="assets/images/requests-dark.png">
+        <img src="assets/images/requests-light.png" alt="The Requests page, which shows where each title got stuck.">
       </picture>
       <br><b>Follow a request</b>
     </td>
@@ -55,15 +55,15 @@ Croft builds the whole stack, connects every app, and tells you what broke when 
   <tr>
     <td width="50%" align="center">
       <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/images/fix-dark.png">
-        <img src="docs/images/fix-light.png" alt="A fix that waits for a password, with its three steps.">
+        <source media="(prefers-color-scheme: dark)" srcset="assets/images/fix-dark.png">
+        <img src="assets/images/fix-light.png" alt="A fix that waits for a password, with its three steps.">
       </picture>
       <br><b>Fix a problem</b>
     </td>
     <td width="50%" align="center">
       <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/images/activity-dark.png">
-        <img src="docs/images/activity-light.png" alt="The Activity page, with every step of an update and a button to undo it.">
+        <source media="(prefers-color-scheme: dark)" srcset="assets/images/activity-dark.png">
+        <img src="assets/images/activity-light.png" alt="The Activity page, with every step of an update and a button to undo it.">
       </picture>
       <br><b>Undo a change</b>
     </td>
@@ -133,9 +133,9 @@ ssh -L 4747:localhost:4747 YOUR_SERVER
 | **Server** | rclone, Traefik, PostgreSQL | Authelia, cloudflared, pgAdmin, Traefik Proxy Admin |
 | **Find and stream by themselves** | | Riven, Clyde, mediastorm |
 
-"Tested" means that Croft passed its tests with the real app, last on 22 December 2026. The code has changed since, and paid accounts haven't been tested. [What was tested](docs/tested.md) has the details.
+"Tested" means that Croft passed its tests with the real app, last on 22 December 2026. The code has changed since, and paid accounts haven't been tested.
 
-Is your app missing? [An app is one YAML file](docs/packs.md).
+Is your app missing? An app is one YAML file in [`packs`](packs), so you can [add it](CONTRIBUTING.md#add-an-app).
 
 ## Safety
 
@@ -145,7 +145,7 @@ Is your app missing? [An app is one YAML file](docs/packs.md).
 - **It doesn't guess.** What Croft didn't check says "Not checked", never "Working".
 - **It stays at home.** Croft has no telemetry and needs no Croft account.
 
-Croft controls Docker, and whoever controls Docker controls the machine. [SECURITY.md](SECURITY.md) says what Croft can and can't protect you from.
+Croft controls Docker, and whoever controls Docker controls the machine. So only give access to people you trust.
 
 ## Command line
 
@@ -158,9 +158,23 @@ The page is optional. These are the commands you need most:
 | `croft fix` | Fixes a problem, after your password |
 | `croft update` | Lists updates, or updates one app |
 | `croft undo` | Takes back the last change |
-| `croft setup croft.yaml` | Builds a stack from a [short file](docs/decisions/0010-how-a-new-stack-is-laid-out.md) |
+| `croft setup croft.yaml` | Builds a stack from a short file |
 
 Run `croft help` for the rest.
+
+<details>
+<summary><b>An example of <code>croft.yaml</code></b></summary>
+<br>
+
+```yaml
+format: 1
+folder: /srv/media
+user: "1000:1000"
+timezone: Europe/London
+apps: [seerr, sonarr, radarr, prowlarr, sabnzbd, qbittorrent, gluetun, jellyfin]
+```
+
+</details>
 
 ### AI agents
 
@@ -172,19 +186,11 @@ Add this command to any agent that supports MCP:
 
 The agent can read the health of your stack, follow a title, and read logs. Croft hides the keys and passwords that it recognises. Don't give an agent your Croft password.
 
-## Documentation
-
-- [What was tested](docs/tested.md): every app and feature, and what is still a draft
-- [The pack format](docs/packs.md): how to teach Croft a new app
-- [The plan](docs/plan.md): where Croft is going
-- [Decisions](docs/decisions/): why Croft works the way it does
-- [Releasing](docs/releasing.md): how releases are built and signed
-
 ## Contributing
 
 Bug reports, new apps and fixes are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to build Croft, run the tests and send a change.
 
-Found a security problem? Please [report it privately](SECURITY.md).
+Found a security problem? Please don't open a public issue. Open the **Security** tab of this repository and choose **Report a vulnerability**.
 
 ## Licence
 
@@ -192,4 +198,4 @@ Croft is under the [Apache License 2.0](LICENSE).
 
 Croft supplies no films, shows, music or books. You bring your own accounts.
 
-The names and logos of the apps belong to their owners, who don't make or endorse Croft. See [NOTICE](NOTICE).
+The names and logos of the apps belong to their owners, who don't make or endorse Croft. The logo files come from [Dashboard Icons](https://github.com/homarr-labs/dashboard-icons), under the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0).

@@ -22,7 +22,6 @@ import (
 )
 
 // Croft looks after one stack, and never looks into another. This decides which.
-// See docs/decisions/0025-croft-looks-after-one-stack.md.
 
 const (
 	// everything stands for all containers outside Croft's own stack. No Compose

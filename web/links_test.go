@@ -10,7 +10,7 @@ import (
 )
 
 // A link to an app is dead on a phone if the app answers only on the server. One place
-// knows which ones work, and every page has to ask it. See docs/decisions/0047-one-login.md.
+// knows which ones work, and every page has to ask it.
 func TestOnePlaceMakesLinksToApps(t *testing.T) {
 	const rule, asks = "src/lib/router.ts", "src/lib/store.tsx"
 	// An address with a part to fill in, this machine's name with a port, or the rule itself.
