@@ -30,12 +30,13 @@ func (p planner) findKey(ctx context.Context, a app) foundKey {
 }
 
 // keyForApps looks for the key that other apps send to a. It is the one in a's
-// own settings, never one that the user gave Croft.
+// own settings, never one that the user gave Croft. An app that has none to read
+// gets the one that Croft made in it.
 func (p planner) keyForApps(ctx context.Context, a app) string {
 	if len(a.pack.API.KeyForApps) > 0 {
 		return p.readKey(ctx, a, a.pack.API.KeyForApps).key
 	}
-	if found := p.findKey(ctx, a); found.own {
+	if found := p.findKey(ctx, a); found.own || a.pack.MakesKey() {
 		return found.key
 	}
 	return ""

@@ -16,7 +16,9 @@ var ErrAnother = errors.New("you approved something else")
 // finish does the steps that have to wait until a new app is ready. The rest of
 // the plan is done, and soon says how that went. The apps run, so nothing that
 // happens here takes them away again. See docs/decisions/0036-steps-that-come-later.md.
-func (c Changer) finish(ctx, whole context.Context, entry int64, plan Plan, before engine.Report, soon Outcome) Outcome {
+func (c Changer) finish(ctx, whole context.Context, entry int64, plan Plan, before engine.Report, soon Outcome, first progress) (out Outcome) {
+	var went progress
+	defer func() { out.Left = append(went.left, out.Left...) }()
 	if c.Forget != nil {
 		c.Forget()
 	}
@@ -41,7 +43,10 @@ func (c Changer) finish(ctx, whole context.Context, entry int64, plan Plan, befo
 				return unfinished(soon, plan, i, stopped(ctx))
 			}
 			c.reach(Point{Stage: Doing, Step: i})
-			if err := c.do(whole, step); err != nil {
+			left, err := c.attempt(whole, step, first.shut)
+			if left != nil {
+				went.miss(c, i, *left)
+			} else if err != nil {
 				out := unfinished(c.now(ctx, plan, before, soon), plan, i, fmt.Sprintf("Step %d of %d didn't work. %v.", i+1, len(plan.Steps), err))
 				out.Broke = true
 				return out
@@ -51,7 +56,7 @@ func (c Changer) finish(ctx, whole context.Context, entry int64, plan Plan, befo
 			return unfinished(soon, plan, i+1, fmt.Sprintf("Croft can't write to its history: %v.", err))
 		}
 	}
-	out, _ := c.settle(ctx, plan, before, false)
+	out, _ = c.settle(ctx, plan, before, false)
 	return out
 }
 

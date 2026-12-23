@@ -9,6 +9,13 @@
 #   Series https://github.com/seerr-team/seerr/blob/18a90b4ed962cc56abc9087e305da5c18a3c7275/server/routes/tv.ts
 #          https://github.com/seerr-team/seerr/blob/18a90b4ed962cc56abc9087e305da5c18a3c7275/server/models/Tv.ts
 #   Status https://github.com/seerr-team/seerr/blob/18a90b4ed962cc56abc9087e305da5c18a3c7275/server/constants/media.ts
+# The first login, read 23 December 2026, at the same release:
+#   Sign in  https://github.com/seerr-team/seerr/blob/18a90b4ed962cc56abc9087e305da5c18a3c7275/server/routes/auth.ts
+#   Setup    https://github.com/seerr-team/seerr/blob/18a90b4ed962cc56abc9087e305da5c18a3c7275/server/routes/settings/index.ts
+#   Library  https://github.com/seerr-team/seerr/blob/18a90b4ed962cc56abc9087e305da5c18a3c7275/server/lib/settings/index.ts
+#   Profiles https://github.com/seerr-team/seerr/blob/18a90b4ed962cc56abc9087e305da5c18a3c7275/server/routes/settings/radarr.ts
+#            https://github.com/seerr-team/seerr/blob/18a90b4ed962cc56abc9087e305da5c18a3c7275/server/routes/settings/sonarr.ts
+#   Yes      https://github.com/seerr-team/seerr/blob/18a90b4ed962cc56abc9087e305da5c18a3c7275/server/subscriber/MediaRequestSubscriber.ts
 format: 1
 id: seerr
 name: Seerr
@@ -26,6 +33,17 @@ run:
   ports: {web: 5055}
   folders: {config: /app/config}
   any_user: true
+  # A new Seerr belongs to whoever signs in first with an account of its media
+  # server that may change everything there. Everybody else asks that person for a yes.
+  accounts:
+    - ask: login
+      through: jellyfin
+      call: make-owner
+      then: [finish-setup]
+      list: public
+      each: .
+      same: [{at: initialized, is: true}]
+      session: {call: sign-in, taken: 500} # The same number as for any other mistake.
 
 needs:
   - job: series-manager
@@ -61,6 +79,68 @@ calls:
   # Seerr gets the title from TMDB, as it does when a person opens its list of requests.
   film: {get: "/api/v1/movie/{media.tmdbId}", effect: none}
   series: {get: "/api/v1/tv/{media.tmdbId}", effect: none}
+  # Seerr refuses the address of a media server once it has one, and a login
+  # without it before that. The 2 stands for Jellyfin.
+  make-owner:
+    post: /api/v1/auth/jellyfin
+    body: {username: "{login.name}", password: "{login.password}", hostname: "{peer.host}", port: "{peer.port}", urlBase: "", useSsl: false, serverType: 2}
+    effect: change
+    why: Connects a new Seerr to Jellyfin and makes you its owner.
+  sign-in:
+    post: /api/v1/auth/jellyfin
+    body: {username: "{login.name}", password: "{login.password}"}
+    effect: change
+    why: Signs in to Seerr.
+  finish-setup: {post: /api/v1/settings/initialize, effect: change, why: "Closes Seerr's first pages, on which anyone can become its owner."}
+  sync-libraries: {post: /api/v1/settings/jellyfin/library/sync, effect: change, why: "Makes Seerr read the names of Jellyfin's libraries."}
+  save-library: {put: "/api/v1/settings/jellyfin/library/{id}", effect: change, why: Switches on a library in Seerr.}
+  try-radarr: # It changes nothing.
+    post: /api/v1/settings/radarr/test
+    body: &radarr {hostname: "{peer.host}", port: "{peer.port}", apiKey: "{peer.key}", useSsl: false, baseUrl: ""}
+    effect: none
+  add-radarr:
+    post: /api/v1/settings/radarr
+    body:
+      <<: *radarr
+      name: "{peer.name}"
+      activeProfileId: "{chosen id}"
+      activeProfileName: "{chosen name}"
+      activeDirectory: "{films}"
+      tags: []
+      is4k: false
+      isDefault: true
+      syncEnabled: true
+      preventSearch: false
+      tagRequests: false
+      minimumAvailability: released
+    effect: change
+    why: Connects Seerr to Radarr.
+  remove-radarr: {delete: "/api/v1/settings/radarr/{id}", effect: change, why: "Removes Seerr's connection to Radarr, if Croft made it."}
+  try-sonarr: # It changes nothing.
+    post: /api/v1/settings/sonarr/test
+    body: &sonarr {hostname: "{peer.host}", port: "{peer.port}", apiKey: "{peer.key}", useSsl: false, baseUrl: ""}
+    effect: none
+  add-sonarr:
+    post: /api/v1/settings/sonarr
+    body:
+      <<: *sonarr
+      name: "{peer.name}"
+      activeProfileId: "{chosen id}"
+      activeProfileName: "{chosen name}"
+      activeDirectory: "{tv}"
+      tags: []
+      is4k: false
+      isDefault: true
+      syncEnabled: true
+      preventSearch: false
+      tagRequests: false
+      seriesType: standard
+      animeSeriesType: anime
+      enableSeasonFolders: true
+      monitorNewItems: all
+    effect: change
+    why: Connects Seerr to Sonarr.
+  remove-sonarr: {delete: "/api/v1/settings/sonarr/{id}", effect: change, why: "Removes Seerr's connection to Sonarr, if Croft made it."}
   save-radarr: {put: "/api/v1/settings/radarr/{id}", effect: change, why: Changes how Seerr connects to Radarr.}
   save-sonarr: {put: "/api/v1/settings/sonarr/{id}", effect: change, why: Changes how Seerr connects to Sonarr.}
 
@@ -129,6 +209,14 @@ follow:
       - {only: [{at: status, is: 1}], state: approval, short: Waits for your yes, say: "The request for {item} is waiting for somebody to approve it in Seerr."}
       - {only: [{at: status, is: 3}], short: Request declined, say: "Somebody declined the request for {item} in Seerr."}
       - {only: [{at: status, is: 4}], state: failed, short: Seerr couldn't pass it on, say: "Seerr couldn't pass on the request for {item}.", after: [reaches-series-manager]}
+
+connect:
+  radarr: {call: add-radarr, undo: remove-radarr, choose: &quality {call: try-radarr, each: profiles, same: [{at: name, is: HD-1080p}]}}
+  sonarr: {call: add-sonarr, undo: remove-sonarr, choose: {<<: *quality, call: try-sonarr}}
+
+first:
+  - &films {call: sync-libraries, what: your library of films, list: jellyfin, each: libraries, same: [{at: type, is: movie}], with: jellyfin, on: {call: save-library, at: enabled}}
+  - {<<: *films, what: your library of shows, same: [{at: type, is: show}]}
 
 backup:
   include: [/app/config]

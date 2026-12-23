@@ -13,6 +13,13 @@
 #   Next     https://github.com/jellyfin/jellyfin/blob/v12.4/Jellyfin.Api/Controllers/TvShowsController.cs
 #            https://github.com/jellyfin/jellyfin/blob/v12.4/MediaBrowser.Model/Session/PlayerStateInfo.cs
 #            https://github.com/jellyfin/jellyfin/blob/v12.4/MediaBrowser.Model/Dto/UserItemDataDto.cs
+# The first login, read 23 December 2026, at v12.4:
+#   Setup    https://github.com/jellyfin/jellyfin/blob/83d0d0e7f76e23e2e085c8ff67d28b772d35967d/Jellyfin.Api/Controllers/StartupController.cs
+#   Sign in  https://github.com/jellyfin/jellyfin/blob/83d0d0e7f76e23e2e085c8ff67d28b772d35967d/Jellyfin.Api/Controllers/UserController.cs
+#   Key      https://github.com/jellyfin/jellyfin/blob/83d0d0e7f76e23e2e085c8ff67d28b772d35967d/Jellyfin.Api/Controllers/ApiKeyController.cs
+#   Options  https://github.com/jellyfin/jellyfin/blob/83d0d0e7f76e23e2e085c8ff67d28b772d35967d/MediaBrowser.Model/Configuration/LibraryOptions.cs
+#   Watching https://github.com/jellyfin/jellyfin/blob/83d0d0e7f76e23e2e085c8ff67d28b772d35967d/Emby.Server.Implementations/IO/LibraryMonitor.cs
+#   Scan     https://github.com/jellyfin/jellyfin/blob/83d0d0e7f76e23e2e085c8ff67d28b772d35967d/Emby.Server.Implementations/ScheduledTasks/Tasks/RefreshMediaLibraryTask.cs
 format: 1
 id: jellyfin
 name: Jellyfin
@@ -31,6 +38,24 @@ run:
   user_env: [PUID, PGID]
   ports: {web: 8096}
   folders: {config: /config}
+  makes: [library/films, library/tv]
+  # A new Jellyfin belongs to whoever makes its first login. first-user makes the
+  # user that make-account then gives a name and a password.
+  accounts:
+    - ask: login
+      before: [first-user]
+      call: make-account
+      then: [finish-setup]
+      list: info
+      each: .
+      same: [{at: StartupWizardCompleted, is: true}]
+      session:
+        call: sign-in
+        value: 'MediaBrowser Client="Croft", Device="Croft", DeviceId="croft", Version="1"'
+        token: AccessToken
+        end: sign-out
+        taken: 403
+      key: {call: make-key, list: keys, each: Items, same: [{at: AppName, is: Croft}], at: AccessToken}
 
 needs:
   - folder: library
@@ -46,12 +71,50 @@ api:
   header: Authorization
   value: 'MediaBrowser Token="{key}"'
   # No key is read from Jellyfin's own database yet. Its place in the
-  # linuxserver image needs checking in the rig first.
+  # linuxserver image needs checking in the rig first. In a new stack, Croft makes
+  # its own key with the first login.
   ask: Open Jellyfin's dashboard and create an API key for Croft.
 
 calls:
   info: {get: /System/Info/Public, effect: none, open: true}
   libraries: {get: /Library/VirtualFolders, effect: none}
+  first-user: {get: /Startup/User, effect: change, why: Makes the first user of a new Jellyfin.}
+  make-account:
+    post: /Startup/User
+    body: {Name: "{login.name}", Password: "{login.password}"}
+    effect: change
+    why: Gives the first user of a new Jellyfin a name and a password.
+  finish-setup: {post: /Startup/Complete, effect: change, why: "Closes Jellyfin's first pages, on which anyone can make a login."}
+  sign-in:
+    post: /Users/AuthenticateByName
+    body: {Username: "{login.name}", Pw: "{login.password}"}
+    effect: change
+    why: Signs in to Jellyfin.
+  sign-out: {post: /Sessions/Logout, effect: change, why: Signs Croft out of Jellyfin again.}
+  keys: {get: /Auth/Keys, effect: none}
+  make-key: {post: /Auth/Keys, query: {app: Croft}, effect: change, why: Makes a key for Croft in Jellyfin.}
+  # Without refreshLibrary, Jellyfin reads a new library when it next does so by
+  # itself. That is an hour after it first starts, and then every 12 hours.
+  # Watching a folder in a mount means that Jellyfin goes through all of it, and it
+  # still misses new files. Radarr and Sonarr tell it about those.
+  add-films: &add-library
+    post: /Library/VirtualFolders
+    query: {name: Films, collectionType: movies, paths: "{films}", refreshLibrary: "false"}
+    body:
+      LibraryOptions:
+        EnableRealtimeMonitor: "{library.on_disk}"
+        EnableChapterImageExtraction: "{speed.chapter-pictures}"
+        EnableTrickplayImageExtraction: "{speed.preview-pictures}"
+    effect: change
+    why: Adds a library to Jellyfin.
+  add-shows:
+    <<: *add-library
+    query: {name: Shows, collectionType: tvshows, paths: "{tv}", refreshLibrary: "false"}
+  # Music is always on this machine's own disk.
+  add-music:
+    <<: *add-library
+    query: {name: Music, collectionType: music, paths: "{library}/music", refreshLibrary: "false"}
+    body: {LibraryOptions: {EnableRealtimeMonitor: true}}
   newest-video:
     get: /Items
     query: {IncludeItemTypes: "Movie,Episode", Recursive: "true", IsMissing: "false", SortBy: DateCreated, SortOrder: Descending, Limit: "20", Fields: Path}
@@ -217,6 +280,11 @@ next:
   new: newest-video
   of: one-series
   read: file
+
+first:
+  - &films {call: add-films, what: your library of films, list: libraries, each: ., same: [{at: Locations, is: "{films}"}]}
+  - {<<: *films, call: add-shows, what: your library of shows, same: [{at: Locations, is: "{tv}"}]}
+  - {<<: *films, call: add-music, what: your library of music, same: [{at: Locations, is: "{library}/music"}], with: lidarr}
 
 backup:
   include: [/config]

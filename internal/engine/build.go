@@ -127,8 +127,14 @@ type Entry struct {
 	To []pack.Test `json:"to,omitempty"`
 	// Hold is the tag for Hold and Release.
 	Hold *Label `json:"hold,omitempty"`
-	// On is the field that SwitchOn sets to true.
+	// On is the field that SwitchOn sets to true. Add does too, if it is set there.
 	On string `json:"on,omitempty"`
+	// Login is for the first login of a new app. Needs names the containers in which
+	// Croft has to make that first. Without it, Croft leaves this entry out.
+	Login *Login   `json:"login,omitempty"`
+	Needs []string `json:"needs,omitempty"`
+	// Choose picks something for {chosen ...} in the body.
+	Choose *Choose `json:"choose,omitempty"`
 	// Again means that Croft added it before, and only makes sure that it is there.
 	Again bool `json:"again,omitempty"`
 	// Patch changes the app's settings, in place of Post.
@@ -242,6 +248,9 @@ func (e Entry) Secrets() []string {
 }
 
 func (e Entry) say() string {
+	if e.Login != nil {
+		return e.Login.say(e)
+	}
 	if e.Again && e.Named != nil {
 		return fmt.Sprintf("Add %s to %s, unless %s still has something with that name.", e.What, e.App, e.App)
 	}
@@ -255,9 +264,18 @@ func (e Entry) say() string {
 }
 
 func (e Entry) command(container string) string {
+	if e.Login != nil {
+		return e.Login.command(e, container)
+	}
 	key := ""
-	if e.sendsKey() {
+	switch {
+	case e.sendsKey() && slices.Contains(e.Needs, e.KeyOf):
+		key = " Croft fills in the key that it made in container " + e.KeyOf + "."
+	case e.sendsKey():
 		key = " Croft fills in the key from the settings of container " + e.KeyOf + "."
+	}
+	if e.Post != "" && e.On != "" {
+		key += fmt.Sprintf(" Then PUT %s, with %q changed to true.", e.Put, e.On)
 	}
 	try := ""
 	if e.Asked {
@@ -268,6 +286,12 @@ func (e Entry) command(container string) string {
 	}
 	if e.Look != nil {
 		try = fmt.Sprintf("POST %s to container %s, with %s. This changes nothing.\n   ", e.Look.Post, container, e.Look.Body)
+	}
+	if o := e.Choose; o != nil {
+		try = fmt.Sprintf("POST %s to container %s, with %s. This changes nothing, and Croft takes {chosen ...} from the answer.\n   ", o.Post, container, o.Body)
+	}
+	if len(e.Body) == 0 || string(e.Body) == "null" {
+		return fmt.Sprintf("%s%s %s to container %s.%s", try, e.Method(), e.Address(), container, key)
 	}
 	return fmt.Sprintf("%s%s %s to container %s, with %s.%s", try, e.Method(), e.Address(), container, e.Body, key)
 }
@@ -481,15 +505,18 @@ func (e Entry) Asking(key string) ([]byte, error) {
 }
 
 // Request returns the body of the call, with the key filled in.
-func (e Entry) Request(key string) ([]byte, error) {
-	if !e.sendsKey() {
-		return e.Body, nil
+func (e Entry) Request(key string) ([]byte, error) { return e.WithKey(e.Body, key) }
+
+// WithKey fills in the key in the body of one of the entry's calls.
+func (e Entry) WithKey(text []byte, key string) ([]byte, error) {
+	if e.KeyOf == "" || !bytes.Contains(text, []byte(peerKey)) {
+		return text, nil
 	}
 	if key == "" {
 		return nil, fmt.Errorf("croft can't read the key of container %s", e.KeyOf)
 	}
 	var body any
-	if err := json.Unmarshal(e.Body, &body); err != nil {
+	if err := json.Unmarshal(text, &body); err != nil {
 		return nil, err
 	}
 	return json.Marshal(replaceIn(body, func(text string) any { return strings.ReplaceAll(text, peerKey, key) }))
@@ -579,7 +606,7 @@ func Fill(body any, values map[string]any) (any, error) {
 	var bad error
 	value := func(name string) (any, bool) {
 		v, ok := values[name]
-		if !ok && "{"+name+"}" != peerKey && "{"+name+"}" != theOthers && !strings.HasPrefix(name, "random ") && !strings.HasPrefix(name, "answer ") && !strings.HasPrefix(name, "found ") {
+		if !ok && "{"+name+"}" != peerKey && "{"+name+"}" != theOthers && !strings.HasPrefix(name, "random ") && !strings.HasPrefix(name, "answer ") && !strings.HasPrefix(name, "found ") && !strings.HasPrefix(name, "chosen ") {
 			bad = fmt.Errorf("there is no value for {%s}. There is %v", name, slices.Sorted(maps.Keys(values)))
 		}
 		return v, ok

@@ -23,6 +23,8 @@ type written struct {
 	Wanted `yaml:",inline"`
 	// Ports are the ports on this machine, by app and name.
 	Ports map[string]int `yaml:"ports"`
+	// Logins are the apps whose first login Croft makes.
+	Logins []string `yaml:"logins,omitempty"`
 }
 
 // sum starts the last line of the file. It holds a checksum of the rest.
@@ -62,6 +64,7 @@ func Written(file []byte, packs []pack.Pack) (Stack, error) {
 		return Stack{}, err
 	}
 	s.text, s.outside, s.images, s.names = string(file), all.Croft.Ports, map[string]string{}, map[string]string{}
+	s.logins = all.Croft.Logins
 	for id, service := range all.Services {
 		s.images[id], s.names[id] = service.Image, service.Container
 	}
@@ -121,6 +124,7 @@ func (s *Stack) runs(now Now) bool {
 func (s *Stack) Settle(old *Stack, now Now) {
 	s.busy = now.Ports
 	s.join(old)
+	s.addLogins(old)
 	if old == nil {
 		return
 	}
@@ -156,6 +160,10 @@ func (s Stack) Work(old *Stack, now Now) (Work, error) {
 	}
 	text := string(file)
 	links, err := s.entries()
+	if err != nil {
+		return Work{}, err
+	}
+	logins, err := s.firstLogins()
 	if err != nil {
 		return Work{}, err
 	}
@@ -287,6 +295,7 @@ func (s Stack) Work(old *Stack, now Now) (Work, error) {
 	up := engine.Step{Do: engine.ComposeAll, Compose: s.compose()}
 	do(up)
 	running := len(w.Steps)
+	w.Steps = append(w.Steps, logins...)
 	if old == nil || was != text { // Otherwise the apps ran before, and people may have chosen something else.
 		for _, p := range added {
 			if s.wanted.Speed != "" {

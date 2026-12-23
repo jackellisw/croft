@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 
 	"golang.org/x/term"
@@ -189,6 +190,16 @@ func keepKey(ctx context.Context, cfg engine.Config, file, name, key string) err
 	if err := engine.TryKey(ctx, cfg, name, key); err != nil {
 		return err
 	}
+	return addKey(file, name, key)
+}
+
+// adding stops two keys from being saved over each other.
+var adding sync.Mutex
+
+// addKey keeps one more key in Croft's own file.
+func addKey(file, name, key string) error {
+	adding.Lock()
+	defer adding.Unlock()
 	keys, err := savedKeys(file)
 	if err != nil {
 		return err

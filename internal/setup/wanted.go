@@ -87,6 +87,8 @@ type Stack struct {
 	images  map[string]string
 	names   map[string]string
 	outside map[string]int
+	// logins are the apps whose first login Croft makes, or made before.
+	logins []string
 	// busy holds the ports on this machine that the stack can't have.
 	busy map[int]bool
 }

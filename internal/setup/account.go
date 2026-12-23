@@ -112,7 +112,7 @@ func (s *Stack) accounts(typed map[string]string, known pack.Known) error {
 				for field, value := range a.values {
 					s.own[string(q.Ask)+"."+field] = value
 				}
-			case !slices.ContainsFunc(s.Apps, func(p pack.Pack) bool { return takesAccount(p, q.Ask) }):
+			case len(s.takers(q.Ask)) == 0:
 				errs = append(errs, fmt.Errorf("none of these apps needs %s", q.What))
 			case q.Many && slices.ContainsFunc(s.typedIn, func(b account) bool { return b.ask == a.ask && b.at == a.at }):
 				errs = append(errs, fmt.Errorf("%s is there twice", a.what))
@@ -247,8 +247,8 @@ func readAccount(q pack.Question, id string, typed map[string]string, known pack
 	return a, nil
 }
 
-func takesAccount(p pack.Pack, ask pack.Ask) bool {
-	return ask == pack.UsenetProvider && p.Run.Also != nil || slices.ContainsFunc(p.Run.Accounts, func(a pack.Account) bool { return a.Ask == ask })
+func (s Stack) takesAccount(p pack.Pack, ask pack.Ask) bool {
+	return ask == pack.UsenetProvider && p.Run.Also != nil || slices.ContainsFunc(s.accountsOf(p), func(a pack.Account) bool { return a.Ask == ask })
 }
 
 // read turns what somebody typed into what a pack can use. name is what the
@@ -275,6 +275,9 @@ func read(q pack.Question, name string, typed map[string]string) (*account, erro
 	case pack.Login:
 		if len([]rune(typed["password"])) < 8 {
 			return nil, errors.New("the new password needs at least 8 characters")
+		}
+		if !loginName.MatchString(typed["name"]) {
+			return nil, errors.New("the name can have letters, numbers, spaces and any of these: - _ . ' @ +")
 		}
 	case pack.UsenetIndexer, pack.ScraperSite:
 		address, host, err := readIndexer(typed["address"])
@@ -331,6 +334,9 @@ func serverID(host string) string {
 // plainText has no character that means something in a settings file.
 var plainText = regexp.MustCompile(`^[A-Za-z0-9_.~+/=:@-]+$`)
 
+// loginName is what every app takes that makes a login from it.
+var loginName = regexp.MustCompile(`^[\p{L}\p{N}\-_'@+ .]*[\p{L}\p{N}\-_'@+]$`)
+
 // lower writes a field's name as it is in a sentence. "API key" stays as it is.
 func lower(name string) string {
 	first, _, _ := strings.Cut(name, " ")
@@ -354,7 +360,7 @@ func (s Stack) typedAccounts() ([]engine.Step, error) {
 		takers := s.takers(a.ask)
 		for i, p := range takers {
 			for _, how := range p.Run.Accounts {
-				if how.Ask != a.ask {
+				if how.Ask != a.ask || how.Session != nil { // firstLogins has those.
 					continue
 				}
 				e, err := s.with(a, i, len(takers)).accountEntry(p, how, s.called(a))
@@ -371,7 +377,7 @@ func (s Stack) typedAccounts() ([]engine.Step, error) {
 
 // takers are the apps that use an account.
 func (s Stack) takers(ask pack.Ask) []pack.Pack {
-	return slices.DeleteFunc(slices.Clone(s.Apps), func(p pack.Pack) bool { return !takesAccount(p, ask) })
+	return slices.DeleteFunc(slices.Clone(s.Apps), func(p pack.Pack) bool { return !s.takesAccount(p, ask) })
 }
 
 // with returns the stack with the values of one account, for the app with this

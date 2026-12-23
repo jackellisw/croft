@@ -168,7 +168,9 @@
 			"say": "Free. You make your own login on your own server.",
 			"usual": true,
 			"takes": null,
-			"accounts": []
+			"accounts": [
+				"login"
+			]
 		},
 		{
 			"id": "kavita",

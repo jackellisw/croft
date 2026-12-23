@@ -32,7 +32,7 @@ run:
   image: ghcr.io/linuxserver/lidarr
   version: 3.1.6.5079-ls53
   digest: sha256:840da67c4cb3994238e3d05002851a0ff8f311eb0a37e622720b1e909ee987c9
-  finish: "Open Lidarr at {page} to choose a login. Its music goes in {library}/music. Add that folder to your media server to play it there."
+  finish: "Open Lidarr at {page} to choose a login. Its music goes in {library}/music. If your media server doesn't have that folder yet, add it there."
   user_env: [PUID, PGID]
   ports: {web: 8686}
   folders: {config: /config}

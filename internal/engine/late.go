@@ -126,6 +126,9 @@ func Instructions(steps []Step) []string {
 			add("Make this folder on this machine: " + s.InMount.path() + ".")
 		case Add:
 			say := fmt.Sprintf("In %s, add %s as %s.", s.Entry.App, s.Entry.at(s.Entry.Same), s.Entry.What)
+			if s.Entry.On != "" {
+				say = fmt.Sprintf("In %s, switch on %s.", s.Entry.App, s.Entry.What)
+			}
 			if made {
 				list[len(list)-1] += " " + say
 			} else {

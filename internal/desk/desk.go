@@ -111,7 +111,9 @@ type Desk struct {
 	doing shown
 	stop  context.CancelCauseFunc
 	over  chan struct{}
-	work  sync.WaitGroup
+	// todo is what the person does about the steps of the job that didn't work.
+	todo []string
+	work sync.WaitGroup
 	// keeping stops two keys from being saved over each other.
 	keeping sync.Mutex
 }
@@ -302,7 +304,7 @@ func (d *Desk) Approve(ctx context.Context, id, password string) error {
 	}
 	ctx, stop := context.WithCancelCause(d.Life)
 	over := make(chan struct{})
-	d.doing, d.stop, d.over = plan, stop, over
+	d.doing, d.stop, d.over, d.todo = plan, stop, over, nil
 	d.work.Go(func() {
 		defer close(over)
 		defer stop(nil)
@@ -377,10 +379,13 @@ func (d *Desk) reach(p change.Point) {
 	defer d.mu.Unlock()
 	p.Step = lineOf(d.doing.work.Plan, p)
 	d.job.Steps = move(d.job.Steps, p)
+	if p.Missed && p.Say != "" {
+		d.todo = append(d.todo, p.Say)
+	}
 	if d.job.Waiting = p.Stage == change.Waiting; !d.job.Waiting {
 		return
 	}
-	d.job.Finish = slices.Clone(d.doing.work.Finish) // The person needn't wait with that.
+	d.job.Finish = append(slices.Clone(d.todo), d.doing.work.Finish...) // The person needn't wait with that.
 	for id, plan := range d.plans {
 		if plan.view.Kind == api.KindSetup {
 			delete(d.plans, id) // These have what the person typed.
@@ -401,6 +406,9 @@ func move(steps []api.Step, p change.Point) []api.Step {
 		}
 		steps[at].State = api.Failed
 		steps = steps[:at+1]
+	case p.Missed && at >= 0: // The person can still do it, so it isn't done.
+		steps[at].State = api.Todo
+		return steps
 	case at >= 0 && back:
 		steps[at].State = api.PutBack
 	case at >= 0:
@@ -432,12 +440,12 @@ func (d *Desk) end(out change.Outcome, err error, was shown) {
 		return
 	case out.Result == history.Worked:
 		job.Worked = true
-		job.Finish = append(job.Finish, was.work.Finish...)
+		job.Finish = append(append(job.Finish, d.todo...), was.work.Finish...)
 		// The page of a move has its own way back.
 		job.CanUndo = len(was.work.Plan.Back) > 0 && !slices.Contains([]string{api.KindUndo, api.KindMove, api.KindMoveBack}, job.Kind)
 	case out.Result == history.Unfinished:
 		job.Unfinished = true
-		job.Finish = append(Rest(was.work, out), was.work.Finish...)
+		job.Finish = append(append(Rest(was.work, out), d.todo...), was.work.Finish...)
 		job.CanUndo = len(was.work.Plan.Back) > 0
 		if last = api.Todo; out.Broke {
 			last = api.Failed

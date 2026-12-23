@@ -163,10 +163,8 @@ func (c *checker) run() {
 		c.uses("connect."+api+".call", p.Connect[api].Call, Change)
 		c.uses("connect."+api+".undo", p.Connect[api].Undo, Change)
 		c.test("connect."+api+".kind", p.Connect[api].Kind)
-		if on := p.Connect[api].On; on != nil {
-			c.uses("connect."+api+".on.call", on.Call, Change)
-			c.require(strings.Count(p.Calls[on.Call].Put, "{") == 1 && namesOnly.MatchString(on.At), "connect.%s.on needs at, and a put call with one placeholder", api)
-		}
+		c.on("connect."+api, p.Connect[api].On)
+		c.choice("connect."+api, p.Connect[api].Choose)
 		if l := p.Connect[api].Look; l != nil {
 			where := "connect." + api + ".look"
 			c.uses(where, l.Call, None)
@@ -222,6 +220,15 @@ func (c *checker) first(where string, f First) {
 	c.uses(where+".list", f.List, None)
 	c.require(c.pack.Calls[f.Call].Post != "" && f.What != "" && f.Each != "" && len(f.Same) > 0, "%s needs a post call, what, each and same", where)
 	c.tests(where+".same", f.Same)
+	c.on(where, f.On)
+}
+
+func (c *checker) on(where string, on *SwitchOn) {
+	if on == nil {
+		return
+	}
+	c.uses(where+".on.call", on.Call, Change)
+	c.require(strings.Count(c.pack.Calls[on.Call].Put, "{") == 1 && namesOnly.MatchString(on.At), "%s.on needs at, and a put call with one placeholder", where)
 }
 
 func (c *checker) runSection() {
@@ -303,6 +310,7 @@ func (c *checker) runSection() {
 			c.tests(where+".ours", a.Ours)
 			c.require(len(a.Same) > 0, "%s: undo needs same, which finds the account", where)
 		}
+		c.claim(where, a)
 	}
 	for i, q := range r.Asks {
 		c.question(fmt.Sprintf("run.asks[%d]", i), q)

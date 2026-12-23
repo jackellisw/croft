@@ -423,6 +423,17 @@ type Account struct {
 	// because Croft removes no other.
 	Undo string `yaml:"undo"`
 	Ours []Test `yaml:"ours"`
+	// Session is for the first login of a new app. Before and Then are what the app
+	// wants before and after Call, until it counts as set up.
+	Session *Session `yaml:"session"`
+	Before  []string `yaml:"before"`
+	Then    []string `yaml:"then"`
+	// Key is for an app whose key Croft can't read. It makes one with the login.
+	Key *NewKey `yaml:"key"`
+	// Through is an API that another app offers, if that one knows the login. The
+	// calls can then have the placeholders of a peer. Without such an app in the
+	// stack, Croft doesn't make the login.
+	Through string `yaml:"through"`
 }
 
 // A Try is a call whose answer has something at Wrong if the account doesn't
@@ -1298,6 +1309,8 @@ type Connect struct {
 	// a new stack starts without this connection.
 	Later bool  `yaml:"later"`
 	Look  *Look `yaml:"look"`
+	// Choose picks something from what this app says about the other one first.
+	Choose *Choose `yaml:"choose"`
 }
 
 // SwitchOn says how to switch on an entry that is there. Call replaces the whole
@@ -1328,6 +1341,13 @@ type First struct {
 	List string `yaml:"list"`
 	Each string `yaml:"each"`
 	Same []Test `yaml:"same"`
+	// With is an API that another app offers. Croft does this only in a stack with
+	// such an app, and after what that app needs itself.
+	With string `yaml:"with"`
+	// On is for an entry that Call adds switched off.
+	On *SwitchOn `yaml:"on"`
+	// InMount is for what a stack needs only if its library is in a mount.
+	InMount bool `yaml:"in_mount"`
 }
 
 // Backup lists what to copy while the app is stopped.

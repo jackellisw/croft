@@ -26,20 +26,32 @@ func (s Stack) later(e engine.Entry) string {
 func (s Stack) late(done []engine.Step) ([]engine.Step, error) {
 	var folders []engine.Step
 	for _, p := range s.Apps {
-		for _, f := range p.First {
-			e, err := s.entry(p, f.Call, "", f.What, f.List, f.Each, f.Same, nil)
-			if err != nil {
-				return nil, err
-			}
-			folder := s.later(e)
-			add := engine.Step{Do: engine.Add, Container: s.container(p), Entry: &e}
+		first, err := s.firstsOf(p, false)
+		if err != nil {
+			return nil, err
+		}
+		for _, add := range first {
+			folder := s.later(*add.Entry)
 			if folder == "" || same(done, add) {
 				continue
 			}
 			in := shared + "/" + pack.Streams
-			folders = append(folders, engine.Step{Do: engine.MakeInMount, Container: s.container(p), Image: s.image(p), InMount: &engine.MountFolder{
-				App: s.ownLibrary().Name, In: s.Folder + in, Path: strings.TrimPrefix(folder, in+"/"), UID: s.UID, GID: s.GID,
-			}}, add)
+			path := strings.TrimPrefix(folder, in+"/")
+			if !slices.ContainsFunc(folders, func(step engine.Step) bool { return step.InMount != nil && step.InMount.Path == path }) {
+				folders = append(folders, engine.Step{Do: engine.MakeInMount, Container: s.container(p), Image: s.image(p), InMount: &engine.MountFolder{
+					App: s.ownLibrary().Name, In: s.Folder + in, Path: path, UID: s.UID, GID: s.GID,
+				}})
+			}
+			folders = append(folders, add)
+		}
+	}
+	more, err := s.withs(true)
+	if err != nil {
+		return nil, err
+	}
+	for _, step := range more {
+		if !same(done, step) {
+			folders = append(folders, step)
 		}
 	}
 	steps, err := s.after(s.ownLibrary(), "New films can't come in before that.", folders)

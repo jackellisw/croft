@@ -98,7 +98,7 @@ func (s Stack) Compose() ([]byte, error) {
 		}
 		list.Content = append(list.Content, key, &body)
 	}
-	notes := written{Wanted: s.choices(), Ports: map[string]int{}}
+	notes := written{Wanted: s.choices(), Ports: map[string]int{}, Logins: s.logins}
 	for name, at := range ports {
 		notes.Ports[name] = at.outside
 	}

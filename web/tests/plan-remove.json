@@ -1,5 +1,5 @@
 {
-	"id": "9a7dfdcacb94",
+	"id": "01baa4180ec6",
 	"kind": "remove",
 	"of": "sabnzbd",
 	"title": "Remove SABnzbd.",
@@ -7,7 +7,7 @@
 	"steps": [
 		{
 			"say": "Make the folders that aren't there yet in /srv/media",
-			"command": "/srv/media/data/library\n   /srv/media/settings/jellyfin/config\n   /srv/media/data/downloads\n   /srv/media/data/library/films\n   /srv/media/settings/radarr/config\n   /srv/media/data/library/tv\n   /srv/media/settings/sonarr/config\n   /srv/media/settings/prowlarr/config\n   /srv/media/data/downloads/torrents\n   /srv/media/settings/qbittorrent/config\n   /srv/media/settings/qbittorrent/config/qBittorrent\n   /srv/media/settings/gluetun/config",
+			"command": "/srv/media/data/library\n   /srv/media/data/library/films\n   /srv/media/data/library/tv\n   /srv/media/settings/jellyfin/config\n   /srv/media/data/downloads\n   /srv/media/settings/radarr/config\n   /srv/media/settings/sonarr/config\n   /srv/media/settings/prowlarr/config\n   /srv/media/data/downloads/torrents\n   /srv/media/settings/qbittorrent/config\n   /srv/media/settings/qbittorrent/config/qBittorrent\n   /srv/media/settings/gluetun/config",
 			"effect": "",
 			"state": "todo",
 			"part": "Take SABnzbd out of the apps that use it"

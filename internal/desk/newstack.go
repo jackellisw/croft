@@ -30,7 +30,9 @@ func Offers(packs []pack.Pack, known pack.Known, signedIn func(pack.Pack) bool) 
 			c.Also, c.Accounts = string(a.Source), append(c.Accounts, string(pack.UsenetProvider))
 		}
 		for _, a := range p.Run.Accounts {
-			c.Accounts = append(c.Accounts, string(a.Ask))
+			if a.Through == "" { // Otherwise the other app brings the question.
+				c.Accounts = append(c.Accounts, string(a.Ask))
+			}
 		}
 		for _, q := range setup.Asks(p) {
 			if string(q.Ask) == engine.AskSignIn(p) && signedIn(p) {

@@ -210,7 +210,7 @@ type tried struct{ error }
 
 // asked returns err as a refusal if the step is about such an account.
 func asked(step engine.Step, err error) error {
-	if step.Entry.Asked {
+	if step.Entry.Asked || len(step.Entry.Needs) > 0 {
 		return refused{fmt.Errorf("croft couldn't add %s to %s: %w", step.Entry.What, step.Entry.App, err)}
 	}
 	return err
@@ -301,6 +301,9 @@ func (c Changer) entryOnce(ctx context.Context, step engine.Step) error {
 	if err != nil {
 		return err
 	}
+	if e.Login != nil {
+		return c.login(ctx, client, door, step)
+	}
 	key := ""
 	var body []byte
 	if step.Do == engine.Add && e.KeyOf != "" {
@@ -383,6 +386,9 @@ func (c Changer) entryOnce(ctx context.Context, step engine.Step) error {
 			return err
 		}
 	default:
+		if there != nil && e.On != "" {
+			return c.switched(ctx, client, door, *e)
+		}
 		if there != nil {
 			return nil // It is there already.
 		}
@@ -405,6 +411,9 @@ func (c Changer) entryOnce(ctx context.Context, step engine.Step) error {
 			c.Tell(fmt.Sprintf("%s has another address for %s. Croft leaves it as it is.", e.App, e.What))
 			return nil // The app would refuse a second one with that name.
 		}
+		if e.Choose != nil {
+			body, err = c.chosen(ctx, client, door, app, *e, key, body)
+		}
 	}
 	if err != nil {
 		return err
@@ -425,6 +434,9 @@ func (c Changer) entryOnce(ctx context.Context, step engine.Step) error {
 	}
 	if step.Do == engine.Add && e.Asked {
 		return c.kept(ctx, client, door, *e, made)
+	}
+	if step.Do == engine.Add && e.On != "" {
+		return c.switched(ctx, client, door, *e)
 	}
 	return nil
 }
@@ -454,6 +466,9 @@ func list(ctx context.Context, client http.Client, door engine.Door, e engine.En
 	defer func() { _ = res.Body.Close() }()
 	if e.Blank && res.StatusCode == http.StatusNoContent {
 		return nil, base(res, e.List), nil
+	}
+	if len(e.Needs) > 0 && (res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden) {
+		return nil, "", refused{fmt.Errorf("croft couldn't add %s to %s, because %s doesn't let it in", e.What, e.App, e.App)} // It has no login, or another one.
 	}
 	if res.StatusCode != http.StatusOK {
 		return nil, "", fmt.Errorf("%s answered with HTTP status %d", e.App, res.StatusCode)

@@ -52,6 +52,9 @@ type Changer struct {
 	// without such a wait needs neither.
 	Ready  func(ctx context.Context, container string) (bool, error)
 	Forget func()
+	// Keep keeps the key that Croft made in the app in a container. Only a plan
+	// that makes one needs it.
+	Keep func(container, key string) error
 	// Longest is how long Croft waits for new apps in all, and Between the time
 	// between two questions.
 	Longest, Between time.Duration
@@ -82,6 +85,9 @@ type Point struct {
 	// Soon marks the check that comes before a wait. Another one comes at the end.
 	Soon bool
 	Say  string
+	// Missed means that the step at Step didn't work, and that the plan goes on.
+	// Say is then what the person does about it, if that isn't clear by itself.
+	Missed bool
 }
 
 func (c Changer) reach(p Point) {
@@ -155,7 +161,7 @@ func (c Changer) Apply(ctx context.Context, id string, again func(context.Contex
 			break
 		}
 		if soon < len(plan.Steps) {
-			out = c.finish(ctx, whole, entry, plan, before, out)
+			out = c.finish(ctx, whole, entry, plan, before, out, went)
 		}
 		out.Left = append(went.left, out.Left...)
 	case plan.Stays > 0 && went.started > plan.Stays:
@@ -164,6 +170,7 @@ func (c Changer) Apply(ctx context.Context, id string, again func(context.Contex
 		if len(plan.Back) > 0 {
 			out.Say += " To go back, run: croft undo"
 		}
+		out.Left = went.left
 	case len(applies(plan.Back, went.started)) > 0:
 		out = c.goBack(whole, plan, went.started, before, went.wrong)
 	default:
@@ -207,6 +214,16 @@ type progress struct {
 	wrong string
 	// left lists the accounts that an app didn't take, and settings that a person chose.
 	left []string
+	shut shut
+}
+
+// miss takes in what a step leaves to the person, and tells them.
+func (p *progress) miss(c Changer, at int, m missed) {
+	if m.say != "" {
+		p.left = append(p.left, m.say)
+		c.Tell(m.say)
+	}
+	c.reach(Point{Stage: Doing, Step: at, Say: m.todo, Missed: true})
 }
 
 // unchanged is an error of a step that certainly changed nothing.
@@ -217,35 +234,37 @@ func (u unchanged) Unwrap() error { return u.error }
 // run does the steps before the one at end.
 func (c Changer) run(ctx, whole context.Context, entry int64, plan Plan, end int) progress {
 	all := len(plan.Steps)
-	var left []string
+	p := progress{shut: shut{}}
+	stop := func(started, next int, wrong string) progress {
+		p.started, p.next, p.wrong = started, next, wrong
+		return p
+	}
 	for i, step := range plan.Steps[:end] {
 		if ctx.Err() != nil {
-			return progress{started: i, next: i, wrong: fmt.Sprintf("You stopped Croft after %d of %d steps.", i, all)}
+			return stop(i, i, fmt.Sprintf("You stopped Croft after %d of %d steps.", i, all))
 		}
 		c.Tell(step.Say())
 		c.reach(Point{Stage: Doing, Step: i})
-		err := c.do(whole, step)
-		if no, ok := errors.AsType[refused](err); ok {
-			said := no.Error()
-			left = append(left, strings.ToUpper(said[:1])+said[1:]+". You can still add it in "+step.Entry.App+" yourself.")
-			c.Tell(left[len(left)-1])
+		left, err := c.attempt(whole, step, p.shut)
+		if left != nil {
+			p.miss(c, i, *left)
 		} else if say, ok := stays(plan, step, err); ok {
 			if say != "" {
-				left = append(left, say)
+				p.left = append(p.left, say)
 				c.Tell(say)
 			}
 		} else if err != nil {
 			wrong := fmt.Sprintf("Step %d of %d didn't work. %v.", i+1, all, err)
 			if _, nothing := errors.AsType[unchanged](err); nothing {
-				return progress{started: i, next: i, wrong: wrong}
+				return stop(i, i, wrong)
 			}
-			return progress{started: i + 1, next: i, wrong: wrong}
+			return stop(i+1, i, wrong)
 		}
 		if err := c.Log.Did(whole, entry, i+1); err != nil {
-			return progress{started: i + 1, next: i + 1, wrong: fmt.Sprintf("Croft did %d of %d steps, and then it couldn't write to its history: %v.", i+1, all, err)}
+			return stop(i+1, i+1, fmt.Sprintf("Croft did %d of %d steps, and then it couldn't write to its history: %v.", i+1, all, err))
 		}
 	}
-	return progress{started: end, next: end, left: left}
+	return stop(end, end, "")
 }
 
 // goBack takes the steps back, and says whether everything is as it was.

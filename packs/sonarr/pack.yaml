@@ -17,6 +17,10 @@
 #           https://github.com/Sonarr/Sonarr/blob/cab419ade8ac7fcab5bf80394ee492abd35d5f5a/src/Sonarr.Api.V3/Commands/CommandController.cs
 #           https://github.com/Sonarr/Sonarr/blob/cab419ade8ac7fcab5bf80394ee492abd35d5f5a/src/NzbDrone.Core/Download/RedownloadFailedDownloadService.cs
 #           https://github.com/Sonarr/Sonarr/blob/cab419ade8ac7fcab5bf80394ee492abd35d5f5a/src/NzbDrone.Core/DecisionEngine/Specifications/QueueSpecification.cs
+# Media server, read 23 December 2026, at the same release:
+#   https://github.com/Sonarr/Sonarr/blob/cab419ade8ac7fcab5bf80394ee492abd35d5f5a/src/NzbDrone.Core/Notifications/MediaBrowser/MediaBrowser.cs
+#   https://github.com/Sonarr/Sonarr/blob/cab419ade8ac7fcab5bf80394ee492abd35d5f5a/src/NzbDrone.Core/Notifications/MediaBrowser/MediaBrowserProxy.cs
+#   https://github.com/Sonarr/Sonarr/blob/cab419ade8ac7fcab5bf80394ee492abd35d5f5a/src/NzbDrone.Core/Notifications/MediaBrowser/MediaBrowserSettings.cs
 format: 1
 id: sonarr
 name: Sonarr
@@ -158,6 +162,29 @@ calls:
     delete: /api/v3/downloadclient/{id}
     effect: change
     why: Removes a download client that Croft added.
+  media-servers: {get: /api/v3/notification, effect: none}
+  # Sonarr calls this kind Emby / Jellyfin. It tells the server which folder changed.
+  add-jellyfin:
+    post: /api/v3/notification
+    body:
+      name: "{peer.name}"
+      onDownload: true
+      onUpgrade: true
+      onImportComplete: true
+      onRename: true
+      onSeriesDelete: true
+      onEpisodeFileDelete: true
+      implementation: MediaBrowser
+      configContract: MediaBrowserSettings
+      fields:
+        - {name: host, value: "{peer.host}"}
+        - {name: port, value: "{peer.port}"}
+        - {name: useSsl, value: false}
+        - {name: apiKey, value: "{peer.key}"}
+        - {name: notify, value: false}
+        - {name: updateLibrary, value: true}
+    effect: change
+    why: Makes Sonarr tell the media server about new files.
   tags: {get: /api/v3/tag, effect: none}
   add-tag:
     post: /api/v3/tag
@@ -395,6 +422,8 @@ connect:
 
 first:
   - {call: add-root-folder, what: its library folder, list: root-folders, each: ., same: [{at: path, is: "{tv}"}]}
+  # On a disk, Jellyfin sees new files by itself.
+  - {call: add-jellyfin, what: Jellyfin, list: media-servers, each: ., same: [{at: "fields[name=host].value", is: "{peer.host}"}, {at: "fields[name=port].value", is: "{peer.port}"}], with: jellyfin, in_mount: true}
 
 backup:
   include: [/config]

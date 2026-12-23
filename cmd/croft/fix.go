@@ -80,6 +80,9 @@ func carryOut(ctx context.Context, work desk.Work, keysFile string, in *os.File,
 	_, _ = fmt.Fprint(out, describePlan(work.Plan))
 	finish := work.Finish
 	reach := func(p change.Point) {
+		if p.Missed && p.Say != "" {
+			finish = append(slices.Clone(finish), p.Say)
+		}
 		if p.Stage != change.Waiting {
 			return
 		}
@@ -177,6 +180,7 @@ func newChanger(ctx context.Context, keysFile string, plan change.Plan, log *his
 			}
 			return engine.Ready(ctx, cfg, container)
 		},
+		Keep:    func(container, key string) error { return addKey(keysFile, container, key) },
 		Longest: engine.LongestWait, Between: engine.BetweenLooks,
 		Docker: change.CLI(socket), Log: log, Files: filepath.Join(dir, "files"), Settle: 3 * time.Minute, Pause: 2 * time.Second, Down: 30 * time.Second,
 		Tell: func(string) {}, Own: own,

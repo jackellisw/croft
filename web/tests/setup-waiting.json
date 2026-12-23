@@ -1,5 +1,5 @@
 {
-	"plan": "55887f2eb411",
+	"plan": "fca6e54ea1bd",
 	"kind": "setup",
 	"of": "",
 	"title": "Build a new stack in /srv/media.",
@@ -12,7 +12,7 @@
 	"steps": [
 		{
 			"say": "Make the folders that aren't there yet in /srv/media",
-			"command": "/srv/media/data/library\n   /srv/media/data/streams\n   /srv/media/settings/jellyfin/config\n   /srv/media/settings/seerr/config\n   /srv/media/data/downloads\n   /srv/media/data/library/films\n   /srv/media/settings/radarr/config\n   /srv/media/data/library/tv\n   /srv/media/settings/sonarr/config\n   /srv/media/settings/prowlarr/config\n   /srv/media/settings/stremthru/data\n   /srv/media/settings/zurg/config",
+			"command": "/srv/media/data/library\n   /srv/media/data/streams\n   /srv/media/data/library/films\n   /srv/media/data/library/tv\n   /srv/media/settings/jellyfin/config\n   /srv/media/settings/seerr/config\n   /srv/media/data/downloads\n   /srv/media/settings/radarr/config\n   /srv/media/settings/sonarr/config\n   /srv/media/settings/prowlarr/config\n   /srv/media/settings/stremthru/data\n   /srv/media/settings/zurg/config",
 			"effect": "",
 			"state": "done"
 		},

@@ -125,7 +125,11 @@ func (s Stack) Summary() (Summary, error) {
 			}
 		}
 	}
-	for _, step := range links {
+	logins, err := s.firstLogins()
+	if err != nil {
+		return Summary{}, err
+	}
+	for _, step := range append(logins, links...) {
 		if step.Entry.KeyOf != "" {
 			sum.Links = append(sum.Links, step.Entry.App+" to "+step.Entry.What)
 		}

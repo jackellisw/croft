@@ -212,8 +212,7 @@ func TestNewStack(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := stack.Take(map[string]string{
-		"gluetun":    "[Interface]\nPrivateKey = a\nAddress = 10.0.0.2/32\n[Peer]\nPublicKey = b\nEndpoint = 203.0.113.7:51820\n",
-		"login.name": "sam", "login.password": "a good one",
+		"gluetun":                 "[Interface]\nPrivateKey = a\nAddress = 10.0.0.2/32\n[Peer]\nPublicKey = b\nEndpoint = 203.0.113.7:51820\n",
 		"usenet-provider.address": "news.example.com", "usenet-provider.name": "sam", "usenet-provider.password": "a good one", "usenet-provider.connections": "10",
 		"usenet-indexer.address": "https://indexer.example.com", "usenet-indexer.key": "a good one",
 	}, known); err != nil {

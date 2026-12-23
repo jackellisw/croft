@@ -66,7 +66,8 @@ jobs:
           - {which: apps around a server, run: "^TestServer$", profiles: server}
           - {which: apps that work alone, run: "^TestApart$", profiles: apart}
           - {which: apps that help the others, run: "^TestHelpers", profiles: helpers}
-          - {which: everything else, skip: "^(TestServer$|TestApart$|TestHelpers|TestFaults$|TestNothingBroken$|TestUpdate$|TestPrivateImage$|TestMusic|TestBooks|TestScrapers|TestDecypharr$|TestZurg$|TestSetupZurg$)", profiles: "usenet,beside"}
+          - {which: the first login, run: "^TestFirstLogin"}
+          - {which: everything else, skip: "^(TestFirstLogin|TestServer$|TestApart$|TestHelpers|TestFaults$|TestNothingBroken$|TestUpdate$|TestPrivateImage$|TestMusic|TestBooks|TestScrapers|TestDecypharr$|TestZurg$|TestSetupZurg$)", profiles: "usenet,beside"}
     runs-on: ubuntu-24.04
     timeout-minutes: 32
     steps:

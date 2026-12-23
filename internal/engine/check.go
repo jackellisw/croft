@@ -361,7 +361,8 @@ func test(t *pack.Test, item any) verdict {
 	case !found:
 		return missing
 	case t.Is != nil:
-		pass = same(t.Is)
+		several, _ := value.([]any)
+		pass = same(t.Is) || slices.ContainsFunc(several, func(one any) bool { return fmt.Sprint(t.Is) == fmt.Sprint(one) })
 	case t.In != nil:
 		pass = slices.ContainsFunc(t.In, same)
 	case t.NotIn != nil:

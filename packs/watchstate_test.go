@@ -249,7 +249,8 @@ func TestNewStackWithWatchState(t *testing.T) {
 		t.Fatal(err)
 	}
 	typed := work()
-	got := asked(typed)
+	// The same login opens Jellyfin, which gets its libraries too. WatchState gets the login and nothing else.
+	got := slices.DeleteFunc(asked(typed), func(e engine.Entry) bool { return e.App != "WatchState" })
 	if len(got) != 1 || got[0].Post != "/v1/api/system/auth/signup" || string(got[0].Body) != `{"password":"{typed login.password}","username":"sam"}` || !got[0].Blank {
 		t.Errorf("Croft would add %+v", got)
 	}

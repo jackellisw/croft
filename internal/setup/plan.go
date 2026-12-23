@@ -65,19 +65,18 @@ func (s Stack) finish(apps []pack.Pack) ([]string, error) {
 	for _, p := range apps {
 		say := p.Run.Finish
 		// A scraper is one more place to search, so without one nothing is left to do.
-		if len(p.Run.Accounts) > 0 && !slices.ContainsFunc(p.Run.Accounts, func(a pack.Account) bool { return a.Ask != pack.ScraperSite && !s.answered(a.Ask) }) {
+		if all := s.accountsOf(p); len(all) > 0 && !slices.ContainsFunc(all, func(a pack.Account) bool {
+			return a.Ask != pack.ScraperSite && !s.answered(a.Ask) && (a.Session == nil || !s.openTo(p))
+		}) {
 			say = p.Run.Left
 		}
-		if say == "" {
-			continue
-		}
-		values := s.values(p, nil)
-		values["page"] = fmt.Sprintf("http://localhost:%d", s.ports()[p.ID+"/"+p.API.Port].outside)
-		text, err := engine.Fill(say, values)
+		text, err := s.finishOf(p, say)
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", p.Name, err)
+			return nil, err
 		}
-		list = append(list, fmt.Sprint(text))
+		if text != "" {
+			list = append(list, text)
+		}
 	}
 	return append(list, s.cantStream(apps)...), nil
 }
@@ -179,6 +178,7 @@ func (s Stack) values(p pack.Pack, peer *pack.Pack) map[string]any {
 		}
 		values["films"], values["tv"] = in(own.Run.Library.Films), in(own.Run.Library.TV)
 	}
+	values["library.on_disk"] = s.ownLibrary() == nil
 	for _, setting := range p.Speed {
 		values["speed."+setting.ID] = setting.Values[s.wanted.pace()]
 	}
@@ -208,27 +208,27 @@ func (s Stack) address(p pack.Pack) (host string, port int) {
 func (s Stack) entries() ([]engine.Step, error) {
 	var steps []engine.Step
 	for _, p := range s.Apps {
-		if s.cameOver(p) {
-			continue // It has these from before.
+		first, err := s.firstsOf(p, false)
+		if err != nil {
+			return nil, err
 		}
-		for _, f := range p.First {
-			e, err := s.entry(p, f.Call, "", f.What, f.List, f.Each, f.Same, nil)
-			if err != nil {
-				return nil, err
+		for _, step := range first {
+			if s.later(*step.Entry) == "" { // Otherwise late has it.
+				steps = append(steps, step)
 			}
-			if s.later(e) != "" {
-				continue // late has it.
-			}
-			steps = append(steps, engine.Step{Do: engine.Add, Container: s.container(p), Entry: &e})
 		}
 	}
 	links, err := s.connections(false)
 	if err != nil {
 		return nil, err
 	}
+	more, err := s.withs(false)
+	if err != nil {
+		return nil, err
+	}
 	// The apps are connected by now, so they pass an account on to each other.
 	accounts, err := s.typedAccounts()
-	return slices.Concat(steps, links, accounts), err
+	return slices.Concat(steps, links, more, accounts), err
 }
 
 // Later lists the connections that a new stack starts without, because a person
@@ -246,7 +246,7 @@ func (s Stack) connections(later bool) ([]engine.Step, error) {
 				continue
 			}
 			connect, same := p.Connect[offer], s.findsBy(*l, peer)
-			if connect.Later != later {
+			if connect.Later != later || !later && (!s.openTo(p) || !s.openTo(peer)) {
 				continue
 			}
 			if s.takesUsenetToo(peer) && connect.Kind != nil {
@@ -264,6 +264,9 @@ func (s Stack) connections(later bool) ([]engine.Step, error) {
 				e.Look = &engine.Look{Post: p.Calls[look.Call].Address(), Body: body, Each: look.Each, Only: look.Only}
 			}
 			e.Named = &pack.Test{At: l.Name, Is: peer.Name}
+			if e.Choose, err = s.choose(p, connect.Choose, &peer); err != nil {
+				return nil, err
+			}
 			if l.Save != nil {
 				save := p.Calls[l.Save.Call]
 				e.Put, e.PutQuery, e.Without = save.Put, save.Query, l.Save.Without
@@ -301,7 +304,11 @@ func (s Stack) entry(p pack.Pack, call, undo, what, list, each string, same []pa
 		return engine.Entry{}, err
 	}
 	c := p.Calls[call]
-	e := engine.Entry{App: p.Name, What: what, Post: c.Post, Query: c.Query, Body: body, Delete: p.Calls[undo].Delete, List: p.Calls[list].Address(), None: p.Calls[list].None, Blank: p.Calls[list].Blank, Each: each}
+	query, err := s.query(p, c, peer)
+	if err != nil {
+		return engine.Entry{}, err
+	}
+	e := engine.Entry{App: p.Name, What: what, Needs: s.needs(p, peer), Post: c.Post, Query: query, Body: body, Delete: p.Calls[undo].Delete, List: p.Calls[list].Address(), None: p.Calls[list].None, Blank: p.Calls[list].Blank, Each: each}
 	if e.Same, err = s.tests(p, same, peer); err != nil {
 		return engine.Entry{}, err
 	}
@@ -309,6 +316,19 @@ func (s Stack) entry(p pack.Pack, call, undo, what, list, each string, same []pa
 		e.KeyOf = s.container(*peer)
 	}
 	return e, nil
+}
+
+// query fills in the query of a call.
+func (s Stack) query(p pack.Pack, c pack.Call, peer *pack.Pack) (map[string]string, error) {
+	filled := maps.Clone(c.Query)
+	for name, value := range filled {
+		text, err := engine.Fill(value, s.values(p, peer))
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", p.Name, err)
+		}
+		filled[name] = fmt.Sprint(text)
+	}
+	return filled, nil
 }
 
 // tests fills in what an entry has to pass.

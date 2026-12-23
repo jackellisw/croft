@@ -1,0 +1,247 @@
+package setup
+
+import (
+	"bytes"
+	"fmt"
+	"net/http"
+	"slices"
+
+	"github.com/jackellisw/croft/internal/engine"
+	"github.com/jackellisw/croft/internal/pack"
+)
+
+// offering returns the app in the stack that offers an API.
+func (s Stack) offering(api string) *pack.Pack {
+	i := slices.IndexFunc(s.Apps, func(p pack.Pack) bool { return slices.Contains(p.Offers, api) })
+	if i < 0 {
+		return nil
+	}
+	return &s.Apps[i]
+}
+
+// accountsOf lists the accounts that p can take in this stack. A login that goes
+// through another app needs that one, with a first login that Croft can make.
+func (s Stack) accountsOf(p pack.Pack) []pack.Account {
+	return slices.DeleteFunc(slices.Clone(p.Run.Accounts), func(a pack.Account) bool {
+		if a.Through == "" {
+			return false
+		}
+		peer := s.offering(a.Through)
+		return peer == nil || !peer.Claims()
+	})
+}
+
+// claims reports whether Croft can make p's first login in this stack.
+func (s Stack) claims(p pack.Pack) bool {
+	return slices.ContainsFunc(s.accountsOf(p), func(a pack.Account) bool { return a.Session != nil })
+}
+
+// openTo reports whether Croft can get into p. It can't get into an app whose first
+// login the person makes. The Compose file remembers which ones Croft makes, or
+// an app would lose what depends on it in the next plan.
+func (s Stack) openTo(p pack.Pack) bool {
+	return !p.Claims() || slices.Contains(s.logins, p.ID)
+}
+
+// addLogins notes the apps that get their first login from what the person typed.
+func (s *Stack) addLogins(old *Stack) {
+	s.logins = nil
+	for _, p := range s.Apps {
+		had := old != nil && slices.Contains(old.logins, p.ID)
+		if had || s.answered(pack.Login) && s.claims(p) {
+			s.logins = append(s.logins, p.ID)
+		}
+	}
+}
+
+// needs names the containers in which Croft has to make a login before p gets
+// something. peer is the other app that it is about, if there is one.
+func (s Stack) needs(p pack.Pack, peer *pack.Pack) []string {
+	var list []string
+	if p.Claims() {
+		list = append(list, s.container(p))
+	}
+	if peer != nil && peer.MakesKey() {
+		list = append(list, s.container(*peer))
+	}
+	return list
+}
+
+// firstLogins lists the steps that make the first login of each new app. They
+// come right after the apps start, because anyone who can open such an app can
+// make that login. One that goes through another app comes after that one.
+func (s Stack) firstLogins() ([]engine.Step, error) {
+	var steps, through []engine.Step
+	for _, a := range s.typedIn {
+		one := s.filling(a.ask, a.values)
+		for _, p := range s.takers(a.ask) {
+			for _, how := range s.accountsOf(p) {
+				if how.Ask != a.ask || how.Session == nil {
+					continue
+				}
+				e, err := one.loginEntry(p, how, a.what)
+				if err != nil {
+					return nil, err
+				}
+				step := engine.Step{Do: engine.Add, Container: s.container(p), Entry: &e}
+				if how.Through == "" {
+					steps = append(steps, step)
+				} else {
+					through = append(through, step)
+				}
+			}
+		}
+	}
+	return append(steps, through...), nil
+}
+
+func (s Stack) loginEntry(p pack.Pack, how pack.Account, what string) (engine.Entry, error) {
+	var peer *pack.Pack
+	if how.Through != "" {
+		peer = s.offering(how.Through)
+	}
+	e, err := s.entry(p, how.Call, "", what, how.List, how.Each, how.Same, peer)
+	if err != nil {
+		return e, err
+	}
+	e.KeyOf, e.Asked = "", true
+	if peer != nil {
+		e.Needs = []string{s.container(*peer)}
+	}
+	l := engine.Login{Header: p.API.Header, As: how.Session.Value, Taken: how.Session.Taken, Token: how.Session.Token, Value: p.API.Value}
+	request := func(call string) engine.Request {
+		var r engine.Request
+		if err == nil {
+			r, err = s.request(p, call, peer)
+		}
+		return r
+	}
+	for _, call := range how.Before {
+		l.Before = append(l.Before, request(call))
+	}
+	for _, call := range how.Then {
+		l.Then = append(l.Then, request(call))
+	}
+	l.Enter = request(how.Session.Call)
+	if how.Session.End != "" {
+		l.Leave = new(request(how.Session.End))
+	}
+	if k := how.Key; k != nil {
+		l.Key = &engine.NewKey{Make: request(k.Call), List: p.Calls[k.List].Address(), Each: k.Each, Same: k.Same, At: k.At}
+	}
+	if err != nil {
+		return e, err
+	}
+	l.Else, err = s.finishOf(p, p.Run.Finish)
+	e.Login = &l
+	return e, err
+}
+
+// request fills in one of p's calls.
+func (s Stack) request(p pack.Pack, name string, peer *pack.Pack) (engine.Request, error) {
+	call := p.Calls[name]
+	r := engine.Request{Method: http.MethodPost, Path: call.Address()}
+	if call.Get != "" {
+		r.Method = http.MethodGet
+	}
+	if call.Body == nil {
+		return r, nil
+	}
+	var err error
+	r.Body, err = s.body(p, name, peer)
+	return r, err
+}
+
+// finishOf fills in what is left to do in an app.
+func (s Stack) finishOf(p pack.Pack, say string) (string, error) {
+	if say == "" {
+		return "", nil
+	}
+	values := s.values(p, nil)
+	values["page"] = fmt.Sprintf("http://localhost:%d", s.ports()[p.ID+"/"+p.API.Port].outside)
+	text, err := engine.Fill(say, values)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", p.Name, err)
+	}
+	return fmt.Sprint(text), nil
+}
+
+// firstsOf lists what p needs once it runs. with is true for what comes after
+// another app, and false for the rest.
+func (s Stack) firstsOf(p pack.Pack, with bool) ([]engine.Step, error) {
+	if !with && s.cameOver(p) {
+		return nil, nil // It has these from before.
+	}
+	var steps []engine.Step
+	for _, f := range p.First {
+		if (f.With != "") != with || !s.openTo(p) || f.InMount && s.ownLibrary() == nil {
+			continue
+		}
+		var peer *pack.Pack
+		if with {
+			if peer = s.offering(f.With); peer == nil || !s.openTo(*peer) || s.cameOver(p) && s.cameOver(*peer) {
+				continue
+			}
+		}
+		e, err := s.entry(p, f.Call, "", f.What, f.List, f.Each, f.Same, peer)
+		if err != nil {
+			return nil, err
+		}
+		if !bytes.Contains(e.Body, []byte("{peer.key}")) {
+			e.KeyOf = "" // It is about p alone.
+		}
+		if f.On != nil {
+			call := p.Calls[f.On.Call]
+			e.Put, e.PutQuery, e.On = call.Put, call.Query, f.On.At
+		}
+		steps = append(steps, engine.Step{Do: engine.Add, Container: s.container(p), Entry: &e})
+	}
+	return steps, nil
+}
+
+// waits reports whether something that p needs has to wait for a mount.
+func (s Stack) waits(p pack.Pack) (bool, error) {
+	steps, err := s.firstsOf(p, false)
+	return slices.ContainsFunc(steps, func(step engine.Step) bool { return s.later(*step.Entry) != "" }), err
+}
+
+// withs lists what comes after another app: what has to wait because that app
+// waits, or the rest.
+func (s Stack) withs(late bool) ([]engine.Step, error) {
+	var list []engine.Step
+	for _, p := range s.Apps {
+		for _, f := range p.First {
+			peer := s.offering(f.With)
+			if f.With == "" || peer == nil {
+				continue
+			}
+			waits, err := s.waits(*peer)
+			if err != nil {
+				return nil, err
+			}
+			if waits != late {
+				continue
+			}
+			one := p
+			one.First = []pack.First{f}
+			steps, err := s.firstsOf(one, true)
+			if err != nil {
+				return nil, err
+			}
+			list = append(list, steps...)
+		}
+	}
+	return list, nil
+}
+
+// choose fills in the call that picks something for a new connection.
+func (s Stack) choose(p pack.Pack, o *pack.Choose, peer *pack.Pack) (*engine.Choose, error) {
+	if o == nil {
+		return nil, nil
+	}
+	body, err := s.body(p, o.Call, peer)
+	if err != nil {
+		return nil, err
+	}
+	return &engine.Choose{Post: p.Calls[o.Call].Address(), Body: body, Each: o.Each, Same: o.Same}, nil
+}
