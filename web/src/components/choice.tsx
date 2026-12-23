@@ -14,14 +14,24 @@ type Props = {
 	children?: ReactNode;
 };
 
+/** A few words beside a name, such as "Best for most". */
+const Note = ({ children }: { children: string }) => (
+	<span className="rounded-full bg-accent/14 px-2 py-0.5 font-medium text-accent text-xs">
+		{children}
+	</span>
+);
+
 /** A small answer, for a few in one list. */
 export function PickRow({
+	kind = "radio",
 	group,
 	on,
 	onPick,
 	title,
 	line,
-}: Pick<Props, "group" | "on" | "onPick" | "title" | "line">) {
+	note,
+}: Pick<Props, "group" | "on" | "onPick" | "title" | "line" | "note"> &
+	Partial<Pick<Props, "kind">>) {
 	return (
 		<label
 			className={cn(
@@ -30,17 +40,20 @@ export function PickRow({
 			)}
 		>
 			<input
-				type="radio"
+				type={kind}
 				name={group}
 				checked={on}
 				onChange={onPick}
 				className="sr-only"
 			/>
 			<span className="min-w-0 flex-1">
-				<span className="block font-medium">{title}</span>
+				<span className="flex flex-wrap items-center gap-x-2.5 gap-y-1 font-medium">
+					{title}
+					{note && <Note>{note}</Note>}
+				</span>
 				<span className="text-soft">{line}</span>
 			</span>
-			<PickMark on={on} />
+			<PickMark on={on} square={kind === "checkbox"} />
 		</label>
 	);
 }
@@ -77,11 +90,7 @@ export function Choice({
 			<span className="min-w-0 flex-1">
 				<span className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
 					<span className="font-medium text-lg">{title}</span>
-					{note && (
-						<span className="rounded-full bg-accent/14 px-2 py-0.5 font-medium text-accent text-xs">
-							{note}
-						</span>
-					)}
+					{note && <Note>{note}</Note>}
 				</span>
 				<span className="block text-soft">{line}</span>
 				{children}

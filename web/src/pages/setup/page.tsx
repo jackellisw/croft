@@ -15,6 +15,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { forgotten } from "@/another";
 import { useApproval } from "@/components/approve";
 import { LogoRow } from "@/components/logo";
 import { Mark } from "@/components/mark";
@@ -48,6 +49,7 @@ import {
 import { headAndRest } from "@/words";
 import { croft, type Job, No, or, ours } from "@/work";
 import { Accounts, hasAccounts, missing } from "./accounts";
+import { stopAtForm } from "./another";
 import { Finish } from "./finish";
 import type { StepProps } from "./pick";
 import { Review } from "./review";
@@ -203,7 +205,7 @@ export function Setup({ at }: { at?: string }) {
 		shown && !!(building.worked || building.waiting || building.unfinished);
 	useEffect(() => {
 		// The apps have what the person typed now, so the page forgets it.
-		if (forgets) setDraft((old) => ({ ...old, typed: {}, answers: {} }));
+		if (forgets) setDraft(forgotten);
 	}, [forgets, setDraft]);
 
 	const choices = found instanceof No ? undefined : found;
@@ -270,6 +272,12 @@ function Choosing({
 	if (!Content) return <Reviewing {...frame} onApproved={onApproved} />;
 	const { skipped, blocked, must } = missing(found, draft);
 	const skips = id === "accounts" && skipped > 0 && !blocked;
+	const change: StepProps["change"] = (next) =>
+		setDraft((old) => ({ ...old, ...next }));
+	const goOn = () => {
+		if (id === "usenet" && stopAtForm({ found, draft, change })) return;
+		to(steps[step + 1]?.id);
+	};
 	return (
 		<Frame
 			steps={steps}
@@ -282,7 +290,7 @@ function Choosing({
 						size="lg"
 						className="ml-auto"
 						disabled={!!ready && !ready(draft, found)}
-						onClick={() => to(steps[step + 1]?.id)}
+						onClick={goOn}
 					>
 						{skips ? "Skip the rest" : "Continue"}
 						<ArrowRight />
@@ -299,11 +307,7 @@ function Choosing({
 					(typeof line === "string" ? line : line(found, draft))
 				}
 			>
-				<Content
-					found={found}
-					draft={draft}
-					change={(next) => setDraft((old) => ({ ...old, ...next }))}
-				/>
+				<Content found={found} draft={draft} change={change} />
 			</Body>
 			<Beside found={found} draft={draft} />
 		</Frame>

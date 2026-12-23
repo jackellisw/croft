@@ -1,19 +1,13 @@
 import { ChevronDown } from "lucide-react";
-import { type ComponentProps, type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { Choice } from "@/components/choice";
+import { without } from "@/another";
+import { Choice, PickRow } from "@/components/choice";
 import { Logo } from "@/components/logo";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
-import {
-	type Account,
-	type Choice as App,
-	type Choices,
-	type Draft,
-	isOther,
-	nameOf,
-	others,
-} from "@/setup";
+import { Card } from "@/components/ui/card";
+import type { Account, Choice as App, Choices, Draft } from "@/setup";
+import { Another } from "./another";
 
 export type StepProps = {
 	found: Choices;
@@ -45,32 +39,38 @@ export function Question({ title, line }: { title: string; line?: string }) {
 	);
 }
 
-/** The first few of a list. The keyboard goes on where the rest opens. */
-function Some({
-	first,
-	open,
-	className,
-	children,
-}: {
+type SomeProps = {
 	first: number;
 	/** open is true if the person picked something further down. */
 	open: boolean;
-	className?: string;
 	children: ReactNode[];
-}) {
+};
+
+/** useSome shows the first few of a list. The keyboard goes on where the rest opens. */
+function useSome({ first, open, children }: SomeProps) {
 	const [all, setAll] = useState(open);
 	const list = useRef<HTMLDivElement>(null);
-	const more = children.length - first;
+	const more = all ? 0 : Math.max(children.length - first, 0);
 	const show = () => {
 		flushSync(() => setAll(true));
 		list.current?.querySelectorAll("input")[first]?.focus();
 	};
+	return {
+		list,
+		more,
+		show,
+		shown: more ? children.slice(0, first) : children,
+	};
+}
+
+function Some(props: SomeProps) {
+	const { list, more, show, shown } = useSome(props);
 	return (
 		<>
-			<div ref={list} className={cn("grid gap-3", className)}>
-				{all || more <= 0 ? children : children.slice(0, first)}
+			<div ref={list} className="grid gap-3">
+				{shown}
 			</div>
-			{!all && more > 0 && (
+			{more > 0 && (
 				<Button look="ghost" className="self-start" onClick={show}>
 					<ChevronDown />
 					Show {more} more
@@ -125,51 +125,64 @@ export function Apps({
 }
 
 /** As many services as a person sees at first. */
-export const familiar = 4;
+export const familiar = 3;
 
-/** Services are small cards, two beside each other. */
-export const Services = (
-	props: Omit<ComponentProps<typeof Some>, "className">,
-) => <Some {...props} className="sm:grid-cols-2" />;
+/** Services are rows in one card. */
+export function Services({
+	label,
+	...props
+}: Omit<SomeProps, "first"> & { label: string }) {
+	const { list, more, show, shown } = useSome({ ...props, first: familiar });
+	return (
+		<Card role="group" aria-label={label} className="overflow-hidden">
+			<div ref={list}>{shown}</div>
+			{more > 0 && (
+				<Button
+					look="ghost"
+					className="h-11 w-full rounded-none border-line border-t focus-visible:-outline-offset-2"
+					onClick={show}
+				>
+					Show {more} more
+				</Button>
+			)}
+		</Card>
+	);
+}
 
-/** The services of one account to pick by name. */
+/** The services of one account to pick by name, and those that the person adds. */
 export function Sites({
 	account,
-	lineOf,
+	label,
 	draft,
 	change,
-}: Omit<StepProps, "found"> & {
-	account: Account;
-	lineOf: (site: string) => string;
-}) {
-	const { id, known = [], many } = account;
+}: Omit<StepProps, "found"> & { account: Account; label: string }) {
+	const { id, known = [] } = account;
 	const picked = draft.sites[id] ?? [];
-	const pick = (site: string) => {
-		const rest = picked.filter((s) => s !== site);
-		const next = rest.length < picked.length ? rest : [...rest, site];
-		change({ sites: { ...draft.sites, [id]: many ? next : [site] } });
-	};
-	const other = many ? others(picked) : ["other"];
+	const pick = (site: string) =>
+		change(
+			picked.includes(site)
+				? without(draft, account, site)
+				: { sites: { ...draft.sites, [id]: [...picked, site] } },
+		);
 	return (
-		<Services
-			first={known.length > familiar ? familiar : known.length + other.length}
-			open={picked.some(
-				(site) =>
-					isOther(site) || known.findIndex((k) => k.id === site) >= familiar,
-			)}
-		>
-			{[...known.map((k) => k.id), ...other].map((site) => (
-				<Choice
-					key={site}
-					kind={many ? "checkbox" : "radio"}
-					group={id}
-					on={picked.includes(site)}
-					onPick={() => pick(site)}
-					icon={null}
-					title={nameOf(account, site)}
-					line={isOther(site) ? "You type its address" : lineOf(site)}
-				/>
-			))}
-		</Services>
+		<>
+			<Services
+				label={label}
+				open={known.slice(familiar).some((k) => picked.includes(k.id))}
+			>
+				{known.map((k) => (
+					<PickRow
+						key={k.id}
+						kind="checkbox"
+						group={id}
+						on={picked.includes(k.id)}
+						onPick={() => pick(k.id)}
+						title={k.name}
+						line={k.site}
+					/>
+				))}
+			</Services>
+			<Another account={account} draft={draft} change={change} />
+		</>
 	);
 }

@@ -95,7 +95,15 @@ test("a new server goes from Home to running apps", async ({ page }) => {
 
 	await expect(title(page)).toHaveText("What do you use for usenet?");
 	await button(page, "Show 3 more").click();
-	await choice(page, "Another provider");
+	await expect(choiceOf(page, "UsenetServer")).toBeFocused();
+	await button(page, "Add another provider").click();
+	await expect(page.getByLabel("Connections")).toHaveValue("10");
+	await page.getByLabel("Server address").fill("news.example.com");
+	await page.getByLabel("Username").fill("sam");
+	const password = page.getByLabel("Password", { exact: true });
+	await expect(password).toHaveAttribute("type", "password");
+	await password.fill("not for you");
+	await button(page, "Add provider").click();
 	await next(page);
 
 	await expect(page.getByRole("checkbox", { name: /^VPN/ })).toBeChecked();
@@ -108,16 +116,11 @@ test("a new server goes from Home to running apps", async ({ page }) => {
 	await expect(page.getByText("Croft has home.conf")).toBeVisible();
 	await expect(page.getByText("a-secret")).toHaveCount(0);
 	// Half an account is no use, and an empty one is fine.
-	await button(page, "Add Another provider").click();
-	await expect(page.getByLabel("Connections allowed")).toHaveValue("10");
-	await page.getByLabel("Server address").fill("news.example.com");
+	await button(page, "Add your login").click();
+	await page.getByLabel("Name", { exact: true }).fill("sam");
 	await expect(page.getByText("Fill in the rest too")).toBeVisible();
 	await expect(button(page, "Continue")).toBeDisabled();
-	await page.getByLabel("Username").fill("sam");
-	const password = page.getByLabel("Password", { exact: true });
-	await expect(password).toHaveAttribute("type", "password");
-	await password.fill("not for you");
-	await button(page, "Add account").click();
+	await button(page, "Cancel").click();
 	await button(page, "Skip the rest").click();
 
 	await choice(page, "Another folder");
@@ -467,17 +470,15 @@ test("a person picks their usenet services by name", async ({ page }) => {
 	await walk(page, "Usenet", "Usenet");
 	await expect(title(page)).toHaveText("What do you use for usenet?");
 	await button(page, "Show 2 more").click();
-	await expect(page.getByRole("checkbox", { name: /^Echo/ })).toBeFocused();
+	await expect(choiceOf(page, "Delta")).toBeFocused();
 	await choice(page, "Bravo");
 	await choice(page, "Alpha");
-	await choice(page, "Another provider");
-	// One more can be unknown too.
-	await expect(choiceOf(page, "Another provider 2")).not.toBeChecked();
+	await choice(page, "Charlie");
 	await choice(page, "Foxtrot");
 	await onTo(page, "Accounts");
 
 	await expect(page.getByRole("heading", { level: 2 })).toHaveText([
-		...["Your login", "Bravo", "Alpha", "Another provider", "Foxtrot"],
+		...["Your login", "Bravo", "Alpha", "Charlie", "Foxtrot"],
 		"Your setup",
 	]);
 	// The first one is the main one, and Croft knows its address.
@@ -490,8 +491,7 @@ test("a person picks their usenet services by name", async ({ page }) => {
 	// There is always one main one, so another takes over.
 	await role.selectOption("Backup");
 	await button(page, "Add account").click();
-	await button(page, "Add Another provider").click();
-	await expect(page.getByLabel("Server address")).toBeVisible();
+	await button(page, "Add Charlie").click();
 	await button(page, "Cancel").click();
 	await button(page, "Add Alpha").click();
 	await expect(role).toHaveValue("main");
@@ -503,7 +503,7 @@ test("a person picks their usenet services by name", async ({ page }) => {
 	await button(page, "Add account").click();
 	await onTo(page, "Review");
 	await expect(
-		page.getByText("Bravo, Alpha, Another provider", { exact: true }),
+		page.getByText("Bravo, Alpha, Charlie", { exact: true }),
 	).toBeVisible();
 	await expect(page.getByText("2 skipped, add later")).toBeVisible();
 	await expect(page.getByText("What Croft will do")).toBeVisible();

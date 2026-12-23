@@ -1,5 +1,5 @@
 import { FolderPlus, HardDrive } from "lucide-react";
-import { Choice } from "@/components/choice";
+import { Choice, PickRow } from "@/components/choice";
 import { Logo } from "@/components/logo";
 import { Card } from "@/components/ui/card";
 import { Field } from "@/components/ui/field";
@@ -267,17 +267,17 @@ export function Torrents({ found, draft, change }: StepProps) {
 						line="They find the torrents. Pick one or more."
 					/>
 					<Services
+						label="Scrapers"
 						open={
 							on.some((a) => scrapers.indexOf(a) >= familiar) ||
 							pickedSites(found, draft).some(
 								(s) => scrapers.length + sites.indexOf(s) >= familiar,
 							)
 						}
-						first={familiar}
 					>
 						{[
 							...scrapers.map((a) => (
-								<Choice
+								<PickRow
 									key={a.id}
 									kind="checkbox"
 									group="scrapers"
@@ -287,20 +287,18 @@ export function Torrents({ found, draft, change }: StepProps) {
 											several: { ...draft.several, scraper: toggledApp(on, a) },
 										})
 									}
-									icon={null}
 									title={a.name}
 									line={a.short}
 									note={a.usual ? "Best for most" : undefined}
 								/>
 							)),
 							...sites.map((s) => (
-								<Choice
+								<PickRow
 									key={s.id}
 									kind="checkbox"
 									group="scrapers"
 									on={!!draft.sites.scraper?.includes(s.id)}
 									onPick={() => pick(s.id)}
-									icon={null}
 									title={s.name}
 									line={s.short ?? ""}
 								/>
@@ -326,24 +324,15 @@ const askSites: Record<string, { title: string; line: string }> = {
 };
 
 export function Usenet({ found, draft, change }: StepProps) {
-	return listed(found, draft).map((a) => (
-		<div key={a.id} className="mb-6 flex flex-col gap-3 last:mb-0">
-			<Question
-				{...(askSites[a.id] ?? { title: a.name, line: "Pick yours." })}
-			/>
-			<Sites
-				account={a}
-				// The name of a provider says enough. An indexer is a website that a person knows.
-				lineOf={(site) =>
-					a.id === "usenet-provider"
-						? ""
-						: (a.known?.find((k) => k.id === site)?.site ?? "")
-				}
-				draft={draft}
-				change={change}
-			/>
-		</div>
-	));
+	return listed(found, draft).map((a) => {
+		const ask = askSites[a.id] ?? { title: a.name, line: "Pick yours." };
+		return (
+			<div key={a.id} className="mb-6 flex flex-col gap-3 last:mb-0">
+				<Question {...ask} />
+				<Sites account={a} label={ask.title} draft={draft} change={change} />
+			</div>
+		);
+	});
 }
 
 export function Extras({ found, draft, change }: StepProps) {

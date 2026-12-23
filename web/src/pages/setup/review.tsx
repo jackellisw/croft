@@ -1,6 +1,7 @@
 import { ChevronRight, LoaderCircle, Terminal } from "lucide-react";
 import { Collapsible } from "radix-ui";
 import { type ReactNode, useState } from "react";
+import { nameOf } from "@/another";
 import { ApprovalField, type useApproval } from "@/components/approve";
 import { LogoRow } from "@/components/logo";
 import { Steps } from "@/components/steps";
@@ -16,7 +17,6 @@ import {
 	has,
 	hasPace,
 	listed,
-	nameOf,
 	options,
 	paceOf,
 	partsOf,
@@ -29,7 +29,7 @@ import {
 } from "@/setup";
 import { list } from "@/words";
 import { No, type Plan } from "@/work";
-import { missing } from "./accounts";
+import { hasAccounts, missing } from "./accounts";
 import { kindsOf, titleOf } from "./steps";
 
 /** One choice, and the step where the person can change it. */
@@ -95,8 +95,9 @@ export function Review({
 		...listed(found, draft).map((a) =>
 			row(
 				a.id === "usenet-provider" ? "Providers" : "Indexers",
-				(draft.sites[a.id] ?? []).map((site) => nameOf(a, site)).join(", ") ||
-					"None yet",
+				(draft.sites[a.id] ?? [])
+					.map((site) => nameOf(draft, a, site))
+					.join(", ") || "None yet",
 				"usenet",
 			),
 		),
@@ -105,15 +106,17 @@ export function Review({
 			<LogoRow apps={rowOf(found, draft)} className="flex-wrap" />,
 			extras(found.apps, draft).length ? "extras" : "library",
 		),
-		row(
-			"Accounts",
-			skipped
-				? `${skipped} skipped, add later`
-				: asked(found, draft).length
-					? "All added"
-					: "None needed yet",
-			"accounts",
-		),
+		// Without anything to ask, there is no such step.
+		hasAccounts(found, draft) &&
+			row(
+				"Accounts",
+				skipped
+					? `${skipped} skipped, add later`
+					: asked(found, draft).length
+						? "All added"
+						: "None needed yet",
+				"accounts",
+			),
 		row("Stored in", draft.folder ?? found.folder, "server"),
 		hasPace(found, draft) &&
 			row("Speed", paceName(paceOf(found, draft)), "server"),

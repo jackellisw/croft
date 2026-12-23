@@ -13,6 +13,7 @@ import {
 	chosen,
 	type Draft,
 	type Entry,
+	entries,
 	filled,
 	has,
 	type Role,
@@ -75,7 +76,7 @@ export function missing(found: Choices, draft: Draft) {
 
 /** later names what the person does in the apps, because Croft can't or doesn't know theirs. */
 function later(found: Choices, draft: Draft) {
-	const ids = asked(found, draft).map((a) => a.of);
+	const ids = entries(found, draft).map((a) => a.of);
 	return [
 		has(draft, "usenet") &&
 			!ids.includes("usenet-provider") &&

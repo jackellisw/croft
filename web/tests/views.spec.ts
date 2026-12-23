@@ -87,6 +87,14 @@ const pick = async (page: Page, ...names: string[]) => {
 			.click();
 };
 
+const addProvider = async (page: Page, address: string) => {
+	await button(page, "Add another provider").click();
+	await page.getByLabel("Server address").fill(address);
+	await page.getByLabel("Username").fill("sam");
+	await page.getByLabel("Password", { exact: true }).fill("not for you");
+	await button(page, "Add provider").click();
+};
+
 /** What a person does on each step of the wizard who wants everything. */
 const wizard: [step: string, does?: (page: Page) => Promise<void>][] = [
 	["Library", (page) => pick(page, "Music", "Books")],
@@ -570,6 +578,22 @@ const views: Record<string, View> = {
 	"setup-usenet-all": setup("Usenet", async (page) => {
 		await pick(page, "Alpha", "Foxtrot");
 		await button(page, "Show 2 more").click();
+	}),
+	"setup-another": setup("Usenet", async (page) => {
+		await pick(page, "Alpha");
+		await addProvider(page, "news.a-rather-long-name.example.com");
+		await button(page, "Add another provider").click();
+		await page.getByLabel("Server address").fill("https://news.example.com");
+		await page.getByLabel("Port").fill("119");
+		await button(page, "Add provider").click();
+		await expect(page.getByText("Leave out https://")).toBeVisible();
+	}),
+	"setup-another-added": setup("Usenet", async (page) => {
+		await pick(page, "Alpha");
+		await addProvider(page, "news.a-rather-long-name.example.com");
+		await addProvider(page, "news.example.com");
+		await button(page, "Edit news.example.com").click();
+		await button(page, "Add another indexer").click();
 	}),
 	"setup-extras": setup("Extras"),
 	"setup-accounts": setup("Accounts", async (page) => {

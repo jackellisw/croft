@@ -1,3 +1,4 @@
+import type { Form } from "@/another";
 import type { Stop } from "@/components/track";
 import type { Pace } from "@/lib/pace";
 import type { AppRef } from "@/lib/store";
@@ -132,6 +133,8 @@ export type Draft = {
 	typed: Record<string, { name: string; text: string }>;
 	/** answers holds what they typed for the accounts, by a name such as "login.password". */
 	answers: Record<string, string>;
+	/** forms are open for a service that Croft doesn't know, by account. */
+	forms: Record<string, Form>;
 };
 
 export const empty: Draft = {
@@ -141,6 +144,7 @@ export const empty: Draft = {
 	sites: {},
 	typed: {},
 	answers: {},
+	forms: {},
 };
 
 /** wants says whether the library holds one of these. */
@@ -358,25 +362,6 @@ export const listed = (found: Choices, draft: Draft): Account[] =>
 /** Croft doesn't know this service. A second one is "other-2". */
 export const isOther = (site: string) => /^other(-\d+)?$/.test(site);
 
-/** others are the unknown services that the person picked, and one more to pick. */
-export function others(picked: string[]): string[] {
-	const had = picked.filter(isOther);
-	const ids = ["other", ...had.map((_, i) => `other-${i + 2}`)];
-	const next = ids.find((id) => !had.includes(id)) ?? "other";
-	return [...new Set([...had, next])].sort(
-		(a, b) => ids.indexOf(a) - ids.indexOf(b),
-	);
-}
-
-/** nameOf is what a person calls a service. */
-export function nameOf(a: Account, site: string): string {
-	const known = a.known?.find((k) => k.id === site);
-	if (known) return known.name;
-	const number = site.match(/\d+$/)?.[0];
-	const what = a.id.replace("usenet-", "");
-	return `Another ${what}${number ? ` ${number}` : ""}`;
-}
-
 /** An Entry is one account to type. Its ID also names the service, as in "usenet-provider@example". */
 export type Entry = Account & {
 	of: string;
@@ -415,8 +400,8 @@ function scraperKeys(found: Choices, draft: Draft): Entry[] {
 	});
 }
 
-/** asked lists what the person can type now. */
-export function asked(found: Choices, draft: Draft): Entry[] {
+/** entries are all the accounts of these choices. */
+export function entries(found: Choices, draft: Draft): Entry[] {
 	const keys = scraperKeys(found, draft);
 	const accounts = taken(found, draft).filter(
 		(a) => !keys.some((k) => k.id === a.id),
@@ -431,8 +416,8 @@ export function asked(found: Choices, draft: Draft): Entry[] {
 				of: a.id,
 				site,
 				id: `${a.id}@${site}`,
-				name: nameOf(a, site),
-				say: known ? "" : a.say,
+				name: known?.name ?? a.name,
+				say: "",
 				fields: a.fields.filter((f) => !known?.values[f.id]),
 			};
 		});
@@ -443,12 +428,20 @@ export function asked(found: Choices, draft: Draft): Entry[] {
 	return [...all, ...keys].sort((a, b) => rank(a) - rank(b));
 }
 
+/** asked lists what the person still types in a step of its own. They typed all of a service that
+    Croft doesn't know when they added it. */
+export const asked = (found: Choices, draft: Draft) =>
+	entries(found, draft).filter((e) => !e.site || !isOther(e.site));
+
 export type Role = "main" | "backup";
 
-const provider = "usenet-provider";
+export const provider = "usenet-provider";
 
 /** roleOf says how the apps use a provider. There is one main one, and it means something only with several. */
-export function roleOf(draft: Draft, e: Entry): Role | undefined {
+export function roleOf(
+	draft: Draft,
+	e: Pick<Entry, "of" | "site">,
+): Role | undefined {
 	const sites = draft.sites[provider] ?? [];
 	if (e.of !== provider || !e.site || sites.length < 2) return undefined;
 	return e.site === mainOf(draft, sites) ? "main" : "backup";
@@ -458,7 +451,7 @@ const mainOf = (draft: Draft, sites: string[]) =>
 	sites.find((s) => s === draft.main) ?? sites[0];
 
 /** withRole gives a provider its role. Another one then changes too, so there is always one main one. */
-export const withRole = (draft: Draft, e: Entry, role: Role) => ({
+export const withRole = (draft: Draft, e: Pick<Entry, "site">, role: Role) => ({
 	main:
 		role === "main"
 			? e.site
@@ -501,7 +494,7 @@ export function askFor(found: Choices, draft: Draft): Ask {
 			.filter(([id]) => apps.includes(id))
 			.map(([id, file]) => [id, file.text]),
 	);
-	const full = asked(found, draft).filter((e) => filled(draft, e) === "all");
+	const full = entries(found, draft).filter((e) => filled(draft, e) === "all");
 	// One that the person skipped can't be the main one.
 	const sites = full.flatMap((e) => (e.of === provider && e.site) || []);
 	for (const e of full) {
