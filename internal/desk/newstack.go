@@ -23,7 +23,7 @@ func Offers(packs []pack.Pack, known pack.Known, signedIn func(pack.Pack) bool) 
 		if o := p.Run.Choice; o != nil {
 			c.Short, c.Say, c.Usual, c.OnlyFilms = o.Short, o.Say, o.Usual, o.OnlyFilms
 		}
-		if t := p.Run.Takes; t != nil {
+		if t := p.Run.Takes; t != nil && t.Format != pack.Code { // A code would be too old by the end of the questions.
 			c.Takes = &api.Takes{Name: t.Name, Say: t.Say, File: t.File}
 		}
 		if a := p.Run.Also; a != nil {

@@ -166,6 +166,12 @@ func makeWork(ctx context.Context, keysFile string, ask api.Ask) (desk.Work, err
 		return planMove(ctx, keysFile)
 	case api.KindMoveBack:
 		return planMoveBack(ctx, keysFile)
+	case api.KindTry:
+		return planTry(ctx, keysFile, ask.Of)
+	case api.KindTryMain, api.KindTryBack:
+		return planSwitch(ctx, keysFile, ask.Kind == api.KindTryMain)
+	case api.KindTryStop:
+		return planStop(ctx, keysFile, ask.Wipe)
 	default:
 		return desk.Work{}, api.Refusal("Croft doesn't know how to do that.")
 	}

@@ -259,8 +259,8 @@ func timezone() string {
 
 // planStack plans the way from what is in the stack's folder to the stack. It
 // gives the stack its names and ports, and also returns what is left for the
-// user to do.
-func planStack(ctx context.Context, cfg engine.Config, stack *setup.Stack) (change.Plan, []string, error) {
+// user to do. more are steps that come after all others.
+func planStack(ctx context.Context, cfg engine.Config, stack *setup.Stack, more ...engine.Step) (change.Plan, []string, error) {
 	containers, err := cfg.Docker.Everything(ctx)
 	if err != nil {
 		return change.Plan{}, nil, err
@@ -298,6 +298,6 @@ func planStack(ctx context.Context, cfg engine.Config, stack *setup.Stack) (chan
 	}
 	return change.Build(change.Plan{
 		Ports: ports,
-		Title: work.Title, Say: work.Say, Steps: work.Steps, Back: work.Back, Undo: work.Undo, Done: work.Done, Undone: work.Undone, Costs: work.Costs,
+		Title: work.Title, Say: work.Say, Whole: work.Whole, Steps: append(work.Steps, more...), Back: work.Back, Undo: work.Undo, Done: work.Done, Undone: work.Undone, Costs: work.Costs,
 	}), work.Finish, nil
 }

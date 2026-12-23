@@ -11,6 +11,7 @@ import type {
 	Settings,
 	Several,
 	Storage,
+	Try,
 	Update,
 	Warm,
 } from "@/model";
@@ -59,12 +60,16 @@ export type Kind =
 	| "connections"
 	| "search"
 	| "move"
-	| "move-back";
+	| "move-back"
+	| "try"
+	| "try-main"
+	| "try-back"
+	| "try-stop";
 export type State = "todo" | "now" | "done" | "failed" | "put back";
 
 export type Ask = {
 	kind: Kind;
-	/** The problem to fix, the container to update, restart or remove, the pace, the address of the provider, or what to search for again. */
+	/** The problem to fix, the container to update, restart or remove, the pace, the address of the provider, what to search for again, or the pack of the media server to try. */
 	of: string;
 	/** How many connections the person's plan with that provider allows. */
 	connections?: number;
@@ -72,6 +77,8 @@ export type Ask = {
 	reads: boolean;
 	/** Whether an app goes at once, even if it hasn't finished its downloads. */
 	now?: boolean;
+	/** Whether the settings of an app go too when a person stops trying it. */
+	wipe?: boolean;
 	setup?: {
 		folder: string;
 		apps: string[];
@@ -136,6 +143,17 @@ export type Plan = {
 	finishes: boolean;
 	expires: string;
 	review?: Review;
+	/** What the person types to approve it, next to the password. */
+	wants?: Want[];
+};
+
+export type Want = {
+	id: string;
+	name: string;
+	note?: string;
+	secret: boolean;
+	/** Where to get it, if it isn't something to make up. */
+	link?: string;
 };
 
 export type Job = {
@@ -227,6 +245,9 @@ export const croft = {
 	setWarm: (on: boolean, limit: number) => call<Warm>("warm", { on, limit }),
 	several: () => call<Several>("several"),
 	move: () => call<Move>("move"),
+	try: () => call<Try>("try"),
+	/** Plays the start of a film with the server that somebody tries. */
+	tryFilm: () => call<Try>("try/film", { read_media: true }),
 	settings: () => call<Settings>("settings"),
 	/** A new password ends every session, so this page signs in again. */
 	password: async (current: string, next: string) => {
@@ -236,8 +257,8 @@ export const croft = {
 	},
 	key: (app: string, key: string) => call<null>("key", { app, key }),
 	plan: (ask: Ask) => call<Plan>("plan", ask),
-	approve: (plan: string, password: string) =>
-		call<Job>("approve", { plan, password }),
+	approve: (plan: string, password: string, typed?: Record<string, string>) =>
+		call<Job>("approve", { plan, password, typed }),
 	job: () => call<Job | null>("job"),
 	setup: () => call<import("@/setup").Choices>("setup"),
 };

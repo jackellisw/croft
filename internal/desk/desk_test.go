@@ -129,7 +129,7 @@ func TestSearchCannotBeUndone(t *testing.T) {
 	if p.Kind != "search" || p.Of != "finder/4" || len(p.Steps) != 2 || p.Steps[0].Effect != "Can't be undone" || !strings.HasPrefix(p.Steps[0].Command, `POST /jobs to container finder, with {"ids":[4]}`) || len(p.Stops)+len(p.Back) != 0 {
 		t.Errorf("got %+v", p)
 	}
-	if err := r.Approve(t.Context(), p.ID, password); err != nil {
+	if err := r.Approve(t.Context(), p.ID, password, nil); err != nil {
 		t.Fatal(err)
 	}
 	r.Wait()
@@ -137,7 +137,7 @@ func TestSearchCannotBeUndone(t *testing.T) {
 		t.Errorf("got %+v", job)
 	}
 	// One yes is for one search.
-	if err := r.Approve(t.Context(), p.ID, password); err == nil || len(r.ran) != 1 {
+	if err := r.Approve(t.Context(), p.ID, password, nil); err == nil || len(r.ran) != 1 {
 		t.Errorf("the same plan again: %v, ran %d times", err, len(r.ran))
 	}
 }
@@ -148,10 +148,10 @@ func TestApprove(t *testing.T) {
 	if r.Job() != nil {
 		t.Error("there is a job before anyone approved one")
 	}
-	if err := r.Approve(t.Context(), p.ID, "a guess"); !errors.Is(err, api.ErrWrongPassword) || r.Job() != nil || len(r.ran) > 0 {
+	if err := r.Approve(t.Context(), p.ID, "a guess", nil); !errors.Is(err, api.ErrWrongPassword) || r.Job() != nil || len(r.ran) > 0 {
 		t.Fatalf("a wrong password: %v, job %+v, ran %q", err, r.Job(), r.ran)
 	}
-	if err := r.Approve(t.Context(), p.ID, password); err != nil {
+	if err := r.Approve(t.Context(), p.ID, password, nil); err != nil {
 		t.Fatal(err)
 	}
 	r.Wait()
@@ -160,7 +160,7 @@ func TestApprove(t *testing.T) {
 	}
 	// One approval, one run.
 	var no api.Refusal
-	if err := r.Approve(t.Context(), p.ID, password); !errors.As(err, &no) || len(r.ran) != 1 {
+	if err := r.Approve(t.Context(), p.ID, password, nil); !errors.As(err, &no) || len(r.ran) != 1 {
 		t.Errorf("the same plan again: %v, ran %d times", err, len(r.ran))
 	}
 }
@@ -181,7 +181,7 @@ func TestNewStack(t *testing.T) {
 		if err != nil || p.Review == nil || p.Review.Compose != "services:" {
 			t.Fatalf("%+v, %v", p, err)
 		}
-		if err := r.Approve(t.Context(), p.ID, password); err != nil {
+		if err := r.Approve(t.Context(), p.ID, password, nil); err != nil {
 			t.Fatal(err)
 		}
 		r.Wait()
@@ -220,7 +220,7 @@ func TestNobodySwapsWhatWasTyped(t *testing.T) {
 	if owner.ID == other.ID {
 		t.Error("two plans with different files look the same")
 	}
-	if err := r.Approve(t.Context(), owner.ID, password); err != nil {
+	if err := r.Approve(t.Context(), owner.ID, password, nil); err != nil {
 		t.Fatal(err)
 	}
 	r.Wait()
@@ -257,7 +257,7 @@ func TestOnlyAChangeWithAWayBackCanBePutBack(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := r.Approve(t.Context(), p.ID, password); err != nil {
+		if err := r.Approve(t.Context(), p.ID, password, nil); err != nil {
 			t.Fatal(err)
 		}
 		r.Wait()
@@ -285,7 +285,7 @@ func TestApproveRefuses(t *testing.T) {
 				id = "0123456789ab"
 			}
 			var no api.Refusal
-			if err := r.Approve(t.Context(), id, password); !errors.As(err, &no) || !strings.Contains(string(no), tt.want) || len(r.ran) > 0 {
+			if err := r.Approve(t.Context(), id, password, nil); !errors.As(err, &no) || !strings.Contains(string(no), tt.want) || len(r.ran) > 0 {
 				t.Errorf("got %v and ran %q, want %q", err, r.ran, tt.want)
 			}
 		})
@@ -297,16 +297,16 @@ func TestGuessing(t *testing.T) {
 	r := newRoom(t)
 	id := r.ask(t).ID
 	for range 5 {
-		if err := r.Approve(t.Context(), id, "a guess"); !errors.Is(err, api.ErrWrongPassword) {
+		if err := r.Approve(t.Context(), id, "a guess", nil); !errors.Is(err, api.ErrWrongPassword) {
 			t.Fatal(err)
 		}
 	}
 	var no api.Refusal
-	if err := r.Approve(t.Context(), id, password); !errors.As(err, &no) {
+	if err := r.Approve(t.Context(), id, password, nil); !errors.As(err, &no) {
 		t.Errorf("after five guesses, the right one gives %v", err)
 	}
 	r.now = r.now.Add(31 * time.Second)
-	if err := r.Approve(t.Context(), id, password); err != nil {
+	if err := r.Approve(t.Context(), id, password, nil); err != nil {
 		t.Errorf("after a wait: %v", err)
 	}
 	r.Wait()
@@ -325,10 +325,10 @@ func TestSetPassword(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := r.ask(t).ID
-	if err := r.Approve(t.Context(), id, password); !errors.Is(err, api.ErrWrongPassword) {
+	if err := r.Approve(t.Context(), id, password, nil); !errors.Is(err, api.ErrWrongPassword) {
 		t.Errorf("the old one still works: %v", err)
 	}
-	if err := r.Approve(t.Context(), id, "the next one"); err != nil {
+	if err := r.Approve(t.Context(), id, "the next one", nil); err != nil {
 		t.Errorf("the new one doesn't work: %v", err)
 	}
 	r.Wait()
@@ -341,7 +341,7 @@ func TestFirstPassword(t *testing.T) {
 	if err := r.SetPassword(t.Context(), "", "the first one"); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.Approve(t.Context(), id, "the first one"); err != nil {
+	if err := r.Approve(t.Context(), id, "the first one", nil); err != nil {
 		t.Error(err)
 	}
 	r.Wait()
@@ -358,7 +358,7 @@ func TestGuessingAtTheSettings(t *testing.T) {
 		}
 	}
 	for range 2 {
-		if err := r.Approve(t.Context(), id, "a guess"); !errors.Is(err, api.ErrWrongPassword) {
+		if err := r.Approve(t.Context(), id, "a guess", nil); !errors.Is(err, api.ErrWrongPassword) {
 			t.Fatal(err)
 		}
 	}
@@ -403,11 +403,11 @@ func TestOnePlanAtATime(t *testing.T) {
 		<-let
 		return change.Outcome{Result: history.Worked}, nil
 	}
-	if err := r.Approve(t.Context(), r.ask(t).ID, password); err != nil {
+	if err := r.Approve(t.Context(), r.ask(t).ID, password, nil); err != nil {
 		t.Fatal(err)
 	}
 	var no api.Refusal
-	if err := r.Approve(t.Context(), r.ask(t).ID, password); !errors.As(err, &no) || !strings.Contains(string(no), "busy") {
+	if err := r.Approve(t.Context(), r.ask(t).ID, password, nil); !errors.As(err, &no) || !strings.Contains(string(no), "busy") {
 		t.Errorf("a second plan: %v", err)
 	}
 	close(let)
@@ -452,7 +452,7 @@ func TestSteps(t *testing.T) {
 				}
 				return change.Outcome{Result: tt.result, Worse: []engine.Result{{Say: "Shows stopped."}}}, tt.err
 			}
-			if err := r.Approve(t.Context(), r.ask(t).ID, password); err != nil {
+			if err := r.Approve(t.Context(), r.ask(t).ID, password, nil); err != nil {
 				t.Fatal(err)
 			}
 			r.Wait()

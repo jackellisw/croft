@@ -32,7 +32,13 @@ func (s *Stack) Take(typed map[string]string, known pack.Known) error {
 			errs = append(errs, fmt.Errorf("croft has no use for a file for %q", id))
 			continue
 		}
-		if err := checkWireGuard(text); err != nil {
+		check := func(t pack.Takes) error {
+			if t.Format == pack.Code {
+				return checkCode(t, text)
+			}
+			return checkWireGuard(text)
+		}
+		if err := check(*s.Apps[i].Run.Takes); err != nil {
 			errs = append(errs, fmt.Errorf("croft can't use your %s. %w", s.Apps[i].Run.Takes.File, err))
 			continue
 		}
@@ -98,6 +104,9 @@ func (s Stack) typedFiles(p pack.Pack, now Now, do func(engine.Step)) error {
 	if !s.takes(p) {
 		return nil
 	}
+	if p.TakesCode() {
+		return s.typedFile(p, now, do)
+	}
 	details, text := s.detailsFile(p), ""
 	for _, name := range slices.Sorted(maps.Keys(p.Run.Takes.Env)) {
 		text += name + "=" + p.Run.Takes.Env[name] + "\n"
@@ -107,12 +116,19 @@ func (s Stack) typedFiles(p pack.Pack, now Now, do func(engine.Step)) error {
 	} else if there != nil && string(there) != text {
 		return fmt.Errorf("there is a file at %s already, with other details for %s. Croft doesn't write over it. Move it away first", details, p.Name)
 	}
+	if _, err := now.Read(s.onMachine(p, p.Run.Takes.Path)); err != nil {
+		return err
+	}
+	do(engine.Step{Do: engine.WriteFile, Container: s.container(p), File: &engine.File{Path: details, Text: text, UID: s.UID, GID: s.GID, Settings: true}})
+	return s.typedFile(p, now, do)
+}
+
+func (s Stack) typedFile(p pack.Pack, now Now, do func(engine.Step)) error {
 	file := s.onMachine(p, p.Run.Takes.Path)
 	there, err := now.Read(file)
 	if err != nil {
 		return err
 	}
-	do(engine.Step{Do: engine.WriteFile, Container: s.container(p), File: &engine.File{Path: details, Text: text, UID: s.UID, GID: s.GID, Settings: true}})
 	do(engine.Step{Do: engine.WriteFile, Container: s.container(p), File: &engine.File{
 		Path: file, Typed: p.Run.Takes.File, Over: there != nil, UID: s.UID, GID: s.GID, Settings: true,
 	}})

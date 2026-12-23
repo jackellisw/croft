@@ -23,6 +23,7 @@ import { Settings } from "./pages/settings";
 import { Setup } from "./pages/setup/page";
 import { SignIn } from "./pages/sign-in";
 import { Storage } from "./pages/storage";
+import { Try } from "./pages/try";
 import { Welcome } from "./pages/welcome";
 import { No } from "./work";
 
@@ -55,6 +56,8 @@ function Inside({ path }: { path: string }) {
 			/>
 		);
 	if (alone[path]) return alone[path];
+	const tried = path.match(/^\/try\/([^/]+)(?:\/(?:on|main))?$/)?.[1];
+	if (tried) return <Try pack={tried} />;
 	if (!picture) return <Loading />;
 	if (picture instanceof No)
 		return (

@@ -99,16 +99,7 @@ func TestHelpersWatchHistory(t *testing.T) {
 // pack lists.
 func (s *stack) setUpWatchState(t *testing.T, folder string) service {
 	t.Helper()
-	settings, err := os.ReadFile(filepath.Join(folder, "config/.env")) //nolint:gosec // The test chose the folder.
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, key, ok := strings.Cut("\n"+string(settings), "\nWS_API_KEY=")
-	if !ok {
-		t.Fatal("WatchState made no key")
-	}
-	key, _, _ = strings.Cut(key, "\n")
-	app := service{url: watchstate, header: "X-APIKEY", login: strings.TrimSpace(key)}
+	app := opensWatchState(t, watchstate, folder)
 	app.must(t, "POST", "/system/auth/signup", object{"username": rigUser, "password": rigPassword}, nil)
 
 	jellyfin := service{url: "http://127.0.0.1:18096", header: "Authorization", login: `MediaBrowser Client="Rig", Device="Rig", DeviceId="rig-history", Version="1"`}
@@ -129,6 +120,21 @@ func (s *stack) setUpWatchState(t *testing.T, folder string) service {
 	return app
 }
 
+// opensWatchState reads the key that WatchState made for itself.
+func opensWatchState(t *testing.T, address, folder string) service {
+	t.Helper()
+	settings, err := os.ReadFile(filepath.Join(folder, "config/.env")) //nolint:gosec // The test chose the folder.
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, key, ok := strings.Cut("\n"+string(settings), "\nWS_API_KEY=")
+	if !ok {
+		t.Fatal("WatchState made no key")
+	}
+	key, _, _ = strings.Cut(key, "\n")
+	return service{url: address, header: "X-APIKEY", login: strings.TrimSpace(key)}
+}
+
 // hasCopied looks whether WatchState has a date for the last import or export.
 func hasCopied(t *testing.T, app service, job string) error {
 	var servers []map[string]any
@@ -145,7 +151,7 @@ func hasCopied(t *testing.T, app service, job string) error {
 }
 
 // The page builds a stack with WatchState, and Croft makes its login with what the
-// person typed. It connects nothing, because Jellyfin has no key yet.
+// person typed. It connects Jellyfin too, because it has a key by then, but starts no copy.
 func TestHelpersWatchHistorySetup(t *testing.T) {
 	s, _ := building(t)
 	s.vpn = vpn{"none", "none"} // The rig's own Compose file wants a value, but nothing here uses the VPN.
@@ -161,9 +167,11 @@ func TestHelpersWatchHistorySetup(t *testing.T) {
 	if _, text := p.ask(t, "GET", "/api/job", "", ""); strings.Contains(text, rigPassword) || strings.Contains(text, "didn't accept") {
 		t.Errorf("what Croft did: %s", text)
 	}
-	s.expect(t, "WatchState to have its login", []string{"croft-watchstate/answers", "croft-watchstate/set-up"}, nil)
-	if results, _, _ := s.check(t); results["croft-watchstate/servers"].Status != "broken" {
-		t.Errorf("it copies nothing yet, but Croft says %q", results["croft-watchstate/servers"].Say)
+	s.expect(t, "WatchState to have its login", []string{
+		"croft-watchstate/answers", "croft-watchstate/set-up", "croft-watchstate/servers", "croft-watchstate/server-answers",
+	}, nil)
+	if results, _, _ := s.check(t); results["croft-watchstate/reads"].Status != "broken" {
+		t.Errorf("it copies nothing yet, but Croft says %q", results["croft-watchstate/reads"].Say)
 	}
 	p.does(t, "undo", "")
 	s.allGone(t)

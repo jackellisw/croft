@@ -51,7 +51,7 @@ func TestAMissedStep(t *testing.T) {
 		r.goes = func(context.Context, func(change.Point)) (change.Outcome, error) {
 			return change.Outcome{Result: history.Worked, Say: "Fixed."}, nil
 		}
-		if err := r.Approve(t.Context(), r.ask(t).ID, password); err != nil {
+		if err := r.Approve(t.Context(), r.ask(t).ID, password, nil); err != nil {
 			t.Fatal(err)
 		}
 		r.Wait()

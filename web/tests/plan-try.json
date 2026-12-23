@@ -1,0 +1,210 @@
+{
+	"id": "2722db73ca41",
+	"kind": "try",
+	"of": "plex",
+	"title": "Try Plex next to Jellyfin.",
+	"why": "",
+	"steps": [
+		{
+			"say": "Make the folders that aren't there yet in /srv/media",
+			"command": "/srv/media/data/library\n   /srv/media/data/library/films\n   /srv/media/data/library/tv\n   /srv/media/settings/jellyfin/config\n   /srv/media/settings/seerr/config\n   /srv/media/data/downloads\n   /srv/media/settings/radarr/config\n   /srv/media/settings/sonarr/config\n   /srv/media/settings/prowlarr/config\n   /srv/media/data/downloads/usenet/incomplete\n   /srv/media/data/downloads/usenet/complete\n   /srv/media/settings/sabnzbd/config\n   /srv/media/settings/plex/config\n   /srv/media/settings/watchstate/config",
+			"effect": "",
+			"state": "todo",
+			"part": "Start Plex with the same library"
+		},
+		{
+			"say": "Download the image for croft-plex. Nothing uses it yet",
+			"command": "docker pull --quiet ghcr.io/linuxserver/plex:1.43.6.11212-fa660d0cd-ls339@sha256:67a0607a3f48c68bc88d6be7973b23cda4ee83abea72b62e9a234c9e14d6b0df",
+			"effect": "Changes nothing",
+			"state": "todo",
+			"part": "Start Plex with the same library"
+		},
+		{
+			"say": "Download the image for croft-watchstate. Nothing uses it yet",
+			"command": "docker pull --quiet ghcr.io/arabcoders/watchstate:v1.11.3@sha256:1ddbbcf7d064ae132abe544e7267713840a0e964d70809a9d2af12bf3118f36e",
+			"effect": "Changes nothing",
+			"state": "todo",
+			"part": "Start Plex with the same library"
+		},
+		{
+			"say": "Write the first settings for croft-sabnzbd, unless it has some",
+			"command": "/srv/media/settings/sabnzbd/config/sabnzbd.ini\n     | [misc]\n     | api_key = {random 32}\n     | nzb_key = {random 32}\n     | port = 8080\n     | host_whitelist = sabnzbd, localhost\n     | download_dir = /data/downloads/usenet/incomplete\n     | complete_dir = /data/downloads/usenet/complete\n     | [categories]\n     | [[*]]\n     | order = 0\n     | pp = 3\n     | script = None\n     | priority = 0\n     | [[movies]]\n     | order = 1\n     | [[tv]]\n     | order = 2\n     | [[audio]]\n     | order = 3",
+			"effect": "",
+			"state": "todo",
+			"part": "Start Plex with the same library"
+		},
+		{
+			"say": "Put your code from Plex in the settings of croft-plex",
+			"command": "/srv/media/settings/plex/config/croft-claim\n     | (your code from Plex, which Croft doesn't show because it holds a key)",
+			"effect": "",
+			"state": "todo",
+			"part": "Start Plex with the same library"
+		},
+		{
+			"say": "Write /srv/media/croft.yaml",
+			"command": "/srv/media/croft.yaml\n     | # What Croft built this stack from. To change the stack, edit this file and run\n     | # croft setup with it.\n     | format: 1\n     | folder: /srv/media\n     | user: 1000:1000\n     | timezone: Europe/London\n     | apps:\n     | - jellyfin\n     | - seerr\n     | - radarr\n     | - sonarr\n     | - prowlarr\n     | - sabnzbd\n     | - plex\n     | - watchstate\n     | speed: fastest\n     | trial:\n     |   of: jellyfin\n     |   with: plex\n     |   helper: watchstate\n     | # Croft checks with this that it wrote the file: fe9e3b715d613298daeec953e3fe1db5aafdadaa9a328af144631dfec197e77d",
+			"effect": "",
+			"state": "todo",
+			"part": "Start Plex with the same library"
+		},
+		{
+			"say": "Replace /srv/media/compose.yaml with a new one. Croft wrote the old one",
+			"command": "/srv/media/compose.yaml\n     | # Croft wrote this file. To change it, change croft.yaml and run croft setup again.\n     | name: croft\n     | services:\n     |   jellyfin:\n     |     image: ghcr.io/linuxserver/jellyfin:12.4ubu2604-ls64@sha256:56ebae1f05cf14eee21da9321bc7e00f68c3522ac47091adb38b6104182710b9\n     |     container_name: croft-jellyfin\n     |     restart: unless-stopped\n     |     environment:\n     |       PGID: \"1000\"\n     |       PUID: \"1000\"\n     |       TZ: Europe/London\n     |     ports:\n     |       - \"8096:8096\"\n     |     volumes:\n     |       - /srv/media/settings/jellyfin/config:/config\n     |       - /srv/media/data/library:/data/library:ro\n     |   seerr:\n     |     image: ghcr.io/seerr-team/seerr:v3.5.2@sha256:aadee014b40e28cf9aa4928bc9d1183a6eb08f8c44d543cddc9efdcb16549be2\n     |     container_name: croft-seerr\n     |     restart: unless-stopped\n     |     user: \"1000:1000\"\n     |     environment:\n     |       TZ: Europe/London\n     |     ports:\n     |       - \"5055:5055\"\n     |     volumes:\n     |       - /srv/media/settings/seerr/config:/app/config\n     |   radarr:\n     |     image: ghcr.io/linuxserver/radarr:7.0.3.10918-ls331@sha256:07d984c203ea7f124d7382cf8155b3a84737f2d7877447259c9d20b69702d994\n     |     container_name: croft-radarr\n     |     restart: unless-stopped\n     |     environment:\n     |       PGID: \"1000\"\n     |       PUID: \"1000\"\n     |       TZ: Europe/London\n     |     ports:\n     |       - \"127.0.0.1:7878:7878\"\n     |     volumes:\n     |       - /srv/media/settings/radarr/config:/config\n     |       - /srv/media/data:/data\n     |   sonarr:\n     |     image: ghcr.io/linuxserver/sonarr:4.0.20.3014-ls10@sha256:cc6192b35a9e29b784f7ea5f5d0aed048efbecc31289283c502814c51cb56ec7\n     |     container_name: croft-sonarr\n     |     restart: unless-stopped\n     |     environment:\n     |       PGID: \"1000\"\n     |       PUID: \"1000\"\n     |       TZ: Europe/London\n     |     ports:\n     |       - \"127.0.0.1:8989:8989\"\n     |     volumes:\n     |       - /srv/media/settings/sonarr/config:/config\n     |       - /srv/media/data:/data\n     |   prowlarr:\n     |     image: ghcr.io/linuxserver/prowlarr:3.1.0.5799-ls173@sha256:1aa1afd6c10534389d0659d61108d9a5a983dff0e7e03e39c93b53a64c2df0e0\n     |     container_name: croft-prowlarr\n     |     restart: unless-stopped\n     |     environment:\n     |       PGID: \"1000\"\n     |       PUID: \"1000\"\n     |       TZ: Europe/London\n     |     ports:\n     |       - \"127.0.0.1:9696:9696\"\n     |     volumes:\n     |       - /srv/media/settings/prowlarr/config:/config\n     |   sabnzbd:\n     |     image: ghcr.io/linuxserver/sabnzbd:5.2.0-ls288@sha256:21977cca8cc4a4ff31b0c0ae1469bc31d2c3b4265f9a9ad74186e40c8efde850\n     |     container_name: croft-sabnzbd\n     |     restart: unless-stopped\n     |     environment:\n     |       PGID: \"1000\"\n     |       PUID: \"1000\"\n     |       TZ: Europe/London\n     |     ports:\n     |       - \"127.0.0.1:8080:8080\"\n     |     volumes:\n     |       - /srv/media/settings/sabnzbd/config:/config\n     |       - /srv/media/data/downloads:/data/downloads\n     +   plex:\n     +     image: ghcr.io/linuxserver/plex:1.43.6.11212-fa660d0cd-ls339@sha256:67a0607a3f48c68bc88d6be7973b23cda4ee83abea72b62e9a234c9e14d6b0df\n     +     container_name: croft-plex\n     +     restart: unless-stopped\n     +     environment:\n     +       FILE__PLEX_CLAIM: /config/croft-claim\n     +       PGID: \"1000\"\n     +       PUID: \"1000\"\n     +       TZ: Europe/London\n     +     ports:\n     +       - \"32400:32400\"\n     +     volumes:\n     +       - /srv/media/settings/plex/config:/config\n     +       - /srv/media/data/library:/data/library:ro\n     +   watchstate:\n     +     image: ghcr.io/arabcoders/watchstate:v1.11.3@sha256:1ddbbcf7d064ae132abe544e7267713840a0e964d70809a9d2af12bf3118f36e\n     +     container_name: croft-watchstate\n     +     restart: unless-stopped\n     +     user: \"1000:1000\"\n     +     environment:\n     +       TZ: Europe/London\n     +     ports:\n     +       - \"127.0.0.1:8081:8080\"\n     +     volumes:\n     +       - /srv/media/settings/watchstate/config:/config\n     | x-croft:\n     |   format: 1\n     |   folder: /srv/media\n     |   user: 1000:1000\n     |   timezone: Europe/London\n     |   apps:\n     |     - jellyfin\n     |     - seerr\n     |     - radarr\n     |     - sonarr\n     |     - prowlarr\n     |     - sabnzbd\n     +     - plex\n     +     - watchstate\n     |   speed: fastest\n     +   trial:\n     +     of: jellyfin\n     +     with: plex\n     +     helper: watchstate\n     |   ports:\n     |     jellyfin/web: 8096\n     +     plex/web: 32400\n     |     prowlarr/web: 9696\n     |     radarr/web: 7878\n     |     sabnzbd/web: 8080\n     |     seerr/web: 5055\n     |     sonarr/web: 8989\n     - # Croft checks with this that it wrote the file: beda705ac75ba4d13aa3a0355340a21b30484cafc72bc6da9ad944b45265e461\n     +     watchstate/web: 8081\n     +   logins:\n     +     - plex\n     + # Croft checks with this that it wrote the file: b83084c11b11cb3cc803f7e2e265d2a8aa722fb66ecd0d8e20673454840f0d70",
+			"effect": "",
+			"state": "todo",
+			"part": "Start Plex with the same library"
+		},
+		{
+			"say": "Start all the apps in the Compose file, and remove the containers of any others that it had",
+			"command": "docker compose --project-name croft --project-directory /srv/media --file /srv/media/compose.yaml up --detach --no-build --pull missing --remove-orphans",
+			"effect": "",
+			"state": "todo",
+			"part": "Start Plex with the same library"
+		},
+		{
+			"say": "Check that Plex took the code",
+			"command": "Croft looks for the key of container croft-plex. This changes nothing.",
+			"effect": "",
+			"state": "todo",
+			"part": "Start Plex with the same library"
+		},
+		{
+			"say": "Add your library of films to Plex, once it answers",
+			"command": "POST /library/sections?agent=tv.plex.agents.movie\u0026language=en-US\u0026location=%2Fdata%2Flibrary%2Ffilms\u0026name=Films\u0026scanner=Plex+Movie\u0026type=1 to container croft-plex, with {}.",
+			"effect": "",
+			"state": "todo",
+			"part": "Start Plex with the same library"
+		},
+		{
+			"say": "Add your library of shows to Plex, once it answers",
+			"command": "POST /library/sections?agent=tv.plex.agents.series\u0026language=en-US\u0026location=%2Fdata%2Flibrary%2Ftv\u0026name=Shows\u0026scanner=Plex+TV+Series\u0026type=2 to container croft-plex, with {}.",
+			"effect": "",
+			"state": "todo",
+			"part": "Start Plex with the same library"
+		},
+		{
+			"say": "Add Plex to Radarr, once both answer",
+			"command": "POST /api/v3/notification to container croft-radarr, with {\"configContract\":\"PlexServerSettings\",\"fields\":[{\"name\":\"host\",\"value\":\"plex\"},{\"name\":\"port\",\"value\":32400},{\"name\":\"useSsl\",\"value\":false},{\"name\":\"authToken\",\"value\":\"{peer.key}\"},{\"name\":\"updateLibrary\",\"value\":true}],\"implementation\":\"PlexServer\",\"name\":\"Plex\",\"onDownload\":true,\"onMovieDelete\":true,\"onMovieFileDelete\":true,\"onRename\":true,\"onUpgrade\":true}. Croft fills in the key from the settings of container croft-plex.",
+			"effect": "",
+			"state": "todo",
+			"part": "Tell Radarr and Sonarr about Plex"
+		},
+		{
+			"say": "Add Plex to Sonarr, once both answer",
+			"command": "POST /api/v3/notification to container croft-sonarr, with {\"configContract\":\"PlexServerSettings\",\"fields\":[{\"name\":\"host\",\"value\":\"plex\"},{\"name\":\"port\",\"value\":32400},{\"name\":\"useSsl\",\"value\":false},{\"name\":\"authToken\",\"value\":\"{peer.key}\"},{\"name\":\"updateLibrary\",\"value\":true}],\"implementation\":\"PlexServer\",\"name\":\"Plex\",\"onDownload\":true,\"onEpisodeFileDelete\":true,\"onImportComplete\":true,\"onRename\":true,\"onSeriesDelete\":true,\"onUpgrade\":true}. Croft fills in the key from the settings of container croft-plex.",
+			"effect": "",
+			"state": "todo",
+			"part": "Tell Radarr and Sonarr about Plex"
+		},
+		{
+			"say": "Add your login to WatchState, once it answers",
+			"command": "POST /v1/api/system/auth/signup to container croft-watchstate, with {\"password\":\"{typed login.password}\",\"username\":\"{typed login.name}\"}. Croft fills in the passwords and keys that you typed. It doesn't show them, or keep them in its history.",
+			"effect": "",
+			"state": "todo",
+			"part": "Read the watch history of Jellyfin with WatchState"
+		},
+		{
+			"say": "Add Jellyfin to WatchState, once both answer",
+			"command": "POST /v1/api/backends/users/jellyfin to container croft-watchstate, with {\"token\":\"{peer.key}\",\"url\":\"http://jellyfin:8096\"}. This changes nothing. Croft takes {found ...} from the answer.\n   POST /v1/api/backends to container croft-watchstate, with {\"export\":{\"enabled\":false},\"import\":{\"enabled\":true},\"name\":\"jellyfin\",\"token\":\"{peer.key}\",\"type\":\"jellyfin\",\"url\":\"http://jellyfin:8096\",\"user\":\"{found id}\"}. Croft fills in the key that it made in container croft-jellyfin.",
+			"effect": "",
+			"state": "todo",
+			"part": "Read the watch history of Jellyfin with WatchState"
+		},
+		{
+			"say": "Let WatchState read from Jellyfin, and never write to it",
+			"command": "To container croft-watchstate:\n   GET /v1/api/backends. If it is like this already, Croft skips the next call.\n   PATCH /v1/api/backend/{name}, with [{\"key\":\"import.enabled\",\"value\":true},{\"key\":\"export.enabled\",\"value\":false}]",
+			"effect": "",
+			"state": "todo",
+			"part": "Read the watch history of Jellyfin with WatchState"
+		},
+		{
+			"say": "Read the watch history of Jellyfin, and check that it worked",
+			"command": "To container croft-watchstate:\n   GET /v1/api/backends. If it is like this already, Croft skips the next call.\n   POST /v1/api/tasks/import/queue",
+			"effect": "",
+			"state": "todo",
+			"part": "Read the watch history of Jellyfin with WatchState"
+		},
+		{
+			"say": "Add Plex to WatchState, once both answer",
+			"command": "POST /v1/api/backends/users/plex to container croft-watchstate, with {\"token\":\"{peer.key}\",\"url\":\"http://plex:32400\"}. This changes nothing. Croft takes {found ...} from the answer.\n   POST /v1/api/backends to container croft-watchstate, with {\"export\":{\"enabled\":true},\"import\":{\"enabled\":false},\"name\":\"plex\",\"token\":\"{peer.key}\",\"type\":\"plex\",\"url\":\"http://plex:32400\",\"user\":\"{found id}\"}. Croft fills in the key from the settings of container croft-plex.",
+			"effect": "",
+			"state": "todo",
+			"part": "Read the watch history of Jellyfin with WatchState"
+		},
+		{
+			"say": "Let WatchState write to Plex, and not read from it",
+			"command": "To container croft-watchstate:\n   GET /v1/api/backends. If it is like this already, Croft skips the next call.\n   PATCH /v1/api/backend/{name}, with [{\"key\":\"import.enabled\",\"value\":false},{\"key\":\"export.enabled\",\"value\":true}]",
+			"effect": "",
+			"state": "todo",
+			"part": "Read the watch history of Jellyfin with WatchState"
+		},
+		{
+			"say": "Check that the apps run",
+			"command": "",
+			"effect": "Changes nothing",
+			"state": "todo"
+		},
+		{
+			"say": "Wait for Plex to look through your library. This can take over an hour",
+			"command": "GET /library/sections/all to container croft-plex, every 60 seconds and for at most 6 hours. This changes nothing.",
+			"effect": "Changes nothing",
+			"state": "todo",
+			"part": "Let Plex look through the library",
+			"waits": true
+		},
+		{
+			"say": "Copy the watch history to Plex, and check that it worked",
+			"command": "To container croft-watchstate:\n   GET /v1/api/backends. If it is like this already, Croft skips the next 2 calls.\n   POST /v1/api/system/env/WS_CRON_EXPORT_ARGS, with {\"value\":\"-v -f -i -u main -s plex\"}\n   POST /v1/api/tasks/export/queue\n   DELETE /v1/api/system/env/WS_CRON_EXPORT_ARGS\n   Croft looks first whether WatchState writes to any other server, and stops if it does.",
+			"effect": "",
+			"state": "todo",
+			"part": "Copy the watch history to Plex"
+		},
+		{
+			"say": "Copy it every hour from now on",
+			"command": "To container croft-watchstate:\n   POST /v1/api/system/env/WS_CRON_IMPORT, with {\"value\":true}\n   POST /v1/api/system/env/WS_CRON_EXPORT, with {\"value\":true}\n   Croft looks first whether WatchState writes to any other server, and stops if it does.",
+			"effect": "",
+			"state": "todo",
+			"part": "Copy the watch history to Plex"
+		},
+		{
+			"say": "Check that everything works",
+			"command": "",
+			"effect": "Changes nothing",
+			"state": "todo"
+		}
+	],
+	"stops": [],
+	"undo": "To go back, run: croft undo. Croft deletes no films, and no settings folder, not even that of an app that goes away.",
+	"back": [
+		"DELETE /api/v3/notification/{id} to container croft-radarr, with the number that Radarr gave it.",
+		"DELETE /api/v3/notification/{id} to container croft-sonarr, with the number that Sonarr gave it.",
+		"/srv/media/compose.yaml\n     | # Croft wrote this file. To change it, change croft.yaml and run croft setup again.\n     | name: croft\n     | services:\n     |   jellyfin:\n     |     image: ghcr.io/linuxserver/jellyfin:12.4ubu2604-ls64@sha256:56ebae1f05cf14eee21da9321bc7e00f68c3522ac47091adb38b6104182710b9\n     |     container_name: croft-jellyfin\n     |     restart: unless-stopped\n     |     environment:\n     |       PGID: \"1000\"\n     |       PUID: \"1000\"\n     |       TZ: Europe/London\n     |     ports:\n     |       - \"8096:8096\"\n     |     volumes:\n     |       - /srv/media/settings/jellyfin/config:/config\n     |       - /srv/media/data/library:/data/library:ro\n     |   seerr:\n     |     image: ghcr.io/seerr-team/seerr:v3.5.2@sha256:aadee014b40e28cf9aa4928bc9d1183a6eb08f8c44d543cddc9efdcb16549be2\n     |     container_name: croft-seerr\n     |     restart: unless-stopped\n     |     user: \"1000:1000\"\n     |     environment:\n     |       TZ: Europe/London\n     |     ports:\n     |       - \"5055:5055\"\n     |     volumes:\n     |       - /srv/media/settings/seerr/config:/app/config\n     |   radarr:\n     |     image: ghcr.io/linuxserver/radarr:7.0.3.10918-ls331@sha256:07d984c203ea7f124d7382cf8155b3a84737f2d7877447259c9d20b69702d994\n     |     container_name: croft-radarr\n     |     restart: unless-stopped\n     |     environment:\n     |       PGID: \"1000\"\n     |       PUID: \"1000\"\n     |       TZ: Europe/London\n     |     ports:\n     |       - \"127.0.0.1:7878:7878\"\n     |     volumes:\n     |       - /srv/media/settings/radarr/config:/config\n     |       - /srv/media/data:/data\n     |   sonarr:\n     |     image: ghcr.io/linuxserver/sonarr:4.0.20.3014-ls10@sha256:cc6192b35a9e29b784f7ea5f5d0aed048efbecc31289283c502814c51cb56ec7\n     |     container_name: croft-sonarr\n     |     restart: unless-stopped\n     |     environment:\n     |       PGID: \"1000\"\n     |       PUID: \"1000\"\n     |       TZ: Europe/London\n     |     ports:\n     |       - \"127.0.0.1:8989:8989\"\n     |     volumes:\n     |       - /srv/media/settings/sonarr/config:/config\n     |       - /srv/media/data:/data\n     |   prowlarr:\n     |     image: ghcr.io/linuxserver/prowlarr:3.1.0.5799-ls173@sha256:1aa1afd6c10534389d0659d61108d9a5a983dff0e7e03e39c93b53a64c2df0e0\n     |     container_name: croft-prowlarr\n     |     restart: unless-stopped\n     |     environment:\n     |       PGID: \"1000\"\n     |       PUID: \"1000\"\n     |       TZ: Europe/London\n     |     ports:\n     |       - \"127.0.0.1:9696:9696\"\n     |     volumes:\n     |       - /srv/media/settings/prowlarr/config:/config\n     |   sabnzbd:\n     |     image: ghcr.io/linuxserver/sabnzbd:5.2.0-ls288@sha256:21977cca8cc4a4ff31b0c0ae1469bc31d2c3b4265f9a9ad74186e40c8efde850\n     |     container_name: croft-sabnzbd\n     |     restart: unless-stopped\n     |     environment:\n     |       PGID: \"1000\"\n     |       PUID: \"1000\"\n     |       TZ: Europe/London\n     |     ports:\n     |       - \"127.0.0.1:8080:8080\"\n     |     volumes:\n     |       - /srv/media/settings/sabnzbd/config:/config\n     |       - /srv/media/data/downloads:/data/downloads\n     -   plex:\n     -     image: ghcr.io/linuxserver/plex:1.43.6.11212-fa660d0cd-ls339@sha256:67a0607a3f48c68bc88d6be7973b23cda4ee83abea72b62e9a234c9e14d6b0df\n     -     container_name: croft-plex\n     -     restart: unless-stopped\n     -     environment:\n     -       FILE__PLEX_CLAIM: /config/croft-claim\n     -       PGID: \"1000\"\n     -       PUID: \"1000\"\n     -       TZ: Europe/London\n     -     ports:\n     -       - \"32400:32400\"\n     -     volumes:\n     -       - /srv/media/settings/plex/config:/config\n     -       - /srv/media/data/library:/data/library:ro\n     -   watchstate:\n     -     image: ghcr.io/arabcoders/watchstate:v1.11.3@sha256:1ddbbcf7d064ae132abe544e7267713840a0e964d70809a9d2af12bf3118f36e\n     -     container_name: croft-watchstate\n     -     restart: unless-stopped\n     -     user: \"1000:1000\"\n     -     environment:\n     -       TZ: Europe/London\n     -     ports:\n     -       - \"127.0.0.1:8081:8080\"\n     -     volumes:\n     -       - /srv/media/settings/watchstate/config:/config\n     | x-croft:\n     |   format: 1\n     |   folder: /srv/media\n     |   user: 1000:1000\n     |   timezone: Europe/London\n     |   apps:\n     |     - jellyfin\n     |     - seerr\n     |     - radarr\n     |     - sonarr\n     |     - prowlarr\n     |     - sabnzbd\n     -     - plex\n     -     - watchstate\n     |   speed: fastest\n     -   trial:\n     -     of: jellyfin\n     -     with: plex\n     -     helper: watchstate\n     |   ports:\n     |     jellyfin/web: 8096\n     -     plex/web: 32400\n     |     prowlarr/web: 9696\n     |     radarr/web: 7878\n     |     sabnzbd/web: 8080\n     |     seerr/web: 5055\n     |     sonarr/web: 8989\n     -     watchstate/web: 8081\n     -   logins:\n     -     - plex\n     - # Croft checks with this that it wrote the file: b83084c11b11cb3cc803f7e2e265d2a8aa722fb66ecd0d8e20673454840f0d70\n     + # Croft checks with this that it wrote the file: beda705ac75ba4d13aa3a0355340a21b30484cafc72bc6da9ad944b45265e461",
+		"docker compose --project-name croft --project-directory /srv/media --file /srv/media/compose.yaml up --detach --no-build --pull missing --remove-orphans"
+	],
+	"can_read": false,
+	"reads": false,
+	"can_finish": false,
+	"finishes": false,
+	"expires": "2026-12-21T21:41:00Z",
+	"wants": [
+		{
+			"id": "login.name",
+			"name": "Name for the new login",
+			"note": "Make one up for WatchState. Small letters, numbers and _.",
+			"secret": false
+		},
+		{
+			"id": "login.password",
+			"name": "Password for the new login",
+			"note": "At least 8 characters.",
+			"secret": true
+		},
+		{
+			"id": "code",
+			"name": "Code from Plex",
+			"note": "Sign in at plex.tv/claim and copy the code. It works for 4 minutes.",
+			"secret": true,
+			"link": "https://plex.tv/claim"
+		}
+	]
+}

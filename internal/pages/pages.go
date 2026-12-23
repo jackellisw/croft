@@ -30,6 +30,8 @@ type Pages struct {
 	Machine func(disks []string) machine.Machine
 	// Mover finds a container that holds several apps.
 	api.Mover
+	// Trier compares two media servers.
+	api.Trier
 	// Warmer warms up what somebody is likely to play next.
 	Warmer Warmer
 	// Speeds looks at the settings that decide how fast films are, and Allowances

@@ -13,6 +13,9 @@
 #               https://github.com/arabcoders/watchstate/blob/166612b9396df14f2b79f08e54cf7442d4c96971/src/Commands/System/TasksCommand.php
 #               https://github.com/arabcoders/watchstate/blob/166612b9396df14f2b79f08e54cf7442d4c96971/src/Model/Events/EventStatus.php
 #   Directions  https://github.com/arabcoders/watchstate/blob/166612b9396df14f2b79f08e54cf7442d4c96971/guides/one-way-sync.md
+#               https://github.com/arabcoders/watchstate/blob/166612b9396df14f2b79f08e54cf7442d4c96971/src/API/Backend/Update.php
+#               https://github.com/arabcoders/watchstate/blob/166612b9396df14f2b79f08e54cf7442d4c96971/src/Backends/Jellyfin/Action/Export.php
+#   Settings    https://github.com/arabcoders/watchstate/blob/166612b9396df14f2b79f08e54cf7442d4c96971/src/API/System/Env.php
 #   Image       https://github.com/arabcoders/watchstate/blob/166612b9396df14f2b79f08e54cf7442d4c96971/Dockerfile
 #
 # The rig's test for it hasn't run. Nobody has tested it with Plex or Emby.
@@ -33,7 +36,7 @@ run:
   ports: {web: 8080}
   folders: {config: /config}
   finish: "Open WatchState at {page} to make your login and add your media servers. What it copies to a server replaces what that one has, so turn on export only for a server that may change. Its import and export jobs are off until you turn them on."
-  left: "Open WatchState at {page} to add your media servers. What it copies to a server replaces what that one has, so turn on export only for a server that may change. Its import and export jobs are off until you turn them on."
+  left: "Open WatchState at {page} to add your media servers, if one is missing there. What it copies to a server replaces what that one has, so turn on export only for a server that may change. Its import and export jobs are off until you turn them on."
   # Until somebody makes the login, anyone who can open the page can do it. The
   # name can have only small letters, numbers and _.
   accounts:
@@ -56,7 +59,7 @@ api:
   ask: Run "docker exec -ti watchstate console system:apikey", with the name of your container, to see WatchState's API key.
 
 # The list of servers holds their tokens. Croft keeps none of them. A GET starts
-# no copy, but some posts do, such as /v1/api/tasks/import/queue. None is here.
+# no copy, but some posts do. Croft makes those only while somebody tries another media server.
 calls:
   health: {get: /v1/api/system/healthcheck, effect: none, open: true}
   # It answers 204 before there is a login.
@@ -78,8 +81,8 @@ calls:
   jellyfin-people: {post: /v1/api/backends/users/jellyfin, body: &server {url: "http://{peer.host}:{peer.port}", token: "{peer.key}"}, effect: none}
   emby-people: {post: /v1/api/backends/users/emby, body: *server, effect: none}
   plex-people: {post: /v1/api/backends/users/plex, body: *server, effect: none}
-  # A new server is only read. WatchState writes to one with "export", and Croft
-  # leaves that to a choice of its own, because it replaces what is there.
+  # A new server is only read, unless somebody tries it next to another one.
+  # WatchState writes to one with "export", and replaces what is there.
   add-jellyfin:
     post: /v1/api/backends
     body: &add
@@ -88,12 +91,31 @@ calls:
       url: "http://{peer.host}:{peer.port}"
       token: "{peer.key}"
       user: "{found id}"
-      import: {enabled: true}
-      export: {enabled: false}
+      import: {enabled: "{reads}"}
+      export: {enabled: "{writes}"}
     effect: change
     why: Lets WatchState read what has been watched in Jellyfin.
   add-emby: {post: /v1/api/backends, body: {<<: *add, name: emby, type: emby}, effect: change, why: Lets WatchState read what has been watched in Emby.}
   add-plex: {post: /v1/api/backends, body: {<<: *add, name: plex, type: plex}, effect: change, why: Lets WatchState read what has been watched in Plex.}
+  # With "export" on, WatchState can mark a film in that server as not watched too.
+  direct-server:
+    patch: "/v1/api/backend/{name}"
+    items: [{key: import.enabled, value: "{reads}"}, {key: export.enabled, value: "{writes}"}]
+    effect: change
+    why: Says whether WatchState reads from a server and writes to it.
+  read-now: {post: /v1/api/tasks/import/queue, effect: change, why: Makes WatchState read what has been watched.}
+  # A new server got all its films today, so an ordinary copy takes its "not
+  # watched" for newer and skips them. -f and -i copy anyway, and -s names the one
+  # server that WatchState then writes to, even if "export" is off there.
+  aim-at-one:
+    post: /v1/api/system/env/WS_CRON_EXPORT_ARGS
+    body: {value: "-v -f -i -u main -s {peer.id}"}
+    effect: change
+    why: Makes the next copy a complete one, to the new server and no other.
+  write-now: {post: /v1/api/tasks/export/queue, effect: change, why: Makes WatchState copy what it knows.}
+  aim-at-all: {delete: /v1/api/system/env/WS_CRON_EXPORT_ARGS, effect: change, why: "Makes every later copy an ordinary one, which leaves alone what is newer."}
+  read-hourly: {post: /v1/api/system/env/WS_CRON_IMPORT, body: {value: true}, effect: change, why: Makes WatchState read every hour.}
+  write-hourly: {post: /v1/api/system/env/WS_CRON_EXPORT, body: {value: true}, effect: change, why: Makes WatchState copy every hour.}
   remove-server: {delete: "/v1/api/backend/{name}", effect: change, why: Makes WatchState forget a server and what it read there. The server itself keeps its history.}
 
 # These look at the main person. WatchState can keep a list of servers for each
@@ -146,8 +168,17 @@ checks:
     broken: "WatchState hasn't read the watch history of {name} in two days."
   # This date is the one of the newest thing that WatchState knows, and not of the
   # copy. So Croft can only see that there was one.
+  - id: has-copied
+    after: [answers]
+    call: jobs
+    each: tasks
+    only: [{at: name, is: export}, {at: prev_run_event_id, exists: true}]
+    must: {at: name, exists: true}
+    empty: {status: unknown, say: WatchState hasn't copied anything yet.}
+    ok: WatchState has run a copy.
+    broken: WatchState has a job without a name.
   - id: writes
-    after: [servers, server-answers]
+    after: [servers, server-answers, has-copied]
     call: servers
     each: .
     only: [{at: export.enabled, is: true}]
@@ -195,9 +226,21 @@ links:
   - {<<: *server-link, as: emby-server, only: [{at: type, is: emby}]}
 
 connect:
-  jellyfin: {call: add-jellyfin, undo: remove-server, later: true, look: {call: jellyfin-people, each: ., only: &owner [{at: admin, is: true}, {at: disabled, is: false}]}}
-  emby: {call: add-emby, undo: remove-server, later: true, look: {call: emby-people, each: ., only: *owner}}
-  plex: {call: add-plex, undo: remove-server, later: true, look: {call: plex-people, each: ., only: [{at: admin, is: true}]}}
+  jellyfin: {call: add-jellyfin, undo: remove-server, look: {call: jellyfin-people, each: ., only: &owner [{at: admin, is: true}, {at: disabled, is: false}]}}
+  emby: {call: add-emby, undo: remove-server, look: {call: emby-people, each: ., only: *owner}}
+  plex: {call: add-plex, undo: remove-server, look: {call: plex-people, each: ., only: [{at: admin, is: true}]}}
+
+history:
+  servers: servers
+  each: .
+  id: name
+  reads: import.enabled
+  writes: export.enabled
+  direct: direct-server
+  # An import or a copy with an error leaves the date as it was, which is none at first.
+  read: {calls: [read-now], done: [{at: import.lastSync, exists: true}]}
+  write: {calls: [aim-at-one, write-now], then: [aim-at-all], done: [{at: export.lastSync, exists: true}]}
+  hourly: [read-hourly, write-hourly]
 
 backup:
   include: [/config]

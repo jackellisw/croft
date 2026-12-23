@@ -24,8 +24,9 @@ type Desk interface {
 	// after. Choose picks another.
 	Scope(ctx context.Context) (Scope, error)
 	Choose(ctx context.Context, name string) error
-	// Approve checks the password and starts the plan with this ID.
-	Approve(ctx context.Context, plan, password string) error
+	// Approve checks the password and starts the plan with this ID. typed answers
+	// the Wants of the plan.
+	Approve(ctx context.Context, plan, password string, typed map[string]string) error
 	// Job is the plan that is running, or the last one that ran. It is nil if
 	// there was none since Croft started.
 	Job() *Job
@@ -53,13 +54,21 @@ const (
 	// starts that one again.
 	KindMove     = "move"
 	KindMoveBack = "move-back"
+	// KindTry sets up another media server next to the one that is there.
+	// KindTryMain makes that one the main one, KindTryBack goes back to the first,
+	// and KindTryStop takes it away again.
+	KindTry     = "try"
+	KindTryMain = "try-main"
+	KindTryBack = "try-back"
+	KindTryStop = "try-stop"
 )
 
 // An Ask names the plan that a person wants to see.
 type Ask struct {
 	Kind string `json:"kind"`
 	// Of is the problem to fix, the container to update, restart or remove, the
-	// pace, the address of the usenet provider, or the Search of a Journey.
+	// pace, the address of the usenet provider, the Search of a Journey, or the
+	// app to try.
 	Of string `json:"of"`
 	// Connections is how many the person's plan with that provider allows.
 	Connections int `json:"connections"`
@@ -67,6 +76,8 @@ type Ask struct {
 	Reads bool `json:"reads"`
 	// Now means that an app goes at once, even if it hasn't finished its downloads.
 	Now bool `json:"now"`
+	// Wipe means that the settings go too when a person stops trying an app.
+	Wipe bool `json:"wipe"`
 	// Setup is the stack to build.
 	Setup *Wanted `json:"setup"`
 	// Typed holds the sign-in for an update, by a name such as "login.password".
@@ -98,6 +109,19 @@ type Plan struct {
 	Expires   time.Time `json:"expires"`
 	// Review is only for a new stack.
 	Review *Review `json:"review,omitempty"`
+	// Wants are what the person types together with the password.
+	Wants []Want `json:"wants,omitempty"`
+}
+
+// A Want is a field that a person fills in to approve a plan. The answer goes
+// straight to the apps, and in no plan, log or history.
+type Want struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Note   string `json:"note,omitempty"`
+	Secret bool   `json:"secret"`
+	// Link is where the person gets it, if it isn't something to make up.
+	Link string `json:"link,omitempty"`
 }
 
 // A Step is one line of a plan, or of a plan that runs.
@@ -203,9 +227,12 @@ func work(mux *http.ServeMux, desk Desk) {
 		answer(w, list, err)
 	})
 	mux.HandleFunc("POST /api/approve", func(w http.ResponseWriter, r *http.Request) {
-		var yes struct{ Plan, Password string }
+		var yes struct {
+			Plan, Password string
+			Typed          map[string]string
+		}
 		if read(w, r, &yes) {
-			err := desk.Approve(r.Context(), yes.Plan, yes.Password)
+			err := desk.Approve(r.Context(), yes.Plan, yes.Password, yes.Typed)
 			answer(w, desk.Job(), err)
 		}
 	})

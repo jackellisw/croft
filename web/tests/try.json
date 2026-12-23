@@ -1,0 +1,56 @@
+{
+	"of": {
+		"pack": "jellyfin",
+		"name": "Jellyfin",
+		"container": "jellyfin",
+		"port": 8096,
+		"titles": null,
+		"told": "unknown",
+		"tested": null
+	},
+	"needs_key": false,
+	"choices": [
+		{
+			"pack": "emby",
+			"name": "Emby",
+			"line": "Polished, some features cost money",
+			"logins": "Everyone gets a new one",
+			"paid": "Emby Premiere"
+		},
+		{
+			"pack": "plex",
+			"name": "Plex",
+			"line": "On almost every TV, needs an account",
+			"logins": "Everyone signs in with a Plex account",
+			"paid": "Plex Pass"
+		}
+	],
+	"with": null,
+	"main": false,
+	"helper": "WatchState",
+	"managers": [
+		"Radarr",
+		"Sonarr"
+	],
+	"requests": "Seerr",
+	"people": [
+		{
+			"name": "sam",
+			"owner": true,
+			"joined": "unknown"
+		},
+		{
+			"name": "Alex",
+			"owner": false,
+			"joined": "unknown"
+		},
+		{
+			"name": "Robin",
+			"owner": false,
+			"joined": "unknown"
+		}
+	],
+	"people_unknown": false,
+	"unfinished": false,
+	"copied": "unknown"
+}

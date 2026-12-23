@@ -27,7 +27,7 @@ func halfDone(t *testing.T, state, folder string) (list string, containers []str
 		t.Fatal(err)
 	}
 	pick := func(ok func(pack.Pack) bool) pack.Pack { return known[slices.IndexFunc(known, ok)] }
-	waits := pick(func(p pack.Pack) bool { return p.Run != nil && p.Run.Ready != nil })
+	waits := pick(func(p pack.Pack) bool { return p.Job == pack.Scraper && p.Run != nil && p.Run.Ready != nil })
 	asks := pick(func(p pack.Pack) bool { return p.Job == pack.IndexerManager && p.Run != nil })
 	text := fmt.Sprintf("format: 1\nfolder: %s\nuser: \"%d:%d\"\ntimezone: Etc/UTC\napps: [%s, %s]\n", folder, os.Getuid(), os.Getgid(), asks.ID, waits.ID)
 	stack, err := setup.Read([]byte(text), known)

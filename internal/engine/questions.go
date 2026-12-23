@@ -20,7 +20,9 @@ type planner struct {
 	// outside has the containers that Croft doesn't look after. A change must not hurt them.
 	outside []docker.Container
 	apps    []app
-	table   []mounts.Entry
+	// main is the container that Config.Main picks, or empty.
+	main  string
+	table []mounts.Entry
 	// clients holds one client for each app, by container name.
 	clients map[string]*client
 }

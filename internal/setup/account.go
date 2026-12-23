@@ -248,6 +248,9 @@ func readAccount(q pack.Question, id string, typed map[string]string, known pack
 }
 
 func (s Stack) takesAccount(p pack.Pack, ask pack.Ask) bool {
+	if len(s.only) > 0 && !slices.Contains(s.only, p.ID) {
+		return false
+	}
 	return ask == pack.UsenetProvider && p.Run.Also != nil || slices.ContainsFunc(s.accountsOf(p), func(a pack.Account) bool { return a.Ask == ask })
 }
 
@@ -257,8 +260,8 @@ func read(q pack.Question, name string, typed map[string]string) (*account, erro
 	a := &account{ask: q.Ask, values: map[string]any{}}
 	for _, f := range q.Fields {
 		value := typed[f.ID]
-		if len(value) > 500 || strings.ContainsFunc(value, unicode.IsControl) || strings.TrimSpace(value) != value {
-			return nil, fmt.Errorf("the %s has a space at the start or the end, a line break, or more than 500 characters", lower(f.Name))
+		if err := checkTyped(f.Name, value); err != nil {
+			return nil, err
 		}
 		if len(f.Options) > 0 && value != "" && !slices.ContainsFunc(f.Options, func(o pack.Option) bool { return o.ID == value }) {
 			return nil, fmt.Errorf("the %s must be one of those that Croft lists", lower(f.Name))
@@ -273,8 +276,8 @@ func read(q pack.Question, name string, typed map[string]string) (*account, erro
 	}
 	switch q.Ask {
 	case pack.Login:
-		if len([]rune(typed["password"])) < 8 {
-			return nil, errors.New("the new password needs at least 8 characters")
+		if err := checkPassword(typed["password"]); err != nil {
+			return nil, err
 		}
 		if !loginName.MatchString(typed["name"]) {
 			return nil, errors.New("the name can have letters, numbers, spaces and any of these: - _ . ' @ +")
@@ -304,6 +307,21 @@ func read(q pack.Question, name string, typed map[string]string) (*account, erro
 		a.values["host"], a.values["port"], a.values["encrypted"], a.values["id"] = host, port, port != plainNews, serverID(host)
 	}
 	return a, nil
+}
+
+func checkPassword(password string) error {
+	if len([]rune(password)) < 8 {
+		return errors.New("the new password needs at least 8 characters")
+	}
+	return checkTyped("New password", password)
+}
+
+// checkTyped refuses what no field can have.
+func checkTyped(name, value string) error {
+	if len(value) > 500 || strings.ContainsFunc(value, unicode.IsControl) || strings.TrimSpace(value) != value {
+		return fmt.Errorf("the %s has a space at the start or the end, a line break, or more than 500 characters", lower(name))
+	}
+	return nil
 }
 
 // readIndexer checks the web address of an indexer.

@@ -103,8 +103,8 @@ calls:
     body:
       <<: *radarr
       name: "{peer.name}"
-      activeProfileId: "{chosen id}"
-      activeProfileName: "{chosen name}"
+      activeProfileId: "{found id}"
+      activeProfileName: "{found name}"
       activeDirectory: "{films}"
       tags: []
       is4k: false
@@ -125,8 +125,8 @@ calls:
     body:
       <<: *sonarr
       name: "{peer.name}"
-      activeProfileId: "{chosen id}"
-      activeProfileName: "{chosen name}"
+      activeProfileId: "{found id}"
+      activeProfileName: "{found name}"
       activeDirectory: "{tv}"
       tags: []
       is4k: false
@@ -211,8 +211,8 @@ follow:
       - {only: [{at: status, is: 4}], state: failed, short: Seerr couldn't pass it on, say: "Seerr couldn't pass on the request for {item}.", after: [reaches-series-manager]}
 
 connect:
-  radarr: {call: add-radarr, undo: remove-radarr, choose: &quality {call: try-radarr, each: profiles, same: [{at: name, is: HD-1080p}]}}
-  sonarr: {call: add-sonarr, undo: remove-sonarr, choose: {<<: *quality, call: try-sonarr}}
+  radarr: {call: add-radarr, undo: remove-radarr, look: &quality {call: try-radarr, each: profiles, only: [{at: name, is: HD-1080p}], or_first: true}}
+  sonarr: {call: add-sonarr, undo: remove-sonarr, look: {<<: *quality, call: try-sonarr}}
 
 first:
   - &films {call: sync-libraries, what: your library of films, list: jellyfin, each: libraries, same: [{at: type, is: movie}], with: jellyfin, on: {call: save-library, at: enabled}}

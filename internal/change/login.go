@@ -1,6 +1,7 @@
 package change
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -74,15 +75,11 @@ func (c Changer) login(ctx context.Context, client http.Client, door engine.Door
 	if l.Key != nil {
 		door.Header, door.Value = "", "" // A key that Croft has already may be from an app that was there before.
 	}
-	answer, app, err := list(ctx, client, door, e)
+	there, app, err := hasLogin(ctx, client, door, e)
 	if err != nil {
 		return err
 	}
-	there, err := e.Find(answer)
-	if err != nil {
-		return err
-	}
-	if there != nil && l.Key != nil && keyed.Header != "" {
+	if there && l.Key != nil && keyed.Header != "" {
 		if keys, _, err := list(ctx, client, keyed, engine.Entry{App: e.App, List: l.Key.List}); err == nil && keys != nil {
 			return nil // Croft did all this before.
 		}
@@ -90,7 +87,7 @@ func (c Changer) login(ctx context.Context, client http.Client, door engine.Door
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	in := visit{c: c, client: client, app: app, e: e, hide: c.keys(e, keyed)}
 	token := ""
-	if there != nil {
+	if there {
 		if token, err = in.enter(ctx, door); err != nil {
 			return err
 		}
@@ -103,13 +100,34 @@ func (c Changer) login(ctx context.Context, client http.Client, door engine.Door
 		}
 	}
 	client.CheckRedirect = engine.SameApp
-	if answer, _, err = list(ctx, client, door, e); err != nil {
-		return err
-	}
-	if there, err = e.Find(answer); err == nil && there == nil {
+	if there, _, err = hasLogin(ctx, client, door, e); err == nil && !there {
 		err = refused{fmt.Errorf("%s took your login, but it isn't set up now", e.App)}
 	}
 	return err
+}
+
+// hasLogin reports whether an app has a login. It also returns the app's address.
+func hasLogin(ctx context.Context, client http.Client, door engine.Door, e engine.Entry) (there bool, app string, err error) {
+	if !e.Login.Closed {
+		answer, app, err := list(ctx, client, door, e)
+		if err != nil {
+			return false, "", err
+		}
+		item, err := e.Find(answer)
+		return item != nil, app, err
+	}
+	res, err := send(ctx, client, door, http.MethodGet, door.URL+e.List, nil, false)
+	if err != nil {
+		return false, "", err
+	}
+	defer func() { _ = res.Body.Close() }()
+	switch {
+	case good(res.StatusCode):
+		return false, base(res, e.List), nil
+	case res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden:
+		return true, base(res, e.List), nil
+	}
+	return false, "", fmt.Errorf("%s answered with HTTP status %d", e.App, res.StatusCode)
 }
 
 // A visit is what the calls for one login share. hide lists what must never be
@@ -197,7 +215,7 @@ func (v *visit) enter(ctx context.Context, door engine.Door) (token string, err 
 	l := v.e.Login
 	door.Header, door.Value = "", ""
 	if l.As != "" {
-		door.Header, door.Value = l.Header, l.As
+		door.Header, door.Value = cmp.Or(l.AsHeader, l.Header), l.As
 	}
 	status, answer, said, err := v.call(ctx, door, l.Enter)
 	switch {
@@ -246,33 +264,6 @@ func (v *visit) key(ctx context.Context, door engine.Door, container, token stri
 		_, _, _, _ = v.call(ctx, door, *l.Leave) // Croft has what it needs, and the token is gone when this ends.
 	}
 	return nil
-}
-
-// chosen fills in what Croft picks from the app's answer to Choose.
-func (c Changer) chosen(ctx context.Context, client http.Client, door engine.Door, app string, e engine.Entry, key string, body []byte) ([]byte, error) {
-	ask, err := e.WithKey(e.Choose.Body, key)
-	if err != nil {
-		return nil, err
-	}
-	res, err := send(ctx, client, door, http.MethodPost, app+e.Choose.Post, ask, false)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = res.Body.Close() }()
-	if !good(res.StatusCode) {
-		return nil, fmt.Errorf("%s answered with HTTP status %d%s", e.App, res.StatusCode, complaint(res.Body, append(c.keys(e, door), key)...))
-	}
-	var answer any
-	numbers := json.NewDecoder(io.LimitReader(res.Body, maxAnswer))
-	numbers.UseNumber()
-	if err := numbers.Decode(&answer); err != nil {
-		return nil, fmt.Errorf("croft doesn't understand the answer from %s", e.App)
-	}
-	item, err := e.Choose.Pick(answer)
-	if err != nil {
-		return nil, err
-	}
-	return engine.FillChosen(body, item)
 }
 
 // switched makes sure that an entry which is there is on. Some apps add one

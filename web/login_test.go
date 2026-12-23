@@ -78,7 +78,7 @@ func TestFirstLogin(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := d.Approve(t.Context(), plan.ID, "a good one"); err != nil {
+		if err := d.Approve(t.Context(), plan.ID, "a good one", nil); err != nil {
 			t.Fatal(err)
 		}
 		d.Wait()

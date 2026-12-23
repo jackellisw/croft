@@ -70,6 +70,12 @@ func (s Stack) finish(apps []pack.Pack) ([]string, error) {
 		}) {
 			say = p.Run.Left
 		}
+		if p.TakesCode() && s.openTo(p) {
+			say = p.Run.Left
+		}
+		if s.helps(p) {
+			say = "" // Croft did all of it.
+		}
 		text, err := s.finishOf(p, say)
 		if err != nil {
 			return nil, err
@@ -184,7 +190,8 @@ func (s Stack) values(p pack.Pack, peer *pack.Pack) map[string]any {
 	}
 	values["self.host"], values["self.port"] = s.address(p)
 	if peer != nil {
-		values["peer.name"] = peer.Name
+		values["reads"], values["writes"] = s.copies(peer.ID)
+		values["peer.id"], values["peer.name"] = peer.ID, peer.Name
 		values["peer.host"], values["peer.port"] = s.address(*peer)
 	}
 	return values
@@ -218,7 +225,7 @@ func (s Stack) entries() ([]engine.Step, error) {
 			}
 		}
 	}
-	links, err := s.connections(false)
+	links, err := s.connections()
 	if err != nil {
 		return nil, err
 	}
@@ -231,13 +238,8 @@ func (s Stack) entries() ([]engine.Step, error) {
 	return slices.Concat(steps, links, more, accounts), err
 }
 
-// Later lists the connections that a new stack starts without, because a person
-// has to set up the other app before it has a key. Each needs a plan of its own.
-func (s Stack) Later() ([]engine.Step, error) { return s.connections(true) }
-
-// connections lists what tells the apps about each other: those that wait for a
-// person, or all others.
-func (s Stack) connections(later bool) ([]engine.Step, error) {
+// connections lists what tells the apps about each other.
+func (s Stack) connections() ([]engine.Step, error) {
 	var steps []engine.Step
 	for _, p := range s.Apps {
 		for _, peer := range s.peers(p) {
@@ -245,39 +247,23 @@ func (s Stack) connections(later bool) ([]engine.Step, error) {
 			if l == nil {
 				continue
 			}
-			connect, same := p.Connect[offer], s.findsBy(*l, peer)
-			if connect.Later != later || !later && (!s.openTo(p) || !s.openTo(peer)) {
-				continue
+			if s.helps(p) || !s.openTo(p) || !s.openTo(peer) {
+				continue // A trial needs its connections in an order of their own.
 			}
+			connect, same := p.Connect[offer], s.findsBy(*l, peer)
 			if s.takesUsenetToo(peer) && connect.Kind != nil {
 				same = append(same, *connect.Kind) // Both entries have the same address.
 			}
-			e, err := s.entry(p, connect.Call, connect.Undo, peer.Name, l.Call, l.Each, same, &peer)
+			step, err := s.connection(p, peer, *l, connect, same)
 			if err != nil {
 				return nil, err
 			}
-			if look := connect.Look; look != nil {
-				body, err := s.body(p, look.Call, &peer)
-				if err != nil {
-					return nil, err
-				}
-				e.Look = &engine.Look{Post: p.Calls[look.Call].Address(), Body: body, Each: look.Each, Only: look.Only}
-			}
-			e.Named = &pack.Test{At: l.Name, Is: peer.Name}
-			if e.Choose, err = s.choose(p, connect.Choose, &peer); err != nil {
-				return nil, err
-			}
-			if l.Save != nil {
-				save := p.Calls[l.Save.Call]
-				e.Put, e.PutQuery, e.Without = save.Put, save.Query, l.Save.Without
-			}
-			step := engine.Step{Do: engine.Add, Container: s.container(p), Entry: &e}
 			if slices.Contains(s.paused, peer.ID) {
 				tag, err := s.entry(p, l.Hold.Call, "", l.Hold.What, l.Hold.List, l.Hold.Each, l.Hold.Same, nil)
 				if err != nil {
 					return nil, err
 				}
-				step.Do, e.Hold = engine.Hold, &engine.Label{Entry: tag, At: l.Hold.At, ID: l.Hold.ID}
+				step.Do, step.Entry.Hold = engine.Hold, &engine.Label{Entry: tag, At: l.Hold.At, ID: l.Hold.ID}
 			}
 			steps = append(steps, step)
 		}
@@ -285,11 +271,35 @@ func (s Stack) connections(later bool) ([]engine.Step, error) {
 	return steps, nil
 }
 
+// connection adds peer to p.
+func (s Stack) connection(p, peer pack.Pack, l pack.Link, connect pack.Connect, same []pack.Test) (engine.Step, error) {
+	e, err := s.entry(p, connect.Call, connect.Undo, peer.Name, l.Call, l.Each, same, &peer)
+	if err != nil {
+		return engine.Step{}, err
+	}
+	if look := connect.Look; look != nil {
+		body, err := s.body(p, look.Call, &peer)
+		if err != nil {
+			return engine.Step{}, err
+		}
+		e.Look = &engine.Look{Post: p.Calls[look.Call].Address(), Body: body, Each: look.Each, Only: look.Only, OrFirst: look.OrFirst}
+	}
+	e.Named = &pack.Test{At: l.Name, Is: peer.Name}
+	if l.Save != nil {
+		save := p.Calls[l.Save.Call]
+		e.Put, e.PutQuery, e.Without = save.Put, save.Query, l.Save.Without
+	}
+	return engine.Step{Do: engine.Add, Container: s.container(p), Entry: &e}, nil
+}
+
 // peers lists the apps that p can use, as p sees them.
 func (s Stack) peers(p pack.Pack) []pack.Pack {
 	var list []pack.Pack
 	clients := s.clients(p)
 	for _, peer := range s.Apps {
+		if !s.uses(p, peer) {
+			continue
+		}
 		if peer.Job != pack.DownloadClient || slices.ContainsFunc(clients, func(c pack.Pack) bool { return c.ID == peer.ID }) {
 			list = append(list, s.faces(peer)...)
 		}

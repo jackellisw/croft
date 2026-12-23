@@ -183,7 +183,7 @@ func (p planner) filmsToRead(ctx context.Context, before []Speed) ([]candidate, 
 	var why string
 	for _, a := range p.apps {
 		i := slices.IndexFunc(a.pack.Checks, func(k pack.Check) bool { return k.Read != "" })
-		if a.pack.Job != pack.MediaServer || i < 0 {
+		if a.pack.Job != pack.MediaServer || i < 0 || p.main != "" && p.main != a.container.Name {
 			continue
 		}
 		if !a.container.State.Running {

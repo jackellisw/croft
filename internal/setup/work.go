@@ -79,6 +79,9 @@ type Work struct {
 	Back       []engine.Return
 	// Undo says what going back does. Done and Undone are true after each.
 	Undo, Done, Undone string
+	// Whole means that a step which doesn't work takes back all the others, even
+	// one that the rest of the stack works without.
+	Whole bool
 	// Costs is what the user loses by going back, if anything.
 	Costs string
 	// Finish lists what is left for the user to do.
@@ -130,6 +133,9 @@ func (s *Stack) Settle(old *Stack, now Now) {
 	}
 	s.wanted.Speed = cmp.Or(s.wanted.Speed, old.wanted.Speed)
 	s.wanted.Moved = cmp.Or(s.wanted.Moved, old.wanted.Moved) // Without these shares, the apps would lose their films.
+	if old.wanted.Trial.in(s.wanted.Apps) {
+		s.wanted.Trial = old.wanted.Trial // Without it, history could go the wrong way.
+	}
 	// An app that is there keeps its version, its name and its ports. Another
 	// version needs a copy of its settings first, and that is what an update does.
 	s.images, s.names, s.outside = old.images, maps.Clone(old.names), maps.Clone(old.outside)
@@ -145,6 +151,12 @@ func (s Stack) Work(old *Stack, now Now) (Work, error) {
 	s.Settle(old, now)
 	if err := errors.Join(s.clash(old), s.settled(old)); err != nil {
 		return Work{}, err
+	}
+	if s.wanted.Trial != nil && len(s.only) == 0 && (old == nil || old.wanted.Trial == nil) {
+		return Work{}, errors.New("croft starts a trial only from its page, because you type a login for it. Take trial out of croft.yaml")
+	}
+	if s.goesOn && !now.Unfinished {
+		return Work{}, fmt.Errorf("you're trying %s already", s.app(s.wanted.Trial.With).Name)
 	}
 	if old != nil {
 		if old.UID != s.UID || old.GID != s.GID {
@@ -168,15 +180,30 @@ func (s Stack) Work(old *Stack, now Now) (Work, error) {
 		return Work{}, err
 	}
 	// If nothing else changes, the others count as done after they were in a plan once.
-	var had []engine.Step
-	if old != nil && was != text && !now.Unfinished {
-		if had, err = old.late(nil); err != nil {
+	var done []engine.Step
+	if old != nil && (old.trial() != nil || was != text && !now.Unfinished) { // Nobody can start a trial before all this is done.
+		if done, err = old.late(nil); err != nil {
 			return Work{}, err
 		}
 	}
-	late, err := s.late(had)
+	late, err := s.late(done)
 	if err != nil {
 		return Work{}, err
+	}
+	knows := links // A trial leaves alone what the others know about each other.
+	if t := s.wanted.Trial; t != nil && (old == nil || old.wanted.Trial == nil || was == text || now.Unfinished) {
+		more, err := s.history()
+		if err != nil {
+			return Work{}, err
+		}
+		if len(s.only) > 0 || s.goesOn { // The mounts are there already, so only the new server's films take time.
+			links = append(atOnce(late), slices.DeleteFunc(slices.Clone(links), func(step engine.Step) bool { return !s.new(step) })...)
+			late = nil
+		}
+		late = append(late, more...)
+	}
+	if s.stops {
+		links, late = nil, nil
 	}
 	if was == text && now.Unfinished && old.allRun(now) && len(s.typedIn) == 0 && len(late) > 0 {
 		return Work{
@@ -184,7 +211,7 @@ func (s Stack) Work(old *Stack, now Now) (Work, error) {
 			Undo: "There is nothing to undo here. To take the whole stack away, run: croft undo",
 		}, nil
 	}
-	w := Work{Title: "Build a new stack in " + s.Folder + ".", Done: cmp.Or(s.done, "Your apps are running."), Ports: s.Ports()}
+	w := Work{Whole: len(s.only) > 0, Title: "Build a new stack in " + s.Folder + ".", Done: cmp.Or(s.done, "Your apps are running."), Ports: s.Ports()}
 	var before []engine.Step
 	if old != nil {
 		if before, err = old.entries(); err != nil {
@@ -192,6 +219,7 @@ func (s Stack) Work(old *Stack, now Now) (Work, error) {
 		}
 		w.Title, w.Say = s.differs(*old, text)
 	}
+	w.Title = cmp.Or(s.title, w.Title)
 	notes := slices.Concat(s.dangers(), s.older(old, now), s.aboutAccounts(runs))
 	if old != nil && old.wanted.pace() != s.wanted.pace() {
 		notes = append(notes, "The new speed is only for apps that you add. For the others, choose it on the Performance page.")
@@ -247,7 +275,19 @@ func (s Stack) Work(old *Stack, now Now) (Work, error) {
 		}
 		return nil
 	}
-	for _, step := range gone(before, links, s) {
+	had, has := before, knows
+	if old != nil {
+		more, err := old.beside()
+		if err != nil {
+			return Work{}, err
+		}
+		had = slices.Concat(before, more)
+		if more, err = s.beside(); err != nil {
+			return Work{}, err
+		}
+		has = slices.Concat(knows, more)
+	}
+	for _, step := range gone(had, has, s) {
 		there, back, again := step, step, *step.Entry
 		there.Do, back.Do, again.Again, back.Entry = engine.Remove, engine.Add, true, &again
 		all := []engine.Step{back}
@@ -287,7 +327,18 @@ func (s Stack) Work(old *Stack, now Now) (Work, error) {
 	write := func(old, text string) engine.Step {
 		return engine.Step{Do: engine.WriteFile, File: &engine.File{Path: s.File(), Old: old, Text: text, UID: s.UID, GID: s.GID}}
 	}
-	if err := s.keepList(now, do); err != nil {
+	if w.Whole {
+		w.Steps = append(w.Steps, s.cleared(now)...)
+	}
+	list := func(step engine.Step) {
+		do(step)
+		if s.wanted.Trial != old.trial() && step.File.Old != "" {
+			back := *step.File
+			back.Old, back.Text = back.Text, back.Old
+			restore = append(restore, engine.Return{Step: engine.Step{Do: engine.WriteFile, File: &back}, From: len(w.Steps)})
+		}
+	}
+	if err := s.keepList(now, list); err != nil {
 		return Work{}, err
 	}
 	do(write(was, text))
@@ -341,6 +392,9 @@ func (s Stack) Work(old *Stack, now Now) (Work, error) {
 		}
 		w.Costs = noFilms(streaming(without(s.Apps, old)))
 		w.Undone = "The stack is as it was. Your croft.yaml still asks for the change, so take it out there too."
+		if s.wanted.Trial != old.trial() {
+			w.Undone = "The stack is as it was."
+		}
 	}
 	return w, nil
 }
@@ -481,6 +535,17 @@ func leaves(container string, a, b Stack) bool {
 	return !slices.Contains(a.Containers(), container) || !slices.Contains(b.Containers(), container)
 }
 
+// beside lists the entries that Croft can take out again and that entries()
+// leaves out: those that wait for an app, and the ones of a trial.
+func (s Stack) beside() ([]engine.Step, error) {
+	list, err := s.withs(true)
+	if err != nil || s.wanted.Trial == nil {
+		return list, err
+	}
+	of, with, err := s.servers()
+	return append(list, of, with), err
+}
+
 // gone returns the entries that are in before and not in after, from apps that stay.
 func gone(before, after []engine.Step, s Stack) []engine.Step {
 	return slices.DeleteFunc(slices.Clone(before), func(step engine.Step) bool {
@@ -550,6 +615,6 @@ func (s Stack) older(old *Stack, now Now) []string {
 // same reports whether the list has the entry too.
 func same(list []engine.Step, step engine.Step) bool {
 	return slices.ContainsFunc(list, func(other engine.Step) bool {
-		return other.Entry != nil && other.Container == step.Container && other.Entry.List == step.Entry.List && reflect.DeepEqual(other.Entry.Same, step.Entry.Same)
+		return other.Entry != nil && step.Entry != nil && other.Container == step.Container && other.Entry.List == step.Entry.List && reflect.DeepEqual(other.Entry.Same, step.Entry.Same)
 	})
 }

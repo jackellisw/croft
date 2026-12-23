@@ -70,6 +70,9 @@ type Plan struct {
 	// Moves names the container that apps move out of, or that a plan with Undoes
 	// starts again.
 	Moves string `json:"moves,omitempty"`
+	// Whole means that Croft takes everything back if a step doesn't work, even
+	// one that the other apps work without.
+	Whole bool `json:"whole,omitempty"`
 }
 
 // sign gives the plan its ID.
@@ -203,6 +206,17 @@ func Unfinished(entries []history.Entry, compose string) bool {
 	return false
 }
 
+// Tried is when the last trial of another app began. It is zero without one.
+func Tried(entries []history.Entry) time.Time {
+	for _, e := range entries { // The newest comes first.
+		var p Plan
+		if json.Unmarshal(e.Plan, &p) == nil && p.Whole {
+			return e.Started
+		}
+	}
+	return time.Time{}
+}
+
 // TakeBack makes the plan that undoes the last change that can be undone. It returns why not if it can't.
 func TakeBack(entries []history.Entry, now time.Time) (Plan, error) {
 	undone := map[int64]bool{}
@@ -267,6 +281,9 @@ func TakeBack(entries []history.Entry, now time.Time) (Plan, error) {
 		}
 		if app := since.newer(back); p.New && app != "" {
 			return Plan{}, engine.Refusal("Croft can't undo that, because " + app + " has run as another version since then, and the old one could be too old for its settings. Change croft.yaml and run croft setup instead")
+		}
+		if slices.ContainsFunc(p.Steps[:started], func(s engine.Step) bool { return s.Do == engine.Wipe }) {
+			return Plan{}, engine.Refusal("Croft can't undo that, because it also deleted settings, and there is no copy of them")
 		}
 		if p.New && stuck != "" {
 			return Plan{}, engine.Refusal("Croft can't undo an update of " + stuck + ", because a newer update deleted the copy of its old data. So it can't undo what came before that update either")

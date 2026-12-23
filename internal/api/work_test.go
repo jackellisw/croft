@@ -24,7 +24,7 @@ func (c *clerk) Plan(_ context.Context, ask api.Ask) (api.Plan, error) {
 	return api.Plan{ID: "1f2e"}, c.fails
 }
 func (c *clerk) Updates(context.Context) ([]api.Update, error) { return []api.Update{}, c.fails }
-func (c *clerk) Approve(_ context.Context, plan, password string) error {
+func (c *clerk) Approve(_ context.Context, plan, password string, _ map[string]string) error {
 	c.given = [2]string{plan, password}
 	return c.fails
 }

@@ -13,6 +13,11 @@ type Session struct {
 	// wants to know who calls.
 	Call  string `yaml:"call"`
 	Value string `yaml:"value"`
+	// Header takes the place of the API's header there.
+	Header string `yaml:"header"`
+	// Closed means that the app shuts strangers out of the account's List once it
+	// has a login. It takes the place of the account's Same.
+	Closed bool `yaml:"closed"`
 	// Token is where the answer has what takes the place of a key, and End the
 	// call that makes it worthless again.
 	Token string `yaml:"token"`
@@ -31,15 +36,6 @@ type NewKey struct {
 	At   string `yaml:"at"`
 }
 
-// A Choose picks an entry from what the app answers to Call, for the
-// placeholders {chosen ...} in the call that adds another app. It is the first
-// one that passes Same, or else the first of all.
-type Choose struct {
-	Call string `yaml:"call"`
-	Each string `yaml:"each"`
-	Same []Test `yaml:"same"`
-}
-
 // MakesKey reports whether Croft makes the key for the app's API itself.
 func (p Pack) MakesKey() bool {
 	return p.Run != nil && slices.ContainsFunc(p.Run.Accounts, func(a Account) bool { return a.Key != nil })
@@ -50,6 +46,16 @@ func (p Pack) Claims() bool {
 	return p.Run != nil && slices.ContainsFunc(p.Run.Accounts, func(a Account) bool { return a.Session != nil })
 }
 
+// TakesCode reports whether p starts with a code that only a person can get.
+func (p Pack) TakesCode() bool {
+	return p.Run != nil && p.Run.Takes != nil && p.Run.Takes.Format == Code
+}
+
+// Triable reports whether somebody can try p next to the media server they have.
+func (p Pack) Triable() bool {
+	return p.Starts() && p.Run.Choice != nil && p.Run.Choice.Try != nil && p.Run.Ready != nil && (p.Claims() || p.TakesCode())
+}
+
 // claim checks the parts of an account that belong to the first login of an app.
 func (c *checker) claim(where string, a Account) {
 	s := a.Session
@@ -57,7 +63,7 @@ func (c *checker) claim(where string, a Account) {
 		c.require(len(a.Before)+len(a.Then) == 0 && a.Key == nil && a.Through == "", "%s: before, then, key and through need session", where)
 		return
 	}
-	c.require(a.Ask == Login && a.Try == nil && a.Undo == "" && len(a.Same) > 0 && c.pack.API != nil && c.pack.API.Header != "", "%s: session is for a login with same and without try and undo, in an app with a header for its key", where)
+	c.require(a.Ask == Login && a.Try == nil && a.Undo == "" && (len(a.Same) > 0) != s.Closed && c.pack.API != nil && c.pack.API.Header != "", "%s: session is for a login with same, or closed in its place, and without try and undo, in an app with a header for its key", where)
 	c.uses(where+".session.call", s.Call, Change)
 	c.require(c.pack.Calls[s.Call].Post != "" && s.Taken >= 400 && s.Taken < 600, "%s.session needs a post call, and the HTTP status that means taken", where)
 	c.require(!strings.ContainsAny(s.Value, "{}\n"), "%s.session.value can't have placeholders", where)
@@ -76,14 +82,4 @@ func (c *checker) claim(where string, a Account) {
 		c.require(len(c.pack.API.Key) == 0, "%s.key is for an app whose key Croft can't read", where)
 		c.tests(where+".key.same", k.Same)
 	}
-}
-
-// choice checks how Croft picks an entry for a new connection.
-func (c *checker) choice(where string, o *Choose) {
-	if o == nil {
-		return
-	}
-	c.uses(where+".choose", o.Call, None)
-	c.require(c.pack.Calls[o.Call].Post != "" && o.Each != "" && len(o.Same) > 0, "%s.choose needs a post call, each and same", where)
-	c.tests(where+".choose.same", o.Same)
 }

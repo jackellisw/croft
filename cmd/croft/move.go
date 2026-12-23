@@ -270,8 +270,8 @@ func oldIsThere(containers []docker.Container, plan change.Plan) error {
 	return nil
 }
 
-// finishMove looks for a move that an earlier Croft was cut off in. It returns
-// what puts the old container back, or nil. Nothing else can change the stack
+// finishMove looks for a plan that an earlier Croft was cut off in, and that is
+// only good as a whole. It returns what puts things back, or nil. Nothing else can change the stack
 // from then on until that is done.
 func finishMove(ctx context.Context, keysFile string) (func(), error) {
 	dir, err := stateDir()
@@ -283,7 +283,7 @@ func finishMove(ctx context.Context, keysFile string) (func(), error) {
 		return nil, err
 	}
 	var plan change.Plan
-	if err := json.Unmarshal(entries[0].Plan, &plan); err != nil || plan.Moves == "" {
+	if err := json.Unmarshal(entries[0].Plan, &plan); err != nil || !plan.GoesBack() {
 		return nil, err
 	}
 	record, err := openHistory(ctx)

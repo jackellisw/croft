@@ -176,6 +176,9 @@ func (s Stack) service(p pack.Pack) (service, error) {
 		}
 		made.Environment[name] = fmt.Sprint(filled)
 	}
+	if p.TakesCode() && s.openTo(p) { // It stays there, or the app would start again for nothing.
+		maps.Copy(made.Environment, r.Takes.Env)
+	}
 	switch {
 	case len(r.UserEnv) == 2:
 		made.Environment[r.UserEnv[0]], made.Environment[r.UserEnv[1]] = strconv.Itoa(s.UID), strconv.Itoa(s.GID)

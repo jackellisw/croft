@@ -19,8 +19,8 @@ func decoded(t *testing.T, text string) (v any) {
 	return v
 }
 
-func TestChoose(t *testing.T) {
-	o := engine.Choose{Each: "profiles", Same: []pack.Test{{At: "name", Is: "Good"}}}
+func TestLookOrFirst(t *testing.T) {
+	e := engine.Entry{Look: &engine.Look{Each: "profiles", Only: []pack.Test{{At: "name", Is: "Good"}}, OrFirst: true}}
 	for answer, want := range map[string]string{
 		`{"profiles":[{"id":1,"name":"Any"},{"id":4,"name":"Good"}]}`: `{"id":4,"tag":"x Good","name":"Good"}`,
 		`{"profiles":[{"id":1,"name":"Any"},{"id":2,"name":"SD"}]}`:   `{"id":1,"tag":"x Good","name":"Any"}`,
@@ -29,10 +29,10 @@ func TestChoose(t *testing.T) {
 		`{"profiles":[{"id":1}]}`:    "",
 		`{"profiles":["not a map"]}`: "",
 	} {
-		item, err := o.Pick(decoded(t, answer))
+		item, err := e.Pick(decoded(t, answer))
 		var got []byte
 		if err == nil {
-			got, err = engine.FillChosen([]byte(`{"id":"{chosen id}","name":"{chosen name}","tag":"x Good"}`), item)
+			got, err = e.With([]byte(`{"id":"{found id}","name":"{found name}","tag":"x Good"}`), item)
 		}
 		if (err != nil) != (want == "") {
 			t.Errorf("%s: %s, %v", answer, got, err)

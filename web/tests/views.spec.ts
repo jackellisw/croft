@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import type { Try } from "@/model";
 import type { Plan } from "@/work";
 import {
 	building,
@@ -130,6 +131,111 @@ const setup = (
 	},
 });
 
+const trial = (name: string) => ({ try: [{ body: read(name) }] });
+/** a trial's page with one of its plans open */
+const trialPlan = (state: string, plan: string, press: string): View => ({
+	at: "/#/try/plex/on",
+	answers: { ...trial(state), plan: [{ body: read(plan) }] },
+	before: async (page) => {
+		await button(page, press).click();
+		await expect(page.getByLabel("Croft password")).toBeVisible();
+	},
+});
+/** the trial's own job, once a person said yes */
+const trialJob = (name: string, says: string): View => ({
+	at: "/#/try/plex",
+	answers: {
+		...trial("try"),
+		plan: [{ body: read("plan-try") }],
+		approve: [{ body: read(name) }],
+		job: [{ body: null }, { body: read(name) }],
+	},
+	before: async (page) => {
+		await button(page, "Try Plex").click();
+		await page.getByLabel("Name for the new login").fill("sam");
+		await page
+			.getByLabel("Password for the new login")
+			.fill("made-up-password");
+		await page.getByLabel("Code from Plex").fill("claim-made-up");
+		await page.getByLabel("Croft password").fill("a good one");
+		await dialog(page).getByRole("button", { name: "Try Plex" }).click();
+		await expect(dialog(page)).toContainText(says);
+	},
+});
+
+/** Another media server next to the first, in every state. */
+const trials: Record<string, View> = {
+	try: { at: "/#/try/plex", answers: trial("try") },
+	"try-on": { at: "/#/try/plex/on", answers: trial("try-on") },
+	"try-looking": {
+		at: "/#/try/plex/on",
+		answers: { ...trial("try-on"), job: [{ body: read("job-try-waiting") }] },
+	},
+	"try-ready": { at: "/#/try/plex/on", answers: trial("try-ready") },
+	"try-broken": {
+		at: "/#/try/plex/on",
+		answers: {
+			try: [
+				{
+					body: {
+						...read<Try>("try-ready"),
+						copied: "warning",
+						with: {
+							...read<Try>("try-ready").with,
+							titles: 212,
+							told: "warning",
+							tested: "2026-12-21T21:32:00Z",
+							problem: "Plex can't read Sintel.",
+						},
+					},
+				},
+			],
+		},
+	},
+	"try-main": { at: "/#/try/plex/main", answers: trial("try-main") },
+	"try-refused": { at: "/#/try/plex", answers: trial("try-refused") },
+	"try-row-looking": {
+		at: "/",
+		answers: { ...trial("try-on"), job: [{ body: read("job-try-waiting") }] },
+	},
+	"try-row": { at: "/", answers: trial("try-on") },
+	"try-row-ready": { at: "/", answers: trial("try-ready") },
+	"try-app": { at: "/#/apps/jellyfin", answers: trial("try") },
+	"try-app-on": { at: "/#/apps/jellyfin", answers: trial("try-on") },
+	"try-app-keyless": { at: "/#/apps/jellyfin", answers: trial("try-keyless") },
+	"try-plan": {
+		at: "/#/try/plex",
+		answers: { ...trial("try"), plan: [{ body: read("plan-try") }] },
+		before: async (page) => {
+			await button(page, "Try Plex").click();
+			await expect(page.getByLabel("Code from Plex")).toBeVisible();
+		},
+	},
+	"try-plan-main": trialPlan(
+		"try-ready",
+		"plan-try-main",
+		"Make it my main one",
+	),
+	"try-plan-back": trialPlan("try-main", "plan-try-back", "Switch back"),
+	"try-plan-stop": trialPlan("try-ready", "plan-try-stop", "Stop trying"),
+	"try-plan-wipe": {
+		...trialPlan("try-ready", "plan-try-stop", "Stop trying"),
+		answers: {
+			...trial("try-ready"),
+			plan: [{ body: read("plan-try-stop") }, { body: read("plan-try-wipe") }],
+		},
+		before: async (page) => {
+			await button(page, "Stop trying").click();
+			await page.getByText("Delete Plex's settings too").click();
+			await expect(
+				page.getByText("Set up Plex again from the start"),
+			).toBeVisible();
+		},
+	},
+	"try-job": trialJob("job-try", "Plex runs next to Jellyfin"),
+	"try-job-waiting": trialJob("job-try-waiting", "Waiting for Plex"),
+};
+
 const views: Record<string, View> = {
 	move: { at: "/#/move" },
 	"move-stay": {
@@ -181,6 +287,7 @@ const views: Record<string, View> = {
 			],
 		},
 	},
+	...trials,
 	home: { at: "/", answers: busy },
 	broken: { at: "/", answers: picture("picture-broken") },
 	calm: { at: "/", answers: { updates: [{ body: [] }] } },
@@ -522,7 +629,7 @@ const light = { width: 1440, height: 900, colorScheme: "light" } as const;
 
 // A dialog, or a page in another state, has the same layout as its page. Two views show enough.
 const inFull =
-	/^(home|move|move-done|sign-in|welcome|apps|app|add|requests|storage|performance|activity|settings|setup-[a-z]+)$/;
+	/^(home|move|move-done|try|try-ready|sign-in|welcome|apps|app|add|requests|storage|performance|activity|settings|setup-[a-z]+)$/;
 const sizesOf = (name: string) =>
 	Object.entries(
 		inFull.test(name) ? { phone, laptop, wide, light } : { phone, light },

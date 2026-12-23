@@ -48,6 +48,8 @@ type Wanted struct {
 	Speed pack.Pace `yaml:"speed,omitempty"`
 	// Moved is there if apps came out of a container that held several.
 	Moved *Moved `yaml:"moved,omitempty"`
+	// Trial is there while somebody tries another media server.
+	Trial *Trial `yaml:"trial,omitempty"`
 }
 
 // pace is the one that new apps start with.
@@ -65,6 +67,13 @@ type Stack struct {
 	wanted   Wanted
 	// typed names the apps whose details the user gave Croft.
 	typed []string
+	// only names the apps that a login is for, if it isn't for all of them.
+	only []string
+	// stops means that this only ends a trial. The other apps, and above all the
+	// first media server, then get no settings at all.
+	stops bool
+	// goesOn means that this only does what is left of starting one.
+	goesOn bool
 	// typedIn holds the accounts that the user typed, without the secrets, and
 	// answers the values of the one that goes into an app now.
 	typedIn []account
@@ -80,6 +89,8 @@ type Stack struct {
 	// done is true once the stack is like this, if there is something better to
 	// say than that the apps are running.
 	done string
+	// title says what the plan does, if that isn't just what changes.
+	title string
 	// These are set if Croft read the stack back from its Compose file. An app
 	// that is there keeps its image, its container's name, and its ports on this
 	// machine.
@@ -166,6 +177,9 @@ func check(w Wanted, packs []pack.Pack) (Stack, error) {
 	s.listed = s.wanted.Accounts
 	if len(errs) == 0 { // An app that Croft doesn't know could be the one that is missing.
 		errs = append(errs, s.missing(packs)...)
+		if err := s.checkTrial(); err != nil {
+			errs = append(errs, err)
+		}
 	}
 	if w.Open == nil {
 		for _, p := range s.Apps {

@@ -23,6 +23,9 @@ func (s Stack) With(apps []string, speed pack.Pace, packs []pack.Pack) (Stack, e
 	w.Apps, w.Speed = apps, cmp.Or(speed, w.Speed)
 	w.Accounts = nil // Nobody chose others, so the ones that are there stay.
 	w.NoNewDownloads = slices.DeleteFunc(slices.Clone(w.NoNewDownloads), other)
+	if !w.Trial.in(apps) {
+		w.Trial = nil // Without one of the three, there is nothing to compare or copy.
+	}
 	if w.Open != nil {
 		w.Open = new(slices.DeleteFunc(slices.Clone(*w.Open), other))
 	}
@@ -46,6 +49,9 @@ func (s Stack) Without(container string, now bool, packs []pack.Pack) (Stack, Le
 		return Stack{}, Leaving{}, fmt.Errorf("croft can remove only an app that it set up, and %s isn't one", container)
 	}
 	app := s.Apps[at]
+	if t := s.wanted.Trial; t != nil && slices.Contains(t.apps(), app.ID) {
+		return Stack{}, Leaving{}, fmt.Errorf("you're trying %s next to %s, and croft needs %s for that. Stop trying it first", s.app(t.With).Name, s.app(t.Of).Name, app.Name)
+	}
 	if len(s.Apps) == 1 {
 		return Stack{}, Leaving{}, fmt.Errorf("%s is the only app in the stack, so there would be nothing left", app.Name)
 	}

@@ -359,7 +359,11 @@ func test(t *pack.Test, item any) verdict {
 	case t.WithinHours > 0:
 		pass = found && time.Since(dateOf(fmt.Sprint(value))) <= time.Duration(t.WithinHours)*time.Hour
 	case !found:
-		return missing
+		several, ok := texts(item, t.At) // The path can go through a list, such as the folders of a library.
+		if !ok || t.Is == nil {
+			return missing
+		}
+		pass = slices.Contains(several, fmt.Sprint(t.Is))
 	case t.Is != nil:
 		several, _ := value.([]any)
 		pass = same(t.Is) || slices.ContainsFunc(several, func(one any) bool { return fmt.Sprint(t.Is) == fmt.Sprint(one) })

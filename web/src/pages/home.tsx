@@ -7,6 +7,7 @@ import { MoveRow } from "@/components/move-row";
 import { ProblemList } from "@/components/problems";
 import { Status, StatusIcon, states } from "@/components/status";
 import { Track } from "@/components/track";
+import { Trying } from "@/components/try-rows";
 import { Button } from "@/components/ui/button";
 import { Card, Section } from "@/components/ui/card";
 import { UpdateList } from "@/components/updates";
@@ -239,6 +240,7 @@ export function Home() {
 	return (
 		<>
 			<Headline />
+			<Trying />
 			<div className="grid grid-cols-1 gap-x-6 gap-y-8 xl:grid-cols-12">
 				{problems.length > 0 && (
 					<Section

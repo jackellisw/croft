@@ -141,6 +141,16 @@ func Instructions(steps []Step) []string {
 	return list
 }
 
+// isReady tests what an app says about itself.
+func isReady(r pack.Ready, answer any) bool {
+	if r.Each == "" {
+		return test(r.Must, answer) == yes
+	}
+	items, _ := list(answer, r.Each)
+	items = slices.DeleteFunc(slices.Clone(items), func(item any) bool { return all(r.Only, item) != yes })
+	return len(items) > 0 && !slices.ContainsFunc(items, func(item any) bool { return test(r.Must, item) != yes })
+}
+
 // Ready asks the app in a container whether the others can use it now. It asks
 // no other app, and looks into no folder.
 func Ready(ctx context.Context, cfg Config, container string) (bool, error) {
@@ -161,7 +171,7 @@ func Ready(ctx context.Context, cfg Config, container string) (bool, error) {
 	c := p.newClient(a)
 	if r := a.pack.Run.Ready; r != nil {
 		answer, failed := c.ask(ctx, a.pack.Calls[r.Call])
-		return failed == nil && test(r.Must, answer) == yes, nil
+		return failed == nil && isReady(*r, answer), nil
 	}
 	return a.canLoad() && !slices.ContainsFunc(a.pack.Checks, func(k pack.Check) bool {
 		return k.Loading != nil && p.check(ctx, a, c, k).status != pack.OK

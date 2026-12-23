@@ -158,9 +158,9 @@ calls:
     why: Removes a download client that Croft added.
   media-servers: {get: /api/v3/notification, effect: none}
   # Radarr calls this kind Emby / Jellyfin. It tells the server which folder changed.
-  add-jellyfin:
+  add-media-server:
     post: /api/v3/notification
-    body:
+    body: &media-server
       name: "{peer.name}"
       onDownload: true
       onUpgrade: true
@@ -178,6 +178,21 @@ calls:
         - {name: updateLibrary, value: true}
     effect: change
     why: Makes Radarr tell the media server about new files.
+  add-plex:
+    post: /api/v3/notification
+    body:
+      <<: *media-server
+      implementation: PlexServer
+      configContract: PlexServerSettings
+      fields:
+        - {name: host, value: "{peer.host}"}
+        - {name: port, value: "{peer.port}"}
+        - {name: useSsl, value: false}
+        - {name: authToken, value: "{peer.key}"}
+        - {name: updateLibrary, value: true}
+    effect: change
+    why: Makes Radarr tell Plex about new files.
+  remove-media-server: {delete: "/api/v3/notification/{id}", effect: change, why: Stops Radarr from telling a media server about new files.}
   tags: {get: /api/v3/tag, effect: none}
   add-tag:
     post: /api/v3/tag
@@ -402,8 +417,10 @@ connect:
 
 first:
   - {call: add-root-folder, what: its library folder, list: root-folders, each: ., same: [{at: path, is: "{films}"}]}
-  # On a disk, Jellyfin sees new files by itself.
-  - {call: add-jellyfin, what: Jellyfin, list: media-servers, each: ., same: [{at: "fields[name=host].value", is: "{peer.host}"}, {at: "fields[name=port].value", is: "{peer.port}"}], with: jellyfin, in_mount: true}
+  # On a disk, these two see new files by themselves. Plex does so only if somebody switches it on.
+  - &jellyfin {call: add-media-server, undo: remove-media-server, what: Jellyfin, list: media-servers, each: ., same: [{at: "fields[name=host].value", is: "{peer.host}"}, {at: "fields[name=port].value", is: "{peer.port}"}], with: jellyfin, in_mount: true}
+  - {<<: *jellyfin, what: Emby, with: emby}
+  - {<<: *jellyfin, call: add-plex, what: Plex, with: plex, in_mount: false}
 
 backup:
   include: [/config]

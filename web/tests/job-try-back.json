@@ -1,0 +1,51 @@
+{
+	"plan": "2b82821ea141",
+	"kind": "try-back",
+	"of": "plex",
+	"title": "Switch back to Jellyfin.",
+	"started": "2026-12-21T21:31:00Z",
+	"running": false,
+	"waiting": false,
+	"worked": true,
+	"unfinished": false,
+	"can_undo": false,
+	"steps": [
+		{
+			"say": "Check that Jellyfin plays a film",
+			"command": "Croft reads about 1 MB of a film through container croft-jellyfin. A paid provider counts that.",
+			"effect": "Changes nothing",
+			"state": "done",
+			"part": "Check that Jellyfin plays a film"
+		},
+		{
+			"say": "Let WatchState read from Jellyfin, and never write to it",
+			"command": "To container croft-watchstate:\n   GET /v1/api/backends. If it is like this already, Croft skips the next call.\n   PATCH /v1/api/backend/{name}, with [{\"key\":\"import.enabled\",\"value\":true},{\"key\":\"export.enabled\",\"value\":false}]",
+			"effect": "",
+			"state": "done",
+			"part": "Copy watch history only to Plex from now on"
+		},
+		{
+			"say": "Let WatchState write to Plex, and not read from it",
+			"command": "To container croft-watchstate:\n   GET /v1/api/backends. If it is like this already, Croft skips the next call.\n   PATCH /v1/api/backend/{name}, with [{\"key\":\"import.enabled\",\"value\":false},{\"key\":\"export.enabled\",\"value\":true}]",
+			"effect": "",
+			"state": "done",
+			"part": "Copy watch history only to Plex from now on"
+		},
+		{
+			"say": "Replace /srv/media/compose.yaml with a new one. Croft wrote the old one",
+			"command": "/srv/media/compose.yaml\n     | # Croft wrote this file. To change it, change croft.yaml and run croft setup again.\n     | name: croft\n     | services:\n     |   jellyfin:\n     |     image: ghcr.io/linuxserver/jellyfin:12.4ubu2604-ls64@sha256:56ebae1f05cf14eee21da9321bc7e00f68c3522ac47091adb38b6104182710b9\n     |     container_name: croft-jellyfin\n     |     restart: unless-stopped\n     |     environment:\n     |       PGID: \"1000\"\n     |       PUID: \"1000\"\n     |       TZ: Europe/London\n     |     ports:\n     |       - \"8096:8096\"\n     |     volumes:\n     |       - /srv/media/settings/jellyfin/config:/config\n     |       - /srv/media/data/library:/data/library:ro\n     |   seerr:\n     |     image: ghcr.io/seerr-team/seerr:v3.5.2@sha256:aadee014b40e28cf9aa4928bc9d1183a6eb08f8c44d543cddc9efdcb16549be2\n     |     container_name: croft-seerr\n     |     restart: unless-stopped\n     |     user: \"1000:1000\"\n     |     environment:\n     |       TZ: Europe/London\n     |     ports:\n     |       - \"5055:5055\"\n     |     volumes:\n     |       - /srv/media/settings/seerr/config:/app/config\n     |   radarr:\n     |     image: ghcr.io/linuxserver/radarr:7.0.3.10918-ls331@sha256:07d984c203ea7f124d7382cf8155b3a84737f2d7877447259c9d20b69702d994\n     |     container_name: croft-radarr\n     |     restart: unless-stopped\n     |     environment:\n     |       PGID: \"1000\"\n     |       PUID: \"1000\"\n     |       TZ: Europe/London\n     |     ports:\n     |       - \"127.0.0.1:7878:7878\"\n     |     volumes:\n     |       - /srv/media/settings/radarr/config:/config\n     |       - /srv/media/data:/data\n     |   sonarr:\n     |     image: ghcr.io/linuxserver/sonarr:4.0.20.3014-ls10@sha256:cc6192b35a9e29b784f7ea5f5d0aed048efbecc31289283c502814c51cb56ec7\n     |     container_name: croft-sonarr\n     |     restart: unless-stopped\n     |     environment:\n     |       PGID: \"1000\"\n     |       PUID: \"1000\"\n     |       TZ: Europe/London\n     |     ports:\n     |       - \"127.0.0.1:8989:8989\"\n     |     volumes:\n     |       - /srv/media/settings/sonarr/config:/config\n     |       - /srv/media/data:/data\n     |   prowlarr:\n     |     image: ghcr.io/linuxserver/prowlarr:3.1.0.5799-ls173@sha256:1aa1afd6c10534389d0659d61108d9a5a983dff0e7e03e39c93b53a64c2df0e0\n     |     container_name: croft-prowlarr\n     |     restart: unless-stopped\n     |     environment:\n     |       PGID: \"1000\"\n     |       PUID: \"1000\"\n     |       TZ: Europe/London\n     |     ports:\n     |       - \"127.0.0.1:9696:9696\"\n     |     volumes:\n     |       - /srv/media/settings/prowlarr/config:/config\n     |   sabnzbd:\n     |     image: ghcr.io/linuxserver/sabnzbd:5.2.0-ls288@sha256:21977cca8cc4a4ff31b0c0ae1469bc31d2c3b4265f9a9ad74186e40c8efde850\n     |     container_name: croft-sabnzbd\n     |     restart: unless-stopped\n     |     environment:\n     |       PGID: \"1000\"\n     |       PUID: \"1000\"\n     |       TZ: Europe/London\n     |     ports:\n     |       - \"127.0.0.1:8080:8080\"\n     |     volumes:\n     |       - /srv/media/settings/sabnzbd/config:/config\n     |       - /srv/media/data/downloads:/data/downloads\n     |   plex:\n     |     image: ghcr.io/linuxserver/plex:1.43.6.11212-fa660d0cd-ls339@sha256:67a0607a3f48c68bc88d6be7973b23cda4ee83abea72b62e9a234c9e14d6b0df\n     |     container_name: croft-plex\n     |     restart: unless-stopped\n     |     environment:\n     |       FILE__PLEX_CLAIM: /config/croft-claim\n     |       PGID: \"1000\"\n     |       PUID: \"1000\"\n     |       TZ: Europe/London\n     |     ports:\n     |       - \"32400:32400\"\n     |     volumes:\n     |       - /srv/media/settings/plex/config:/config\n     |       - /srv/media/data/library:/data/library:ro\n     |   watchstate:\n     |     image: ghcr.io/arabcoders/watchstate:v1.11.3@sha256:1ddbbcf7d064ae132abe544e7267713840a0e964d70809a9d2af12bf3118f36e\n     |     container_name: croft-watchstate\n     |     restart: unless-stopped\n     |     user: \"1000:1000\"\n     |     environment:\n     |       TZ: Europe/London\n     |     ports:\n     |       - \"127.0.0.1:8081:8080\"\n     |     volumes:\n     |       - /srv/media/settings/watchstate/config:/config\n     | x-croft:\n     |   format: 1\n     |   folder: /srv/media\n     |   user: 1000:1000\n     |   timezone: Europe/London\n     |   apps:\n     |     - jellyfin\n     |     - seerr\n     |     - radarr\n     |     - sonarr\n     |     - prowlarr\n     |     - sabnzbd\n     |     - plex\n     |     - watchstate\n     |   speed: fastest\n     |   trial:\n     |     of: jellyfin\n     |     with: plex\n     |     helper: watchstate\n     -     main: true\n     |   ports:\n     |     jellyfin/web: 8096\n     |     plex/web: 32400\n     |     prowlarr/web: 9696\n     |     radarr/web: 7878\n     |     sabnzbd/web: 8080\n     |     seerr/web: 5055\n     |     sonarr/web: 8989\n     |     watchstate/web: 8081\n     |   logins:\n     |     - plex\n     - # Croft checks with this that it wrote the file: bc5d850f1bf328c14a6777a961cc312789530e09e4ac683d957837f40525feb6\n     + # Croft checks with this that it wrote the file: b83084c11b11cb3cc803f7e2e265d2a8aa722fb66ecd0d8e20673454840f0d70",
+			"effect": "",
+			"state": "done",
+			"part": "Use Jellyfin for warm up, speed tests and Home"
+		},
+		{
+			"say": "Check that everything works",
+			"command": "",
+			"effect": "Changes nothing",
+			"state": "done"
+		}
+	],
+	"say": "Jellyfin is your main one again.",
+	"more": [],
+	"finish": []
+}

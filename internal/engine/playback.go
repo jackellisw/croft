@@ -28,6 +28,7 @@ func (p planner) playback(a app, c *client, k pack.Check, after []string) []ques
 		}
 		return found
 	}
+	reads := p.cfg.ReadMedia && (p.cfg.ReadOnly == "" || p.cfg.ReadOnly == a.container.Name)
 	list := []question{{
 		id: links, topic: pack.Storage, app: a.name, container: a.container.Name, first: after,
 		askWith: func(ctx context.Context, earlier func(string) Result) answer {
@@ -57,10 +58,10 @@ func (p planner) playback(a app, c *client, k pack.Check, after []string) []ques
 			id: a.id(k.ID) + "@" + place, topic: pack.Playback, app: a.name, container: a.container.Name, plays: true, place: place, after: needs, first: slices.Concat(append(behind, wait)...),
 			askWith: func(ctx context.Context, earlier func(string) Result) answer {
 				fault := faultBehind(behind, earlier)
-				if !p.cfg.ReadMedia && fault != "" {
+				if !reads && fault != "" {
 					return blocked(fault)
 				}
-				if !p.cfg.ReadMedia {
+				if !reads {
 					return unless(earlier, answer{status: pack.Unknown, needsYes: true, say: "Croft hasn't tested whether " + a.name + " can play from the mount. The test reads part of a real file, which can use data from your provider."})
 				}
 				found := p.plays(ctx, a, c, k, place)

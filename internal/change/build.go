@@ -254,8 +254,8 @@ func (c Changer) look(ctx context.Context, client http.Client, door engine.Door,
 		return nil, err
 	}
 	defer func() { _ = res.Body.Close() }()
-	if res.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%s can't look at %s, and answered with HTTP status %d%s", e.App, e.What, res.StatusCode, complaint(res.Body, append(c.keys(e, door), key)...))
+	if !good(res.StatusCode) {
+		return nil, fmt.Errorf("%s answered with HTTP status %d%s", e.App, res.StatusCode, complaint(res.Body, append(c.keys(e, door), key)...))
 	}
 	var said any
 	numbers := json.NewDecoder(io.LimitReader(res.Body, maxAnswer))
@@ -395,11 +395,6 @@ func (c Changer) entryOnce(ctx context.Context, step engine.Step) error {
 		if body, err = e.Fill(body, c.Typed, answer); err != nil {
 			return refused{err}
 		}
-		if e.Look != nil {
-			if body, err = c.look(ctx, client, door, app, *e, body, key); err != nil {
-				return err
-			}
-		}
 		if e.Try != nil {
 			if err := c.try(ctx, client, door, app, *e, answer); err != nil {
 				return err
@@ -411,8 +406,8 @@ func (c Changer) entryOnce(ctx context.Context, step engine.Step) error {
 			c.Tell(fmt.Sprintf("%s has another address for %s. Croft leaves it as it is.", e.App, e.What))
 			return nil // The app would refuse a second one with that name.
 		}
-		if e.Choose != nil {
-			body, err = c.chosen(ctx, client, door, app, *e, key, body)
+		if e.Look != nil {
+			body, err = c.look(ctx, client, door, app, *e, body, key)
 		}
 	}
 	if err != nil {

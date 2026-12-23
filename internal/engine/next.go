@@ -56,11 +56,12 @@ func NewScout(ctx context.Context, cfg Config) (*Scout, error) {
 	return &Scout{p}, nil
 }
 
-// servers returns the media servers that run and say what comes next.
+// servers returns the media servers that run and say what comes next, or only
+// the one that somebody made their main one.
 func (s *Scout) servers() []app {
 	var found []app
 	for _, a := range s.p.apps {
-		if a.pack.Next != nil && a.container.State.Running {
+		if a.pack.Next != nil && a.container.State.Running && (s.p.main == "" || s.p.main == a.container.Name) {
 			found = append(found, a)
 		}
 	}

@@ -51,7 +51,11 @@ type Pack struct {
 	Connections *ProviderUse       `yaml:"connections"`
 	Connect     map[string]Connect `yaml:"connect"`
 	First       []First            `yaml:"first"`
-	Backup      *Backup            `yaml:"backup"`
+	// People is nil when Croft can't tell who uses the media server.
+	People *People `yaml:"people"`
+	// History is for an app that copies watch history from one media server to another.
+	History *History `yaml:"history"`
+	Backup  *Backup  `yaml:"backup"`
 	// Moves is nil when Croft can't move the app out of a container with several apps.
 	Moves    *Moves     `yaml:"moves"`
 	Breaking []Breaking `yaml:"breaking"`
@@ -303,9 +307,15 @@ type OwnLibrary struct {
 // Ready says how to see that a new app has what the others need from it. Until
 // ends the sentence "Wait for the app to".
 type Ready struct {
-	Call  string `yaml:"call"`
+	Call string `yaml:"call"`
+	// Each and Only pick the entries in the answer that have to pass Must. Without
+	// Each, the whole answer has to. An app without such an entry isn't ready.
+	Each  string `yaml:"each"`
+	Only  []Test `yaml:"only"`
 	Must  *Test  `yaml:"must"`
 	Until string `yaml:"until"`
+	// Start is a call that makes the app begin now, if it would otherwise take its time.
+	Start string `yaml:"start"`
 }
 
 // Slow returns the call that shows whether the app is ready for the others, and
@@ -461,17 +471,38 @@ type Choice struct {
 	Usual bool   `yaml:"usual"`
 	// OnlyFilms means that the app is no use to somebody who wants no films or shows.
 	OnlyFilms bool `yaml:"only_films"`
+	// Try is what a person reads before they try the app next to the one they have.
+	Try *TryWords `yaml:"try"`
 }
 
-// Takes is a file that holds everything in Details, such as the one that a VPN
-// provider offers. Croft checks it, and writes it where the app looks for it.
+// TryWords are a few words each. Logins says how people get in, and Paid what
+// costs extra, if anything.
+type TryWords struct {
+	Line   string `yaml:"line"`
+	Logins string `yaml:"logins"`
+	Paid   string `yaml:"paid"`
+}
+
+// WireGuard and Code are the formats of what a person hands over.
+const (
+	WireGuard = "wireguard"
+	Code      = "code"
+)
+
+// Takes is something that only the user can get. Croft checks it, and writes it
+// where the app looks for it. It is a file that holds everything in Details, such
+// as the one that a VPN provider offers, or a code for the app's first start.
 type Takes struct {
 	// Name is what the user knows it by, Say where to get it, and File what to call the file.
-	Name string `yaml:"name"`
-	Say  string `yaml:"say"`
-	File string `yaml:"file"`
-	// Format is the kind of file. There is only "wireguard".
+	Name   string `yaml:"name"`
+	Say    string `yaml:"say"`
+	File   string `yaml:"file"`
 	Format string `yaml:"format"`
+	// Pattern is what a code looks like, Link where to get one, and Late what to
+	// say if the app has no key after its first start, because the code was too old.
+	Pattern string `yaml:"pattern"`
+	Link    string `yaml:"link"`
+	Late    string `yaml:"late"`
 	// Path is where the app reads it, and Env the variables that go with it.
 	Path string            `yaml:"path"`
 	Env  map[string]string `yaml:"env"`
@@ -648,6 +679,8 @@ type Call struct {
 	Delete string            `yaml:"delete"`
 	Query  map[string]string `yaml:"query"`
 	Body   map[string]any    `yaml:"body"`
+	// Items take the place of Body for an app that wants a list.
+	Items []any `yaml:"items"`
 	// Form sends the body as a web form, for an app that doesn't take JSON.
 	Form   bool   `yaml:"form"`
 	Effect Effect `yaml:"effect"`
@@ -1304,13 +1337,8 @@ type Connect struct {
 	Kind *Test `yaml:"kind"`
 	// On is for an entry that Call adds switched off, because this app refuses the
 	// other one until that is ready.
-	On *SwitchOn `yaml:"on"`
-	// Later means that the other app has no key before a person has set it up. So
-	// a new stack starts without this connection.
-	Later bool  `yaml:"later"`
-	Look  *Look `yaml:"look"`
-	// Choose picks something from what this app says about the other one first.
-	Choose *Choose `yaml:"choose"`
+	On   *SwitchOn `yaml:"on"`
+	Look *Look     `yaml:"look"`
 }
 
 // SwitchOn says how to switch on an entry that is there. Call replaces the whole
@@ -1328,6 +1356,9 @@ type Look struct {
 	Call string `yaml:"call"`
 	Each string `yaml:"each"`
 	Only []Test `yaml:"only"`
+	// OrFirst is for a preference, such as a quality. Croft then takes the first
+	// item that passes, or else the first of all.
+	OrFirst bool `yaml:"or_first"`
 }
 
 // First is a call that a new app needs once, such as the one that adds its
@@ -1346,8 +1377,47 @@ type First struct {
 	With string `yaml:"with"`
 	// On is for an entry that Call adds switched off.
 	On *SwitchOn `yaml:"on"`
-	// InMount is for what a stack needs only if its library is in a mount.
+	// InMount is for what a stack needs only if its library is in a mount, or if a
+	// person tries the other app next to the one they have.
 	InMount bool `yaml:"in_mount"`
+	// Undo is the call that takes the entry away again.
+	Undo string `yaml:"undo"`
+}
+
+// People says who uses a media server. Owner finds the people who manage it.
+type People struct {
+	Call  string `yaml:"call"`
+	Each  string `yaml:"each"`
+	Name  string `yaml:"name"`
+	Owner []Test `yaml:"owner"`
+}
+
+// History says how an app copies watch history between the media servers that it
+// is connected to. Each server has an entry in the answer to Servers.
+type History struct {
+	Servers string `yaml:"servers"`
+	Each    string `yaml:"each"`
+	// ID is the field with the ID of the server's pack.
+	ID string `yaml:"id"`
+	// Reads and Writes are the fields that say whether the app reads from the
+	// server, and whether it writes to it. Direct sets both, from {reads} and {writes}.
+	Reads  string `yaml:"reads"`
+	Writes string `yaml:"writes"`
+	Direct string `yaml:"direct"`
+	// Read copies once from a server, and Write once to {peer.id} and no other.
+	Read  Once `yaml:"read"`
+	Write Once `yaml:"write"`
+	// Hourly are the calls that make the app go on by itself, in both directions
+	// that the servers allow.
+	Hourly []string `yaml:"hourly"`
+}
+
+// Once is a copy that Croft starts. The server's entry passes Done when it has
+// worked, and Then comes after that.
+type Once struct {
+	Calls []string `yaml:"calls"`
+	Done  []Test   `yaml:"done"`
+	Then  []string `yaml:"then"`
 }
 
 // Backup lists what to copy while the app is stopped.

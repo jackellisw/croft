@@ -34,6 +34,7 @@ type Pages interface {
 	TestSpeed(ctx context.Context) (Performance, error)
 	Warmer
 	Mover
+	Trier
 }
 
 // Health is how something is doing. Unknown means that Croft didn't check, and

@@ -356,6 +356,58 @@ export type Move = {
 	command: string;
 };
 
+// GET /api/try, and POST /api/try/film {read_media: true} for the same answer after a test
+
+export type Try = {
+	/** The media server that is there. null means that there is none. */
+	of: TryServer | null;
+	/** Why nobody can try another one here. */
+	why?: string;
+	/** True if a key for the one that is there would help. */
+	needs_key: boolean;
+	/** What somebody can try. There is nothing during a trial. */
+	choices: {
+		pack: string;
+		name: string;
+		line: string;
+		/** How people get in. */
+		logins: string;
+		/** What costs extra. */
+		paid?: string;
+	}[];
+	/** The one that somebody tries. */
+	with: TryServer | null;
+	/** True if that is the main one now. */
+	main: boolean;
+	/** The app that copies watch history. */
+	helper: string;
+	/** The apps that tell a media server about new films. */
+	managers: string[];
+	/** The app for requests, or "". */
+	requests: string;
+	people: { name: string; owner: boolean; joined: Health }[];
+	people_unknown: boolean;
+	/** True while the last steps of the trial aren't done. */
+	unfinished: boolean;
+	/** Whether the new one has the watch history of the main person. */
+	copied: Health;
+};
+
+export type TryServer = {
+	pack: string;
+	name: string;
+	container: string;
+	port: number;
+	/** null means that Croft couldn't ask. */
+	titles: number | null;
+	/** Whether it hears about new films. */
+	told: Health;
+	/** When a person last tested it, or null. */
+	tested: string | null;
+	/** What went wrong then. */
+	problem?: string;
+};
+
 // GET /api/settings
 
 export type Settings = {

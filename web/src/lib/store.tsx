@@ -19,6 +19,7 @@ import type {
 	Settings,
 	Several,
 	Storage,
+	Try,
 	Update,
 	Warm,
 } from "@/model";
@@ -58,6 +59,7 @@ type Answers = {
 	warm: Warm;
 	several: Several;
 	move: Move;
+	try: Try;
 	settings: Settings;
 	access: Access;
 };
@@ -105,6 +107,20 @@ const nothing: Partial<Answers> = {
 		room: "",
 		why: "",
 		command: "",
+	},
+	try: {
+		of: null,
+		needs_key: false,
+		choices: [],
+		with: null,
+		main: false,
+		helper: "",
+		managers: [],
+		requests: "",
+		people: [],
+		people_unknown: false,
+		unfinished: false,
+		copied: "unknown",
 	},
 };
 const nothingFound: Picture = {

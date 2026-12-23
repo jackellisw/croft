@@ -65,6 +65,10 @@ type Work struct {
 	GoOn string
 	// Forget drops what the person typed from wherever else it is.
 	Forget func()
+	// Wants are what the person types to approve the plan, and Answers checks that
+	// and returns it as Typed.
+	Wants   []api.Want
+	Answers func(map[string]string) (map[string]string, error)
 }
 
 // Drop forgets what the person typed. The plan doesn't need it any more.
@@ -135,7 +139,7 @@ func (d *Desk) Plan(ctx context.Context, ask api.Ask) (api.Plan, error) {
 	}
 	view := api.Plan{
 		ID: d.handle(work), Kind: ask.Kind, Of: ask.Of, Title: work.Title, Why: work.Why, Steps: lines(p, work.Parts), Stops: slices.Concat(p.Affects, work.Stops), Undo: p.Undo,
-		Back: []string{}, CanRead: work.CanRead, Reads: p.Reads, CanFinish: work.CanFinish, Finishes: work.Finishes, Expires: d.Now().Add(lasts), Review: work.Review,
+		Back: []string{}, CanRead: work.CanRead, Reads: p.Reads, CanFinish: work.CanFinish, Finishes: work.Finishes, Expires: d.Now().Add(lasts), Review: work.Review, Wants: work.Wants,
 	}
 	for _, step := range p.Back {
 		view.Back = append(view.Back, step.Command())
@@ -210,9 +214,9 @@ func lineOf(p change.Plan, at change.Point) int {
 // effect is the short warning beside a step.
 func effect(p change.Plan, s engine.Step) string {
 	switch s.Do {
-	case engine.Pull, engine.Measure, engine.WaitFor:
+	case engine.Pull, engine.Measure, engine.WaitFor, engine.TryFilm:
 		return "Changes nothing"
-	case engine.Unmount, engine.Empty, engine.Forget, engine.Seek:
+	case engine.Unmount, engine.Empty, engine.Forget, engine.Seek, engine.Wipe:
 		return "Can't be undone"
 	case engine.WriteFile:
 		if s.File.Over {
@@ -267,7 +271,7 @@ func (d *Desk) Job() *api.Job {
 }
 
 // Approve starts a plan. It returns as soon as the password is right.
-func (d *Desk) Approve(ctx context.Context, id, password string) error {
+func (d *Desk) Approve(ctx context.Context, id, password string, typed map[string]string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	plan, ok := d.plans[id]
@@ -278,6 +282,13 @@ func (d *Desk) Approve(ctx context.Context, id, password string) error {
 		return api.Refusal("Croft is stopping.")
 	case !ok || d.Now().After(plan.view.Expires):
 		return api.Refusal("This plan is too old. Croft has to look again and make a new one.")
+	}
+	if len(plan.work.Wants) > 0 {
+		answers, err := plan.work.Answers(typed)
+		if err != nil {
+			return refusal(err)
+		}
+		plan.work.Typed = answers // Only this copy has them, and it goes when the plan ends.
 	}
 	var yes *approval.Approval
 	err := d.Guesses.Try(ctx, d.Now(), func() (err error) {
@@ -309,6 +320,7 @@ func (d *Desk) Approve(ctx context.Context, id, password string) error {
 		defer close(over)
 		defer stop(nil)
 		out, err := d.Apply(ctx, plan.work.Plan.ID, plan.work, yes, d.reach)
+		plan.work.Drop()
 		d.end(out, err, plan)
 	})
 	return nil
@@ -425,6 +437,9 @@ func move(steps []api.Step, p change.Point) []api.Step {
 	return steps
 }
 
+// ownWayBack are the kinds of plan with a page that has its own way back.
+var ownWayBack = []string{api.KindUndo, api.KindMove, api.KindMoveBack, api.KindTry, api.KindTryMain, api.KindTryBack, api.KindTryStop}
+
 func (d *Desk) end(out change.Outcome, err error, was shown) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -441,12 +456,11 @@ func (d *Desk) end(out change.Outcome, err error, was shown) {
 	case out.Result == history.Worked:
 		job.Worked = true
 		job.Finish = append(append(job.Finish, d.todo...), was.work.Finish...)
-		// The page of a move has its own way back.
-		job.CanUndo = len(was.work.Plan.Back) > 0 && !slices.Contains([]string{api.KindUndo, api.KindMove, api.KindMoveBack}, job.Kind)
+		job.CanUndo = len(was.work.Plan.Back) > 0 && !slices.Contains(ownWayBack, job.Kind)
 	case out.Result == history.Unfinished:
 		job.Unfinished = true
 		job.Finish = append(append(Rest(was.work, out), d.todo...), was.work.Finish...)
-		job.CanUndo = len(was.work.Plan.Back) > 0
+		job.CanUndo = len(was.work.Plan.Back) > 0 && !slices.Contains(ownWayBack, job.Kind)
 		if last = api.Todo; out.Broke {
 			last = api.Failed
 		}

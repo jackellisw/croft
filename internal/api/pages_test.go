@@ -15,6 +15,12 @@ import (
 
 type shelf struct{ fails error }
 
+func (s shelf) Try(context.Context) (api.Try, error) {
+	return api.Try{With: &api.Server{Name: "Another Server", Told: api.Unknown}}, s.fails
+}
+
+func (s shelf) TryFilm(context.Context) error { return s.fails }
+
 func (s shelf) Activity(context.Context) ([]api.Event, error) {
 	return []api.Event{{ID: 7, Steps: []api.EventStep{}}}, s.fails
 }
@@ -149,6 +155,13 @@ func TestPages(t *testing.T) {
 		{name: "switching the warm up on", method: "POST", path: "/api/warm", body: `{"on":true,"limit":5}`, status: 200, want: `"on":true,"limit":5`},
 		{name: "a warm up that can't help", method: "POST", path: "/api/warm", body: `{"on":true}`, fails: api.Refusal("It keeps nothing."), status: 409, want: "It keeps nothing."},
 		{name: "the warm up for another website", method: "POST", path: "/api/warm", body: `{"on":true}`, site: "cross-site", status: 403},
+		{name: "another media server", method: "GET", path: "/api/try", status: 200, want: `"with":{"pack":"","name":"Another Server","container":"","port":0,"titles":null,"told":"unknown","tested":null}`},
+		{name: "a film to test it", method: "POST", path: "/api/try/film", body: `{"read_media":true}`, status: 200, want: `"with":{`},
+		{name: "a film that nobody allowed", method: "POST", path: "/api/try/film", body: `{}`, status: 409, want: "Allow that first"},
+		{name: "a film that doesn't start", method: "POST", path: "/api/try/film", body: `{"read_media":true}`, fails: api.Refusal("It can't read it."), status: 409, want: "It can't read it."},
+		{name: "a film through a link", method: "GET", path: "/api/try/film", status: 404},
+		{name: "a film for another website", method: "POST", path: "/api/try/film", body: `{"read_media":true}`, site: "cross-site", status: 403},
+		{name: "a trial by looking", method: "POST", path: "/api/try", status: 405},
 		{name: "a fault", method: "GET", path: "/api/activity", fails: errors.New("the disk is broken"), status: 500, want: `"error":"the disk is broken"`},
 	}
 	for _, tt := range tests {

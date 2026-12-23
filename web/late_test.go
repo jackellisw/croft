@@ -72,7 +72,7 @@ func TestSlowStack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := d.Approve(t.Context(), made.ID, "a good one"); err != nil {
+	if err := d.Approve(t.Context(), made.ID, "a good one", nil); err != nil {
 		t.Fatal(err)
 	}
 	<-waits

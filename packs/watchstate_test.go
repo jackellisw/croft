@@ -207,8 +207,8 @@ func TestWatchState(t *testing.T) {
 	}
 }
 
-// Jellyfin, Emby and Plex get their keys only after a person has set them up. So a
-// new stack makes WatchState's login, and connects it to nothing.
+// Croft makes a login for all but Plex, which has no key without a code. So a new
+// stack connects WatchState to the others, and only reads from them.
 func TestNewStackWithWatchState(t *testing.T) {
 	s, _ := readerStack(t, "jellyfin, emby, plex, watchstate")
 	known, err := packs.Known()
@@ -249,8 +249,15 @@ func TestNewStackWithWatchState(t *testing.T) {
 		t.Fatal(err)
 	}
 	typed := work()
-	// The same login opens Jellyfin, which gets its libraries too. WatchState gets the login and nothing else.
-	got := slices.DeleteFunc(asked(typed), func(e engine.Entry) bool { return e.App != "WatchState" })
+	var got, later []engine.Entry
+	for _, e := range asked(typed) {
+		switch {
+		case e.App == "WatchState" && e.Look == nil:
+			got = append(got, e)
+		case e.App == "WatchState":
+			later = append(later, e)
+		}
+	}
 	if len(got) != 1 || got[0].Post != "/v1/api/system/auth/signup" || string(got[0].Body) != `{"password":"{typed login.password}","username":"sam"}` || !got[0].Blank {
 		t.Errorf("Croft would add %+v", got)
 	}
@@ -260,16 +267,11 @@ func TestNewStackWithWatchState(t *testing.T) {
 		t.Errorf("Croft writes %s", part)
 	}
 
-	later, err := s.Later()
-	if err != nil {
-		t.Fatal(err)
-	}
 	var sent []string
-	for _, step := range later {
-		e := step.Entry
+	for _, e := range later {
 		sent = append(sent, e.Look.Post+" "+string(e.Look.Body)+" "+string(e.Body))
-		if e.Delete != "/v1/api/backend/{name}" || step.Container != "croft-watchstate" {
-			t.Errorf("Croft would do %+v", step)
+		if e.Delete != "/v1/api/backend/{name}" {
+			t.Errorf("Croft would add %+v", e)
 		}
 	}
 	slices.Sort(sent)
@@ -277,7 +279,7 @@ func TestNewStackWithWatchState(t *testing.T) {
 	for _, p := range []struct {
 		id   string
 		port int
-	}{{"emby", 8096}, {"jellyfin", 8096}, {"plex", 32400}} {
+	}{{"emby", 8096}, {"jellyfin", 8096}} {
 		want = append(want, fmt.Sprintf(`/v1/api/backends/users/%s {"token":"{peer.key}","url":"http://%[1]s:%d"} {"export":{"enabled":false},"import":{"enabled":true},"name":"%[1]s","token":"{peer.key}","type":"%[1]s","url":"http://%[1]s:%[2]d","user":"{found id}"}`, p.id, p.port))
 	}
 	if !slices.Equal(sent, want) {
@@ -288,14 +290,21 @@ func TestNewStackWithWatchState(t *testing.T) {
 // WatchState numbers people in its own way, and an owner who is switched off is no use.
 func TestWatchStateFindsTheOwner(t *testing.T) {
 	s, _ := readerStack(t, "jellyfin, watchstate")
-	later, err := s.Later()
-	if err != nil || len(later) != 1 {
-		t.Fatalf("got %+v, %v", later, err)
+	if err := s.Take(map[string]string{"login.name": "sam", "login.password": "long enough"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	work, err := s.Work(nil, setup.Now{Used: func(string) bool { return false }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := slices.IndexFunc(work.Steps, func(step engine.Step) bool { return step.Entry != nil && step.Entry.Look != nil })
+	if at < 0 {
+		t.Fatal("Croft wouldn't connect the two")
 	}
 	person := func(id string, admin, disabled bool) any {
 		return map[string]any{"id": id, "name": id, "admin": admin, "hidden": false, "disabled": disabled}
 	}
-	got, err := later[0].Entry.Pick([]any{person("kid", false, false), person("old", true, true), person("sam", true, false)})
+	got, err := work.Steps[at].Entry.Pick([]any{person("kid", false, false), person("old", true, true), person("sam", true, false)})
 	if err != nil {
 		t.Fatal(err)
 	}

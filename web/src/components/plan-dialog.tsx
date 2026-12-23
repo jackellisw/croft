@@ -3,18 +3,29 @@ import {
 	CircleX,
 	Clapperboard,
 	Clock,
+	Eye,
 	Film,
 	FolderOpen,
+	Inbox,
+	Info,
 	LoaderCircle,
 	Search,
 	Terminal,
 	TimerReset,
+	Tv,
 	Undo2,
 } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
 import { usePlan } from "@/lib/plan";
 import { go } from "@/lib/router";
-import { type AppRef, useApp, useNames, useStore, useWorld } from "@/lib/store";
+import {
+	type AppRef,
+	useAnswer,
+	useApp,
+	useNames,
+	useStore,
+	useWorld,
+} from "@/lib/store";
 import { partsOf } from "@/setup";
 import { headAndRest, list } from "@/words";
 import {
@@ -31,7 +42,7 @@ import { PickRow } from "./choice";
 import { Logo } from "./logo";
 import { Bar, doneOf, Steps } from "./steps";
 import { Button } from "./ui/button";
-import { Switch } from "./ui/controls";
+import { PickMark, Switch } from "./ui/controls";
 import { Overlay } from "./ui/overlay";
 
 export const undo: Ask = { kind: "undo", of: "", reads: false };
@@ -48,7 +59,13 @@ const buttons: Record<Kind, string> = {
 	search: "Search",
 	move: "Move",
 	"move-back": "Go back",
+	try: "Try it",
+	"try-main": "Switch",
+	"try-back": "Switch back",
+	"try-stop": "Stop trying",
 };
+
+const isTrial = (kind: Kind) => kind.startsWith("try");
 
 export const linesFor = (kind: Kind, steps: Step[]) =>
 	kind === "setup" ? partsOf(steps) : gather(steps, (step) => step.part);
@@ -154,6 +171,124 @@ function undoOf(plan: Planned, commands: boolean) {
 		: "Croft puts it back with the same settings";
 }
 
+/** Whether the settings of an app go for good. */
+const wipes = (plan: Planned) =>
+	plan.steps.some((s) => s.effect === "Can't be undone");
+
+function lineOf(plan: Planned) {
+	if (plan.kind === "try") return "Nobody notices until you tell them.";
+	if (plan.kind === "try-stop")
+		return "Your films and your other server stay as they are.";
+	return plan.why;
+}
+
+/** Both media servers of a trial, or the ones that would be in it. */
+function useServers(plan: Planned) {
+	const found = useAnswer("try");
+	const known = found instanceof No ? undefined : found;
+	const to =
+		known?.with ?? known?.choices.find((c) => c.pack === plan.of) ?? undefined;
+	return {
+		of: known?.of?.name ?? "The first one",
+		to: to?.name ?? "The new one",
+		requests: known?.requests,
+	};
+}
+
+/** What somebody should know before they start, end or switch a trial. */
+function TrialFacts({ plan }: { plan: Planned }) {
+	const { of, to, requests } = useServers(plan);
+	switch (plan.kind) {
+		case "try":
+			return (
+				<>
+					<Fact icon={<Clapperboard />} title="Your provider">
+						A little is read from each streamed film
+					</Fact>
+					{plan.why && (
+						<Fact icon={<Info />} title="Good to know">
+							{plan.why}
+						</Fact>
+					)}
+				</>
+			);
+		case "try-main":
+			return (
+				<>
+					{requests && (
+						<Fact icon={<Inbox />} title="Requests">
+							{`Stay with ${of}, because ${requests} can't move yet`}
+						</Fact>
+					)}
+					<Fact icon={<Tv />} title="Your TVs">
+						{`Open ${to} there from now on`}
+					</Fact>
+					<TestedFilm />
+				</>
+			);
+		case "try-back":
+			return (
+				<>
+					<Fact icon={<Eye />} title="Watch history">
+						{`What you watch in ${to} isn't copied back any more`}
+					</Fact>
+					<TestedFilm />
+				</>
+			);
+		default:
+			return (
+				<Fact icon={<Eye />} title="Watch history">
+					{wipes(plan)
+						? `What you saw in ${to} is deleted with it`
+						: `What you saw in ${to} stays in its settings`}
+				</Fact>
+			);
+	}
+}
+
+const TestedFilm = () => (
+	<Fact icon={<Film />} title="Test a film">
+		Reads about 1 MB, which a paid provider counts
+	</Fact>
+);
+
+function TrialUndo({ plan }: { plan: Planned }) {
+	const { of, to } = useServers(plan);
+	if (plan.kind === "try") return `Stop trying. ${of} stays as it is.`;
+	if (plan.kind === "try-main") return "Switch back, any time";
+	if (plan.kind === "try-back") return `Make ${to} your main one again`;
+	return wipes(plan)
+		? `Set up ${to} again from the start`
+		: "Try it again later";
+}
+
+/** Whether the settings of the app go too. Nothing brings those back. */
+function Wipe({
+	name,
+	on,
+	onChange,
+}: {
+	name: string;
+	on: boolean;
+	onChange: (on: boolean) => void;
+}) {
+	return (
+		<label className="mb-5 flex cursor-pointer items-center gap-3 rounded-card border border-line px-3.5 py-3 text-sm has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent">
+			<input
+				type="checkbox"
+				checked={on}
+				onChange={() => onChange(!on)}
+				className="sr-only"
+			/>
+			<span className="min-w-0 flex-1">
+				<span className="block font-medium">{`Delete ${name}'s settings too`}</span>
+				<span className="text-soft">Can't be undone</span>
+			</span>
+			<PickMark on={on} square />
+		</label>
+	);
+}
+
 type Props = { app?: AppRef; open: boolean; onClose: () => void };
 
 function Asking({
@@ -166,10 +301,11 @@ function Asking({
 	const nameOf = useApp();
 	const named = useNames();
 	const [now, setNow] = useState(!!ask.now);
-	const wanted = useMemo(
-		() => (ask.kind === "remove" ? { ...ask, now } : ask),
-		[ask, now],
-	);
+	const [wipe, setWipe] = useState(false);
+	const wanted = useMemo(() => {
+		if (ask.kind === "remove") return { ...ask, now };
+		return ask.kind === "try-stop" ? { ...ask, wipe } : ask;
+	}, [ask, now, wipe]);
 	const { plan: made, look, again } = usePlan(wanted);
 	const [commands, setCommands] = useState(false);
 	const plan = made instanceof No ? undefined : made;
@@ -210,7 +346,9 @@ function Asking({
 			</Overlay>
 		);
 	// The person picked the other way, and its plan isn't here yet.
-	const changing = made.can_finish && made.finishes === now;
+	const changing =
+		(made.can_finish && made.finishes === now) ||
+		(made.kind === "try-stop" && wipes(made) !== wipe);
 	return (
 		<Overlay
 			place="middle"
@@ -221,7 +359,7 @@ function Asking({
 					? `Remove ${app.name}`
 					: named(made.title.replace(/\.$/, ""))
 			}
-			line={made.why}
+			line={lineOf(made)}
 			before={before}
 			footer={
 				<>
@@ -240,7 +378,11 @@ function Asking({
 						disabled={!approval.ready || changing}
 						className="ml-auto"
 					>
-						{made.finishes ? "Stop new downloads" : buttons[made.kind]}
+						{made.finishes
+							? "Stop new downloads"
+							: made.kind === "try" && app
+								? `Try ${app.name}`
+								: buttons[made.kind]}
 					</Button>
 				</>
 			}
@@ -283,8 +425,13 @@ function Asking({
 							Stay in your stack's folder
 						</Fact>
 					)}
+					{isTrial(made.kind) && <TrialFacts plan={made} />}
 					<Fact icon={<Undo2 />} title="To undo">
-						{undoOf(made, commands)}
+						{isTrial(made.kind) ? (
+							<TrialUndo plan={made} />
+						) : (
+							undoOf(made, commands)
+						)}
 						{commands &&
 							made.back.map((command) => (
 								<code
@@ -296,6 +443,9 @@ function Asking({
 							))}
 					</Fact>
 				</dl>
+				{made.kind === "try-stop" && app && (
+					<Wipe name={app.name} on={wipe} onChange={setWipe} />
+				)}
 				<ApprovalField
 					plan={made}
 					approval={approval}
@@ -324,6 +474,11 @@ function Running({ app, open, onClose: close }: Props) {
 		if (gone && !apps.some((a) => a.id === job.of)) go("/apps");
 		if (worked && job.kind === "move") go("/move/done");
 		if (worked && job.kind === "move-back") go("/move");
+		if (job.kind === "try" && (worked || waiting || unfinished))
+			go(`/try/${job.of}/on`);
+		if (worked && job.kind === "try-main") go(`/try/${job.of}/main`);
+		if (worked && job.kind === "try-back") go(`/try/${job.of}/on`);
+		if (worked && job.kind === "try-stop") go("/apps");
 	};
 	return (
 		<Overlay

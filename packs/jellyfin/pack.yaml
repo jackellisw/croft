@@ -20,6 +20,11 @@
 #   Options  https://github.com/jellyfin/jellyfin/blob/83d0d0e7f76e23e2e085c8ff67d28b772d35967d/MediaBrowser.Model/Configuration/LibraryOptions.cs
 #   Watching https://github.com/jellyfin/jellyfin/blob/83d0d0e7f76e23e2e085c8ff67d28b772d35967d/Emby.Server.Implementations/IO/LibraryMonitor.cs
 #   Scan     https://github.com/jellyfin/jellyfin/blob/83d0d0e7f76e23e2e085c8ff67d28b772d35967d/Emby.Server.Implementations/ScheduledTasks/Tasks/RefreshMediaLibraryTask.cs
+# Trying it next to another one, read 23 December 2026, at v12.4:
+#   Scan     https://github.com/jellyfin/jellyfin/blob/v12.4/Jellyfin.Api/Controllers/LibraryController.cs#L337
+#            https://github.com/jellyfin/jellyfin/blob/v12.4/Emby.Server.Implementations/Library/LibraryManager.cs#L1403
+#   Jobs     https://github.com/jellyfin/jellyfin/blob/v12.4/MediaBrowser.Model/Tasks/TaskInfo.cs
+#   People   https://github.com/jellyfin/jellyfin/blob/v12.4/Jellyfin.Api/Controllers/UserController.cs#L91
 format: 1
 id: jellyfin
 name: Jellyfin
@@ -33,12 +38,20 @@ run:
   image: ghcr.io/linuxserver/jellyfin
   version: 12.4ubu2604-ls64
   digest: sha256:56ebae1f05cf14eee21da9321bc7e00f68c3522ac47091adb38b6104182710b9
-  choice: {short: "Free, no account needed", say: "Free. You make your own login on your own server.", usual: true}
+  choice: {short: "Free, no account needed", say: "Free. You make your own login on your own server.", usual: true, try: {line: "Free, no account needed", logins: "Everyone gets a new one"}}
   finish: "Open Jellyfin at {page} to make your account. Add {films} as a library of films, and {tv} as one of shows."
   user_env: [PUID, PGID]
   ports: {web: 8096}
   folders: {config: /config}
   makes: [library/films, library/tv]
+  # It would look by itself too, but only an hour after its first start.
+  ready:
+    start: scan
+    call: jobs
+    each: .
+    only: [{at: Key, is: RefreshLibrary}]
+    must: {at: LastExecutionResult.Status, is: Completed}
+    until: look through your library
   # A new Jellyfin belongs to whoever makes its first login. first-user makes the
   # user that make-account then gives a name and a password.
   accounts:
@@ -78,6 +91,9 @@ api:
 calls:
   info: {get: /System/Info/Public, effect: none, open: true}
   libraries: {get: /Library/VirtualFolders, effect: none}
+  users: {get: /Users, effect: none}
+  jobs: {get: /ScheduledTasks, effect: none}
+  scan: {post: /Library/Refresh, effect: change, why: Makes Jellyfin look through its libraries. It reads a little of each new film.}
   first-user: {get: /Startup/User, effect: change, why: Makes the first user of a new Jellyfin.}
   make-account:
     post: /Startup/User
@@ -280,6 +296,12 @@ next:
   new: newest-video
   of: one-series
   read: file
+
+people:
+  call: users
+  each: .
+  name: Name
+  owner: [{at: Policy.IsAdministrator, is: true}, {at: Policy.IsDisabled, is: false}]
 
 first:
   - &films {call: add-films, what: your library of films, list: libraries, each: ., same: [{at: Locations, is: "{films}"}]}

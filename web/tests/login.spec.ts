@@ -68,18 +68,25 @@ test("one login opens the apps that people use", async ({ page }) => {
 	expect(JSON.stringify(others)).not.toContain("not for you");
 });
 
-test("nobody is asked for a login that no app takes", async ({ page }) => {
-	await pretend(page, all);
-	await page.goto("/#/setup");
-	await onTo(page, "Watch");
-	await page.locator("label").filter({ hasText: "Emby" }).first().click();
-	await onTo(page, "Source");
-	await page.locator("label").filter({ hasText: "Torrents" }).first().click();
-	await onTo(page, "Accounts");
-	await expect(
-		page.getByRole("heading", { name: "Your login", exact: true }),
-	).toHaveCount(0);
-});
+// Plex has its accounts on its own website. Emby makes one like Jellyfin does.
+for (const [app, logins] of [
+	["Plex", 0],
+	["Emby", 1],
+] as const)
+	test(`somebody with ${app} is asked for ${logins} logins`, async ({
+		page,
+	}) => {
+		await pretend(page, all);
+		await page.goto("/#/setup");
+		await onTo(page, "Watch");
+		await page.locator("label").filter({ hasText: app }).first().click();
+		await onTo(page, "Source");
+		await page.locator("label").filter({ hasText: "Torrents" }).first().click();
+		await onTo(page, "Accounts");
+		await expect(
+			page.getByRole("heading", { name: "Your login", exact: true }),
+		).toHaveCount(logins);
+	});
 
 test("somebody else was faster, and the last screen says what is left", async ({
 	page,

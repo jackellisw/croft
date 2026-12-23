@@ -2,6 +2,7 @@ package setup
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"slices"
@@ -10,9 +11,9 @@ import (
 	"github.com/jackellisw/croft/internal/pack"
 )
 
-// offering returns the app in the stack that offers an API.
-func (s Stack) offering(api string) *pack.Pack {
-	i := slices.IndexFunc(s.Apps, func(p pack.Pack) bool { return slices.Contains(p.Offers, api) })
+// offering returns the app in the stack that offers an API to p.
+func (s Stack) offering(p pack.Pack, api string) *pack.Pack {
+	i := slices.IndexFunc(s.Apps, func(peer pack.Pack) bool { return slices.Contains(peer.Offers, api) && s.uses(p, peer) })
 	if i < 0 {
 		return nil
 	}
@@ -26,7 +27,7 @@ func (s Stack) accountsOf(p pack.Pack) []pack.Account {
 		if a.Through == "" {
 			return false
 		}
-		peer := s.offering(a.Through)
+		peer := s.offering(p, a.Through)
 		return peer == nil || !peer.Claims()
 	})
 }
@@ -40,7 +41,7 @@ func (s Stack) claims(p pack.Pack) bool {
 // login the person makes. The Compose file remembers which ones Croft makes, or
 // an app would lose what depends on it in the next plan.
 func (s Stack) openTo(p pack.Pack) bool {
-	return !p.Claims() || slices.Contains(s.logins, p.ID)
+	return !p.Claims() && !p.TakesCode() || slices.Contains(s.logins, p.ID)
 }
 
 // addLogins notes the apps that get their first login from what the person typed.
@@ -48,7 +49,7 @@ func (s *Stack) addLogins(old *Stack) {
 	s.logins = nil
 	for _, p := range s.Apps {
 		had := old != nil && slices.Contains(old.logins, p.ID)
-		if had || s.answered(pack.Login) && s.claims(p) {
+		if had || s.answered(pack.Login) && s.claims(p) && s.takesAccount(p, pack.Login) || p.TakesCode() && s.takes(p) {
 			s.logins = append(s.logins, p.ID)
 		}
 	}
@@ -92,13 +93,20 @@ func (s Stack) firstLogins() ([]engine.Step, error) {
 			}
 		}
 	}
+	for _, p := range s.Apps {
+		if p.TakesCode() && s.takes(p) {
+			steps = append(steps, engine.Step{Do: engine.Send, Container: s.container(p), Round: &engine.Round{
+				App: p.Name, Text: "Check that " + p.Name + " took the code.", Late: p.Run.Takes.Late,
+			}})
+		}
+	}
 	return append(steps, through...), nil
 }
 
 func (s Stack) loginEntry(p pack.Pack, how pack.Account, what string) (engine.Entry, error) {
 	var peer *pack.Pack
 	if how.Through != "" {
-		peer = s.offering(how.Through)
+		peer = s.offering(p, how.Through)
 	}
 	e, err := s.entry(p, how.Call, "", what, how.List, how.Each, how.Same, peer)
 	if err != nil {
@@ -108,7 +116,7 @@ func (s Stack) loginEntry(p pack.Pack, how pack.Account, what string) (engine.En
 	if peer != nil {
 		e.Needs = []string{s.container(*peer)}
 	}
-	l := engine.Login{Header: p.API.Header, As: how.Session.Value, Taken: how.Session.Taken, Token: how.Session.Token, Value: p.API.Value}
+	l := engine.Login{Header: p.API.Header, As: how.Session.Value, AsHeader: how.Session.Header, Closed: how.Session.Closed, Taken: how.Session.Taken, Token: how.Session.Token, Value: p.API.Value}
 	request := func(call string) engine.Request {
 		var r engine.Request
 		if err == nil {
@@ -141,13 +149,26 @@ func (s Stack) loginEntry(p pack.Pack, how pack.Account, what string) (engine.En
 func (s Stack) request(p pack.Pack, name string, peer *pack.Pack) (engine.Request, error) {
 	call := p.Calls[name]
 	r := engine.Request{Method: http.MethodPost, Path: call.Address()}
-	if call.Get != "" {
+	switch {
+	case call.Get != "":
 		r.Method = http.MethodGet
+	case call.Patch != "":
+		r.Method = http.MethodPatch
+	case call.Delete != "":
+		r.Method = http.MethodDelete
+	}
+	var err error
+	if call.Items != nil {
+		var items any
+		if items, err = engine.Fill(call.Items, s.values(p, peer)); err != nil {
+			return r, fmt.Errorf("%s, %s: %w", p.Name, name, err)
+		}
+		r.Body, err = json.Marshal(items)
+		return r, err
 	}
 	if call.Body == nil {
 		return r, nil
 	}
-	var err error
 	r.Body, err = s.body(p, name, peer)
 	return r, err
 }
@@ -174,16 +195,19 @@ func (s Stack) firstsOf(p pack.Pack, with bool) ([]engine.Step, error) {
 	}
 	var steps []engine.Step
 	for _, f := range p.First {
-		if (f.With != "") != with || !s.openTo(p) || f.InMount && s.ownLibrary() == nil {
+		if (f.With != "") != with || !s.openTo(p) {
 			continue
 		}
 		var peer *pack.Pack
 		if with {
-			if peer = s.offering(f.With); peer == nil || !s.openTo(*peer) || s.cameOver(p) && s.cameOver(*peer) {
+			if peer = s.offering(p, f.With); peer == nil || !s.openTo(*peer) || s.cameOver(p) && s.cameOver(*peer) {
 				continue
 			}
 		}
-		e, err := s.entry(p, f.Call, "", f.What, f.List, f.Each, f.Same, peer)
+		if f.InMount && s.ownLibrary() == nil && (peer == nil || !s.tries(*peer)) {
+			continue
+		}
+		e, err := s.entry(p, f.Call, f.Undo, f.What, f.List, f.Each, f.Same, peer)
 		if err != nil {
 			return nil, err
 		}
@@ -211,7 +235,7 @@ func (s Stack) withs(late bool) ([]engine.Step, error) {
 	var list []engine.Step
 	for _, p := range s.Apps {
 		for _, f := range p.First {
-			peer := s.offering(f.With)
+			peer := s.offering(p, f.With)
 			if f.With == "" || peer == nil {
 				continue
 			}
@@ -232,16 +256,4 @@ func (s Stack) withs(late bool) ([]engine.Step, error) {
 		}
 	}
 	return list, nil
-}
-
-// choose fills in the call that picks something for a new connection.
-func (s Stack) choose(p pack.Pack, o *pack.Choose, peer *pack.Pack) (*engine.Choose, error) {
-	if o == nil {
-		return nil, nil
-	}
-	body, err := s.body(p, o.Call, peer)
-	if err != nil {
-		return nil, err
-	}
-	return &engine.Choose{Post: p.Calls[o.Call].Address(), Body: body, Each: o.Each, Same: o.Same}, nil
 }

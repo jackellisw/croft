@@ -30,6 +30,9 @@ var ErrChanged = errors.New("the stack changed after Croft made this plan, so no
 type Changer struct {
 	// Look checks the stack. It reads part of a film only if reads is true.
 	Look func(ctx context.Context, reads bool) (engine.Report, error)
+	// Plays makes sure that one media server plays a film. Only a plan that picks
+	// another main one needs it.
+	Plays func(ctx context.Context, container string) error
 	// Docker runs the docker program with these arguments, and returns what it wrote.
 	Docker func(ctx context.Context, args ...string) (string, error)
 	// Open finds the way in to the app in a container.
@@ -164,7 +167,7 @@ func (c Changer) Apply(ctx context.Context, id string, again func(context.Contex
 			out = c.finish(ctx, whole, entry, plan, before, out, went)
 		}
 		out.Left = append(went.left, out.Left...)
-	case plan.Stays > 0 && went.started > plan.Stays:
+	case plan.Stays > 0 && !plan.Whole && went.started > plan.Stays:
 		// The apps run, and only a link between them is missing. Every step can be done twice.
 		out = Outcome{Result: history.Failed, Say: went.wrong + " The apps are running, and Croft left them as they are. To go on, do the same again."}
 		if len(plan.Back) > 0 {
@@ -246,6 +249,9 @@ func (c Changer) run(ctx, whole context.Context, entry int64, plan Plan, end int
 		c.Tell(step.Say())
 		c.reach(Point{Stage: Doing, Step: i})
 		left, err := c.attempt(whole, step, p.shut)
+		if left != nil && plan.Whole {
+			return stop(i+1, i, cmp.Or(left.say, "Croft couldn't do step "+strconv.Itoa(i+1)+"."))
+		}
 		if left != nil {
 			p.miss(c, i, *left)
 		} else if say, ok := stays(plan, step, err); ok {
@@ -334,12 +340,18 @@ func (c Changer) do(ctx context.Context, step engine.Step) error {
 		defer cancel()
 		return c.entry(ctx, step)
 	}
+	if step.Do == engine.Send {
+		return c.send(ctx, step)
+	}
+	if step.Do == engine.TryFilm {
+		return c.film(ctx, step)
+	}
 	if step.Do == engine.StopOld || step.Do == engine.StartOld {
 		return c.old(ctx, step)
 	}
 	limit := 5 * time.Minute
 	switch step.Do {
-	case engine.Pull, engine.Measure, engine.Copy, engine.GiveOwner, engine.Empty, engine.Forget:
+	case engine.Pull, engine.Measure, engine.Copy, engine.GiveOwner, engine.Empty, engine.Forget, engine.Wipe:
 		limit = 2 * time.Hour // These depend on how much there is.
 	case engine.MakeInMount:
 		limit = 2 * time.Minute // It gives up by itself after one.

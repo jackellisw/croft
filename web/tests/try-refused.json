@@ -1,0 +1,23 @@
+{
+	"of": {
+		"pack": "jellyfin",
+		"name": "Jellyfin",
+		"container": "jellyfin",
+		"port": 8096,
+		"titles": null,
+		"told": "unknown",
+		"tested": null
+	},
+	"why": "Croft can do this only in a stack that it built.",
+	"needs_key": false,
+	"choices": [],
+	"with": null,
+	"main": false,
+	"helper": "",
+	"managers": [],
+	"requests": "",
+	"people": [],
+	"people_unknown": false,
+	"unfinished": false,
+	"copied": "unknown"
+}

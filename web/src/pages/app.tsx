@@ -19,6 +19,7 @@ import { LinkMap, linksOf } from "@/components/link-map";
 import { Logo } from "@/components/logo";
 import { ProblemList } from "@/components/problems";
 import { Status, StatusIcon } from "@/components/status";
+import { TryAnother } from "@/components/try-rows";
 import { Button } from "@/components/ui/button";
 import { Card, Empty, Section } from "@/components/ui/card";
 import { newOf, updateOf } from "@/components/updates";
@@ -223,6 +224,7 @@ export function AppPage({ id }: { id: string }) {
 							</Card>
 						</Section>
 					)}
+					{app.group === "Watch" && <TryAnother container={app.id} />}
 					{app.folders.length > 0 && (
 						<Section title="Folders">
 							<Card className="divide-y divide-line">

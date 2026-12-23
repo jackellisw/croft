@@ -1,0 +1,49 @@
+{
+	"of": {
+		"pack": "jellyfin",
+		"name": "Jellyfin",
+		"container": "jellyfin",
+		"port": 8096,
+		"titles": 340,
+		"told": "ok",
+		"tested": null
+	},
+	"needs_key": false,
+	"choices": [],
+	"with": {
+		"pack": "plex",
+		"name": "Plex",
+		"container": "croft-plex",
+		"port": 32400,
+		"titles": 212,
+		"told": "ok",
+		"tested": null
+	},
+	"main": false,
+	"helper": "WatchState",
+	"managers": [
+		"Radarr",
+		"Sonarr"
+	],
+	"requests": "Seerr",
+	"people": [
+		{
+			"name": "sam",
+			"owner": true,
+			"joined": "ok"
+		},
+		{
+			"name": "Alex",
+			"owner": false,
+			"joined": "ok"
+		},
+		{
+			"name": "Robin",
+			"owner": false,
+			"joined": "warning"
+		}
+	],
+	"people_unknown": false,
+	"unfinished": true,
+	"copied": "warning"
+}

@@ -22,6 +22,7 @@ func newPages(keysFile string, warmer pages.Warmer) (pages.Pages, error) {
 	return pages.Pages{
 		Warmer:    warmer,
 		Mover:     mover{keysFile},
+		Trier:     trier{keysFile},
 		Reference: reference,
 		Machine:   hardware.Read,
 		Reading: func() (engine.Config, error) {

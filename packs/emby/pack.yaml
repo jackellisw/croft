@@ -12,6 +12,11 @@
 # disk, so it says nothing about hardware transcoding, tone mapping, live TV,
 # recording or downloads to a phone. Those need Premiere, and nobody has tested
 # them with Croft. Some of Emby's own TV and phone apps also ask for it.
+# Emby doesn't document the calls under /Startup. They are the ones that its own
+# first pages make, and the rig sets Emby up with them. That it answers 401 there
+# once it has a login, and the name of the job that looks through the library,
+# come from what Emby had in common with Jellyfin. The rig has a test for both,
+# and it hasn't run.
 format: 1
 id: emby
 name: Emby
@@ -25,10 +30,35 @@ run:
   image: ghcr.io/linuxserver/emby
   version: 4.10.3.0-ls313
   digest: sha256:2b6590ed1919245e952055e99f9b1eb278abd434f935fd88fc9d78f3743dc49c
-  choice: {short: "Polished, some features cost money", say: "You make your own login on your own server. Some features cost money."}
+  choice: {short: "Polished, some features cost money", say: "You make your own login on your own server. Some features cost money.", try: {line: "Polished, some features cost money", logins: "Everyone gets a new one", paid: Emby Premiere}}
   user_env: [PUID, PGID]
   ports: {web: 8096}
   folders: {config: /config}
+  makes: [library/films, library/tv]
+  ready:
+    start: scan
+    call: jobs
+    each: .
+    only: [{at: Key, is: RefreshLibrary}]
+    must: {at: LastExecutionResult.Status, is: Completed}
+    until: look through your library
+  # A new Emby belongs to whoever makes its first login.
+  accounts:
+    - ask: login
+      before: [first-settings, first-user]
+      call: make-account
+      then: [no-port-mapping, finish-setup]
+      list: first-pages
+      each: .
+      session:
+        call: sign-in
+        header: X-Emby-Authorization
+        value: 'Emby UserId="", Client="Croft", Device="Croft", DeviceId="croft", Version="1"'
+        token: AccessToken
+        end: sign-out
+        taken: 401
+        closed: true
+      key: {call: make-key, list: keys, each: Items, same: [{at: AppName, is: Croft}], at: AccessToken}
   finish: "Open Emby at {page} to make your account. Add {films} as a library of films, and {tv} as one of shows."
 
 needs:
@@ -51,6 +81,51 @@ api:
 calls:
   info: {get: /System/Info/Public, effect: none, open: true}
   libraries: {get: /Library/VirtualFolders/Query, effect: none}
+  users: {get: /Users/Query, effect: none}
+  jobs: {get: /ScheduledTasks, effect: none}
+  scan: {post: /Library/Refresh, effect: change, why: Makes Emby look through its libraries. It reads a little of each new film.}
+  first-pages: {get: /Startup/Configuration, effect: none, open: true}
+  first-settings:
+    post: /Startup/Configuration
+    body: {UICulture: en-US, MetadataCountryCode: US, PreferredMetadataLanguage: en}
+    effect: change
+    why: Starts the first pages of a new Emby.
+  first-user: {get: /Startup/User, effect: change, why: Makes the first user of a new Emby.}
+  make-account:
+    post: /Startup/User
+    body: {Name: "{login.name}", Password: "{login.password}"}
+    effect: change
+    why: Gives the first user of a new Emby a name and a password.
+  no-port-mapping:
+    post: /Startup/RemoteAccess
+    body: {EnableAutomaticPortMapping: false}
+    effect: change
+    why: Keeps Emby from opening a port in your router.
+  finish-setup: {post: /Startup/Complete, effect: change, why: "Closes Emby's first pages, on which anyone can make a login."}
+  sign-in:
+    post: /Users/AuthenticateByName
+    body: {Username: "{login.name}", Pw: "{login.password}"}
+    effect: change
+    why: Signs in to Emby.
+  sign-out: {post: /Sessions/Logout, effect: change, why: Signs Croft out of Emby again.}
+  keys: {get: /Auth/Keys, effect: none}
+  make-key: {post: /Auth/Keys, query: {App: Croft}, effect: change, why: Makes a key for Croft in Emby.}
+  # Looking for the start and end of intros would read whole episodes.
+  add-films: &add-library
+    post: /Library/VirtualFolders
+    query: {name: Films, collectionType: movies, refreshLibrary: "false"}
+    body:
+      LibraryOptions: &library-options
+        PathInfos: [{Path: "{films}"}]
+        EnableRealtimeMonitor: "{library.on_disk}"
+        EnableChapterImageExtraction: "{speed.chapter-pictures}"
+        EnableMarkerDetection: false
+    effect: change
+    why: Adds a library to Emby.
+  add-shows:
+    <<: *add-library
+    query: {name: Shows, collectionType: tvshows, refreshLibrary: "false"}
+    body: {LibraryOptions: {<<: *library-options, PathInfos: [{Path: "{tv}"}]}}
   newest-video:
     get: /Items
     query: {IncludeItemTypes: "Movie,Episode", Recursive: "true", SortBy: DateCreated, SortOrder: Descending, Limit: "20", Fields: Path}
@@ -205,6 +280,16 @@ next:
   new: newest-video
   of: one-series
   read: file
+
+people:
+  call: users
+  each: Items
+  name: Name
+  owner: [{at: Policy.IsAdministrator, is: true}, {at: Policy.IsDisabled, is: false}]
+
+first:
+  - &films {call: add-films, what: your library of films, list: libraries, each: Items, same: [{at: Locations, is: "{films}"}]}
+  - {<<: *films, call: add-shows, what: your library of shows, same: [{at: Locations, is: "{tv}"}]}
 
 backup:
   include: [/config]

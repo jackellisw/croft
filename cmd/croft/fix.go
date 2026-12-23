@@ -166,6 +166,13 @@ func newChanger(ctx context.Context, keysFile string, plan change.Plan, log *his
 			}
 			return engine.Check(ctx, cfg)
 		},
+		Plays: func(ctx context.Context, container string) error {
+			cfg, err := connect(false)
+			if err != nil {
+				return err
+			}
+			return engine.PlaysFilm(ctx, cfg, container)
+		},
 		Open: func(ctx context.Context, container string) (engine.Door, error) {
 			cfg, err := connect(false)
 			if err != nil {

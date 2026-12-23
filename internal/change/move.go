@@ -92,9 +92,13 @@ func (c Changer) old(ctx context.Context, step engine.Step) error {
 	return nil
 }
 
-// FinishMove deals with a move that an earlier Croft was cut off in. The
-// approval for the move covers going back, so nobody has to ask for this. done
-// is false if there was no such move.
+// GoesBack reports whether Croft takes a plan back by itself if it was cut off
+// in the middle: a move, or one that is only good as a whole.
+func (p Plan) GoesBack() bool { return p.Moves != "" || p.Whole }
+
+// FinishMove deals with such a plan that an earlier Croft was cut off in. The
+// approval for the plan covers going back, so nobody has to ask for this. done
+// is false if there was none.
 func (c Changer) FinishMove(ctx context.Context) (out Outcome, done bool, err error) {
 	entries, err := c.Log.Entries(ctx)
 	if err != nil || len(entries) == 0 || entries[0].Result != history.Running {
@@ -102,7 +106,7 @@ func (c Changer) FinishMove(ctx context.Context) (out Outcome, done bool, err er
 	}
 	e := entries[0]
 	var plan Plan
-	if err := json.Unmarshal(e.Plan, &plan); err != nil || plan.Moves == "" {
+	if err := json.Unmarshal(e.Plan, &plan); err != nil || !plan.GoesBack() {
 		return Outcome{}, false, err
 	}
 	// The step that Croft was busy with can still be going on in Docker. Doing it
@@ -132,7 +136,7 @@ func (c Changer) FinishMove(ctx context.Context) (out Outcome, done bool, err er
 			}
 		}
 	case len(applies(plan.Back, started)) == 0:
-		out = Outcome{Result: history.Failed, Say: why + " The old one still runs, and nothing about it changed."}
+		out = Outcome{Result: history.Failed, Say: why + " What you had still runs, and nothing about it changed."}
 	default:
 		out = c.goBack(ctx, plan, started, engine.Report{}, why)
 	}

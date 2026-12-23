@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, type Route, type TestInfo } from "@playwright/test";
-import type { Picture } from "@/model";
+import type { Picture, Try } from "@/model";
 import type { Account, Choice, Choices } from "@/setup";
 import type { Job, Scope } from "@/work";
 
@@ -43,6 +43,11 @@ const usual: Record<string, () => unknown> = {
 	warm: () => read("warm"),
 	several: () => ({ container: "", apps: 0, moved: false, unsure: false }),
 	move: () => read("move"),
+	try: () => ({
+		...read<Try>("try"),
+		of: null,
+		choices: [],
+	}),
 	settings: () => read("settings"),
 	access: () => ({ on: false, address: "", problem: "" }),
 	setup: () => read("choices"),

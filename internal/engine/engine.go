@@ -30,6 +30,13 @@ type Config struct {
 	Keys map[string]string
 	// ReadMedia allows reading part of a file from a mount, which can cost the user money.
 	ReadMedia bool
+	// ReadOnly names the one media server that ReadMedia is for. Without it, it is
+	// for all of them.
+	ReadOnly string
+	// Main picks the media server that somebody made their main one from the
+	// containers in the stack, or nothing. It goes before the others, and warm up
+	// and the speed test use only that one.
+	Main func([]docker.Container) string
 	// HostMounts returns this machine's mount table.
 	HostMounts func() ([]mounts.Entry, error)
 	// Probe looks at a folder without getting stuck.
@@ -260,7 +267,23 @@ func inStack(ctx context.Context, cfg Config) (p planner, unknown []string, err 
 		return planner{}, nil, err
 	}
 	apps, unknown := recognise(containers, cfg.Packs)
-	return planner{cfg: cfg, containers: containers, apps: apps, table: table, clients: map[string]*client{}}, unknown, nil
+	chosen := ""
+	if cfg.Main != nil {
+		chosen = cfg.Main(containers)
+		putFirst(apps, chosen)
+	}
+	return planner{cfg: cfg, main: chosen, containers: containers, apps: apps, table: table, clients: map[string]*client{}}, unknown, nil
+}
+
+// putFirst moves the media server that somebody chose in front of the others.
+func putFirst(apps []app, container string) {
+	first := slices.IndexFunc(apps, func(a app) bool { return a.pack.Job == pack.MediaServer })
+	at := slices.IndexFunc(apps, func(a app) bool { return a.pack.Job == pack.MediaServer && a.container.Name == container })
+	if at > first {
+		chosen := apps[at]
+		copy(apps[first+1:at+1], apps[first:at])
+		apps[first] = chosen
+	}
 }
 
 // A question is one thing to find out. Following its after and first lists must

@@ -164,7 +164,6 @@ func (c *checker) run() {
 		c.uses("connect."+api+".undo", p.Connect[api].Undo, Change)
 		c.test("connect."+api+".kind", p.Connect[api].Kind)
 		c.on("connect."+api, p.Connect[api].On)
-		c.choice("connect."+api, p.Connect[api].Choose)
 		if l := p.Connect[api].Look; l != nil {
 			where := "connect." + api + ".look"
 			c.uses(where, l.Call, None)
@@ -175,6 +174,14 @@ func (c *checker) run() {
 	}
 	for i, f := range p.First {
 		c.first(fmt.Sprintf("first[%d]", i), f)
+	}
+	if o := p.People; o != nil {
+		c.uses("people.call", o.Call, None)
+		c.require(p.Job == MediaServer && o.Each != "" && o.Name != "" && len(o.Owner) > 0, "people needs each, name and owner, and is only for a media server")
+		c.tests("people.owner", o.Owner)
+	}
+	if p.History != nil {
+		c.history(p.History)
 	}
 	if p.Backup != nil {
 		c.backup()
@@ -221,6 +228,28 @@ func (c *checker) first(where string, f First) {
 	c.require(c.pack.Calls[f.Call].Post != "" && f.What != "" && f.Each != "" && len(f.Same) > 0, "%s needs a post call, what, each and same", where)
 	c.tests(where+".same", f.Same)
 	c.on(where, f.On)
+	if f.Undo != "" {
+		c.uses(where+".undo", f.Undo, Change)
+		c.require(strings.Count(c.pack.Calls[f.Undo].Delete, "{") == 1, "%s: undo must be a delete call with one placeholder", where)
+	}
+}
+
+// history checks how the app copies watch history.
+func (c *checker) history(h *History) {
+	c.uses("history.servers", h.Servers, None)
+	c.require(h.Each != "" && h.ID != "" && h.Reads != "" && h.Writes != "" && len(h.Hourly) > 0, "history needs each, id, reads, writes and hourly")
+	c.uses("history.direct", h.Direct, Change)
+	c.require(c.pack.Calls[h.Direct].Patch != "", "history.direct must be a patch call")
+	for _, name := range h.Hourly {
+		c.uses("history.hourly", name, Change)
+	}
+	for where, once := range map[string]Once{"history.read": h.Read, "history.write": h.Write} {
+		c.require(len(once.Calls) > 0 && len(once.Done) > 0, "%s needs calls and done", where)
+		c.tests(where+".done", once.Done)
+		for _, name := range slices.Concat(once.Calls, once.Then) {
+			c.uses(where, name, Change)
+		}
+	}
 }
 
 func (c *checker) on(where string, on *SwitchOn) {
@@ -266,7 +295,13 @@ func (c *checker) runSection() {
 	if a := r.Ready; a != nil {
 		c.uses("run.ready.call", a.Call, None)
 		c.test("run.ready.must", a.Must)
+		c.tests("run.ready.only", a.Only)
+		c.require(a.Each != "" || len(a.Only) == 0, "run.ready: only needs each")
 		c.require(a.Must != nil && a.Until != "" && !c.pack.Calls[a.Call].ReadsMedia, "run.ready needs must and until, and a call that reads no media")
+		if a.Start != "" {
+			c.uses("run.ready.start", a.Start, Change)
+			c.require(c.pack.Calls[a.Start].Post != "", "run.ready.start must be a post call")
+		}
 	}
 	if r.Also != nil {
 		c.also(r)
@@ -282,10 +317,19 @@ func (c *checker) runSection() {
 	c.require(r.EnvFile == "" || slices.ContainsFunc(r.Files, func(f File) bool { return f.Path == r.EnvFile }), "run.env_file must be the path of one of run.files")
 	if o := r.Choice; o != nil {
 		c.require(c.pack.Starts() && o.Short != "" && o.Say != "", "run.choice needs short and say, and an app that Croft can start")
+		c.require(o.Try == nil || o.Try.Line != "" && o.Try.Logins != "" && c.pack.Job == MediaServer, "run.choice.try needs line and logins, and is only for a media server")
 	}
 	if t := r.Takes; t != nil {
-		c.require(r.Details != "" && t.Name != "" && t.Say != "" && t.File != "", "run.takes needs name, say and file, and run.details for people who write the details themselves")
-		c.require(t.Format == "wireguard", "run.takes: format must be wireguard")
+		c.require(t.Name != "" && t.Say != "" && t.File != "", "run.takes needs name, say and file")
+		_, bad := regexp.Compile(t.Pattern)
+		switch t.Format {
+		case WireGuard:
+			c.require(r.Details != "" && t.Pattern+t.Link+t.Late == "", "run.takes: a file needs run.details for people who write the details themselves, and no pattern, link or late")
+		case Code:
+			c.require(r.Details == "" && bad == nil && strings.HasPrefix(t.Pattern, "^") && strings.HasSuffix(t.Pattern, "$") && strings.HasPrefix(t.Link, "https://") && t.Late != "" && len(c.pack.API.Key) > 0, "run.takes: a code needs a whole pattern, link, late, and a key that Croft can read, and no run.details")
+		default:
+			c.require(false, "run.takes: format must be %s or %s", WireGuard, Code)
+		}
 		c.require(c.inFolders(t.Path), "run.takes: path must be inside run.folders")
 		for _, name := range slices.Sorted(maps.Keys(t.Env)) {
 			c.require(envPattern.MatchString(name) && !strings.ContainsAny(t.Env[name], "$#'\"\\\n"), "run.takes.env: Croft can't set %q", name)
@@ -315,7 +359,7 @@ func (c *checker) runSection() {
 	for i, q := range r.Asks {
 		c.question(fmt.Sprintf("run.asks[%d]", i), q)
 	}
-	c.require(r.Left == "" || len(r.Accounts) > 0, "run.left is only for an app with accounts")
+	c.require(r.Left == "" || len(r.Accounts) > 0 || r.Takes != nil, "run.left is only for an app with accounts or takes")
 	c.require(r.Finish == "" || c.pack.API != nil, "run.finish needs an api section, which says which port has the page")
 	c.require(r.PortEnv == "" || c.pack.API != nil, "run.port_env needs an api section, which says which port it moves")
 	c.require(!r.AnyUser || len(r.UserEnv) == 0, "run: set user_env or any_user, not both")
@@ -417,6 +461,7 @@ func (c *checker) call(name string, call Call) {
 		c.require(strings.HasPrefix(p, "/") && !strings.ContainsAny(p, "?#"), "%s: the path must start with / and leave parameters to query", where)
 	}
 	c.require(call.Body == nil || call.Post+call.Patch != "", "%s: only post and patch can have a body", where)
+	c.require(call.Items == nil || call.Body == nil && call.Post+call.Patch != "", "%s: only post and patch can have items, and not with a body", where)
 	c.require(!call.Form || call.Body != nil && call.Post != "", "%s: form needs post and a body", where)
 	c.require(!call.ReadsMedia || call.Get != "", "%s: only get can read media", where)
 	c.test(where+".none", call.None)

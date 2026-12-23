@@ -63,17 +63,17 @@ func TestParseAFirstLogin(t *testing.T) {
 	}
 }
 
-func TestParseChoose(t *testing.T) {
-	with := func(choose string) error {
+func TestParseLook(t *testing.T) {
+	with := func(look string) error {
 		_, err := pack.Parse([]byte(strings.NewReplacer("  add: {post: /links", "  look: {post: /look, effect: none}\n  add: {post: /links",
-			"other: {call: add, undo: remove}", "other: {call: add, undo: remove, choose: "+choose+"}").Replace(good)))
+			"other: {call: add, undo: remove}", "other: {call: add, undo: remove, look: "+look+"}").Replace(good)))
 		return err
 	}
-	if err := with("{call: look, each: profiles, same: [{at: name, is: Good}]}"); err != nil {
+	if err := with("{call: look, each: profiles, only: [{at: name, is: Good}], or_first: true}"); err != nil {
 		t.Error(err)
 	}
-	for _, wrong := range []string{"{call: add, each: profiles, same: [{at: name, is: Good}]}", "{call: items, each: profiles, same: [{at: name, is: Good}]}", "{call: look, each: profiles}"} {
-		if err := with(wrong); err == nil || !strings.Contains(err.Error(), "choose") {
+	for _, wrong := range []string{"{call: add, each: profiles, only: [{at: name, is: Good}]}", "{call: items, each: profiles, only: [{at: name, is: Good}]}", "{call: look, each: profiles}"} {
+		if err := with(wrong); err == nil || !strings.Contains(err.Error(), "other.look") {
 			t.Errorf("%s: %v", wrong, err)
 		}
 	}

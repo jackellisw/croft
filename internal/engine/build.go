@@ -133,8 +133,6 @@ type Entry struct {
 	// Croft has to make that first. Without it, Croft leaves this entry out.
 	Login *Login   `json:"login,omitempty"`
 	Needs []string `json:"needs,omitempty"`
-	// Choose picks something for {chosen ...} in the body.
-	Choose *Choose `json:"choose,omitempty"`
 	// Again means that Croft added it before, and only makes sure that it is there.
 	Again bool `json:"again,omitempty"`
 	// Patch changes the app's settings, in place of Post.
@@ -180,11 +178,14 @@ type Try struct {
 // A Look is a call that changes nothing and lists what the app sees in the other
 // one. Its body can have the other app's key, as the entry's can. The one item that
 // passes the tests in Only fills the placeholders such as {found id} in the entry.
+// With OrFirst, it is the first that passes, or else the first of all.
 type Look struct {
 	Post string          `json:"post"`
 	Body json.RawMessage `json:"body"`
 	Each string          `json:"each"`
 	Only []pack.Test     `json:"only"`
+
+	OrFirst bool `json:"or_first,omitempty"`
 }
 
 // A Label is an entry in the app's list of tags.
@@ -285,10 +286,7 @@ func (e Entry) command(container string) string {
 		try = fmt.Sprintf("POST %s to container %s, with %s. This only tests what you typed.\n   ", e.Try.Post, container, e.Try.Body)
 	}
 	if e.Look != nil {
-		try = fmt.Sprintf("POST %s to container %s, with %s. This changes nothing.\n   ", e.Look.Post, container, e.Look.Body)
-	}
-	if o := e.Choose; o != nil {
-		try = fmt.Sprintf("POST %s to container %s, with %s. This changes nothing, and Croft takes {chosen ...} from the answer.\n   ", o.Post, container, o.Body)
+		try = fmt.Sprintf("POST %s to container %s, with %s. This changes nothing. Croft takes {found ...} from the answer.\n   ", e.Look.Post, container, e.Look.Body)
 	}
 	if len(e.Body) == 0 || string(e.Body) == "null" {
 		return fmt.Sprintf("%s%s %s to container %s.%s", try, e.Method(), e.Address(), container, key)
@@ -463,14 +461,18 @@ func (e Entry) Pick(answer any) (any, error) {
 	if !ok {
 		return nil, fmt.Errorf("%w from %s", errNotUnderstood, e.App)
 	}
-	items = slices.DeleteFunc(slices.Clone(items), func(item any) bool { return all(e.Look.Only, item) != yes })
-	switch len(items) {
-	case 1:
+	fit := slices.DeleteFunc(slices.Clone(items), func(item any) bool { return all(e.Look.Only, item) != yes })
+	switch {
+	case len(fit) == 1, len(fit) > 1 && e.Look.OrFirst:
+		return fit[0], nil
+	case len(items) > 0 && e.Look.OrFirst:
 		return items[0], nil
-	case 0:
+	case e.Look.OrFirst:
+		return nil, fmt.Errorf("%s gives Croft nothing to choose from in %s", e.App, e.What)
+	case len(fit) == 0:
 		return nil, fmt.Errorf("%s finds nobody in %s that Croft can use", e.App, e.What)
 	default:
-		return nil, fmt.Errorf("%s finds %d people in %s, and Croft can't tell which one you are", e.App, len(items), e.What)
+		return nil, fmt.Errorf("%s finds %d people in %s, and Croft can't tell which one you are", e.App, len(fit), e.What)
 	}
 }
 
@@ -606,7 +608,7 @@ func Fill(body any, values map[string]any) (any, error) {
 	var bad error
 	value := func(name string) (any, bool) {
 		v, ok := values[name]
-		if !ok && "{"+name+"}" != peerKey && "{"+name+"}" != theOthers && !strings.HasPrefix(name, "random ") && !strings.HasPrefix(name, "answer ") && !strings.HasPrefix(name, "found ") && !strings.HasPrefix(name, "chosen ") {
+		if !ok && "{"+name+"}" != peerKey && "{"+name+"}" != theOthers && !strings.HasPrefix(name, "random ") && !strings.HasPrefix(name, "answer ") && !strings.HasPrefix(name, "found ") {
 			bad = fmt.Errorf("there is no value for {%s}. There is %v", name, slices.Sorted(maps.Keys(values)))
 		}
 		return v, ok

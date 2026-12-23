@@ -116,7 +116,9 @@
 			"say": "You make your own login on your own server. Some features cost money.",
 			"usual": false,
 			"takes": null,
-			"accounts": []
+			"accounts": [
+				"login"
+			]
 		},
 		{
 			"id": "gluetun",

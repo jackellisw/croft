@@ -1,7 +1,8 @@
+import { ArrowUpRight } from "lucide-react";
 import { type FormEvent, useRef, useState } from "react";
 import { useAnswer, useStore } from "@/lib/store";
 import { clock } from "@/words";
-import { croft, No, or, type Plan } from "@/work";
+import { croft, No, or, type Plan, type Want } from "@/work";
 import { Button } from "./ui/button";
 import { Field } from "./ui/field";
 
@@ -15,10 +16,14 @@ export function useApproval(plan: Plan | undefined, approved: () => void) {
 	const [password, setPassword] = useState("");
 	const [no, setNo] = useState<No>();
 	const [busy, setBusy] = useState(false);
+	const [typed, setTyped] = useState<Record<string, string>>({});
 	const field = useRef<HTMLInputElement>(null);
 	const isNew =
 		settings !== undefined && !(settings instanceof No) && !settings.password;
-	const enough = password.length >= (isNew ? shortest : 1);
+	const wants = plan?.wants ?? [];
+	const enough =
+		password.length >= (isNew ? shortest : 1) &&
+		wants.every((w) => typed[w.id]);
 
 	const submit = async (e: FormEvent) => {
 		e.preventDefault();
@@ -27,7 +32,11 @@ export function useApproval(plan: Plan | undefined, approved: () => void) {
 		setNo(undefined);
 		const made = isNew ? await or(croft.password("", password)) : null;
 		if (isNew && !made) await renew("settings");
-		const job = made ?? (await or(croft.approve(plan.id, password)));
+		const job =
+			made ??
+			(await or(
+				croft.approve(plan.id, password, wants.length ? typed : undefined),
+			));
 		setBusy(false);
 		if (job instanceof No) {
 			setNo(job);
@@ -36,6 +45,7 @@ export function useApproval(plan: Plan | undefined, approved: () => void) {
 			return;
 		}
 		setPassword("");
+		setTyped({});
 		approved();
 		follow(job);
 	};
@@ -44,11 +54,50 @@ export function useApproval(plan: Plan | undefined, approved: () => void) {
 		isNew,
 		password,
 		setPassword,
+		typed,
+		type: (id: string, text: string) => setTyped({ ...typed, [id]: text }),
 		no,
 		clear: () => setNo(undefined),
 		field,
 		ready: !!plan && !!settings && enough && !busy,
 	};
+}
+
+/** What a plan needs that only the person has, such as a code that works for a few minutes. */
+function Wanted({
+	wants,
+	approval: { typed, type },
+}: {
+	wants: Want[];
+	approval: ReturnType<typeof useApproval>;
+}) {
+	return (
+		<div className="mb-5 flex flex-col gap-4">
+			{wants.map((w) => (
+				<div key={w.id}>
+					<Field
+						label={w.name}
+						note={w.note}
+						type={w.secret ? "password" : "text"}
+						name={w.id}
+						autoComplete={
+							w.link ? "one-time-code" : w.secret ? "new-password" : "off"
+						}
+						value={typed[w.id] ?? ""}
+						onChange={(e) => type(w.id, e.target.value)}
+					/>
+					{w.link && (
+						<Button size="sm" className="mt-2" asChild>
+							<a href={w.link} target="_blank" rel="noreferrer">
+								Get a code
+								<ArrowUpRight />
+							</a>
+						</Button>
+					)}
+				</div>
+			))}
+		</div>
+	);
 }
 
 export function ApprovalField({
@@ -65,6 +114,7 @@ export function ApprovalField({
 	const wrong = no?.why === "wrong";
 	return (
 		<>
+			{plan?.wants && <Wanted wants={plan.wants} approval={approval} />}
 			<Field
 				ref={field}
 				label={isNew ? "Choose a Croft password" : "Croft password"}

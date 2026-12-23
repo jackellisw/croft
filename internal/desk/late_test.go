@@ -65,7 +65,7 @@ func (r *room) setUp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := r.Approve(t.Context(), p.ID, password); err != nil {
+	if err := r.Approve(t.Context(), p.ID, password, nil); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -111,10 +111,10 @@ func TestAnotherPlanEndsTheWait(t *testing.T) {
 			return change.Outcome{Result: history.Worked, Say: "Fixed."}, nil
 		}
 		p := r.ask(t)
-		if err := r.Approve(t.Context(), p.ID, "a guess"); err == nil || !r.Job().Waiting {
+		if err := r.Approve(t.Context(), p.ID, "a guess", nil); err == nil || !r.Job().Waiting {
 			t.Error("a wrong password ends the wait")
 		}
-		if err := r.Approve(t.Context(), p.ID, password); err != nil {
+		if err := r.Approve(t.Context(), p.ID, password, nil); err != nil {
 			t.Fatal(err)
 		}
 		r.Wait()
@@ -141,7 +141,7 @@ func TestAnotherPlanEndsTheWait(t *testing.T) {
 		r.goes = func(context.Context, func(change.Point)) (change.Outcome, error) {
 			return change.Outcome{Result: history.Worked}, nil
 		}
-		if err := r.Approve(t.Context(), undo.ID, password); err != nil {
+		if err := r.Approve(t.Context(), undo.ID, password, nil); err != nil {
 			t.Fatal(err)
 		}
 		r.Wait()
@@ -212,14 +212,14 @@ func TestTheWaitForgets(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.Make = usual
-	if err := r.Approve(t.Context(), p.ID, password); err != nil {
+	if err := r.Approve(t.Context(), p.ID, password, nil); err != nil {
 		t.Fatal(err)
 	}
 	r.Wait()
 	if len(work.Typed) != 0 || len(typed) != 0 {
 		t.Errorf("Croft still has %v and %v", work.Typed, typed)
 	}
-	if err := r.Approve(t.Context(), other.ID, password); err == nil || !strings.Contains(err.Error(), "too old") {
+	if err := r.Approve(t.Context(), other.ID, password, nil); err == nil || !strings.Contains(err.Error(), "too old") {
 		t.Errorf("Croft still has the other setup, with what was typed for it: %v", err)
 	}
 }

@@ -1,0 +1,26 @@
+{
+	"of": {
+		"pack": "jellyfin",
+		"name": "Jellyfin",
+		"container": "jellyfin",
+		"port": 8096,
+		"titles": null,
+		"told": "unknown",
+		"tested": null
+	},
+	"why": "Croft has no key for your media server yet.",
+	"needs_key": true,
+	"choices": [],
+	"with": null,
+	"main": false,
+	"helper": "WatchState",
+	"managers": [
+		"Radarr",
+		"Sonarr"
+	],
+	"requests": "Seerr",
+	"people": [],
+	"people_unknown": true,
+	"unfinished": false,
+	"copied": "unknown"
+}

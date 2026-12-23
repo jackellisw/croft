@@ -2,9 +2,7 @@ package engine
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -25,6 +23,10 @@ type Login struct {
 	Header string  `json:"header"`
 	As     string  `json:"as,omitempty"`
 	Taken  int     `json:"taken"`
+	// AsHeader takes the place of Header for As.
+	AsHeader string `json:"as_header,omitempty"`
+	// Closed means that the app shuts strangers out of the entry's List once it has a login.
+	Closed bool `json:"closed,omitempty"`
 	// Token is where the answer has the token that takes the place of the key in
 	// Value, and Leave the call that makes the token worthless.
 	Token string   `json:"token,omitempty"`
@@ -78,56 +80,6 @@ func TextAt(answer any, at string) (string, error) {
 		return "", errNotUnderstood
 	}
 	return text, nil
-}
-
-// A Choose is a call that changes nothing, and picks an entry from the answer:
-// the first one that passes Same, or else the first of all.
-type Choose struct {
-	Post string          `json:"post"`
-	Body json.RawMessage `json:"body"`
-	Each string          `json:"each"`
-	Same []pack.Test     `json:"same"`
-}
-
-// Pick returns the entry.
-func (o Choose) Pick(answer any) (any, error) {
-	items, ok := list(answer, o.Each)
-	if !ok {
-		return nil, errNotUnderstood
-	}
-	if len(items) == 0 {
-		return nil, errors.New("there is nothing to choose from")
-	}
-	if i := slices.IndexFunc(items, func(item any) bool { return all(o.Same, item) == yes }); i >= 0 {
-		return items[i], nil
-	}
-	return items[0], nil
-}
-
-var chosenText = regexp.MustCompile(`^\{chosen ([A-Za-z_.]+)\}$`)
-
-// FillChosen puts values from the entry that Pick returned into a body.
-func FillChosen(body []byte, chosen any) ([]byte, error) {
-	var decoded any
-	if err := json.Unmarshal(body, &decoded); err != nil {
-		return nil, err
-	}
-	var bad error
-	filled := replaceIn(decoded, func(text string) any {
-		m := chosenText.FindStringSubmatch(text)
-		if m == nil {
-			return text
-		}
-		value, ok := lookup(chosen, m[1])
-		if !ok {
-			bad = errNotUnderstood
-		}
-		return value
-	})
-	if bad != nil {
-		return nil, bad
-	}
-	return json.Marshal(filled)
 }
 
 func (l Login) say(e Entry) string {

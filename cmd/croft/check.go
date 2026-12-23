@@ -174,6 +174,7 @@ func configure(keysFile string, readMedia bool) (engine.Config, error) {
 		Docker:          client,
 		Keys:            keys,
 		ReadMedia:       readMedia,
+		Main:            mainServer,
 		HostMounts:      mounts.Host,
 		Addresses:       addresses(),
 		ContainerMounts: mounts.Of,

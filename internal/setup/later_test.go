@@ -10,8 +10,7 @@ import (
 	"github.com/jackellisw/croft/internal/setup"
 )
 
-// The copier copies between players. A new player has no key before somebody has
-// set it up, so the two can't be connected while Croft builds the stack.
+// The copier copies between players. A new player has no key before it has a login.
 var copier = made("copier", "helper", run("copier", "  any_user: true\n  ports: {web: 8000}\n  folders: {config: /config}\n")+
 	"needs:\n  - {job: media-server, many: true}\n"+strings.Replace(api, "calls: {info: {get: /info, effect: none}}", `calls:
   info: {get: /info, effect: none}
@@ -21,45 +20,47 @@ var copier = made("copier", "helper", run("copier", "  any_user: true\n  ports: 
   remove: {delete: "/servers/{id}", effect: change, why: Removes a player.}`, 1)+`links:
   - {job: media-server, call: servers, each: ., name: name, url: url, key: token}
 connect:
-  playing: {call: add, undo: remove, later: true, look: {call: people, each: ., only: [{at: admin, is: true}]}}
+  player: {call: add, undo: remove, look: {call: people, each: ., only: [{at: admin, is: true}]}}
 `)
 
-func TestConnectLater(t *testing.T) {
-	all := packs(t)
-	for _, text := range []string{copier, strings.Replace(player, "job: media-server\n", "job: media-server\noffers: [playing]\n", 1)} {
-		p, err := pack.Parse([]byte(text))
+// Croft connects the two if it makes the player's login, and right after that.
+// Otherwise it leaves that to the person.
+func TestConnectAfterTheLogin(t *testing.T) {
+	p, err := pack.Parse([]byte(copier))
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := append(claimable(t), p)
+	connects := func(typed map[string]string) (steps []engine.Step) {
+		s, err := setup.Read([]byte(wanted("player, copier", "")), all)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if p.ID == "player" {
-			for i := range all {
-				if all[i].ID == p.ID {
-					all[i] = p
+		if err := s.Take(typed, nil); err != nil {
+			t.Fatal(err)
+		}
+		work, err := s.Work(nil, empty())
+		if err != nil {
+			t.Fatal(err)
+		}
+		login := false
+		for _, step := range work.Steps {
+			if step.Entry != nil && step.Container == "croft-copier" {
+				steps = append(steps, step)
+				if !login {
+					t.Errorf("Croft would do this before the player has a key: %s", step.Say())
 				}
 			}
-			continue
+			login = login || step.Entry != nil && step.Entry.Login != nil
 		}
-		all = append(all, p)
+		return steps
 	}
-	s, err := setup.Read([]byte(wanted("player, copier", "")), all)
-	if err != nil {
-		t.Fatal(err)
+	if steps := connects(nil); len(steps) != 0 {
+		t.Errorf("without a login: %+v", steps)
 	}
-	work, err := s.Work(nil, setup.Now{Used: func(string) bool { return false }})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, step := range work.Steps {
-		if step.Entry != nil {
-			t.Errorf("Croft would do this before the player has a key: %s", step.Say())
-		}
-	}
-	steps, err := s.Later()
-	if err != nil {
-		t.Fatal(err)
-	}
+	steps := connects(owner())
 	if len(steps) != 1 || steps[0].Do != engine.Add || steps[0].Container != "croft-copier" {
-		t.Fatalf("later: %+v", steps)
+		t.Fatalf("with one: %+v", steps)
 	}
 	e := steps[0].Entry
 	if got := string(e.Body); got != `{"token":"{peer.key}","url":"http://player:8096","user":"{found id}"}` {

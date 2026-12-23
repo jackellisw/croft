@@ -24,6 +24,11 @@
 # Plex Pass pays for hardware transcoding and downloads, and either that or a
 # Remote Watch Pass for films outside the home. Croft reads the file as it is on
 # disk, so it says nothing about those. Nobody has tested them with Croft either.
+#   - Starting a server with a code from plex.tv/claim, and adding its libraries
+#     with the token that it gets for that.
+#   - The list of accounts, which says who has used the server.
+#   Code     https://github.com/linuxserver/docker-baseimage-ubuntu/blob/noble/root/etc/s6-overlay/s6-rc.d/init-envfile/run
+#   People   https://github.com/pkkid/python-plexapi/blob/faa3bdccfc61a9b19824c98553e0b9f5dbb58dd0/plexapi/server.py#L272
 format: 1
 id: plex
 name: Plex
@@ -37,13 +42,30 @@ run:
   image: ghcr.io/linuxserver/plex
   version: 1.43.6.11212-fa660d0cd-ls339
   digest: sha256:67a0607a3f48c68bc88d6be7973b23cda4ee83abea72b62e9a234c9e14d6b0df
-  choice: {short: "Easy to share, needs an account", say: "Needs a Plex account. Some features cost money."}
+  choice: {short: "Easy to share, needs an account", say: "Needs a Plex account. Some features cost money.", try: {line: "On almost every TV, needs an account", logins: "Everyone signs in with a Plex account", paid: Plex Pass}}
   user_env: [PUID, PGID]
   ports: {web: 32400}
   folders: {config: /config}
+  makes: [library/films, library/tv]
+  # It begins by itself when it gets a library.
+  ready: {call: libraries, each: MediaContainer.Directory, must: {at: refreshing, is: false}, until: look through your library}
+  # The image exchanges the code for a token when it first starts.
+  takes:
+    name: Code from Plex
+    say: Sign in at plex.tv/claim and copy the code. It works for 4 minutes.
+    file: code from Plex
+    format: code
+    pattern: '^claim-[A-Za-z0-9_-]{8,60}$'
+    link: https://plex.tv/claim
+    late: Plex didn't take the code. It works for only 4 minutes, so get a new one and try again.
+    path: /config/croft-claim
+    env: {FILE__PLEX_CLAIM: /config/croft-claim}
   # Plex tells a TV where to find it, but in Docker's network it doesn't know this
   # machine's address. See docs/decisions/0015-plex-and-its-account.md.
   finish: "Plex needs a free account. Sign in at {page}/web in a browser on this machine, or through an SSH tunnel to it, because a new Plex lets nobody in from another computer. Add {films} as a library of films, and {tv} as one of shows. In Plex's network settings, add {page} to the custom server access URLs, with this machine's address instead of localhost, so that your TV can find it."
+  # Plex makes pictures of the chapters at night, unless somebody turns that off.
+  # See "speed" below. Croft can't change it, because Plex doesn't document how.
+  left: "In Plex's settings, under Library, turn off the pictures of chapters. Plex reads whole films to make them. Under Network, add {page} to the custom server access URLs, with this machine's address instead of localhost, so that your TV can find Plex."
 
 needs:
   - folder: library
@@ -70,6 +92,15 @@ api:
 calls:
   identity: {get: /identity, effect: none, open: true}
   libraries: {get: /library/sections/all, effect: none, none: {at: MediaContainer.size, is: 0}}
+  accounts: {get: /accounts, effect: none}
+  add-films: &add-library
+    post: /library/sections
+    query: {name: Films, type: "1", agent: tv.plex.agents.movie, scanner: Plex Movie, language: en-US, location: "{films}"}
+    effect: change
+    why: Adds a library to Plex. Plex reads a little of each film in it.
+  add-shows:
+    <<: *add-library
+    query: {name: Shows, type: "2", agent: tv.plex.agents.series, scanner: Plex TV Series, language: en-US, location: "{tv}"}
   # 1 is a film, and 4 is an episode.
   newest-video:
     get: /library/all
@@ -195,6 +226,13 @@ next:
   new: newest-video
   of: one-series
   read: file
+
+# 0 is for everybody without a name, and 1 owns the server.
+people: {call: accounts, each: MediaContainer.Account, name: name, owner: [{at: id, is: 1}]}
+
+first:
+  - &films {call: add-films, what: your library of films, list: libraries, each: MediaContainer.Directory, same: [{at: Location.path, is: "{films}"}]}
+  - {<<: *films, call: add-shows, what: your library of shows, same: [{at: Location.path, is: "{tv}"}]}
 
 backup:
   include: [/config]

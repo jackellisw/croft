@@ -90,6 +90,9 @@ type Step struct {
 	// Wait and InMount are for what comes once a new app is ready.
 	Wait    *Wait        `json:"wait,omitempty"`
 	InMount *MountFolder `json:"in_mount,omitempty"`
+	// Round and Film are for trying another media server.
+	Round *Round    `json:"round,omitempty"`
+	Film  *FilmTest `json:"film,omitempty"`
 }
 
 // A Folder is on this machine, or in one of Docker's volumes. One of the two is set.
@@ -207,6 +210,12 @@ func (s Step) Say() string {
 		return "Make the folder " + s.InMount.path() + " in the mount of " + s.InMount.App + ". This uses a throwaway container that can see only " + s.InMount.In + "."
 	case SwitchOn:
 		return s.Entry.sayOn()
+	case Send:
+		return s.Round.Text
+	case TryFilm:
+		return s.Film.say()
+	case Wipe:
+		return "Delete everything in " + s.To.String() + ". Croft keeps no copy."
 	case Forget:
 		return "Delete the copy in " + s.To.String() + ", which is from before the last update. There is a newer one now."
 	default:
@@ -258,7 +267,7 @@ func (s Step) Docker() []string {
 			[]string{s.From.at(inside+"/from", ",readonly"), s.To.at(inside+"/to", "")}, "cp", "-a", inside+"/from/.", inside+"/to/")
 	case MakeInMount:
 		return s.InMount.args(s)
-	case Empty, Forget:
+	case Empty, Forget, Wipe:
 		return s.throwaway([]string{"DAC_OVERRIDE", "FOWNER"}, []string{s.To.at(inside, "")}, "find", inside, "-xdev", "-mindepth", "1", "-delete")
 	}
 	if s.Compose == nil {
@@ -341,6 +350,10 @@ func (s Step) Command() string {
 		return s.Wait.command(s.Container)
 	case SwitchOn:
 		return s.Entry.commandOn(s.Container)
+	case Send:
+		return s.Round.command(s.Container)
+	case TryFilm:
+		return s.Film.command(s.Container)
 	case Set:
 		return fmt.Sprintf("PUT %s to container %s. This sends the whole entry back, with only the %s changed.", s.Setting.path(), s.Container, s.Setting.Field)
 	}

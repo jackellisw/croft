@@ -1,5 +1,5 @@
 {
-	"id": "cdb826719922",
+	"id": "52ae10c4f587",
 	"kind": "setup",
 	"of": "",
 	"title": "Build a new stack in /srv/media.",
@@ -109,13 +109,13 @@
 		},
 		{
 			"say": "Add Radarr to Seerr, once both answer",
-			"command": "POST /api/v1/settings/radarr/test to container croft-seerr, with {\"apiKey\":\"{peer.key}\",\"baseUrl\":\"\",\"hostname\":\"radarr\",\"port\":7878,\"useSsl\":false}. This changes nothing, and Croft takes {chosen ...} from the answer.\n   POST /api/v1/settings/radarr to container croft-seerr, with {\"activeDirectory\":\"/data/library/films\",\"activeProfileId\":\"{chosen id}\",\"activeProfileName\":\"{chosen name}\",\"apiKey\":\"{peer.key}\",\"baseUrl\":\"\",\"hostname\":\"radarr\",\"is4k\":false,\"isDefault\":true,\"minimumAvailability\":\"released\",\"name\":\"Radarr\",\"port\":7878,\"preventSearch\":false,\"syncEnabled\":true,\"tagRequests\":false,\"tags\":[],\"useSsl\":false}. Croft fills in the key from the settings of container croft-radarr.",
+			"command": "POST /api/v1/settings/radarr/test to container croft-seerr, with {\"apiKey\":\"{peer.key}\",\"baseUrl\":\"\",\"hostname\":\"radarr\",\"port\":7878,\"useSsl\":false}. This changes nothing. Croft takes {found ...} from the answer.\n   POST /api/v1/settings/radarr to container croft-seerr, with {\"activeDirectory\":\"/data/library/films\",\"activeProfileId\":\"{found id}\",\"activeProfileName\":\"{found name}\",\"apiKey\":\"{peer.key}\",\"baseUrl\":\"\",\"hostname\":\"radarr\",\"is4k\":false,\"isDefault\":true,\"minimumAvailability\":\"released\",\"name\":\"Radarr\",\"port\":7878,\"preventSearch\":false,\"syncEnabled\":true,\"tagRequests\":false,\"tags\":[],\"useSsl\":false}. Croft fills in the key from the settings of container croft-radarr.",
 			"effect": "",
 			"state": "todo"
 		},
 		{
 			"say": "Add Sonarr to Seerr, once both answer",
-			"command": "POST /api/v1/settings/sonarr/test to container croft-seerr, with {\"apiKey\":\"{peer.key}\",\"baseUrl\":\"\",\"hostname\":\"sonarr\",\"port\":8989,\"useSsl\":false}. This changes nothing, and Croft takes {chosen ...} from the answer.\n   POST /api/v1/settings/sonarr to container croft-seerr, with {\"activeDirectory\":\"/data/library/tv\",\"activeProfileId\":\"{chosen id}\",\"activeProfileName\":\"{chosen name}\",\"animeSeriesType\":\"anime\",\"apiKey\":\"{peer.key}\",\"baseUrl\":\"\",\"enableSeasonFolders\":true,\"hostname\":\"sonarr\",\"is4k\":false,\"isDefault\":true,\"monitorNewItems\":\"all\",\"name\":\"Sonarr\",\"port\":8989,\"preventSearch\":false,\"seriesType\":\"standard\",\"syncEnabled\":true,\"tagRequests\":false,\"tags\":[],\"useSsl\":false}. Croft fills in the key from the settings of container croft-sonarr.",
+			"command": "POST /api/v1/settings/sonarr/test to container croft-seerr, with {\"apiKey\":\"{peer.key}\",\"baseUrl\":\"\",\"hostname\":\"sonarr\",\"port\":8989,\"useSsl\":false}. This changes nothing. Croft takes {found ...} from the answer.\n   POST /api/v1/settings/sonarr to container croft-seerr, with {\"activeDirectory\":\"/data/library/tv\",\"activeProfileId\":\"{found id}\",\"activeProfileName\":\"{found name}\",\"animeSeriesType\":\"anime\",\"apiKey\":\"{peer.key}\",\"baseUrl\":\"\",\"enableSeasonFolders\":true,\"hostname\":\"sonarr\",\"is4k\":false,\"isDefault\":true,\"monitorNewItems\":\"all\",\"name\":\"Sonarr\",\"port\":8989,\"preventSearch\":false,\"seriesType\":\"standard\",\"syncEnabled\":true,\"tagRequests\":false,\"tags\":[],\"useSsl\":false}. Croft fills in the key from the settings of container croft-sonarr.",
 			"effect": "",
 			"state": "todo"
 		},
