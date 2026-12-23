@@ -416,7 +416,25 @@ func (c Changer) pull(ctx context.Context, step engine.Step) (err error) {
 		}()
 		args = append([]string{"--config", folder}, args...)
 	}
-	_, err = c.Docker(ctx, args...)
+	err = c.download(ctx, args)
+	switch {
+	case in == nil && engine.Refuses(err):
+		return c.unsigned(ctx, step.Image, args, err)
+	case in == nil:
+		return err
+	case err != nil:
+		return unlocked(*in, login, err)
+	case in.Keep:
+		if err := c.Own.Keep(login); err != nil {
+			c.Tell(fmt.Sprintf("Croft couldn't keep your %s: %v. The next update asks for it again.", in.Name, err))
+		}
+	}
+	return nil
+}
+
+// download runs docker pull, and tries again if the registry is busy.
+func (c Changer) download(ctx context.Context, args []string) error {
+	_, err := c.Docker(ctx, args...)
 	for try := range 5 {
 		if !busy(err) {
 			break
@@ -427,16 +445,24 @@ func (c Changer) pull(ctx context.Context, step engine.Step) (err error) {
 		time.Sleep(c.Pause << try)
 		_, err = c.Docker(ctx, args...)
 	}
-	switch {
-	case in == nil:
-		return err
-	case err != nil:
-		return unlocked(*in, login, err)
-	case in.Keep:
-		if err := c.Own.Keep(login); err != nil {
-			c.Tell(fmt.Sprintf("Croft couldn't keep your %s: %v. The next update asks for it again.", in.Name, err))
-		}
+	return err
+}
+
+// unsigned downloads an image for everybody without a sign-in. Docker sends the
+// one that it has for a registry, and if that is too old, the registry refuses
+// what it would give to a stranger. was is what it said to that.
+func (c Changer) unsigned(ctx context.Context, image string, args []string, was error) error {
+	folder, remove, err := c.Own.Once(signin.Login{})
+	if err != nil {
+		return was
 	}
+	err = c.download(ctx, append([]string{"--config", folder}, args...))
+	_ = remove() // There is no secret in it, and the next Sweep takes it away.
+	if err != nil {
+		return was
+	}
+	registry := signin.Registry(image)
+	c.Tell(fmt.Sprintf("%s refused the sign-in that Docker has, so Croft downloaded this without it. If you don't need that sign-in, run: docker logout %s", registry, registry))
 	return nil
 }
 

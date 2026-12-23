@@ -470,6 +470,54 @@ func TestBusyRegistry(t *testing.T) {
 	}
 }
 
+// Docker sends a sign-in that it has for a registry with every download from there.
+// If that one is too old, the registry refuses even an image that is for everybody.
+func TestStaleSignIn(t *testing.T) {
+	const denied = `docker said "Error response from daemon: error from registry: denied"`
+	for _, tt := range []struct {
+		name    string
+		without error // What the registry says to somebody who isn't signed in.
+		works   bool
+	}{
+		{name: "the image is for everybody", works: true},
+		{name: "it isn't", without: errors.New(`docker said "unauthorized"`)},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s := &stack{looks: []engine.Report{report(ok("films/answers"))}, own: signin.Folder(t.TempDir())}
+			var folder string
+			s.run = func(_ context.Context, args ...string) (string, error) {
+				switch args[0] {
+				case "pull":
+					return "", errors.New(denied)
+				case "--config":
+					folder = args[1]
+					text, err := os.ReadFile(filepath.Join(folder, "config.json")) //nolint:gosec // The test made it.
+					if err != nil || strings.TrimSpace(string(text)) != "{\n  \"auths\": {}\n}" || args[2] != "pull" {
+						t.Errorf("docker got %q, and the settings are %s, %v", args, text, err)
+					}
+					return "", tt.without
+				}
+				return "0", nil
+			}
+			u := updateOf(t.TempDir(), filepath.Join(t.TempDir(), "1", "1"))
+			s.again = func(context.Context) (change.Plan, error) { return change.Update(u, false), nil }
+			out, _, err := s.apply(t, t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if (out.Result == history.Worked) != tt.works || !tt.works && !strings.Contains(out.Say, "denied") {
+				t.Errorf("got %+v", out)
+			}
+			if _, err := os.Stat(folder); folder == "" || !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("Croft tried without the sign-in: %t, and the settings for that are still there: %v", folder != "", err)
+			}
+			if told := strings.Join(s.told, "\n"); strings.Contains(told, "docker logout") != tt.works {
+				t.Errorf("Croft says %s", told)
+			}
+		})
+	}
+}
+
 func TestTakeBack(t *testing.T) {
 	now := time.Date(2026, 12, 22, 5, 0, 0, 0, time.UTC)
 	entry := func(id int64, p change.Plan, r history.Result, step int) history.Entry {

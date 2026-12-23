@@ -110,7 +110,8 @@ func (f Folder) Has(registry string) bool {
 
 const once = ".sign-in-"
 
-// Once writes settings for Docker that hold only this login. remove deletes them.
+// Once writes settings for Docker that hold only this login, or none if it is
+// empty. remove deletes them.
 func (f Folder) Once(l Login) (folder string, remove func() error, err error) {
 	if err := f.Sweep(); err != nil {
 		return "", nil, err
@@ -122,7 +123,11 @@ func (f Folder) Once(l Login) (folder string, remove func() error, err error) {
 		return "", nil, err
 	}
 	remove = func() error { return os.RemoveAll(folder) }
-	if err := write(folder, map[string]any{l.Registry: map[string]string{"auth": l.code()}}); err != nil {
+	auths := map[string]any{}
+	if l != (Login{}) {
+		auths[l.Registry] = map[string]string{"auth": l.code()}
+	}
+	if err := write(folder, auths); err != nil {
 		return "", nil, errors.Join(err, remove())
 	}
 	return folder, remove, nil
