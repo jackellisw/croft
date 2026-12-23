@@ -346,13 +346,6 @@ func askYes(in *os.File, out io.Writer, plan string) (*approval.Approval, error)
 	}
 }
 
-func ask(in *os.File, out io.Writer, question string) (string, error) {
-	_, _ = fmt.Fprint(out, question)
-	answer, err := readSecret(in)
-	_, _ = fmt.Fprintln(out)
-	return answer, err
-}
-
 // setPassword sets the password that approves changes, or replaces it.
 func setPassword(args []string, in *os.File, out, errOut io.Writer) int {
 	if len(args) > 0 {

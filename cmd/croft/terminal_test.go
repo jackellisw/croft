@@ -18,8 +18,6 @@ import (
 	"testing"
 	"time"
 
-	"golang.org/x/sys/unix"
-
 	"github.com/jackellisw/croft/internal/approval/approvaltest"
 	"github.com/jackellisw/croft/packs"
 )
@@ -71,21 +69,7 @@ func terminal(t *testing.T, dir, line, docker, socket string) (tty *os.File, sai
 		t.Fatal(err)
 	}
 	approvaltest.Save(t, filepath.Join(dir, "croft", "password.json"), "a good one")
-	tty, err := os.OpenFile("/dev/ptmx", os.O_RDWR, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := unix.IoctlSetPointerInt(int(tty.Fd()), unix.TIOCSPTLCK, 0); err != nil {
-		t.Fatal(err)
-	}
-	n, err := unix.IoctlGetInt(int(tty.Fd()), unix.TIOCGPTN)
-	if err != nil {
-		t.Fatal(err)
-	}
-	end, err := os.OpenFile(fmt.Sprintf("/dev/pts/%d", n), os.O_RDWR|syscall.O_NOCTTY, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	tty, end := pair(t)
 	cmd := exec.Command("/bin/sh", "-c", line) //nolint:gosec,noctx // The test chooses the line.
 	cmd.Env = []string{"PATH=" + dir + ":/usr/bin:/bin", "HOME=" + dir, "XDG_CONFIG_HOME=" + dir, "XDG_STATE_HOME=" + dir, "DIR=" + dir, "DOCKER_HOST=unix://" + socket, "CROFT_STACK=all containers"}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = end, end, end

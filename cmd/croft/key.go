@@ -18,6 +18,7 @@ import (
 	"sync"
 	"syscall"
 
+	"golang.org/x/sys/unix"
 	"golang.org/x/term"
 
 	"github.com/jackellisw/croft/internal/api"
@@ -48,9 +49,7 @@ func saveKey(args []string, in *os.File, out, errOut io.Writer) int {
 		if err != nil {
 			return err
 		}
-		_, _ = fmt.Fprintf(out, "API key for %s: ", name)
-		key, err := readSecret(in)
-		_, _ = fmt.Fprintln(out)
+		key, err := ask(in, out, "API key for "+name+": ")
 		if err != nil {
 			return err
 		}
@@ -104,11 +103,13 @@ func inStack(container string) error {
 // These are the names that Docker allows.
 var containerName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]*$`)
 
-// readSecret reads one line. In a terminal, it doesn't show what is typed.
-func readSecret(in *os.File) (string, error) {
+// ask reads one line. In a terminal, it doesn't show what is typed.
+func ask(in *os.File, out io.Writer, question string) (string, error) {
+	defer func() { _, _ = fmt.Fprintln(out) }()
 	if fd := int(in.Fd()); term.IsTerminal(fd) {
-		return typeSecret(fd)
+		return typeSecret(fd, out, question)
 	}
+	_, _ = fmt.Fprint(out, question)
 	line, err := bufio.NewReader(in).ReadString('\n')
 	if errors.Is(err, io.EOF) {
 		err = nil
@@ -118,9 +119,10 @@ func readSecret(in *os.File) (string, error) {
 
 var errStopped = errors.New("you stopped it")
 
-// typeSecret reads a line without showing it. Ctrl+C ends the question and
-// leaves the terminal as it was.
-func typeSecret(fd int) (string, error) {
+// typeSecret reads a line without showing it. It hides what is typed before it
+// asks, because a person can answer at once. Ctrl+C ends the question. Either way,
+// the terminal is as it was afterwards.
+func typeSecret(fd int, out io.Writer, question string) (_ string, err error) {
 	before, err := term.GetState(fd)
 	if err != nil {
 		return "", err
@@ -128,6 +130,16 @@ func typeSecret(fd int) (string, error) {
 	stopped := make(chan os.Signal, 1)
 	signal.Notify(stopped, syscall.SIGINT, syscall.SIGTERM)
 	defer signal.Stop(stopped)
+	defer func() { err = errors.Join(err, term.Restore(fd, before)) }()
+	mode, err := unix.IoctlGetTermios(fd, unix.TCGETS)
+	if err != nil {
+		return "", err
+	}
+	mode.Lflag &^= unix.ECHO
+	if err := unix.IoctlSetTermios(fd, unix.TCSETS, mode); err != nil {
+		return "", err
+	}
+	_, _ = fmt.Fprint(out, question)
 	type line struct {
 		text string
 		err  error
@@ -141,7 +153,7 @@ func typeSecret(fd int) (string, error) {
 	case l := <-typed:
 		return l.text, l.err
 	case <-stopped:
-		return "", errors.Join(errStopped, term.Restore(fd, before))
+		return "", errStopped
 	}
 }
 
