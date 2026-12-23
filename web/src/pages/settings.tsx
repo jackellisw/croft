@@ -6,11 +6,14 @@ import {
 	KeyRound,
 	Layers,
 	Lock,
+	LogOut,
 	type LucideIcon,
 	Monitor,
 	Moon,
 	Sun,
 	TriangleAlert,
+	UserRound,
+	Wifi,
 } from "lucide-react";
 import { RadioGroup } from "radix-ui";
 import { type FormEvent, type ReactNode, useState } from "react";
@@ -19,6 +22,7 @@ import { Logo } from "@/components/logo";
 import { Loading, Trouble } from "@/components/trouble";
 import { Button } from "@/components/ui/button";
 import { Card, Empty, Group, PageHead } from "@/components/ui/card";
+import { Switch } from "@/components/ui/controls";
 import { Field } from "@/components/ui/field";
 import { Overlay } from "@/components/ui/overlay";
 import { linkTo } from "@/lib/router";
@@ -134,6 +138,153 @@ function PasswordDialog({
 				/>
 			</form>
 		</Overlay>
+	);
+}
+
+const onlyHere = "Only this server can open Croft";
+
+/** Turning access on needs the password, and signs this browser in. */
+function AccessDialog({
+	open,
+	onClose,
+}: {
+	open: boolean;
+	onClose: () => void;
+}) {
+	const { renew, say } = useStore();
+	const [password, setPassword] = useState("");
+	const [no, setNo] = useState<No>();
+	const [busy, setBusy] = useState(false);
+	const close = () => {
+		setPassword("");
+		setNo(undefined);
+		onClose();
+	};
+	const turnOn = async (e: FormEvent) => {
+		e.preventDefault();
+		if (!password || busy) return;
+		setBusy(true);
+		const refused = await or(croft.setAccess(true, password));
+		setBusy(false);
+		if (refused) {
+			setNo(refused);
+			if (refused.why === "wrong") setPassword("");
+			return;
+		}
+		close();
+		const now = await or(croft.access());
+		if (!(now instanceof No) && now.address)
+			say(`Open ${now.address} on any device at home`);
+		await renew("access");
+	};
+	return (
+		<Overlay
+			place="middle"
+			open={open}
+			onClose={close}
+			title="Open from other devices"
+			line="Every device has to sign in, this one too."
+			footer={
+				<Button
+					look="primary"
+					type="submit"
+					form="access"
+					disabled={!password || busy}
+					className="ml-auto"
+				>
+					Turn on
+				</Button>
+			}
+		>
+			<form id="access" onSubmit={turnOn}>
+				<Field
+					label="Croft password"
+					type="password"
+					autoComplete="current-password"
+					note="The connection isn't encrypted. Somebody on your home network could read the password."
+					error={no?.message}
+					aria-invalid={no?.why === "wrong" || undefined}
+					value={password}
+					onChange={(e) => setPassword(e.target.value)}
+				/>
+			</form>
+		</Overlay>
+	);
+}
+
+/** Whether phones and laptops at home can open Croft. */
+function AccessRows({ password }: { password: boolean }) {
+	const { renew, say } = useStore();
+	const access = useAnswer("access");
+	const [asking, setAsking] = useState(false);
+	const known = access instanceof No ? undefined : access;
+	const turnOff = async () => {
+		const refused = await or(croft.setAccess(false, ""));
+		say(refused ? refused.message : onlyHere);
+		await renew("access");
+	};
+	let line: ReactNode = onlyHere;
+	if (!access) line = "Looking";
+	else if (access instanceof No) line = access.message;
+	else if (!password) line = "Set a password first";
+	else if (access.on && access.address)
+		line = (
+			<span className="min-w-0">
+				Phones and laptops at home can open Croft
+				<span className="block break-all text-ink">{access.address}</span>
+			</span>
+		);
+	else if (access.on)
+		line = (
+			<>
+				<TriangleAlert aria-hidden className="size-3.5 shrink-0 text-warn" />
+				{access.problem}
+			</>
+		);
+	return (
+		<>
+			<Row
+				icon={
+					<IconTile>
+						<Wifi />
+					</IconTile>
+				}
+				title="Open from other devices"
+				line={line}
+			>
+				{known && (
+					<Switch
+						label="Open from other devices"
+						checked={known.on}
+						disabled={!password}
+						onChange={(on) => (on ? setAsking(true) : turnOff())}
+					/>
+				)}
+			</Row>
+			{known?.on && (
+				<Row
+					icon={
+						<IconTile>
+							<UserRound />
+						</IconTile>
+					}
+					title="Signed in"
+					line="On this device, for up to a week"
+				>
+					<Button
+						size="sm"
+						onClick={async () => {
+							const refused = await or(croft.signOut());
+							if (refused) say(refused.message);
+						}}
+					>
+						<LogOut />
+						Sign out
+					</Button>
+				</Row>
+			)}
+			<AccessDialog open={asking} onClose={() => setAsking(false)} />
+		</>
 	);
 }
 
@@ -304,6 +455,7 @@ export function Settings() {
 										{known.password ? "Change" : "Set password"}
 									</Button>
 								</Row>
+								<AccessRows password={known.password} />
 								<StackRow />
 							</Card>
 						</Group>

@@ -19,14 +19,8 @@ import (
 	"github.com/jackellisw/croft/internal/history"
 )
 
-const (
-	// lasts is how long a person can take to read a plan.
-	lasts = 10 * time.Minute
-	// tries is how many wrong passwords in a row are fine. After that, each
-	// one costs a wait.
-	tries = 5
-	wait  = 30 * time.Second
-)
+// lasts is how long a person can take to read a plan.
+const lasts = 10 * time.Minute
 
 // check is the last line of every plan.
 const check = "Check that everything works"
@@ -66,8 +60,10 @@ type Desk struct {
 	Apply func(ctx context.Context, id string, work Work, yes *approval.Approval, reach func(change.Point)) (change.Outcome, error)
 	// Keep tries a key on the app in a container, and saves it if the app takes it.
 	Keep func(ctx context.Context, container, key string) error
-	// Password is the file that holds the password.
+	// Password is the file that holds the password. Guesses counts the wrong
+	// ones, together with whatever else asks for it.
 	Password string
+	Guesses  approval.Guesses
 	// Life ends when Croft stops. A plan that runs then finishes its step and
 	// puts things back.
 	Life context.Context //nolint:containedctx // A plan outlives the request that starts it.
@@ -76,8 +72,6 @@ type Desk struct {
 	mu    sync.Mutex
 	plans map[string]shown
 	job   *api.Job
-	wrong int
-	later time.Time
 	work  sync.WaitGroup
 	// keeping stops two keys from being saved over each other.
 	keeping sync.Mutex
@@ -195,31 +189,29 @@ func (d *Desk) Job() *api.Job {
 }
 
 // Approve starts a plan. It returns as soon as the password is right.
-func (d *Desk) Approve(id, password string) error {
+func (d *Desk) Approve(ctx context.Context, id, password string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	plan, ok := d.plans[id]
-	switch now := d.Now(); {
+	switch {
 	case d.job != nil && d.job.Running:
 		return api.Refusal("Croft is busy with another plan. Wait until it's done.")
 	case d.Life.Err() != nil:
 		return api.Refusal("Croft is stopping.")
-	case !ok || now.After(plan.view.Expires):
+	case !ok || d.Now().After(plan.view.Expires):
 		return api.Refusal("This plan is too old. Croft has to look again and make a new one.")
-	case now.Before(d.later):
-		return tooOften
 	}
-	yes, err := approval.Give(d.Password, password, id)
-	if errors.Is(err, approval.ErrWrong) {
-		return d.guessed()
-	}
+	var yes *approval.Approval
+	err := d.Guesses.Try(ctx, d.Now(), func() (err error) {
+		yes, err = approval.Give(d.Password, password, id)
+		return err
+	})
 	if errors.Is(err, approval.ErrNoPassword) {
 		return api.Refusal("There is no Croft password yet. Set one in Settings, then approve this again.")
 	}
 	if err != nil {
-		return err
+		return api.AboutPassword(err)
 	}
-	d.wrong = 0
 	delete(d.plans, id) // An approval works once, and so does what it is for.
 	d.job = &api.Job{
 		Plan: id, Kind: plan.view.Kind, Of: plan.view.Of, Title: plan.view.Title, Started: d.Now(), Running: true,
@@ -232,36 +224,14 @@ func (d *Desk) Approve(id, password string) error {
 	return nil
 }
 
-const tooOften api.Refusal = "That was wrong too often. Wait half a minute, then try again."
-
-// guessed counts a wrong password.
-func (d *Desk) guessed() error {
-	if d.wrong++; d.wrong >= tries {
-		d.later = d.Now().Add(wait)
-	}
-	return api.ErrWrongPassword
-}
-
 // SetPassword sets the first password, or replaces the current one. A wrong
 // current one counts like a wrong one at a plan, or this would be the easy way
 // to guess it.
-func (d *Desk) SetPassword(current, next string) error {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	switch {
-	case len(next) < approval.Shortest:
+func (d *Desk) SetPassword(ctx context.Context, current, next string) error {
+	if len(next) < approval.Shortest {
 		return api.Refusal(fmt.Sprintf("A password needs at least %d characters.", approval.Shortest))
-	case d.Now().Before(d.later):
-		return tooOften
 	}
-	err := approval.Set(d.Password, current, next)
-	if errors.Is(err, approval.ErrWrong) {
-		return d.guessed()
-	}
-	if err == nil {
-		d.wrong = 0
-	}
-	return err
+	return api.AboutPassword(d.Guesses.Try(ctx, d.Now(), func() error { return approval.Set(d.Password, current, next) }))
 }
 
 // longestKey is more than any app's key needs.

@@ -267,6 +267,31 @@ const views: Record<string, View> = {
 		answers: busy,
 		before: (page) => button(page, "Change the Croft password").click(),
 	},
+	access: {
+		at: "/#/settings",
+		before: (page) => page.getByRole("switch").click(),
+	},
+	"access-on": {
+		at: "/#/settings",
+		answers: {
+			access: [
+				{ body: { on: true, address: "http://192.168.1.5:4747", problem: "" } },
+			],
+		},
+	},
+	"sign-in": { at: "/", answers: { scope: [no(401, "Sign in first.")] } },
+	"sign-in-wrong": {
+		at: "/",
+		answers: {
+			scope: [no(401, "Sign in first.")],
+			signin: [no(403, "That isn't the Croft password.")],
+		},
+		before: async (page) => {
+			await page.getByLabel("Croft password").fill("a bad one");
+			await page.getByLabel("Croft password").press("Enter");
+			await expect(page.getByRole("alert")).toBeVisible();
+		},
+	},
 	problem: {
 		at: "/",
 		answers: picture("picture-broken"),
@@ -425,7 +450,7 @@ const light = { width: 1440, height: 900, colorScheme: "light" } as const;
 
 // A dialog, or a page in another state, has the same layout as its page. Two views show enough.
 const inFull =
-	/^(home|welcome|apps|app|add|requests|storage|performance|activity|settings|setup-[a-z]+)$/;
+	/^(home|sign-in|welcome|apps|app|add|requests|storage|performance|activity|settings|setup-[a-z]+)$/;
 const sizesOf = (name: string) =>
 	Object.entries(
 		inFull.test(name) ? { phone, laptop, wide, light } : { phone, light },

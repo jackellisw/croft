@@ -7,6 +7,8 @@ import (
 	"log"
 	"net/http"
 	"time"
+
+	"github.com/jackellisw/croft/internal/approval"
 )
 
 // A Desk makes plans, and carries out the one that a person approves. This
@@ -23,12 +25,12 @@ type Desk interface {
 	Scope(ctx context.Context) (Scope, error)
 	Choose(ctx context.Context, name string) error
 	// Approve checks the password and starts the plan with this ID.
-	Approve(plan, password string) error
+	Approve(ctx context.Context, plan, password string) error
 	// Job is the plan that is running, or the last one that ran. It is nil if
 	// there was none since Croft started.
 	Job() *Job
 	// SetPassword sets the first password, or replaces the current one.
-	SetPassword(current, next string) error
+	SetPassword(ctx context.Context, current, next string) error
 	// SaveKey keeps a key for the app in a container, if the app takes it.
 	SaveKey(ctx context.Context, container, key string) error
 }
@@ -160,6 +162,17 @@ func (r Refusal) Error() string { return string(r) }
 // ErrWrongPassword is the one refusal that the page shows next to the password.
 var ErrWrongPassword = errors.New("wrong password")
 
+// AboutPassword turns what internal/approval says about a password into an answer for the page.
+func AboutPassword(err error) error {
+	switch {
+	case errors.Is(err, approval.ErrWrong):
+		return ErrWrongPassword
+	case errors.Is(err, approval.ErrTooOften):
+		return Refusal("That was wrong too often. Wait half a minute, then try again.")
+	}
+	return err
+}
+
 // work adds the calls about changes.
 func work(mux *http.ServeMux, desk Desk) {
 	choices(mux, desk)
@@ -178,14 +191,14 @@ func work(mux *http.ServeMux, desk Desk) {
 	mux.HandleFunc("POST /api/approve", func(w http.ResponseWriter, r *http.Request) {
 		var yes struct{ Plan, Password string }
 		if read(w, r, &yes) {
-			err := desk.Approve(yes.Plan, yes.Password)
+			err := desk.Approve(r.Context(), yes.Plan, yes.Password)
 			answer(w, desk.Job(), err)
 		}
 	})
 	mux.HandleFunc("POST /api/password", func(w http.ResponseWriter, r *http.Request) {
 		var change struct{ Current, Next string }
 		if read(w, r, &change) {
-			answer(w, nil, desk.SetPassword(change.Current, change.Next))
+			answer(w, nil, desk.SetPassword(r.Context(), change.Current, change.Next))
 		}
 	})
 	mux.HandleFunc("POST /api/key", func(w http.ResponseWriter, r *http.Request) {

@@ -77,7 +77,7 @@ func TestOneSpeedTestAtATime(t *testing.T) {
 	h := api.Handler(nil, func(_ context.Context, readMedia bool) (overview.Picture, error) {
 		looked <- readMedia
 		return overview.Picture{}, nil
-	}, nil, s, fstest.MapFS{})
+	}, nil, s, nil, fstest.MapFS{})
 	ask := func(ctx context.Context, method, path, body string) *httptest.ResponseRecorder {
 		r := httptest.NewRequestWithContext(ctx, method, path, strings.NewReader(body))
 		r.Host = "localhost"
@@ -148,7 +148,7 @@ func TestPages(t *testing.T) {
 				r.Header.Set("Sec-Fetch-Site", tt.site)
 			}
 			w := httptest.NewRecorder()
-			api.Handler(nil, nil, nil, shelf{tt.fails}, fstest.MapFS{}).ServeHTTP(w, r)
+			api.Handler(nil, nil, nil, shelf{tt.fails}, nil, fstest.MapFS{}).ServeHTTP(w, r)
 			if w.Code != tt.status || !strings.Contains(w.Body.String(), tt.want) {
 				t.Errorf("got %d %q, want %d with %q", w.Code, w.Body, tt.status, tt.want)
 			}

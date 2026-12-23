@@ -140,7 +140,7 @@ func TestPlans(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := d.Approve(plan.ID, "a good one"); err != nil {
+		if err := d.Approve(t.Context(), plan.ID, "a good one"); err != nil {
 			t.Fatal(err)
 		}
 		<-reached
@@ -247,7 +247,7 @@ func TestNewStack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := d.Approve(plan.ID, "a good one"); err != nil {
+	if err := d.Approve(t.Context(), plan.ID, "a good one"); err != nil {
 		t.Fatal(err)
 	}
 	d.Wait()
@@ -312,7 +312,7 @@ func TestLeavingStack(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := d.Approve(plan.ID, "a good one"); err != nil {
+		if err := d.Approve(t.Context(), plan.ID, "a good one"); err != nil {
 			t.Fatal(err)
 		}
 		d.Wait()

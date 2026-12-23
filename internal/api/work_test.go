@@ -24,11 +24,11 @@ func (c *clerk) Plan(_ context.Context, ask api.Ask) (api.Plan, error) {
 	return api.Plan{ID: "1f2e"}, c.fails
 }
 func (c *clerk) Updates(context.Context) ([]api.Update, error) { return []api.Update{}, c.fails }
-func (c *clerk) Approve(plan, password string) error {
+func (c *clerk) Approve(_ context.Context, plan, password string) error {
 	c.given = [2]string{plan, password}
 	return c.fails
 }
-func (c *clerk) SetPassword(current, next string) error {
+func (c *clerk) SetPassword(_ context.Context, current, next string) error {
 	c.given = [2]string{current, next}
 	return c.fails
 }
@@ -77,7 +77,7 @@ func TestSecrets(t *testing.T) {
 				r.Header.Set("Sec-Fetch-Site", tt.site)
 			}
 			w := httptest.NewRecorder()
-			api.Handler(nil, nil, c, nil, fstest.MapFS{}).ServeHTTP(w, r)
+			api.Handler(nil, nil, c, nil, nil, fstest.MapFS{}).ServeHTTP(w, r)
 			if w.Code != tt.status || !strings.Contains(w.Body.String(), tt.want) || strings.Contains(w.Body.String(), " one") {
 				t.Errorf("got %d %q, want %d with %q", w.Code, w.Body, tt.status, tt.want)
 			}
@@ -121,7 +121,7 @@ func TestWork(t *testing.T) {
 				r.Header.Set("Sec-Fetch-Site", tt.site)
 			}
 			w := httptest.NewRecorder()
-			api.Handler(nil, nil, c, nil, fstest.MapFS{}).ServeHTTP(w, r)
+			api.Handler(nil, nil, c, nil, nil, fstest.MapFS{}).ServeHTTP(w, r)
 			if w.Code != tt.status || !strings.Contains(w.Body.String(), tt.want) {
 				t.Errorf("got %d %q, want %d with %q", w.Code, w.Body, tt.status, tt.want)
 			}

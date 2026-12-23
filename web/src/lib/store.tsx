@@ -21,7 +21,15 @@ import type {
 	Warm,
 } from "@/model";
 import { type Draft, empty } from "@/setup";
-import { type Ask, croft, type Job, No, or, type Scope } from "@/work";
+import {
+	type Access,
+	type Ask,
+	croft,
+	type Job,
+	No,
+	or,
+	type Scope,
+} from "@/work";
 
 /** What is open on top of the page. Only one thing at a time. */
 export type Open =
@@ -47,6 +55,7 @@ type Answers = {
 	performance: Performance;
 	warm: Warm;
 	settings: Settings;
+	access: Access;
 };
 type Name = keyof Answers;
 type Answered = { [K in Name]?: Answers[K] | No };
@@ -279,6 +288,7 @@ function useJob(ended: () => void) {
 	const [job, setJob] = useState<Job | null>(null);
 	const [lost, setLost] = useState("");
 	const timer = useRef(0);
+	const gone = useRef(false);
 
 	const follow = useCallback(
 		(first: Job) => {
@@ -290,6 +300,7 @@ function useJob(ended: () => void) {
 			};
 			const ask = async () => {
 				const now = await or(croft.job());
+				if (gone.current) return;
 				if (now === null)
 					return next({ ...first, running: false, say: forgot });
 				if (!(now instanceof No)) return next(now);
@@ -302,6 +313,14 @@ function useJob(ended: () => void) {
 		},
 		[ended],
 	);
+
+	useEffect(() => {
+		gone.current = false;
+		return () => {
+			gone.current = true;
+			clearTimeout(timer.current);
+		};
+	}, []);
 
 	const started = useRef(false);
 	useEffect(() => {

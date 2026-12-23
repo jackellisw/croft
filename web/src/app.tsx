@@ -9,6 +9,7 @@ import { TestDialog } from "./components/test-dialog";
 import { Toast } from "./components/toast";
 import { Loading, Trouble } from "./components/trouble";
 import { useRoute } from "./lib/router";
+import { useSignedOut } from "./lib/session";
 import { StoreProvider, useStore } from "./lib/store";
 import { Activity } from "./pages/activity";
 import { AppPage } from "./pages/app";
@@ -19,6 +20,7 @@ import { Performance } from "./pages/performance";
 import { Requests } from "./pages/requests";
 import { Settings } from "./pages/settings";
 import { Setup } from "./pages/setup/page";
+import { SignIn } from "./pages/sign-in";
 import { Storage } from "./pages/storage";
 import { Welcome } from "./pages/welcome";
 import { No } from "./work";
@@ -81,6 +83,8 @@ function Page() {
 }
 
 export function App() {
+	// Signing out also throws away what the page knows.
+	if (useSignedOut()) return <SignIn />;
 	return (
 		<StoreProvider>
 			<Page />

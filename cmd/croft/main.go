@@ -29,6 +29,8 @@ const usage = `Usage:
   croft use [--all | STACK]
   croft password
   croft serve [--port 4747] [--keys FILE]
+  croft access on [NAME...]
+  croft access off
   croft key [--keys FILE] CONTAINER
   croft mcp [--keys FILE]
   croft version
@@ -71,6 +73,8 @@ func run(args []string, out, errOut io.Writer) int {
 		return setPassword(args[1:], os.Stdin, out, errOut)
 	case len(args) >= 1 && args[0] == "serve":
 		return serve(context.Background(), args[1:], out, errOut)
+	case len(args) >= 1 && args[0] == "access":
+		return setAccess(args[1:], os.Stdin, out, errOut)
 	case len(args) >= 1 && args[0] == "key":
 		return saveKey(args[1:], os.Stdin, out, errOut)
 	case len(args) >= 1 && args[0] == "mcp":

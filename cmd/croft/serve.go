@@ -41,7 +41,7 @@ func serve(ctx context.Context, args []string, out, errOut io.Writer) int {
 		return 2
 	}
 
-	// Only this machine can connect. Opening it to the network needs a login first.
+	// Only this machine can connect here. The door opens the rest, if a person wants that.
 	address := net.JoinHostPort("127.0.0.1", strconv.FormatUint(uint64(*port), 10))
 	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", address)
 	if err != nil {
@@ -64,21 +64,30 @@ func serve(ctx context.Context, args []string, out, errOut io.Writer) int {
 		_, _ = fmt.Fprintln(errOut, "Croft can't start:", err)
 		return 2
 	}
+	in, err := newDoor(listener.Addr().(*net.TCPAddr).Port, &work.Guesses)
+	if err != nil {
+		_, _ = fmt.Fprintln(errOut, "Croft can't start:", err)
+		return 2
+	}
 	server := &http.Server{
 		Handler: api.Handler(
 			showing(*keysFile, warmer, func(r engine.Report) overview.Overview { return overview.Build(r, time.Now()) }),
 			showing(*keysFile, warmer, func(r engine.Report) overview.Picture { return overview.Paint(r, serverName(), time.Now()) }),
-			work, shown, page,
+			work, shown, in, page,
 		),
 		ReadHeaderTimeout: 5 * time.Second,
+		IdleTimeout:       2 * time.Minute,
 		// Stopping Croft also stops a check that is under way.
 		BaseContext: func(net.Listener) context.Context { return ctx },
 	}
+	in.Serve = func(l net.Listener) { _ = server.Serve(l) } // This one ends when a person turns it off.
+	in.Tend()
 	var watching sync.WaitGroup
 	watching.Go(func() { warmer.Run(ctx) })
+	watching.Go(func() { in.Run(ctx) })
 	failed := make(chan error, 1)
 	go func() { failed <- server.Serve(listener) }()
-	_, _ = fmt.Fprintf(out, "Croft is at http://localhost:%d\nPress Ctrl+C to stop it. Your apps keep running.\n", listener.Addr().(*net.TCPAddr).Port)
+	_, _ = fmt.Fprintf(out, "Croft is at http://localhost:%d\n%sPress Ctrl+C to stop it. Your apps keep running.\n", listener.Addr().(*net.TCPAddr).Port, elsewhere(in))
 
 	select {
 	case err = <-failed:

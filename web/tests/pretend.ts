@@ -42,6 +42,7 @@ const usual: Record<string, () => unknown> = {
 	speed: () => read("performance"),
 	warm: () => read("warm"),
 	settings: () => read("settings"),
+	access: () => ({ on: false, address: "", problem: "" }),
 	setup: () => read("choices"),
 	plan: () => read("plan"),
 };
@@ -81,7 +82,7 @@ export async function pretend(
 export const strict = ({ page }: { page: Page }) => {
 	page.on("pageerror", (e) => expect.soft(e.message).toBe(""));
 	page.on("console", (m) => {
-		if (m.type() === "error" && !/status of (403|409|500)/.test(m.text()))
+		if (m.type() === "error" && !/status of (401|403|409|500)/.test(m.text()))
 			expect.soft(m.text()).toBe("");
 	});
 };

@@ -1,3 +1,4 @@
+import { sessionKey, signedIn, signedOut } from "@/lib/session";
 import type {
 	CatalogApp,
 	Event,
@@ -24,6 +25,15 @@ export type Scope = {
 	/** True if Croft built the chosen stack, so that it can also add apps to it. */
 	built: boolean;
 	stacks: { name: string; apps: number; folder: string }[];
+};
+
+/** Whether other devices at home can open Croft. */
+export type Access = {
+	on: boolean;
+	/** Where they find it. It is empty while they can't. */
+	address: string;
+	/** Why they can't, although it is on. */
+	problem: string;
 };
 
 /** What Croft calls the stack that it builds. Choosing it means a new one, if it isn't there yet. */
@@ -149,15 +159,20 @@ export class No extends Error {
 
 async function call<T>(path: string, body?: unknown): Promise<T> {
 	let answer: Response;
+	const key = sessionKey();
 	try {
 		answer = await fetch(`/api/${path}`, {
 			method: body === undefined ? "GET" : "POST",
-			headers: { "Content-Type": "application/json" },
+			headers: {
+				"Content-Type": "application/json",
+				...(key && { "X-Croft-Key": key }),
+			},
 			body: body === undefined ? undefined : JSON.stringify(body),
 		});
 	} catch {
 		throw new No("Croft isn't running. Start it with croft serve.", "gone");
 	}
+	if (answer.status === 401) signedOut(key);
 	const said = await answer.json().catch(() => undefined);
 	if (!answer.ok || said === undefined)
 		throw new No(
@@ -171,7 +186,20 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
 export const or = <T>(asked: Promise<T>): Promise<T | No> =>
 	asked.catch((no: No) => no);
 
+/** enter keeps the key that Croft gives to a page that has signed in. */
+const enter = (path: string, body: unknown) =>
+	call<{ key: string }>(path, body).then(({ key }) => signedIn(key));
+
 export const croft = {
+	access: () => call<Access>("access"),
+	setAccess: (on: boolean, password: string) =>
+		enter("access", { on, password }),
+	signIn: (password: string) => enter("signin", { password }),
+	signOut: async () => {
+		await call<unknown>("signout", {});
+		signedIn("");
+		signedOut("");
+	},
 	scope: () => call<Scope>("scope"),
 	choose: (name: string) => call<unknown>("scope", { name }),
 	picture: (reads: boolean) => call<Picture>("picture", { read_media: reads }),
@@ -187,8 +215,12 @@ export const croft = {
 	warm: () => call<Warm>("warm"),
 	setWarm: (on: boolean, limit: number) => call<Warm>("warm", { on, limit }),
 	settings: () => call<Settings>("settings"),
-	password: (current: string, next: string) =>
-		call<null>("password", { current, next }),
+	/** A new password ends every session, so this page signs in again. */
+	password: async (current: string, next: string) => {
+		await call<null>("password", { current, next });
+		if (sessionKey()) await croft.signIn(next);
+		return null;
+	},
 	key: (app: string, key: string) => call<null>("key", { app, key }),
 	plan: (ask: Ask) => call<Plan>("plan", ask),
 	approve: (plan: string, password: string) =>

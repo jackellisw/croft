@@ -9,6 +9,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -36,6 +37,7 @@ var (
 	ErrNotForThis = errors.New("the approval was for another plan")
 	ErrUsed       = errors.New("the approval has been used")
 	ErrExpired    = errors.New("the approval is too old")
+	ErrTooOften   = errors.New("the password was wrong too often. Wait half a minute")
 )
 
 // An Approval is one person's yes to one plan. Only Give makes a useful one.
@@ -48,7 +50,7 @@ type Approval struct {
 
 // Give checks the password and approves the plan with this ID.
 func Give(file, password, plan string) (*Approval, error) {
-	if err := check(file, password); err != nil {
+	if err := Check(file, password); err != nil {
 		return nil, err
 	}
 	return &Approval{plan: plan, until: time.Now().Add(lasts)}, nil
@@ -89,9 +91,23 @@ func Exists(file string) (bool, error) {
 	return err == nil, err
 }
 
+// Stamp changes with every new password, also if it is the same word again. It is
+// empty if there is no password. It is as secret as the file.
+func Stamp(file string) (string, error) {
+	s, err := read(file)
+	if errors.Is(err, ErrNoPassword) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(append(s.Salt, s.Hash...))
+	return hex.EncodeToString(sum[:]), nil
+}
+
 // Set saves a new password. It needs the current one, if there is one.
 func Set(file, current, next string) error {
-	if err := check(file, current); err != nil && !errors.Is(err, ErrNoPassword) {
+	if err := Check(file, current); err != nil && !errors.Is(err, ErrNoPassword) {
 		return err
 	}
 	if len(next) < Shortest {
@@ -122,7 +138,8 @@ func Set(file, current, next string) error {
 	return os.Rename(draft.Name(), file)
 }
 
-func check(file, password string) error {
+// Check reports whether this is the password. It approves nothing.
+func Check(file, password string) error {
 	s, err := read(file)
 	if err != nil {
 		return err
