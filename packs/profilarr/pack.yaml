@@ -1,0 +1,104 @@
+# Sources, read 22 December 2026, at release v2.3.1 (AGPL-3.0):
+#   Health   https://github.com/Dictionarry-Hub/profilarr/blob/0583ee157985e8d69cb05f6047a3c4dda9f03b33/src/routes/api/v1/health/%2Bserver.ts
+#   Status   https://github.com/Dictionarry-Hub/profilarr/blob/0583ee157985e8d69cb05f6047a3c4dda9f03b33/src/routes/api/v1/status/%2Bserver.ts
+#   Apps     https://github.com/Dictionarry-Hub/profilarr/blob/0583ee157985e8d69cb05f6047a3c4dda9f03b33/src/routes/api/v1/arr/%2Bserver.ts
+#            https://github.com/Dictionarry-Hub/profilarr/blob/0583ee157985e8d69cb05f6047a3c4dda9f03b33/src/lib/server/db/queries/arrInstances.ts
+#   Key      https://github.com/Dictionarry-Hub/profilarr/blob/0583ee157985e8d69cb05f6047a3c4dda9f03b33/src/lib/server/utils/auth/apiKeyAuth.ts
+#   Syncing  https://github.com/Dictionarry-Hub/profilarr/blob/0583ee157985e8d69cb05f6047a3c4dda9f03b33/src/lib/server/db/schema.sql
+#            https://github.com/Dictionarry-Hub/profilarr/blob/0583ee157985e8d69cb05f6047a3c4dda9f03b33/src/lib/server/db/queries/arrSync.ts
+#   Image    https://github.com/Dictionarry-Hub/profilarr/blob/0583ee157985e8d69cb05f6047a3c4dda9f03b33/Dockerfile
+#
+# Profilarr has a second image, profilarr-parser, for trying out rules. It is
+# optional, and this pack isn't for it.
+format: 1
+id: profilarr
+name: Profilarr
+what: Shares quality settings between apps
+job: helper
+
+recognise:
+  images: ["*/profilarr"]
+
+# A new Profilarr downloads its usual database of settings from GitHub. It saves
+# nothing in Radarr or Sonarr until a person connects them and chooses what to
+# sync, because the trigger for that starts as "none".
+run:
+  image: ghcr.io/dictionarry-hub/profilarr
+  version: 2.3.1
+  digest: sha256:352e42dec74ecfd68d13bb198fbc6d9346e3a8c55003026e1814e59319a2176d
+  user_env: [PUID, PGID]
+  ports: {web: 6868}
+  folders: {config: /config}
+  finish: "Open Profilarr at {page} to make your account and connect Radarr and Sonarr. It changes nothing in them until you choose what to sync. After that it replaces the quality settings that you choose."
+
+needs:
+  - job: series-manager
+    many: true
+    optional: true
+  - job: film-manager
+    many: true
+    optional: true
+
+offers: [profilarr]
+
+# Profilarr keeps only a hash of the keys that people make on its page, so Croft
+# can't read those.
+api:
+  port: web
+  header: X-Api-Key
+  value: "{key}"
+  key: [{env: PROFILARR_API_KEY}]
+  port_in: [{env: PORT}]
+  ask: Open Profilarr's settings and make an API key on the Security page.
+
+calls:
+  health: {get: /api/v1/health, effect: none, open: true, faults: [503]}
+  status: {get: /api/v1/status, effect: none}
+  apps: {get: /api/v1/arr, effect: none}
+
+checks:
+  - id: answers
+    call: health
+    must: {at: status, not_in: [""]}
+    ok: Profilarr answers.
+    broken: Profilarr isn't answering.
+  # Its databases hold the settings that it shares. Without any database it says
+  # that it is healthy.
+  - id: databases
+    after: [answers]
+    call: health
+    only: [{at: status, in: [healthy, degraded, unhealthy]}]
+    must: {at: status, not_in: [unhealthy]}
+    note: {only: [{at: status, is: degraded}], say: One of Profilarr's databases is switched off or isn't ready.}
+    empty: {status: unknown, say: Croft doesn't know how Profilarr's databases are.}
+    short: {note: A database of Profilarr isn't ready}
+    ok: Profilarr can use its databases of settings.
+    broken: Profilarr has no database of settings that works.
+  - &saved
+    id: quality-profiles
+    after: [answers, reaches-film-manager, reaches-series-manager]
+    call: status
+    each: arrs
+    only: [{at: enabled, is: true}]
+    must: {at: sync.qualityProfiles.status, not_in: [failed]}
+    empty: {status: skipped, say: Profilarr has no Radarr or Sonarr yet.}
+    ok: Profilarr reports no trouble with its quality profiles.
+    broken: "Profilarr couldn't save its quality profiles in {name}."
+  - {<<: *saved, id: delay-profiles, must: {at: sync.delayProfiles.status, not_in: [failed]}, ok: Profilarr reports no trouble with its delay profiles., broken: "Profilarr couldn't save its delay profiles in {name}."}
+  - {<<: *saved, id: media-settings, must: {at: sync.mediaManagement.status, not_in: [failed]}, ok: Profilarr reports no trouble with its media settings., broken: "Profilarr couldn't save its media settings in {name}."}
+
+# Profilarr doesn't return the keys that it holds, so Croft can't tell whether one
+# is wrong.
+links:
+  - &app
+    job: film-manager
+    call: apps
+    each: .
+    only: [{at: type, is: radarr}, {at: enabled, in: [1, true]}]
+    name: name
+    url: url
+  - {<<: *app, job: series-manager, only: [{at: type, is: sonarr}, {at: enabled, in: [1, true]}]}
+
+backup:
+  include: [/config]
+  skip: [/config/logs]

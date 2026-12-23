@@ -1,0 +1,137 @@
+# Sources, read 22 December 2026, at release v2.11.5 (GPL-3.0):
+#   Calls     https://github.com/Cleanuparr/Cleanuparr/blob/651a6eb6a69a9dfca5b1e743726d8d14a9797f62/code/backend/Cleanuparr.Api/Features/Arr/Controllers/ArrConfigController.cs
+#             https://github.com/Cleanuparr/Cleanuparr/blob/651a6eb6a69a9dfca5b1e743726d8d14a9797f62/code/backend/Cleanuparr.Api/Features/DownloadClient/Controllers/DownloadClientController.cs
+#   Key       https://github.com/Cleanuparr/Cleanuparr/blob/651a6eb6a69a9dfca5b1e743726d8d14a9797f62/code/backend/Cleanuparr.Api/Auth/ApiKeyAuthenticationHandler.cs
+#             https://github.com/Cleanuparr/Cleanuparr/blob/651a6eb6a69a9dfca5b1e743726d8d14a9797f62/code/backend/Cleanuparr.Persistence.Sqlite/Migrations/Users/20260215094545_Initial.cs
+#   Setup     https://github.com/Cleanuparr/Cleanuparr/blob/651a6eb6a69a9dfca5b1e743726d8d14a9797f62/code/backend/Cleanuparr.Api/Middleware/SetupGuardMiddleware.cs
+#   Health    https://github.com/Cleanuparr/Cleanuparr/blob/651a6eb6a69a9dfca5b1e743726d8d14a9797f62/code/backend/Cleanuparr.Api/Controllers/HealthController.cs
+#   Settings  https://github.com/Cleanuparr/Cleanuparr/blob/651a6eb6a69a9dfca5b1e743726d8d14a9797f62/code/backend/Cleanuparr.Shared/Configuration/ConfigurationKeys.cs
+#   Image     https://github.com/Cleanuparr/Cleanuparr/blob/651a6eb6a69a9dfca5b1e743726d8d14a9797f62/code/Dockerfile
+#
+# Cleanuparr can remove downloads together with their files. Croft never switches
+# any of that on, and no call here changes a setting.
+format: 1
+id: cleanuparr
+name: Cleanuparr
+what: Removes stuck and unwanted downloads
+job: helper
+
+recognise:
+  images: ["*/cleanuparr"]
+
+# A new Cleanuparr removes nothing. Every job that can remove something is off in
+# its first settings, and it knows no other app. It gets no folder with films or
+# downloads.
+run:
+  image: ghcr.io/cleanuparr/cleanuparr
+  version: 2.11.5
+  digest: sha256:0280612b25c544389bd48e9c2ee638f5c64b4ee64d9670c43dc4f83b398c7cb8
+  user_env: [PUID, PGID]
+  ports: {web: 11011}
+  folders: {config: /config}
+  finish: "Open Cleanuparr at {page} to make your account and connect your apps. It removes nothing yet. What you switch on there can remove downloads together with their files."
+
+needs:
+  - job: series-manager
+    many: true
+    optional: true
+  - job: film-manager
+    many: true
+    optional: true
+  - job: download-client
+    many: true
+    optional: true
+
+offers: [cleanuparr]
+
+api:
+  port: web
+  header: X-Api-Key
+  value: "{key}"
+  key:
+    - {env: CLEANUPARR_API_KEY} # It wins over the database.
+    # The key is made together with the account.
+    - {file: /config/users.db, format: sqlite, table: users, at: api_key}
+  port_in:
+    - {env: PORT}
+    - {file: /config/cleanuparr.json, format: json, at: PORT}
+  ask: Open Cleanuparr's settings and copy the API key from the Account page.
+
+# Cleanuparr also has calls that test every app and client again. Croft doesn't
+# use them. What it reads here is what Cleanuparr knows already. Keys and
+# passwords come back as dots.
+calls:
+  status: {get: /api/auth/status, effect: none, open: true}
+  health: {get: /health/detailed, effect: none, faults: [503]}
+  sonarr: {get: /api/configuration/sonarr, effect: none}
+  radarr: {get: /api/configuration/radarr, effect: none}
+  lidarr: {get: /api/configuration/lidarr, effect: none}
+  whisparr: {get: /api/configuration/whisparr, effect: none}
+  chaptarr: {get: /api/configuration/chaptarr, effect: none}
+  lazylibrarian: {get: /api/configuration/lazylibrarian, effect: none}
+  download-clients: {get: /api/configuration/download_client, effect: none}
+
+checks:
+  - id: answers
+    call: status
+    must: {at: setupCompleted, in: [true, false]}
+    ok: Cleanuparr answers.
+    broken: Cleanuparr isn't answering.
+  - id: set-up
+    after: [answers]
+    call: status
+    must: {at: setupCompleted, is: true}
+    topic: running
+    short: {broken: Cleanuparr isn't set up yet}
+    ok: Cleanuparr is set up.
+    broken: Nobody has finished setting up Cleanuparr.
+  # Cleanuparr looks at its clients every few minutes. Before that, it says that
+  # there are none.
+  - id: download-clients
+    after: [set-up, reaches-download-client]
+    call: health
+    only: [{at: entries.download_clients.description, not_in: [No download clients configured]}]
+    must: {at: entries.download_clients.status, not_in: [unhealthy]}
+    note: {only: [{at: entries.download_clients.status, is: degraded}], say: "{entries.download_clients.description}"}
+    empty: {status: skipped, say: Cleanuparr hasn't looked at a download client yet.}
+    short: {broken: Cleanuparr can't use its download clients, note: Cleanuparr can't use a download client}
+    ok: Cleanuparr can use its download clients.
+    broken: "Cleanuparr says: {entries.download_clients.description}"
+
+# Cleanuparr also takes Readarr and Sportarr, which Croft doesn't know.
+links:
+  # Only DATABASE_PROVIDER decides whether it uses the server, but the names are of
+  # no use without it.
+  - job: database
+    settings:
+      host:
+        - {env: POSTGRES_HOST}
+        - {file: /config/cleanuparr.json, format: json, at: POSTGRES_HOST}
+      port:
+        - {env: POSTGRES_PORT}
+        - {file: /config/cleanuparr.json, format: json, at: POSTGRES_PORT}
+      usual_port: 5432
+    elsewhere: true
+  - &app
+    job: series-manager
+    call: sonarr
+    each: instances
+    only: [{at: enabled, is: true}]
+    name: name
+    url: url
+    key: apiKey
+  - {<<: *app, job: film-manager, call: radarr}
+  - {<<: *app, job: music-manager, call: lidarr}
+  - {<<: *app, job: adult-manager, call: whisparr}
+  - {<<: *app, job: book-manager, call: chaptarr}
+  - {<<: *app, job: book-manager, as: lazylibrarian, call: lazylibrarian}
+  - job: download-client
+    call: download-clients
+    each: clients
+    only: [{at: enabled, is: true}]
+    name: name
+    url: host
+
+backup:
+  include: [/config]
+  skip: [/config/logs]

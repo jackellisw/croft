@@ -1,0 +1,130 @@
+# Sources, read 22 December 2026, at release v3.34.0 (MIT):
+#   Settings  https://github.com/Maintainerr/Maintainerr/blob/c64d1d45a7d47836d6c8af327f324ec457964f2c/apps/server/src/modules/settings/settings.controller.ts
+#             https://github.com/Maintainerr/Maintainerr/blob/c64d1d45a7d47836d6c8af327f324ec457964f2c/apps/server/src/modules/settings/settings-data.service.ts
+#   Health    https://github.com/Maintainerr/Maintainerr/blob/c64d1d45a7d47836d6c8af327f324ec457964f2c/apps/server/src/app/health.controller.ts
+#   Library   https://github.com/Maintainerr/Maintainerr/blob/c64d1d45a7d47836d6c8af327f324ec457964f2c/apps/server/src/modules/api/media-server/media-server.controller.ts
+#   Usage     https://github.com/Maintainerr/Maintainerr/blob/c64d1d45a7d47836d6c8af327f324ec457964f2c/apps/server/src/modules/telemetry/telemetry.service.ts
+#   Image     https://github.com/Maintainerr/Maintainerr/blob/c64d1d45a7d47836d6c8af327f324ec457964f2c/Dockerfile
+#             https://github.com/Maintainerr/Maintainerr/blob/c64d1d45a7d47836d6c8af327f324ec457964f2c/docker/start.sh
+#
+# Maintainerr deletes films and shows by rules that a person makes. Croft never
+# makes or starts a rule, and no call here changes a setting.
+format: 1
+id: maintainerr
+name: Maintainerr
+what: Deletes films by your own rules
+job: library-cleaner
+
+recognise:
+  images: ["*/maintainerr"]
+
+# A new Maintainerr has no rules, and does nothing without one. It has no login at
+# all, so Croft doesn't open it to other machines unless a person asks for that.
+# TELEMETRY switches off the report that it sends to its makers each week.
+run:
+  image: ghcr.io/maintainerr/maintainerr
+  version: 3.34.0
+  digest: sha256:89dc965ed21a531b30580219ba3b9903bcc201427f8abf2efc5ff2b2ffec4e2f
+  env: {TELEMETRY: "off"}
+  any_user: true
+  ports: {web: 6246}
+  folders: {config: /opt/data}
+  finish: "Open Maintainerr at {page} to connect it to your media server. It deletes nothing until you make a rule, and a rule can delete films and shows for good. Maintainerr has no login, so everyone who can open its page can do that."
+
+needs:
+  - job: media-server
+  - job: film-manager
+    many: true
+    optional: true
+  - job: series-manager
+    many: true
+    optional: true
+
+offers: [maintainerr]
+
+# There is no key, because Maintainerr answers anyone.
+api:
+  port: web
+  port_in: [{env: UI_PORT}]
+
+# The settings calls return other apps' keys. Croft compares them in memory and
+# keeps none. Maintainerr also has /app/status, but that asks GitHub for a newer
+# version each time.
+calls:
+  ready: {get: /api/health/ready, effect: none, faults: [503]}
+  set-up: {get: /api/settings/test/setup, effect: none}
+  settings: {get: /api/settings, effect: none}
+  radarr: {get: /api/settings/radarr, effect: none}
+  sonarr: {get: /api/settings/sonarr, effect: none}
+  # Maintainerr asks the media server for the names of its libraries, and for
+  # nothing in them. It answers 503 if the media server doesn't answer.
+  libraries: {get: /api/media-server/libraries, effect: none, faults: [503], none: {at: statusCode, is: 503}}
+
+checks:
+  - id: answers
+    call: ready
+    must: {at: database, not_in: [""]}
+    ok: Maintainerr answers.
+    broken: Maintainerr isn't answering.
+  - id: database
+    after: [answers]
+    call: ready
+    must: {at: database, is: ok}
+    topic: running
+    ok: Maintainerr can open its own database.
+    broken: Maintainerr can't open its own database.
+  - id: set-up
+    after: [answers]
+    call: set-up
+    only: [{at: ., in: [true, false]}]
+    must: {at: ., is: true}
+    empty: {status: unknown, say: Croft can't tell whether Maintainerr is set up.}
+    ok: Maintainerr is set up.
+    broken: Nobody has connected Maintainerr to a media server.
+  - id: sees-libraries
+    after: [set-up, reaches-media-server, reaches-jellyfin-server, reaches-emby-server]
+    call: libraries
+    each: .
+    must: {at: id, exists: true}
+    empty: {status: broken, say: Maintainerr gets no libraries from your media server.}
+    topic: connections
+    short: {ok: Maintainerr can see your libraries, broken: Maintainerr can't see your libraries, empty: Maintainerr can't see your libraries}
+    ok: Maintainerr can see the libraries of your media server.
+    broken: Maintainerr gets a library without a number from your media server.
+
+# There is no "save". An address belongs to the same settings as the keys, which
+# Maintainerr returns hidden, so Croft couldn't send them back whole.
+links:
+  # Maintainerr keeps one media server, and remembers the settings of the others.
+  # Plex with HTTPS can be at another address than this one.
+  - job: media-server
+    call: settings
+    only: [{at: media_server_type, is: plex}, {at: plex_ssl, not_in: [1, true]}]
+    name: plex_name
+    host: plex_hostname
+    port: plex_port
+    elsewhere: true
+  - &one
+    job: media-server
+    as: jellyfin-server
+    call: settings
+    only: [{at: media_server_type, is: jellyfin}]
+    name: media_server_type
+    url: jellyfin_url
+    elsewhere: true
+  - {<<: *one, as: emby-server, only: [{at: media_server_type, is: emby}], name: media_server_type, url: emby_url}
+  - {job: request-manager, call: settings, name: seerr_url, url: seerr_url}
+  - {job: statistics, call: settings, name: tautulli_url, url: tautulli_url}
+  - {job: download-client, call: settings, name: download_client_url, url: download_client_url}
+  - &finder
+    job: film-manager
+    call: radarr
+    each: .
+    name: serverName
+    url: url
+    key: apiKey
+  - {<<: *finder, job: series-manager, call: sonarr}
+
+backup:
+  include: [/opt/data]
+  skip: [/opt/data/logs, /opt/data/ui]

@@ -1,0 +1,274 @@
+# Whisparr 2 comes from Sonarr, and version 3 from Radarr. They are two projects with
+# the same name, port, folder and calls, so this pack is for both. Croft starts
+# version 2, which is what the image calls latest.
+# Sources, read 22 December 2026, at release 2.3.0-release.455 (GPL-3.0):
+#   Key      https://github.com/Whisparr/Whisparr/blob/e624306505d56dbabf38f80ef893ff04331b11f8/src/NzbDrone.Core/Configuration/ConfigFileProvider.cs
+#   Port     https://github.com/Whisparr/Whisparr/blob/e624306505d56dbabf38f80ef893ff04331b11f8/src/NzbDrone.Host/Bootstrap.cs
+#   Health   https://github.com/Whisparr/Whisparr/tree/e624306505d56dbabf38f80ef893ff04331b11f8/src/NzbDrone.Core/HealthCheck/Checks
+#   Folders  https://github.com/Whisparr/Whisparr/blob/e624306505d56dbabf38f80ef893ff04331b11f8/src/Whisparr.Api.V3/RootFolders/RootFolderController.cs
+#   Clients  https://github.com/Whisparr/Whisparr/tree/e624306505d56dbabf38f80ef893ff04331b11f8/src/NzbDrone.Core/Download/Clients
+#   Tags     https://github.com/Whisparr/Whisparr/blob/e624306505d56dbabf38f80ef893ff04331b11f8/src/NzbDrone.Core/Download/DownloadClientProvider.cs
+#            https://github.com/Whisparr/Whisparr/blob/e624306505d56dbabf38f80ef893ff04331b11f8/src/NzbDrone.Core/Download/TrackedDownloads/DownloadMonitoringService.cs
+#   Names    https://github.com/Whisparr/Whisparr/blob/e624306505d56dbabf38f80ef893ff04331b11f8/src/NzbDrone.Host/ConfigureHostFilteringOptions.cs
+#   Database https://github.com/Whisparr/Whisparr/blob/e624306505d56dbabf38f80ef893ff04331b11f8/src/NzbDrone.Core/Datastore/PostgresOptions.cs
+#   Image    https://github.com/hotio/whisparr/blob/271bd5700543b6c01df18acbb544e482bdac88a2/linux-amd64.Dockerfile
+# Version 3, at release 3.6.5-release.1886:
+#   Key      https://github.com/Whisparr/Whisparr-Eros/blob/8048febe9463e90e6943380d016228ed3c379c86/src/NzbDrone.Core/Configuration/ConfigFileProvider.cs
+#   Health   https://github.com/Whisparr/Whisparr-Eros/tree/8048febe9463e90e6943380d016228ed3c379c86/src/NzbDrone.Core/HealthCheck/Checks
+#
+# There is no "follow". The Requests page has films, series, music and books, and
+# nothing here is one of those.
+format: 1
+id: whisparr
+name: Whisparr
+what: Finds and sorts adult videos
+job: adult-manager
+
+recognise:
+  images: ["*/whisparr"]
+
+run:
+  image: ghcr.io/hotio/whisparr
+  version: v2-2.3.0-release.455
+  digest: sha256:65726841231a149882da9199cc4afaa651c1f05ea4f35f10e16625b84c534e99
+  # Croft doesn't connect a new one. Whisparr refuses a SABnzbd that has no category
+  # for it, and the ones that Croft sets up have none.
+  finish: "Open Whisparr at {page} to choose a login. Make a category for it in your download client, and add that client in Whisparr. Then add Whisparr to Prowlarr. Its videos go in {library}/adult, and anyone who can see your whole library can see that folder."
+  user_env: [PUID, PGID]
+  ports: {web: 6969}
+  folders: {config: /config}
+  makes: [library/adult]
+
+needs:
+  - job: indexer-manager
+  - job: download-client
+    many: true
+  - folder: library
+    access: write
+    where: {call: root-folders, each: ., paths: path}
+  - folder: downloads
+    access: write
+    optional: true
+  - folder: streams
+    access: read
+    optional: true
+
+offers: [whisparr]
+
+api:
+  port: web
+  header: X-Api-Key
+  value: "{key}"
+  key:
+    - {env: WHISPARR__AUTH__APIKEY} # Only version 3 has it. There it wins over the file.
+    - {file: /config/config.xml, format: xml, at: Config/ApiKey}
+  port_in:
+    - {env: WHISPARR__SERVER__PORT}
+    - {file: /config/config.xml, format: xml, at: Config/Port}
+  # With a list of allowed hosts, Whisparr refuses a call to any other name.
+  # localhost is always allowed.
+  names:
+    use: localhost
+    refused: 400
+    allow: Add {name} to Allowed Hosts in Whisparr's settings, under General. Then restart Whisparr.
+
+calls:
+  status: {get: /api/v3/system/status, effect: none}
+  health: {get: /api/v3/health, effect: none}
+  # This also makes Whisparr list the names in each library folder. It reads no
+  # files, and Croft sends it only when a person asks for a check.
+  root-folders: {get: /api/v3/rootfolder, effect: none}
+  download-clients: {get: /api/v3/downloadclient, effect: none}
+  indexers: {get: /api/v3/indexer, effect: none}
+  # Whisparr also has /downloadclient/testall. Croft doesn't use it, because each
+  # failed test makes Whisparr ignore that client for longer.
+  check-health:
+    post: /api/v3/command
+    body: {name: CheckHealth}
+    effect: refresh
+    why: Whisparr's scheduled checks run every six hours. Running them now may send Whisparr's own notifications.
+    done: {call: command, must: {at: status, is: completed}}
+  command: {get: "/api/v3/command/{id}", effect: none}
+  add-root-folder:
+    post: /api/v3/rootfolder
+    body: {path: "{library}/adult"}
+    effect: change
+    why: Tells Whisparr where to keep its videos.
+  # Without forceSave, Whisparr refuses a client that doesn't answer yet, and then
+  # Croft couldn't undo a change. Croft checks the connection itself. A key comes
+  # back from the GET as asterisks, and Whisparr takes those to mean the key it has.
+  save-download-client:
+    put: /api/v3/downloadclient/{id}
+    query: {forceSave: "true"}
+    effect: change
+    why: Changes how Whisparr connects to the download client.
+  tags: {get: /api/v3/tag, effect: none}
+  add-tag:
+    post: /api/v3/tag
+    body: {label: croft-no-new-downloads}
+    effect: change
+    why: Makes a tag for a download client that gets nothing new.
+
+checks:
+  - id: answers
+    call: status
+    must: {at: appName, is: Whisparr}
+    ok: Whisparr answers.
+    broken: Whisparr isn't answering.
+  - id: root-folders
+    after: [answers]
+    call: root-folders
+    each: .
+    paths: path
+    access: write
+    must: {at: accessible, is: true}
+    empty: {status: broken, say: Whisparr has no library folder.}
+    ok: Whisparr can open its library folders.
+    broken: "Whisparr can't open its library folder {path}."
+  - id: has-clients
+    after: [answers]
+    call: download-clients
+    each: .
+    enough: one
+    must: {at: enable, is: true}
+    empty: {status: broken, say: Whisparr has no download client.}
+    topic: connections
+    ok: Whisparr has a download client switched on.
+    broken: Whisparr has no download client switched on.
+  # The rest are Whisparr's own health checks. Each is matched by its source,
+  # because the messages follow the language of Whisparr's page.
+  - id: download-clients
+    after: [answers, reaches-download-client]
+    call: health
+    refresh: check-health
+    each: .
+    only: [{at: source, is: DownloadClientCheck}]
+    must: {at: type, not_in: [error]}
+    note: {only: [{at: type, in: [warning]}], say: "{message}"}
+    empty: {status: ok, say: Whisparr can use its download clients.}
+    short: {broken: Whisparr can't use a download client, note: Whisparr has trouble with its download clients}
+    ok: Whisparr has a warning about its download clients.
+    broken: "Whisparr says: {message}"
+  - id: rested-clients
+    after: [answers, reaches-download-client]
+    call: health
+    each: .
+    only: [{at: source, is: DownloadClientStatusCheck}]
+    must: {at: source, exists: true}
+    note: {only: [{at: source, exists: true}], say: It is still avoiding a download client that failed earlier. It tries again within an hour.}
+    empty: {status: ok, say: Whisparr isn't avoiding any download client.}
+    short: {note: Whisparr is avoiding a download client}
+    ok: Whisparr is waiting before it tries a download client again.
+    broken: Whisparr is avoiding a download client.
+  # Whisparr's own health check notices this only after a while. Croft would then
+  # blame a change that it made in the meantime.
+  - id: has-indexers
+    after: [answers]
+    call: indexers
+    each: .
+    enough: one
+    must: {at: enableRss, is: true}
+    empty: {status: broken, say: Whisparr has no indexers.}
+    topic: accounts
+    short: {ok: Whisparr has a search site switched on, broken: Whisparr has no search site switched on, empty: Whisparr has no search sites}
+    ok: Whisparr has an indexer that it checks for new releases.
+    broken: Whisparr has no indexer that it checks for new releases.
+  - id: indexers
+    after: [answers, reaches-indexer-manager, has-indexers]
+    call: health
+    refresh: check-health
+    each: .
+    only: [{at: source, in: [IndexerRssCheck, IndexerSearchCheck, IndexerStatusCheck, IndexerLongTermStatusCheck]}]
+    must: {at: type, not_in: [error]}
+    note: {only: [{at: type, in: [warning]}], say: "{message}"}
+    empty: {status: ok, say: Whisparr can use its indexers.}
+    topic: accounts
+    short: {broken: Whisparr can't use its search sites, empty: Whisparr can use its search sites, note: Whisparr has a failing search site}
+    ok: Whisparr has a warning about its indexers.
+    broken: "Whisparr says: {message}"
+  # Whisparr looks here at the folders its library uses, which can differ from the
+  # ones in its settings. The answer can be old, so it isn't a break.
+  - id: used-folders
+    after: [answers, root-folders]
+    call: health
+    refresh: check-health
+    each: .
+    only: [{at: source, is: RootFolderCheck}]
+    must: {at: source, exists: true}
+    note: {only: [{at: source, exists: true}], say: "{message}. This can be up to six hours old."}
+    empty: {status: ok, say: Whisparr reports no missing folder.}
+    short: {note: Whisparr is missing a library folder}
+    ok: Whisparr reported a missing folder.
+    broken: Whisparr reported a missing folder.
+  - id: own-warnings
+    after: [answers]
+    call: health
+    refresh: check-health
+    each: .
+    only:
+      - at: source
+        not_in: [UpdateCheck, AllowedHostsCheck, RootFolderCheck, DownloadClientCheck, DownloadClientStatusCheck, IndexerRssCheck, IndexerSearchCheck, IndexerStatusCheck, IndexerLongTermStatusCheck, RemovedSeriesCheck, RemovedMovieCheck, NotificationStatusCheck, ImportListStatusCheck, ImportListRootFolderCheck, MovieCollectionRootFolderCheck]
+    must: {at: type, not_in: [error]}
+    note: {only: [{at: type, in: [warning]}], say: "{message}"}
+    empty: {status: ok, say: Whisparr reports no problems.}
+    short: {broken: Whisparr reports a problem, note: Whisparr has a warning}
+    ok: Whisparr has a warning.
+    broken: "Whisparr says: {message}"
+  # Whisparr calls some of these errors, but what a person asks for still arrives.
+  - id: other-warnings
+    after: [answers]
+    call: health
+    each: .
+    only: [{at: source, in: [UpdateCheck, AllowedHostsCheck, RemovedSeriesCheck, RemovedMovieCheck, NotificationStatusCheck, ImportListStatusCheck, ImportListRootFolderCheck, MovieCollectionRootFolderCheck]}]
+    must: {at: type, exists: true}
+    note: {only: [{at: type, in: [error, warning]}], say: "{message}", minor: true}
+    empty: {status: ok, say: Whisparr has no other warnings.}
+    ok: Whisparr has a warning, but it still works.
+    broken: Whisparr has a warning.
+
+links:
+  # Whisparr keeps its data in a file of its own unless its settings name a
+  # PostgreSQL server. This is read from the settings, and never the login.
+  # Whisparr also takes a whole connection string, with the login in it. Croft
+  # looks only whether there is one.
+  - job: database
+    settings:
+      host:
+        - {env: WHISPARR__POSTGRES__HOST} # It wins over the file.
+        - {file: /config/config.xml, format: xml, at: Config/PostgresHost}
+      port:
+        - {env: WHISPARR__POSTGRES__PORT}
+        - {file: /config/config.xml, format: xml, at: Config/PostgresPort}
+      usual_port: 5432
+      hidden:
+        - {env: WHISPARR__POSTGRES__MAINDBCONNECTIONSTRING}
+        - {file: /config/config.xml, format: xml, at: Config/PostgresMainDbConnectionString}
+    elsewhere: true
+  - job: download-client
+    call: download-clients
+    each: .
+    only: [{at: enable, is: true}]
+    name: name
+    host: "fields[name=host].value"
+    port: "fields[name=port].value"
+    save: {call: save-download-client}
+    # Whisparr gives a client with tags only series that have one of them, and still
+    # imports what the client has. It forgets the downloads of a client that is
+    # switched off or removed.
+    hold: {call: add-tag, what: the tag croft-no-new-downloads, list: tags, each: ., same: [{at: label, is: croft-no-new-downloads}], at: tags, id: id}
+  # People also add indexers directly, so an address can lead to the internet.
+  - job: indexer-manager
+    call: indexers
+    each: .
+    only: [{at: implementation, in: [Newznab, Torznab]}]
+    unless: [{at: enableRss, is: false}, {at: enableAutomaticSearch, is: false}, {at: enableInteractiveSearch, is: false}]
+    name: name
+    url: "fields[name=baseUrl].value"
+    elsewhere: true
+
+first:
+  - {call: add-root-folder, what: its library folder, list: root-folders, each: ., same: [{at: path, is: "{library}/adult"}]}
+
+backup:
+  include: [/config]
+  skip: [/config/logs]

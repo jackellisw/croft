@@ -167,13 +167,13 @@ func (o *Overview) effect(r engine.Report, cause engine.Result) string {
 	return capital(what) + " won't play."
 }
 
-// noFilms reports whether the stack finds only music or books. Then the apps that
+// noFilms reports whether the stack finds other things, and no films. Then the apps that
 // search and download say nothing about films.
 func noFilms(r engine.Report) bool {
 	has := func(jobs ...pack.Job) bool {
 		return slices.ContainsFunc(r.Apps, func(a engine.App) bool { return slices.Contains(jobs, a.Job) })
 	}
-	return has(pack.MusicManager, pack.BookManager) && !has(pack.FilmManager, pack.SeriesManager, pack.RequestManager)
+	return has(pack.MusicManager, pack.BookManager, pack.AdultManager) && !has(pack.FilmManager, pack.SeriesManager, pack.RequestManager)
 }
 
 // onlyOne reports whether a problem is with one media server, while another isn't down.

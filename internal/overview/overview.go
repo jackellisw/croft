@@ -119,6 +119,9 @@ var (
 	signIn       = kind{name: "Sign-in", beside: pack.SignInPage}
 	proxyManager = kind{name: "Proxy settings", beside: pack.ProxyManager}
 	databaseUI   = kind{name: "Database pages", beside: pack.DatabaseAdmin}
+	adult        = kind{name: "Adult videos", beside: pack.AdultManager}
+	cleaner      = kind{name: "Library cleaner", beside: pack.LibraryCleaner}
+	helpers      = kind{name: "Helpers", beside: pack.Helper}
 	// No app that Croft knows uses these.
 	unusedDatabase = kind{name: "Database", beside: pack.Database}
 	unusedVPN      = kind{name: "VPN", beside: pack.VPN}
@@ -145,7 +148,7 @@ var stages = []struct {
 	{fetch, "Fetch", []pack.Job{pack.DownloadClient, pack.Subtitles}},
 	{mount, "Mount", []pack.Job{pack.StreamMount}},
 	{play, "Play", []pack.Job{pack.MediaServer}},
-	{aside, "Run", []pack.Job{pack.MusicManager, pack.MusicServer, pack.BookManager, pack.BookServer, pack.Statistics, pack.ReverseProxy, pack.Database, pack.ChallengeSolver, pack.Scraper, pack.OwnChain, pack.Tunnel, pack.SignInPage, pack.ProxyManager, pack.DatabaseAdmin}},
+	{aside, "Run", []pack.Job{pack.MusicManager, pack.MusicServer, pack.BookManager, pack.BookServer, pack.Statistics, pack.ReverseProxy, pack.Database, pack.ChallengeSolver, pack.Scraper, pack.OwnChain, pack.Tunnel, pack.SignInPage, pack.ProxyManager, pack.DatabaseAdmin, pack.AdultManager, pack.LibraryCleaner, pack.Helper}},
 }
 
 // Build makes the overview of a report.
@@ -191,7 +194,7 @@ func sourcesIn(r engine.Report) []kind {
 	if !has(false) && (onDisk || left) {
 		found = append(found, unknownDisk)
 	}
-	for _, k := range []kind{newMusic, music, newBooks, books, subtitles, statistics, proxy, solver, scrapers, ownChains, tunnel, signIn, proxyManager, databaseUI, unusedDatabase, unusedVPN} {
+	for _, k := range []kind{newMusic, music, newBooks, books, subtitles, statistics, proxy, solver, scrapers, ownChains, tunnel, signIn, proxyManager, databaseUI, adult, cleaner, helpers, unusedDatabase, unusedVPN} {
 		if shows(k) {
 			found = append(found, k)
 		}
@@ -216,11 +219,11 @@ func usersOf(r engine.Report, helper engine.App) []engine.App {
 	})
 }
 
-// musicAndBooks lists the jobs that are about music or books, and not about films.
-var musicAndBooks = []pack.Job{pack.MusicManager, pack.MusicServer, pack.BookManager, pack.BookServer}
+// otherKinds lists the jobs that are about something else than films and shows.
+var otherKinds = []pack.Job{pack.MusicManager, pack.MusicServer, pack.BookManager, pack.BookServer, pack.AdultManager}
 
 // alone lists the jobs that are never part of the way films arrive.
-var alone = append([]pack.Job{pack.Subtitles, pack.Statistics, pack.ReverseProxy, pack.ChallengeSolver, pack.Scraper, pack.OwnChain, pack.Tunnel, pack.SignInPage, pack.ProxyManager, pack.DatabaseAdmin}, musicAndBooks...)
+var alone = append([]pack.Job{pack.Subtitles, pack.Statistics, pack.ReverseProxy, pack.ChallengeSolver, pack.Scraper, pack.OwnChain, pack.Tunnel, pack.SignInPage, pack.ProxyManager, pack.DatabaseAdmin, pack.LibraryCleaner, pack.Helper}, otherKinds...)
 
 // belongs reports whether an app is part of a stage for a source. A VPN or a
 // database is part of every stage that has an app which uses it.
@@ -300,7 +303,7 @@ func elsewhere(r engine.Report, res engine.Result, k kind) bool {
 // source, so everything that its app says counts.
 func aboutOther(r engine.Report, res engine.Result, k kind) bool {
 	return k.beside == "" && slices.ContainsFunc(r.Apps, func(a engine.App) bool {
-		return a.Container == res.Peer && (a.Source != "" && a.Source != k.source || slices.Contains(musicAndBooks, a.Job))
+		return a.Container == res.Peer && (a.Source != "" && a.Source != k.source || slices.Contains(otherKinds, a.Job))
 	})
 }
 

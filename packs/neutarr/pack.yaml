@@ -1,0 +1,92 @@
+# Sources, read 22 December 2026, at release 1.12.0 (GPL-3.0):
+#   Calls     https://github.com/I-am-PUID-0/NeutArr/blob/fd4e0838f3fd1ce7899203b96698ddba88a74af8/src/primary/web_server.py
+#   Login     https://github.com/I-am-PUID-0/NeutArr/blob/fd4e0838f3fd1ce7899203b96698ddba88a74af8/src/primary/auth.py
+#             https://github.com/I-am-PUID-0/NeutArr/blob/fd4e0838f3fd1ce7899203b96698ddba88a74af8/src/primary/routes/auth_routes.py
+#   Settings  https://github.com/I-am-PUID-0/NeutArr/blob/fd4e0838f3fd1ce7899203b96698ddba88a74af8/src/primary/settings_manager.py
+#             https://github.com/I-am-PUID-0/NeutArr/tree/fd4e0838f3fd1ce7899203b96698ddba88a74af8/src/primary/default_configs
+#   Port      https://github.com/I-am-PUID-0/NeutArr/blob/fd4e0838f3fd1ce7899203b96698ddba88a74af8/main.py
+#   Image     https://github.com/I-am-PUID-0/NeutArr/blob/fd4e0838f3fd1ce7899203b96698ddba88a74af8/Dockerfile
+#
+# NeutArr makes the other apps search again for what is missing. Croft never
+# starts a search with it, and no call here changes a setting.
+format: 1
+id: neutarr
+name: NeutArr
+what: Keeps searching for what is missing
+job: helper
+
+recognise:
+  images: ["*/neutarr"]
+
+# A new NeutArr knows no other app, so it searches for nothing. Its part that
+# removes stuck downloads is off.
+run:
+  image: iampuid0/neutarr
+  version: 1.12.0
+  digest: sha256:29b146a0b731dc10043d8f24542ae6ccb08c430e7d355ac55f83e08982f06427
+  user_env: [PUID, PGID]
+  ports: {web: 9705}
+  folders: {config: /config}
+  finish: "Open NeutArr at {page} to make your account. It asks for a setup token, which is in .setup-token, in the folder settings/neutarr/config of your stack. For each app that you connect, it starts a search for one missing film or episode every 15 minutes. Its Swaparr part can remove downloads, and is off."
+
+needs:
+  - job: series-manager
+    many: true
+    optional: true
+  - job: film-manager
+    many: true
+    optional: true
+
+offers: [neutarr]
+
+api:
+  port: web
+  header: X-Api-Key
+  value: "{key}"
+  key: [{file: /config/users.json, format: json, at: api_key}]
+  port_in: [{env: PORT}]
+  ask: Open NeutArr's settings and copy the API key.
+
+# The settings call returns other apps' keys. Croft compares them in memory and
+# keeps none. NeutArr also has /api/status for each app, but that makes it sign in
+# to all of them.
+calls:
+  health: {get: /api/health, effect: none, open: true}
+  account: {get: /api/auth/status, effect: none, open: true}
+  settings: {get: /api/settings, effect: none}
+
+checks:
+  - id: answers
+    call: health
+    must: {at: service, is: neutarr}
+    ok: NeutArr answers.
+    broken: NeutArr isn't answering.
+  - id: set-up
+    after: [answers]
+    call: account
+    must: {at: has_users, is: true}
+    topic: running
+    short: {broken: NeutArr isn't set up yet}
+    ok: NeutArr is set up.
+    broken: Nobody has finished setting up NeutArr.
+
+# There is no "save". NeutArr takes all the settings of an app at once, and Croft
+# changes one entry at a time. NeutArr also takes Readarr, which Croft doesn't
+# know.
+links:
+  - &app
+    job: series-manager
+    call: settings
+    each: sonarr.instances
+    only: [{at: enabled, is: true}]
+    name: name
+    url: api_url
+    key: api_key
+  - {<<: *app, job: film-manager, each: radarr.instances}
+  - {<<: *app, job: music-manager, each: lidarr.instances}
+  - {<<: *app, job: adult-manager, each: whisparr.instances}
+  - {<<: *app, job: adult-manager, as: whisparr-3, each: eros.instances}
+
+backup:
+  include: [/config]
+  skip: [/config/logs]

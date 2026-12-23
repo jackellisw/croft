@@ -108,6 +108,15 @@
 		"usual": true
 	},
 	{
+		"pack": "whisparr",
+		"name": "Whisparr",
+		"what": "Finds and sorts adult videos",
+		"group": "Find",
+		"installed": false,
+		"support": "sets up",
+		"usual": false
+	},
+	{
 		"pack": "qbittorrent",
 		"name": "qBittorrent",
 		"what": "Downloads torrents",
@@ -387,6 +396,33 @@
 		"usual": false
 	},
 	{
+		"pack": "cleanuparr",
+		"name": "Cleanuparr",
+		"what": "Removes stuck and unwanted downloads",
+		"group": "Extras",
+		"installed": false,
+		"support": "sets up",
+		"usual": false
+	},
+	{
+		"pack": "maintainerr",
+		"name": "Maintainerr",
+		"what": "Deletes films by your own rules",
+		"group": "Extras",
+		"installed": false,
+		"support": "sets up",
+		"usual": false
+	},
+	{
+		"pack": "neutarr",
+		"name": "NeutArr",
+		"what": "Keeps searching for what is missing",
+		"group": "Extras",
+		"installed": false,
+		"support": "sets up",
+		"usual": false
+	},
+	{
 		"pack": "pgadmin",
 		"name": "pgAdmin",
 		"what": "Shows what is in PostgreSQL",
@@ -402,6 +438,15 @@
 		"group": "Extras",
 		"installed": false,
 		"support": "checks only",
+		"usual": false
+	},
+	{
+		"pack": "profilarr",
+		"name": "Profilarr",
+		"what": "Shares quality settings between apps",
+		"group": "Extras",
+		"installed": false,
+		"support": "sets up",
 		"usual": false
 	},
 	{

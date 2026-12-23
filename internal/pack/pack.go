@@ -5,6 +5,7 @@
 package pack
 
 import (
+	"cmp"
 	"maps"
 	"net/url"
 	"slices"
@@ -91,10 +92,16 @@ const (
 	ProxyManager Job = "proxy-manager"
 	// DatabaseAdmin is a page to look inside a database.
 	DatabaseAdmin Job = "database-admin"
+	// AdultManager finds and sorts videos for adults.
+	AdultManager Job = "adult-manager"
+	// LibraryCleaner deletes films and shows by rules that a person made.
+	LibraryCleaner Job = "library-cleaner"
+	// Helper looks after the apps that find films, such as their queue or settings.
+	Helper Job = "helper"
 )
 
 // Jobs lists every job, from request to playback.
-var Jobs = []Job{RequestManager, SeriesManager, FilmManager, IndexerManager, DownloadClient, VPN, StreamMount, MediaServer, MusicManager, MusicServer, BookManager, BookServer, Subtitles, Statistics, ReverseProxy, Database, ChallengeSolver, Scraper, OwnChain, Tunnel, SignInPage, ProxyManager, DatabaseAdmin}
+var Jobs = []Job{RequestManager, SeriesManager, FilmManager, IndexerManager, DownloadClient, VPN, StreamMount, MediaServer, MusicManager, MusicServer, BookManager, BookServer, Subtitles, Statistics, ReverseProxy, Database, ChallengeSolver, Scraper, OwnChain, Tunnel, SignInPage, ProxyManager, DatabaseAdmin, AdultManager, LibraryCleaner, Helper}
 
 // A Source is how films arrive. A download client has one, and so has an app
 // that mounts films which it gets itself, but that takes no downloads.
@@ -140,7 +147,7 @@ func (p Pack) Group() Group {
 		return Watch
 	case RequestManager:
 		return Request
-	case SeriesManager, FilmManager, IndexerManager, Scraper:
+	case SeriesManager, FilmManager, IndexerManager, Scraper, AdultManager:
 		return Find
 	case DownloadClient:
 		if p.Source.Streams() {
@@ -806,6 +813,8 @@ type Empty struct {
 // Host and Port, or URL, or Settings.
 type Link struct {
 	Job Job `yaml:"job"`
+	// As tells this link from another one with the same job.
+	As string `yaml:"as"`
 	// Settings finds the database that the app keeps its data in.
 	Settings *Settings `yaml:"settings"`
 	Call     string    `yaml:"call"`
@@ -971,7 +980,7 @@ type Setting struct {
 }
 
 // ReachID is the name of the result that a link gives.
-func (l Link) ReachID() string { return "reaches-" + string(l.Job) }
+func (l Link) ReachID() string { return "reaches-" + cmp.Or(l.As, string(l.Job)) }
 
 // A Kind is what somebody can ask for.
 type Kind string

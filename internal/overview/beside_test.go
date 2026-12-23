@@ -250,7 +250,8 @@ func TestAppsBesideTheChain(t *testing.T) {
 		name string
 	}{{pack.Statistics, "Statistics"}, {pack.ReverseProxy, "Reverse proxy"}, {pack.ChallengeSolver, "Challenge solver"}, {pack.Scraper, "Scrapers"}, {pack.OwnChain, "Separate streaming apps"},
 		{pack.MusicManager, "New music"}, {pack.MusicServer, "Music"}, {pack.BookManager, "New books"}, {pack.BookServer, "Books"},
-		{pack.Tunnel, "Remote access"}, {pack.SignInPage, "Sign-in"}, {pack.ProxyManager, "Proxy settings"}, {pack.DatabaseAdmin, "Database pages"}} {
+		{pack.Tunnel, "Remote access"}, {pack.SignInPage, "Sign-in"}, {pack.ProxyManager, "Proxy settings"}, {pack.DatabaseAdmin, "Database pages"},
+		{pack.AdultManager, "Adult videos"}, {pack.LibraryCleaner, "Library cleaner"}, {pack.Helper, "Helpers"}} {
 		r := stack()
 		r.Apps = append(r.Apps, engine.App{Container: "extra", Name: "Extra", Job: tt.job})
 		r.Results = append(r.Results, engine.Result{ID: "extra/running", Container: "extra", App: "Extra", Status: pack.OK, Say: "Extra is running."})
@@ -268,9 +269,9 @@ func TestAppsBesideTheChain(t *testing.T) {
 	}
 }
 
-// An app for music or books can share the apps that find and download films.
-func TestMusicAndBooksShareApps(t *testing.T) {
-	for _, job := range []pack.Job{pack.MusicManager, pack.BookManager} {
+// An app for something else than films can share the apps that find and download them.
+func TestOtherKindsShareApps(t *testing.T) {
+	for _, job := range []pack.Job{pack.MusicManager, pack.BookManager, pack.AdultManager} {
 		shared := func() engine.Report {
 			r := stack()
 			r.Apps = append(r.Apps, engine.App{Container: "extra", Name: "Extra", Job: job}, engine.App{Container: "seeker", Name: "Seeker", Job: pack.IndexerManager})
@@ -300,24 +301,26 @@ func TestMusicAndBooksShareApps(t *testing.T) {
 }
 
 // Without an app that finds films, what stops has nothing to do with films.
-func TestOnlyMusic(t *testing.T) {
-	r := engine.Report{
-		Apps: []engine.App{
-			{Container: "extra", Name: "Extra", Job: pack.MusicManager},
-			{Container: "seeker", Name: "Seeker", Job: pack.IndexerManager},
-			{Container: "loader", Name: "Loader", Job: pack.DownloadClient, Source: pack.Torrents},
-		},
-		Results: []engine.Result{
-			{ID: "loader/running", Container: "loader", App: "Loader", Status: pack.OK, Say: "Loader is running."},
-			{ID: "seeker/running", Container: "seeker", App: "Seeker", Status: pack.OK, Say: "Seeker is running."},
-		},
-	}
-	for id, say := range map[string]string{"loader/running": "Loader stopped.", "seeker/running": "Seeker stopped."} {
-		broken := r
-		broken.Results = slices.Clone(r.Results)
-		fail(&broken, id, say)
-		if got := strings.Join(overview.Build(broken, stopped).Headline, " "); got != say {
-			t.Errorf("Croft says %q, want %q", got, say)
+func TestNoFilms(t *testing.T) {
+	for _, job := range []pack.Job{pack.MusicManager, pack.AdultManager} {
+		r := engine.Report{
+			Apps: []engine.App{
+				{Container: "extra", Name: "Extra", Job: job},
+				{Container: "seeker", Name: "Seeker", Job: pack.IndexerManager},
+				{Container: "loader", Name: "Loader", Job: pack.DownloadClient, Source: pack.Torrents},
+			},
+			Results: []engine.Result{
+				{ID: "loader/running", Container: "loader", App: "Loader", Status: pack.OK, Say: "Loader is running."},
+				{ID: "seeker/running", Container: "seeker", App: "Seeker", Status: pack.OK, Say: "Seeker is running."},
+			},
+		}
+		for id, say := range map[string]string{"loader/running": "Loader stopped.", "seeker/running": "Seeker stopped."} {
+			broken := r
+			broken.Results = slices.Clone(r.Results)
+			fail(&broken, id, say)
+			if got := strings.Join(overview.Build(broken, stopped).Headline, " "); got != say {
+				t.Errorf("%s: Croft says %q, want %q", job, got, say)
+			}
 		}
 	}
 }

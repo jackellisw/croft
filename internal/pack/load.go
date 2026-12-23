@@ -123,8 +123,12 @@ func (c *checker) run() {
 		c.call(name, p.Calls[name])
 	}
 	c.checks()
+	var reached []string
 	for i, l := range p.Links {
 		where := fmt.Sprintf("links[%d]", i)
+		c.require(l.As == "" || idPattern.MatchString(l.As) && !slices.Contains(Jobs, Job(l.As)), "%s: as must be lowercase words joined by hyphens, and not a job", where)
+		c.require(!slices.Contains(reached, l.ReachID()), "%s: another link has this job, so give this one a name with as", where)
+		reached = append(reached, l.ReachID())
 		c.require((l.Settings != nil) == (l.Job == Database), "%s: a link to a database has settings, and no other link does", where)
 		if l.Settings != nil {
 			c.database(where, l)

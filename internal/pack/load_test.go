@@ -181,6 +181,17 @@ func TestParseAcceptsAFolderToMake(t *testing.T) {
 	}
 }
 
+// An app can do a job with one of several others, each in a setting of its own.
+func TestParseAcceptsTwoLinksForAJob(t *testing.T) {
+	p, err := pack.Parse([]byte(strings.Replace(good, "connect:\n", "links: [{job: scraper, call: items, each: ., name: name, url: url}, {job: scraper, as: other-scraper, call: items, each: ., name: name, url: other}]\nconnect:\n", 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first, second := p.Links[0].ReachID(), p.Links[1].ReachID(); first != "reaches-scraper" || second != "reaches-other-scraper" {
+		t.Errorf("got %s and %s", first, second)
+	}
+}
+
 func TestParseFillsInTheKind(t *testing.T) {
 	tv := good[strings.Index(good, "  - kind: tv"):]
 	one := strings.Replace(strings.Replace(good, tv, "", 1), "  - kind: film\n    call", "  - call", 1)
@@ -335,6 +346,8 @@ func TestParseRejects(t *testing.T) {
 		{"an API that can be off, with no way to switch it on", "  port: web\n", "  port: web\n  optional: true\n", "optional needs ask"},
 		{"a check that listens and also calls", "    must: {at: ready, is: true}\n", "    listens: true\n", "listens needs an api section, and no call"},
 		{"a check that listens and also tests a value", "    call: status\n    must: {at: ready, is: true}\n", "    listens: true\n    must: {at: ready, is: true}\n", "read or listens"},
+		{"two links with the same name", "connect:\n", "links: [{job: scraper, call: items, each: ., name: name, url: url}, {job: scraper, call: items, each: ., name: name, url: other}]\nconnect:\n", "give this one a name with as"},
+		{"a link with the name of a job", "connect:\n", "links: [{job: scraper, call: items, each: ., name: name, url: url}, {job: scraper, as: database, call: items, each: ., name: name, url: other}]\nconnect:\n", "and not a job"},
 		{"a database link without settings", "connect:\n", "links: [{job: database, call: items, each: ., name: name, url: url}]\nconnect:\n", "a link to a database has settings"},
 		{"settings that lead to another app", "connect:\n", "links: [{job: media-server, settings: {host: [{env: HOST}], usual_port: 1}}]\nconnect:\n", "a link to a database has settings"},
 		{"a database without its usual port", "connect:\n", "links: [{job: database, settings: {host: [{env: HOST}]}}]\nconnect:\n", "needs host and usual_port"},
