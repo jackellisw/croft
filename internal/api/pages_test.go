@@ -55,6 +55,14 @@ func (s shelf) SetWarm(_ context.Context, wish api.WarmWish) (api.Warm, error) {
 	return api.Warm{WarmWish: wish}, s.fails
 }
 
+func (s shelf) Several(context.Context) (api.Several, error) {
+	return api.Several{Container: "media", Apps: 3}, s.fails
+}
+
+func (s shelf) Move(context.Context) (api.Move, error) {
+	return api.Move{Container: "media", Apps: []api.MoveApp{{Pack: "films", Name: "Films"}}}, s.fails
+}
+
 // slow is a shelf whose speed test goes on until somebody ends it.
 type slow struct {
 	shelf
@@ -134,6 +142,9 @@ func TestPages(t *testing.T) {
 		{name: "a speed test that nobody allowed", method: "POST", path: "/api/speed", body: `{}`, status: 409, want: "Allow that first"},
 		{name: "a speed test through a link", method: "GET", path: "/api/speed", status: 404},
 		{name: "a speed test for another website", method: "POST", path: "/api/speed", body: `{"read_media":true}`, site: "cross-site", status: 403},
+		{name: "a container with several apps", method: "GET", path: "/api/several", status: 200, want: `{"container":"media","apps":3,"moved":false,"unsure":false}`},
+		{name: "what can move out of it", method: "GET", path: "/api/move", status: 200, want: `"apps":[{"pack":"films","name":"Films","what":""}]`},
+		{name: "a move by looking", method: "POST", path: "/api/move", status: 405},
 		{name: "the warm up", method: "GET", path: "/api/warm", status: 200, want: `{"shown":true,"can":false,"line":"","on":false,"limit":0,"used":"","films":[]}`},
 		{name: "switching the warm up on", method: "POST", path: "/api/warm", body: `{"on":true,"limit":5}`, status: 200, want: `"on":true,"limit":5`},
 		{name: "a warm up that can't help", method: "POST", path: "/api/warm", body: `{"on":true}`, fails: api.Refusal("It keeps nothing."), status: 409, want: "It keeps nothing."},

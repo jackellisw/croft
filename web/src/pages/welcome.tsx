@@ -1,5 +1,6 @@
 import { ArrowRight, Layers } from "lucide-react";
 import { useState } from "react";
+import { MoveRow } from "@/components/move-row";
 import { type Stop, Track } from "@/components/track";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -112,6 +113,7 @@ export function Welcome() {
 			<p className="mt-4 text-faint text-sm">
 				It gets its own folder and leaves everything else on this machine alone.
 			</p>
+			<MoveRow unsure className="mt-10 w-full max-w-lg text-left" />
 			<Stacks />
 		</div>
 	);

@@ -236,6 +236,13 @@ calls:
     delete: /api/v1/applications/{id}
     effect: change
     why: Removes an app that Croft added.
+  # Prowlarr has no route without forceSave that leaves the other app alone. With
+  # it, Prowlarr saves the entry and only then passes its indexers on.
+  save-application:
+    put: /api/v1/applications/{id}
+    query: {forceSave: "true"}
+    effect: change
+    why: Changes how Prowlarr and the other app find each other.
 
 checks:
   - id: answers
@@ -399,3 +406,21 @@ connect:
 backup:
   include: [/config]
   skip: [/config/logs]
+
+# Files   https://github.com/Prowlarr/Prowlarr/blob/develop/src/NzbDrone.Common/Extensions/PathExtensions.cs
+# Save    https://github.com/Prowlarr/Prowlarr/blob/develop/src/Prowlarr.Api.V1/ProviderControllerBase.cs
+moves:
+  files: [config.xml, prowlarr.db]
+  to: /config
+  version: {call: status, at: version}
+  joins:
+    - call: applications
+      each: .
+      only: [{at: syncLevel, not_in: [disabled]}]
+      name: name
+      url: "fields[name=baseUrl].value"
+      own: "fields[name=prowlarrUrl].value"
+      save: {call: save-application}
+    # These have no save, so an indexer or a proxy inside the old container keeps Prowlarr there.
+    - {call: indexers, each: ., only: [{at: enable, is: true}], name: name, url: "fields[name=baseUrl].value"}
+    - {call: proxies, each: ., unless: [{at: tags, is: []}], name: name, url: "fields[name=host].value"}

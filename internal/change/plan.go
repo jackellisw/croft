@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path"
 	"slices"
@@ -66,6 +67,9 @@ type Plan struct {
 	// Stays is the step after which a failure leaves everything as it is,
 	// because the same plan can go on from there.
 	Stays int `json:"stays,omitempty"`
+	// Moves names the container that apps move out of, or that a plan with Undoes
+	// starts again.
+	Moves string `json:"moves,omitempty"`
 }
 
 // sign gives the plan its ID.
@@ -206,10 +210,24 @@ func TakeBack(entries []history.Entry, now time.Time) (Plan, error) {
 	deleted := map[string]bool{} // The copies that a newer update started to delete.
 	since := versions{ran: map[string]string{}, restored: map[string]bool{}}
 	resumed := map[string]bool{} // The Compose files that a newer croft setup went on with.
+	left := int64(math.MaxInt64) // The move that somebody went back from. What came after it is gone.
 	for _, e := range entries {  // The newest comes first.
 		var p Plan
 		if err := json.Unmarshal(e.Plan, &p); err != nil {
 			return Plan{}, fmt.Errorf("croft can't read its own history: %w", err)
+		}
+		if e.ID > left {
+			continue
+		}
+		if p.Moves != "" && p.Undoes != 0 {
+			if didAll(e, p) {
+				left = p.Undoes
+			}
+			continue // Going back is no change to take back.
+		}
+		if e.ID == left {
+			left = math.MaxInt64
+			continue
 		}
 		if p.Undoes != 0 && didAll(e, p) {
 			undone[p.Undoes] = true
@@ -259,7 +277,7 @@ func TakeBack(entries []history.Entry, now time.Time) (Plan, error) {
 			gone = fmt.Sprintf("The copy of the old data is %s old. Everything that %s accepted since then is lost, and Croft can't get it back.", age(now.Sub(e.Started)), p.App)
 		}
 		if p.New {
-			return sign(Plan{Title: "Take this back: " + p.Title, Say: p.Costs, Steps: back, Undo: "After this, you can run croft setup again.", Undoes: e.ID, New: true, Done: "Undone. " + p.Undone}), nil
+			return sign(Plan{Title: "Take this back: " + p.Title, Say: p.Costs, Steps: back, Undo: "After this, you can run croft setup again.", Undoes: e.ID, New: true, Done: "Undone. " + p.Undone, Moves: p.Moves}), nil
 		}
 		if p.Undone != "" {
 			return sign(Plan{

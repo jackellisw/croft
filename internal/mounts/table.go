@@ -29,6 +29,12 @@ func (e Entry) FUSE() bool {
 	return e.Type == "fuse" || strings.HasPrefix(e.Type, "fuse.")
 }
 
+// Far reports whether the files are somewhere else, so that a look at them can
+// take long or cost something.
+func (e Entry) Far() bool {
+	return e.FUSE() || slices.Contains([]string{"nfs", "nfs4", "cifs", "smb3", "smbfs", "9p", "afs", "ceph", "glusterfs", "davfs"}, e.Type)
+}
+
 // Host returns this machine's mount table.
 func Host() ([]Entry, error) { return of("self") }
 

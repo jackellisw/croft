@@ -125,6 +125,7 @@ func (s *Stack) Settle(old *Stack, now Now) {
 		return
 	}
 	s.wanted.Speed = cmp.Or(s.wanted.Speed, old.wanted.Speed)
+	s.wanted.Moved = cmp.Or(s.wanted.Moved, old.wanted.Moved) // Without these shares, the apps would lose their films.
 	// An app that is there keeps its version, its name and its ports. Another
 	// version needs a copy of its settings first, and that is what an update does.
 	s.images, s.names, s.outside = old.images, maps.Clone(old.names), maps.Clone(old.outside)

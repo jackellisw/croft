@@ -210,6 +210,9 @@ func configure(keysFile string, readMedia bool) (engine.Config, error) {
 		ReadKey: func(ctx context.Context, root, file string, source pack.KeySource) (string, appkey.State) {
 			return appkey.Read(ctx, root, file, source, probeTimeout)
 		},
+		Seek: func(ctx context.Context, root string, as []string, wants []appkey.Want) ([]appkey.Place, bool) {
+			return appkey.Seek(ctx, root, as, wants, probeTimeout)
+		},
 	}, nil
 }
 

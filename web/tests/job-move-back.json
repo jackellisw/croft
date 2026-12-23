@@ -1,0 +1,37 @@
+{
+	"plan": "f7f9389dc515",
+	"kind": "move-back",
+	"of": "",
+	"title": "Go back to the old one.",
+	"started": "2026-12-21T21:31:00Z",
+	"running": false,
+	"waiting": false,
+	"worked": true,
+	"unfinished": false,
+	"can_undo": false,
+	"steps": [
+		{
+			"say": "Stop the apps, and remove their containers and their network",
+			"command": "docker compose --project-name croft --project-directory /srv/croft --file /srv/croft/compose.yaml down",
+			"effect": "",
+			"state": "done",
+			"part": "Stop the separate apps"
+		},
+		{
+			"say": "Start container media again",
+			"command": "docker start media",
+			"effect": "",
+			"state": "done",
+			"part": "Start the old one"
+		},
+		{
+			"say": "Check that the old one runs",
+			"command": "",
+			"effect": "Changes nothing",
+			"state": "done"
+		}
+	],
+	"say": "The old one runs again.",
+	"more": [],
+	"finish": []
+}

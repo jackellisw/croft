@@ -93,6 +93,10 @@ type Container struct {
 	Compose *Compose
 	// ExtraGroups is true when the container's user was given more groups.
 	ExtraGroups bool
+	// Always means that Docker starts it again by itself, even if a person stopped it.
+	Always bool
+	// GoesAway means that Docker deletes it when it stops.
+	GoesAway bool
 }
 
 // A Network is a container's place on one Docker network.
@@ -255,6 +259,9 @@ type inspect struct {
 		GroupAdd     []string
 		ExtraHosts   []string
 		PortBindings map[string][]binding
+		AutoRemove   bool
+		// https://docs.docker.com/engine/containers/start-containers-automatically/
+		RestartPolicy struct{ Name string }
 	}
 	Mounts []Mount
 
@@ -290,6 +297,8 @@ func (i inspect) container(env []string, drivers map[string]string) Container {
 		User:        i.Config.User,
 		ExtraGroups: len(i.HostConfig.GroupAdd) > 0,
 		Compose:     madeBy(i.Config.Labels),
+		Always:      i.HostConfig.RestartPolicy.Name == "always",
+		GoesAway:    i.HostConfig.AutoRemove,
 	}
 	if owner, ok := strings.CutPrefix(i.HostConfig.NetworkMode, "container:"); ok {
 		c.NetworkOf = owner

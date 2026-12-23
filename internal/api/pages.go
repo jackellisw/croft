@@ -33,6 +33,7 @@ type Pages interface {
 	// when ctx ends.
 	TestSpeed(ctx context.Context) (Performance, error)
 	Warmer
+	Mover
 }
 
 // Health is how something is doing. Unknown means that Croft didn't check, and

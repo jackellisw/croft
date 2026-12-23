@@ -31,6 +31,9 @@ func (s Stack) Containers() []string {
 	return names
 }
 
+// Container names the container of an app.
+func (s Stack) Container(p pack.Pack) string { return s.container(p) }
+
 // container names the container of an app. A stack from before the names had a
 // prefix keeps the ones that it has.
 func (s Stack) container(p pack.Pack) string {
@@ -58,6 +61,7 @@ func (s Stack) Details() []Detail {
 // finish says what the user still has to do in each of the apps.
 func (s Stack) finish(apps []pack.Pack) ([]string, error) {
 	var list []string
+	apps = slices.DeleteFunc(slices.Clone(apps), s.cameOver) // Their settings are there already.
 	for _, p := range apps {
 		say := p.Run.Finish
 		// A scraper is one more place to search, so without one nothing is left to do.
@@ -119,6 +123,12 @@ func (s Stack) folders() []string {
 		}
 	}
 	for _, p := range s.Apps {
+		if s.cameOver(p) { // It has the old shares.
+			for _, name := range slices.Sorted(maps.Keys(p.Run.Folders)) {
+				add(s.settings(p, name))
+			}
+			continue
+		}
 		for _, n := range p.Needs {
 			if n.Folder != "" && (n.Folder != pack.Streams || s.streams()) {
 				add(s.Folder + shared + "/" + n.Folder)
@@ -198,6 +208,9 @@ func (s Stack) address(p pack.Pack) (host string, port int) {
 func (s Stack) entries() ([]engine.Step, error) {
 	var steps []engine.Step
 	for _, p := range s.Apps {
+		if s.cameOver(p) {
+			continue // It has these from before.
+		}
 		for _, f := range p.First {
 			e, err := s.entry(p, f.Call, "", f.What, f.List, f.Each, f.Same, nil)
 			if err != nil {

@@ -4,10 +4,12 @@ import type {
 	Event,
 	Journey,
 	Kind as MediaKind,
+	Move,
 	Performance,
 	Picture,
 	Requests,
 	Settings,
+	Several,
 	Storage,
 	Update,
 	Warm,
@@ -55,7 +57,9 @@ export type Kind =
 	| "remove"
 	| "pace"
 	| "connections"
-	| "search";
+	| "search"
+	| "move"
+	| "move-back";
 export type State = "todo" | "now" | "done" | "failed" | "put back";
 
 export type Ask = {
@@ -221,6 +225,8 @@ export const croft = {
 	speed: () => call<Performance>("speed", { read_media: true }),
 	warm: () => call<Warm>("warm"),
 	setWarm: (on: boolean, limit: number) => call<Warm>("warm", { on, limit }),
+	several: () => call<Several>("several"),
+	move: () => call<Move>("move"),
 	settings: () => call<Settings>("settings"),
 	/** A new password ends every session, so this page signs in again. */
 	password: async (current: string, next: string) => {

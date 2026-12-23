@@ -16,6 +16,7 @@ import { AppPage } from "./pages/app";
 import { Apps } from "./pages/apps";
 import { Catalog } from "./pages/catalog";
 import { Home } from "./pages/home";
+import { Move } from "./pages/move";
 import { Performance } from "./pages/performance";
 import { Requests } from "./pages/requests";
 import { Settings } from "./pages/settings";
@@ -31,6 +32,8 @@ const alone: Record<string, ReactNode> = {
 	"/activity": <Activity />,
 	"/settings": <Settings />,
 	"/choose": <Welcome />,
+	"/move": <Move />,
+	"/move/done": <Move />,
 };
 
 const pages: Record<string, ReactNode> = {

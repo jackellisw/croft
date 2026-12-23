@@ -1,0 +1,40 @@
+{
+	"id": "f7f9389dc515",
+	"kind": "move-back",
+	"of": "",
+	"title": "Go back to the old one.",
+	"why": "It is as it was when you moved.",
+	"steps": [
+		{
+			"say": "Stop the apps, and remove their containers and their network",
+			"command": "docker compose --project-name croft --project-directory /srv/croft --file /srv/croft/compose.yaml down",
+			"effect": "",
+			"state": "todo",
+			"part": "Stop the separate apps"
+		},
+		{
+			"say": "Start container media again",
+			"command": "docker start media",
+			"effect": "",
+			"state": "todo",
+			"part": "Start the old one"
+		},
+		{
+			"say": "Check that the old one runs",
+			"command": "",
+			"effect": "Changes nothing",
+			"state": "todo"
+		}
+	],
+	"stops": [],
+	"undo": "The new folder stays. To use separate apps again, move again.",
+	"back": [
+		"docker stop --time 120 media",
+		"docker compose --project-name croft --project-directory /srv/croft --file /srv/croft/compose.yaml up --detach --no-build --pull missing --remove-orphans"
+	],
+	"can_read": false,
+	"reads": false,
+	"can_finish": false,
+	"finishes": false,
+	"expires": "2026-12-21T21:41:00Z"
+}

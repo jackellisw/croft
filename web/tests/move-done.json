@@ -1,0 +1,37 @@
+{
+	"container": "media",
+	"moved": true,
+	"gone": false,
+	"apps": [
+		{
+			"pack": "prowlarr",
+			"name": "Prowlarr",
+			"what": "Searches your sites",
+			"container": "prowlarr"
+		},
+		{
+			"pack": "radarr",
+			"name": "Radarr",
+			"what": "Finds and sorts films",
+			"container": "radarr"
+		},
+		{
+			"pack": "sabnzbd",
+			"name": "SABnzbd",
+			"what": "Downloads from usenet",
+			"container": "sabnzbd"
+		},
+		{
+			"pack": "sonarr",
+			"name": "Sonarr",
+			"what": "Finds and sorts TV",
+			"container": "sonarr"
+		}
+	],
+	"stay": [],
+	"unseen": [],
+	"folder": "/srv/croft",
+	"room": "812 GB free",
+	"why": "",
+	"command": ""
+}

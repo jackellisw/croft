@@ -130,7 +130,7 @@ func (s Stack) ports() map[string]port {
 	}
 	for _, p := range s.Apps {
 		for _, name := range slices.Sorted(maps.Keys(p.Run.Ports)) {
-			at := port{p.Run.Ports[name], p.Run.Ports[name]}
+			at := port{s.inner(p, name), p.Run.Ports[name]}
 			if has := s.outside[p.ID+"/"+name]; has != 0 {
 				at.outside = has
 			} else {
@@ -208,6 +208,9 @@ func (s Stack) detailsFile(p pack.Pack) string { return s.Folder + "/" + p.ID + 
 
 // shares returns the shared folders that the app needs.
 func (s Stack) shares(p pack.Pack) []string {
+	if s.cameOver(p) {
+		return s.wanted.Moved.Shares
+	}
 	var one, parts []string
 	writes := 0
 	streams := ""
@@ -241,7 +244,7 @@ func (s Stack) shares(p pack.Pack) []string {
 	if writes > 1 {
 		one = []string{s.Folder + shared + ":" + shared + streams}
 	}
-	return append(one, parts...)
+	return s.withOldShares(p, append(one, parts...))
 }
 
 // vpnFor returns the VPN that the app's traffic goes through, if any.

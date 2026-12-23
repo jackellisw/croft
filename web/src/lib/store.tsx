@@ -12,10 +12,12 @@ import type {
 	App,
 	CatalogApp,
 	Event,
+	Move,
 	Performance,
 	Picture,
 	Requests,
 	Settings,
+	Several,
 	Storage,
 	Update,
 	Warm,
@@ -54,6 +56,8 @@ type Answers = {
 	storage: Storage;
 	performance: Performance;
 	warm: Warm;
+	several: Several;
+	move: Move;
 	settings: Settings;
 	access: Access;
 };
@@ -88,6 +92,19 @@ const nothing: Partial<Answers> = {
 		limit: 0,
 		used: "",
 		films: [],
+	},
+	several: { container: "", apps: 0, moved: false, unsure: false },
+	move: {
+		container: "",
+		moved: false,
+		gone: false,
+		apps: [],
+		stay: [],
+		unseen: [],
+		folder: "",
+		room: "",
+		why: "",
+		command: "",
 	},
 };
 const nothingFound: Picture = {

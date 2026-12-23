@@ -162,6 +162,10 @@ func makeWork(ctx context.Context, keysFile string, ask api.Ask) (desk.Work, err
 		return planNew(ctx, keysFile, *ask.Setup)
 	case api.KindRemove:
 		return planRemove(ctx, keysFile, ask)
+	case api.KindMove:
+		return planMove(ctx, keysFile)
+	case api.KindMoveBack:
+		return planMoveBack(ctx, keysFile)
 	default:
 		return desk.Work{}, api.Refusal("Croft doesn't know how to do that.")
 	}

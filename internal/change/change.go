@@ -315,9 +315,12 @@ func (c Changer) do(ctx context.Context, step engine.Step) error {
 		defer cancel()
 		return c.entry(ctx, step)
 	}
+	if step.Do == engine.StopOld || step.Do == engine.StartOld {
+		return c.old(ctx, step)
+	}
 	limit := 5 * time.Minute
 	switch step.Do {
-	case engine.Pull, engine.Measure, engine.Copy, engine.Empty, engine.Forget:
+	case engine.Pull, engine.Measure, engine.Copy, engine.GiveOwner, engine.Empty, engine.Forget:
 		limit = 2 * time.Hour // These depend on how much there is.
 	case engine.MakeInMount:
 		limit = 2 * time.Minute // It gives up by itself after one.
@@ -561,6 +564,8 @@ func compare(plan Plan, before, after engine.Report) (out Outcome, sure bool) {
 	for _, r := range after.Problems() {
 		switch {
 		case r.ID == plan.Problem, r.ID == plan.Returns:
+		case plan.Moves != "" && plan.Undoes == 0 && decides(r.Topic):
+			out.Worse = append(out.Worse, r) // It worked in the old container, or Croft wouldn't have moved it.
 		case plan.Undoes != 0 && was[r.ID] == pack.Broken && slices.Contains(plan.Affects, r.Container):
 			out.Next = append(out.Next, r) // A broken app is why people undo, so say if it still is.
 		// A new problem in an app that was updated comes from the update.
@@ -626,13 +631,17 @@ func hasCopy(empty engine.Step) error {
 // room compares what du said with the free space for a copy.
 func room(said, to string) error {
 	const spare = 512 << 20 // The history and the apps need to write something too.
-	fields := strings.Fields(said)
-	if len(fields) == 0 {
+	if strings.TrimSpace(said) == "" {
 		return errors.New("croft couldn't measure the folder")
 	}
-	kilobytes, err := strconv.ParseInt(fields[0], 10, 64)
-	if err != nil {
-		return errors.New("croft couldn't measure the folder")
+	kilobytes := int64(0)
+	for line := range strings.Lines(said) { // There is one for each folder.
+		size, _, _ := strings.Cut(strings.Join(strings.Fields(line), " "), " ")
+		one, err := strconv.ParseInt(size, 10, 64)
+		if err != nil {
+			return errors.New("croft couldn't measure the folder")
+		}
+		kilobytes += one
 	}
 	at := to
 	for {

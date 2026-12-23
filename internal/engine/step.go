@@ -43,6 +43,16 @@ const (
 	Forget Action = "forget"
 )
 
+// The actions that move apps out of a container that holds several.
+const (
+	// StopOld stops that container, and StartOld starts it again. Neither changes
+	// anything else about it.
+	StopOld  Action = "stop old"
+	StartOld Action = "start old"
+	// GiveOwner makes everything in a folder belong to the stack's user.
+	GiveOwner Action = "give owner"
+)
+
 // A Step is one thing Croft can do. It only describes it.
 type Step struct {
 	Do Action `json:"do"`
@@ -60,6 +70,8 @@ type Step struct {
 	// From and To are the folders for Copy, Measure and Empty.
 	From Folder `json:"from,omitzero"`
 	To   Folder `json:"to,omitzero"`
+	// Also are more folders to measure, if there has to be room for all of them.
+	Also []Folder `json:"also,omitempty"`
 	// Compose and Services say what the Compose actions work on.
 	Compose  *docker.Compose `json:"compose,omitempty"`
 	Services []string        `json:"services,omitempty"`
@@ -123,7 +135,16 @@ func (s Step) Say() string {
 		}
 		return say
 	case Measure:
+		if len(s.Also) > 0 {
+			return fmt.Sprintf("Measure %s and %d more, and stop here if there is no room for a copy of all of them.", s.From.String(), len(s.Also))
+		}
 		return "Measure " + s.From.String() + ", and stop here if there is no room for a copy."
+	case StopOld:
+		return "Stop container " + s.Container + ". It stays as it is."
+	case StartOld:
+		return "Start container " + s.Container + " again."
+	case GiveOwner:
+		return fmt.Sprintf("Make everything in %s belong to user %d:%d.", s.Folders.In, s.Folders.UID, s.Folders.GID)
 	case Tag:
 		return "Let the name " + s.Ref + " stand for this image."
 	case ComposeStop:
@@ -199,6 +220,14 @@ func (s Step) Docker() []string {
 	switch s.Do {
 	case Start, Unpause, Restart:
 		return []string{string(s.Do), s.Container}
+	case StopOld:
+		// An app with a big database needs more than Docker's usual ten seconds to close it.
+		return []string{"stop", "--time", "120", s.Container}
+	case StartOld:
+		return []string{"start", s.Container}
+	case GiveOwner:
+		return s.throwaway([]string{"CHOWN", "DAC_READ_SEARCH"}, []string{Folder{Path: s.Folders.In}.at(inside, "")},
+			"chown", "-R", "-h", fmt.Sprintf("%d:%d", s.Folders.UID, s.Folders.GID), inside)
 	case Unmount:
 		// The folder above can belong to a user who lets nobody else in.
 		return s.throwaway([]string{"SYS_ADMIN", "DAC_READ_SEARCH"}, []string{Folder{Path: path.Dir(s.Path)}.at(inside, ",bind-propagation=rshared")},
@@ -212,7 +241,15 @@ func (s Step) Docker() []string {
 	case Tag:
 		return []string{"tag", s.Image, s.Ref}
 	case Measure:
-		return s.throwaway([]string{"DAC_READ_SEARCH"}, []string{s.From.at(inside, ",readonly")}, "du", "-x", "-s", "-k", inside)
+		seen, places := []string{s.From.at(inside, ",readonly")}, []string{inside}
+		if len(s.Also) > 0 {
+			seen, places = nil, nil
+			for i, folder := range append([]Folder{s.From}, s.Also...) {
+				places = append(places, fmt.Sprintf("%s/%d", inside, i+1))
+				seen = append(seen, folder.at(places[i], ",readonly"))
+			}
+		}
+		return s.throwaway([]string{"DAC_READ_SEARCH"}, seen, "du", append([]string{"-x", "-s", "-k"}, places...)...)
 	case Copy:
 		return s.throwaway([]string{"CHOWN", "DAC_OVERRIDE", "FOWNER", "FSETID"},
 			[]string{s.From.at(inside+"/from", ",readonly"), s.To.at(inside+"/to", "")}, "cp", "-a", inside+"/from/.", inside+"/to/")

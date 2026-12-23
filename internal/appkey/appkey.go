@@ -84,7 +84,7 @@ var Commands = map[string]helper.Command{command: func(arg string) string {
 		return string(Missing)
 	}
 	return string(Found) + separator + key
-}}
+}, seekCommand: seek}
 
 func (p place) read() (string, error) {
 	// An app could leave a link here that leads to another file on this machine.

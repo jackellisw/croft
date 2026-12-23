@@ -52,7 +52,9 @@ type Pack struct {
 	Connect     map[string]Connect `yaml:"connect"`
 	First       []First            `yaml:"first"`
 	Backup      *Backup            `yaml:"backup"`
-	Breaking    []Breaking         `yaml:"breaking"`
+	// Moves is nil when Croft can't move the app out of a container with several apps.
+	Moves    *Moves     `yaml:"moves"`
+	Breaking []Breaking `yaml:"breaking"`
 }
 
 // A Job is the part an app plays between a request and playback.

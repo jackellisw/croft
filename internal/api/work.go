@@ -49,6 +49,10 @@ const (
 	KindConnections = "connections"
 	// KindSearch makes an app search for one item again.
 	KindSearch = "search"
+	// KindMove moves apps out of a container that holds several, and KindMoveBack
+	// starts that one again.
+	KindMove     = "move"
+	KindMoveBack = "move-back"
 )
 
 // An Ask names the plan that a person wants to see.

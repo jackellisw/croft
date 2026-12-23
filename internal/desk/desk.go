@@ -29,6 +29,15 @@ const (
 	checkApps = "Check that the apps run"
 )
 
+// checkFor returns it for a plan. After going back, the apps are in one
+// container again, and Croft can't check those.
+func checkFor(p change.Plan) string {
+	if p.Moves != "" && p.Undoes != 0 {
+		return "Check that the old one runs"
+	}
+	return check
+}
+
 // Work is a plan, and how to make it again from how things are now.
 type Work struct {
 	Plan  change.Plan
@@ -150,7 +159,7 @@ func lines(p change.Plan, parts []string) []api.Step {
 		}
 		list = append(list, line)
 	}
-	return append(list, api.Step{Say: check, Effect: "Changes nothing", State: api.Todo})
+	return append(list, api.Step{Say: checkFor(p), Effect: "Changes nothing", State: api.Todo})
 }
 
 // lineOf finds the line of a point among the lines of a plan.
@@ -184,7 +193,7 @@ func effect(p change.Plan, s engine.Step) string {
 			return "Can't be undone"
 		}
 		return ""
-	case engine.ComposeStop, engine.ComposeUp, engine.Restart:
+	case engine.ComposeStop, engine.ComposeUp, engine.Restart, engine.StopOld:
 		return "Stops for a while"
 	case engine.Set, engine.EditFile, engine.Tune:
 		if len(p.Back) == 0 && p.Undoes == 0 {
@@ -400,7 +409,8 @@ func (d *Desk) end(out change.Outcome, err error, was shown) {
 	case out.Result == history.Worked:
 		job.Worked = true
 		job.Finish = append(job.Finish, was.work.Finish...)
-		job.CanUndo = job.Kind != api.KindUndo && len(was.work.Plan.Back) > 0
+		// The page of a move has its own way back.
+		job.CanUndo = len(was.work.Plan.Back) > 0 && !slices.Contains([]string{api.KindUndo, api.KindMove, api.KindMoveBack}, job.Kind)
 	case out.Result == history.Unfinished:
 		job.Unfinished = true
 		job.Finish = append(Rest(was.work, out), was.work.Finish...)

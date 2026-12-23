@@ -41,6 +41,8 @@ const usual: Record<string, () => unknown> = {
 	performance: () => read("performance"),
 	speed: () => read("performance"),
 	warm: () => read("warm"),
+	several: () => ({ container: "", apps: 0, moved: false, unsure: false }),
+	move: () => read("move"),
 	settings: () => read("settings"),
 	access: () => ({ on: false, address: "", problem: "" }),
 	setup: () => read("choices"),

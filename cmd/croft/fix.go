@@ -129,21 +129,31 @@ func apply(ctx context.Context, keysFile string, work desk.Work, yes *approval.A
 		return change.Outcome{}, err
 	}
 	defer func() { _ = log.Close() }()
-	dir, err := stateDir()
+	c, err := newChanger(ctx, keysFile, work.Plan, log)
 	if err != nil {
 		return change.Outcome{}, err
+	}
+	c.Tell, c.Reach, c.Typed, c.Forget = tell, reach, work.Typed, work.Drop
+	return c.Apply(ctx, work.Plan.ID, work.Again, yes)
+}
+
+// newChanger connects a plan to this machine.
+func newChanger(ctx context.Context, keysFile string, plan change.Plan, log *history.Log) (change.Changer, error) {
+	dir, err := stateDir()
+	if err != nil {
+		return change.Changer{}, err
 	}
 	socket, err := docker.SocketFromEnv()
 	if err != nil {
-		return change.Outcome{}, err
+		return change.Changer{}, err
 	}
 	own, err := ownFolder()
 	if err != nil {
-		return change.Outcome{}, err
+		return change.Changer{}, err
 	}
-	connect, err := staysIn(ctx, keysFile, work.Plan)
+	connect, err := staysIn(ctx, keysFile, plan)
 	if err != nil {
-		return change.Outcome{}, err
+		return change.Changer{}, err
 	}
 	return change.Changer{
 		Look: func(ctx context.Context, reads bool) (engine.Report, error) {
@@ -167,10 +177,10 @@ func apply(ctx context.Context, keysFile string, work desk.Work, yes *approval.A
 			}
 			return engine.Ready(ctx, cfg, container)
 		},
-		Forget: work.Drop, Longest: engine.LongestWait, Between: engine.BetweenLooks,
+		Longest: engine.LongestWait, Between: engine.BetweenLooks,
 		Docker: change.CLI(socket), Log: log, Files: filepath.Join(dir, "files"), Settle: 3 * time.Minute, Pause: 2 * time.Second, Down: 30 * time.Second,
-		Tell: tell, Reach: reach, Typed: work.Typed, Own: own,
-	}.Apply(ctx, work.Plan.ID, work.Again, yes)
+		Tell: func(string) {}, Own: own,
+	}, nil
 }
 
 // staysIn returns a configure that stays with the stack that a plan is for. The

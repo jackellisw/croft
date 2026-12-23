@@ -35,6 +35,7 @@ func Handler(check Look[overview.Overview], picture Look[overview.Picture], desk
 		shelf(mux, pages)
 		speed(mux, pages, &media)
 		warm(mux, pages)
+		move(mux, pages)
 	}
 	if door != nil {
 		access(mux, door)

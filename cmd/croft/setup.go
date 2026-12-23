@@ -313,6 +313,9 @@ func canTakeBack(ctx context.Context, cfg engine.Config, plan change.Plan) error
 	if err != nil {
 		return err
 	}
+	if err := oldIsThere(containers, plan); err != nil {
+		return err
+	}
 	var known []string
 	for _, step := range plan.Steps {
 		if slices.Contains([]engine.Action{engine.Remove, engine.Move, engine.Hold, engine.Release}, step.Do) &&

@@ -46,6 +46,8 @@ type Wanted struct {
 	// Speed is how much of the server the apps may use. Croft gives it to an app
 	// that is new. Without it, a stack keeps the one it has, or gets the fastest.
 	Speed pack.Pace `yaml:"speed,omitempty"`
+	// Moved is there if apps came out of a container that held several.
+	Moved *Moved `yaml:"moved,omitempty"`
 }
 
 // pace is the one that new apps start with.
@@ -154,6 +156,7 @@ func check(w Wanted, packs []pack.Pack) (Stack, error) {
 			wrong("no_new_downloads names %q, which isn't a download client in apps", id)
 		}
 	}
+	errs = append(errs, w.Moved.check()...)
 	var badAccounts error
 	if s.wanted.Accounts, badAccounts = checkListed(w.Accounts); badAccounts != nil {
 		errs = append(errs, badAccounts)

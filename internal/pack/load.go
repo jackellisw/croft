@@ -174,6 +174,9 @@ func (c *checker) run() {
 	if p.Backup != nil {
 		c.backup()
 	}
+	if p.Moves != nil {
+		c.moves()
+	}
 	for i, b := range p.Breaking {
 		c.require(b.Version != "" && b.Say != "", "breaking[%d]: version and say are required", i)
 	}

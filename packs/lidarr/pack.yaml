@@ -74,6 +74,8 @@ api:
 calls:
   status: {get: /api/v1/system/status, effect: none}
   health: {get: /api/v1/health, effect: none}
+  # Only for the folder where Lidarr puts what somebody deletes.
+  media-management: {get: /api/v1/config/mediamanagement, effect: none}
   root-folders: {get: /api/v1/rootfolder, effect: none}
   download-clients: {get: /api/v1/downloadclient, effect: none}
   indexers: {get: /api/v1/indexer, effect: none}
@@ -154,6 +156,11 @@ calls:
     query: {forceSave: "true"}
     effect: change
     why: Changes how Lidarr connects to the download client.
+  save-indexer:
+    put: /api/v1/indexer/{id}
+    query: {forceSave: "true"} # Without it, Lidarr searches the indexer first.
+    effect: change
+    why: Changes how Lidarr connects to the indexer.
   remove-download-client:
     delete: /api/v1/downloadclient/{id}
     effect: change
@@ -404,3 +411,25 @@ first:
 backup:
   include: [/config]
   skip: [/config/logs]
+
+# Files   https://github.com/Lidarr/Lidarr/blob/develop/src/NzbDrone.Common/Extensions/PathExtensions.cs
+moves:
+  files: [config.xml, lidarr.db]
+  to: /config
+  version: {call: status, at: version}
+  folders:
+    - {call: media-management, paths: recycleBin}
+  joins:
+    - call: download-clients
+      each: .
+      only: [{at: enable, is: true}]
+      name: name
+      host: "fields[name=host].value"
+      port: "fields[name=port].value"
+      save: {call: save-download-client}
+    - call: indexers
+      each: .
+      unless: [{at: enableRss, is: false}, {at: enableAutomaticSearch, is: false}, {at: enableInteractiveSearch, is: false}]
+      name: name
+      url: "fields[name=baseUrl].value"
+      save: {call: save-indexer}

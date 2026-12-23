@@ -1,0 +1,156 @@
+{
+	"plan": "b909b3651375",
+	"kind": "move",
+	"of": "",
+	"title": "Move to separate apps.",
+	"started": "2026-12-21T21:31:00Z",
+	"running": false,
+	"waiting": false,
+	"worked": true,
+	"unfinished": false,
+	"can_undo": false,
+	"steps": [
+		{
+			"say": "Download the image for croft-prowlarr. Nothing uses it yet",
+			"command": "docker pull --quiet ghcr.io/linuxserver/prowlarr:3.1.0.5799-ls173@sha256:1aa1afd6c10534389d0659d61108d9a5a983dff0e7e03e39c93b53a64c2df0e0",
+			"effect": "Changes nothing",
+			"state": "done",
+			"part": "Download the apps"
+		},
+		{
+			"say": "Download the image for croft-radarr. Nothing uses it yet",
+			"command": "docker pull --quiet ghcr.io/linuxserver/radarr:7.0.3.10918-ls331@sha256:07d984c203ea7f124d7382cf8155b3a84737f2d7877447259c9d20b69702d994",
+			"effect": "Changes nothing",
+			"state": "done",
+			"part": "Download the apps"
+		},
+		{
+			"say": "Download the image for croft-sabnzbd. Nothing uses it yet",
+			"command": "docker pull --quiet ghcr.io/linuxserver/sabnzbd:5.2.0-ls288@sha256:21977cca8cc4a4ff31b0c0ae1469bc31d2c3b4265f9a9ad74186e40c8efde850",
+			"effect": "Changes nothing",
+			"state": "done",
+			"part": "Download the apps"
+		},
+		{
+			"say": "Download the image for croft-sonarr. Nothing uses it yet",
+			"command": "docker pull --quiet ghcr.io/linuxserver/sonarr:4.0.20.3014-ls10@sha256:cc6192b35a9e29b784f7ea5f5d0aed048efbecc31289283c502814c51cb56ec7",
+			"effect": "Changes nothing",
+			"state": "done",
+			"part": "Download the apps"
+		},
+		{
+			"say": "Make the folders that aren't there yet in /srv/croft",
+			"command": "/srv/croft/settings/prowlarr/config\n   /srv/croft/settings/radarr/config\n   /srv/croft/settings/sabnzbd/config\n   /srv/croft/settings/sonarr/config",
+			"effect": "",
+			"state": "done",
+			"part": "Download the apps"
+		},
+		{
+			"say": "Measure /srv/old/prowlarr and 3 more, and stop here if there is no room for a copy of all of them",
+			"command": "docker run --rm --pull never --network none --user 0 --cap-drop ALL --cap-add DAC_READ_SEARCH --mount type=bind,source=/srv/old/prowlarr,target=/croft/1,readonly --mount type=bind,source=/srv/old/radarr,target=/croft/2,readonly --mount type=bind,source=/srv/old/sabnzbd,target=/croft/3,readonly --mount type=bind,source=/srv/old/sonarr,target=/croft/4,readonly --entrypoint du ghcr.io/linuxserver/prowlarr:3.1.0.5799-ls173@sha256:1aa1afd6c10534389d0659d61108d9a5a983dff0e7e03e39c93b53a64c2df0e0 -x -s -k /croft/1 /croft/2 /croft/3 /croft/4",
+			"effect": "Changes nothing",
+			"state": "done",
+			"part": "Download the apps"
+		},
+		{
+			"say": "Stop container media. It stays as it is",
+			"command": "docker stop --time 120 media",
+			"effect": "Stops for a while",
+			"state": "done",
+			"part": "Stop the old one"
+		},
+		{
+			"say": "Copy everything in /srv/old/prowlarr to /srv/croft/settings/prowlarr/config",
+			"command": "docker run --rm --pull never --network none --user 0 --cap-drop ALL --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER --cap-add FSETID --mount type=bind,source=/srv/old/prowlarr,target=/croft/from,readonly --mount type=bind,source=/srv/croft/settings/prowlarr/config,target=/croft/to --entrypoint cp ghcr.io/linuxserver/prowlarr:3.1.0.5799-ls173@sha256:1aa1afd6c10534389d0659d61108d9a5a983dff0e7e03e39c93b53a64c2df0e0 -a /croft/from/. /croft/to/",
+			"effect": "",
+			"state": "done",
+			"part": "Copy the settings of 4 apps"
+		},
+		{
+			"say": "Make everything in /srv/croft/settings/prowlarr/config belong to user 1000:1000",
+			"command": "docker run --rm --pull never --network none --user 0 --cap-drop ALL --cap-add CHOWN --cap-add DAC_READ_SEARCH --mount type=bind,source=/srv/croft/settings/prowlarr/config,target=/croft --entrypoint chown ghcr.io/linuxserver/prowlarr:3.1.0.5799-ls173@sha256:1aa1afd6c10534389d0659d61108d9a5a983dff0e7e03e39c93b53a64c2df0e0 -R -h 1000:1000 /croft",
+			"effect": "",
+			"state": "done",
+			"part": "Copy the settings of 4 apps"
+		},
+		{
+			"say": "Copy everything in /srv/old/radarr to /srv/croft/settings/radarr/config",
+			"command": "docker run --rm --pull never --network none --user 0 --cap-drop ALL --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER --cap-add FSETID --mount type=bind,source=/srv/old/radarr,target=/croft/from,readonly --mount type=bind,source=/srv/croft/settings/radarr/config,target=/croft/to --entrypoint cp ghcr.io/linuxserver/radarr:7.0.3.10918-ls331@sha256:07d984c203ea7f124d7382cf8155b3a84737f2d7877447259c9d20b69702d994 -a /croft/from/. /croft/to/",
+			"effect": "",
+			"state": "done",
+			"part": "Copy the settings of 4 apps"
+		},
+		{
+			"say": "Make everything in /srv/croft/settings/radarr/config belong to user 1000:1000",
+			"command": "docker run --rm --pull never --network none --user 0 --cap-drop ALL --cap-add CHOWN --cap-add DAC_READ_SEARCH --mount type=bind,source=/srv/croft/settings/radarr/config,target=/croft --entrypoint chown ghcr.io/linuxserver/radarr:7.0.3.10918-ls331@sha256:07d984c203ea7f124d7382cf8155b3a84737f2d7877447259c9d20b69702d994 -R -h 1000:1000 /croft",
+			"effect": "",
+			"state": "done",
+			"part": "Copy the settings of 4 apps"
+		},
+		{
+			"say": "Copy everything in /srv/old/sabnzbd to /srv/croft/settings/sabnzbd/config",
+			"command": "docker run --rm --pull never --network none --user 0 --cap-drop ALL --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER --cap-add FSETID --mount type=bind,source=/srv/old/sabnzbd,target=/croft/from,readonly --mount type=bind,source=/srv/croft/settings/sabnzbd/config,target=/croft/to --entrypoint cp ghcr.io/linuxserver/sabnzbd:5.2.0-ls288@sha256:21977cca8cc4a4ff31b0c0ae1469bc31d2c3b4265f9a9ad74186e40c8efde850 -a /croft/from/. /croft/to/",
+			"effect": "",
+			"state": "done",
+			"part": "Copy the settings of 4 apps"
+		},
+		{
+			"say": "Make everything in /srv/croft/settings/sabnzbd/config belong to user 1000:1000",
+			"command": "docker run --rm --pull never --network none --user 0 --cap-drop ALL --cap-add CHOWN --cap-add DAC_READ_SEARCH --mount type=bind,source=/srv/croft/settings/sabnzbd/config,target=/croft --entrypoint chown ghcr.io/linuxserver/sabnzbd:5.2.0-ls288@sha256:21977cca8cc4a4ff31b0c0ae1469bc31d2c3b4265f9a9ad74186e40c8efde850 -R -h 1000:1000 /croft",
+			"effect": "",
+			"state": "done",
+			"part": "Copy the settings of 4 apps"
+		},
+		{
+			"say": "Copy everything in /srv/old/sonarr to /srv/croft/settings/sonarr/config",
+			"command": "docker run --rm --pull never --network none --user 0 --cap-drop ALL --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER --cap-add FSETID --mount type=bind,source=/srv/old/sonarr,target=/croft/from,readonly --mount type=bind,source=/srv/croft/settings/sonarr/config,target=/croft/to --entrypoint cp ghcr.io/linuxserver/sonarr:4.0.20.3014-ls10@sha256:cc6192b35a9e29b784f7ea5f5d0aed048efbecc31289283c502814c51cb56ec7 -a /croft/from/. /croft/to/",
+			"effect": "",
+			"state": "done",
+			"part": "Copy the settings of 4 apps"
+		},
+		{
+			"say": "Make everything in /srv/croft/settings/sonarr/config belong to user 1000:1000",
+			"command": "docker run --rm --pull never --network none --user 0 --cap-drop ALL --cap-add CHOWN --cap-add DAC_READ_SEARCH --mount type=bind,source=/srv/croft/settings/sonarr/config,target=/croft --entrypoint chown ghcr.io/linuxserver/sonarr:4.0.20.3014-ls10@sha256:cc6192b35a9e29b784f7ea5f5d0aed048efbecc31289283c502814c51cb56ec7 -R -h 1000:1000 /croft",
+			"effect": "",
+			"state": "done",
+			"part": "Copy the settings of 4 apps"
+		},
+		{
+			"say": "Write /srv/croft/croft.yaml",
+			"command": "/srv/croft/croft.yaml\n     | # What Croft built this stack from. To change the stack, edit this file and run\n     | # croft setup with it.\n     | format: 1\n     | folder: /srv/croft\n     | user: 1000:1000\n     | timezone: Europe/London\n     | apps:\n     | - prowlarr\n     | - radarr\n     | - sabnzbd\n     | - sonarr\n     | open:\n     | - prowlarr\n     | - radarr\n     | - sabnzbd\n     | - sonarr\n     | moved:\n     |   from: media\n     |   apps:\n     |   - prowlarr\n     |   - radarr\n     |   - sabnzbd\n     |   - sonarr\n     |   shares:\n     |   - /srv/media:/media\n     | # Croft checks with this that it wrote the file: d2d42d38e2ba4781f76ef0b36e1f8d43337b74ac715c2aa85f58e7955e37e7c3",
+			"effect": "",
+			"state": "done",
+			"part": "Start the apps and connect them again"
+		},
+		{
+			"say": "Write /srv/croft/compose.yaml",
+			"command": "/srv/croft/compose.yaml\n     | # Croft wrote this file. To change it, change croft.yaml and run croft setup again.\n     | name: croft\n     | services:\n     |   prowlarr:\n     |     image: ghcr.io/linuxserver/prowlarr:3.1.0.5799-ls173@sha256:1aa1afd6c10534389d0659d61108d9a5a983dff0e7e03e39c93b53a64c2df0e0\n     |     container_name: croft-prowlarr\n     |     restart: unless-stopped\n     |     environment:\n     |       PGID: \"1000\"\n     |       PUID: \"1000\"\n     |       TZ: Europe/London\n     |     ports:\n     |       - \"9696:9696\"\n     |     volumes:\n     |       - /srv/croft/settings/prowlarr/config:/config\n     |       - /srv/media:/media\n     |   radarr:\n     |     image: ghcr.io/linuxserver/radarr:7.0.3.10918-ls331@sha256:07d984c203ea7f124d7382cf8155b3a84737f2d7877447259c9d20b69702d994\n     |     container_name: croft-radarr\n     |     restart: unless-stopped\n     |     environment:\n     |       PGID: \"1000\"\n     |       PUID: \"1000\"\n     |       TZ: Europe/London\n     |     ports:\n     |       - \"7878:7878\"\n     |     volumes:\n     |       - /srv/croft/settings/radarr/config:/config\n     |       - /srv/media:/media\n     |   sabnzbd:\n     |     image: ghcr.io/linuxserver/sabnzbd:5.2.0-ls288@sha256:21977cca8cc4a4ff31b0c0ae1469bc31d2c3b4265f9a9ad74186e40c8efde850\n     |     container_name: croft-sabnzbd\n     |     restart: unless-stopped\n     |     environment:\n     |       PGID: \"1000\"\n     |       PUID: \"1000\"\n     |       TZ: Europe/London\n     |     ports:\n     |       - \"8080:8080\"\n     |     volumes:\n     |       - /srv/croft/settings/sabnzbd/config:/config\n     |       - /srv/media:/media\n     |   sonarr:\n     |     image: ghcr.io/linuxserver/sonarr:4.0.20.3014-ls10@sha256:cc6192b35a9e29b784f7ea5f5d0aed048efbecc31289283c502814c51cb56ec7\n     |     container_name: croft-sonarr\n     |     restart: unless-stopped\n     |     environment:\n     |       PGID: \"1000\"\n     |       PUID: \"1000\"\n     |       TZ: Europe/London\n     |     ports:\n     |       - \"8989:8989\"\n     |     volumes:\n     |       - /srv/croft/settings/sonarr/config:/config\n     |       - /srv/media:/media\n     | x-croft:\n     |   format: 1\n     |   folder: /srv/croft\n     |   user: 1000:1000\n     |   timezone: Europe/London\n     |   apps:\n     |     - prowlarr\n     |     - radarr\n     |     - sabnzbd\n     |     - sonarr\n     |   open:\n     |     - prowlarr\n     |     - radarr\n     |     - sabnzbd\n     |     - sonarr\n     |   moved:\n     |     from: media\n     |     apps:\n     |       - prowlarr\n     |       - radarr\n     |       - sabnzbd\n     |       - sonarr\n     |     shares:\n     |       - /srv/media:/media\n     |   ports:\n     |     prowlarr/web: 9696\n     |     radarr/web: 7878\n     |     sabnzbd/web: 8080\n     |     sonarr/web: 8989\n     | # Croft checks with this that it wrote the file: 703847791f563b1c27092090d0e0f710684ad628aab2376921dea687d97056ca",
+			"effect": "",
+			"state": "done",
+			"part": "Start the apps and connect them again"
+		},
+		{
+			"say": "Start all the apps in the Compose file, and remove the containers of any others that it had",
+			"command": "docker compose --project-name croft --project-directory /srv/croft --file /srv/croft/compose.yaml up --detach --no-build --pull missing --remove-orphans",
+			"effect": "",
+			"state": "done",
+			"part": "Start the apps and connect them again"
+		},
+		{
+			"say": "In Sonarr, change the address of SABnzbd from localhost:8080 to sabnzbd:8080",
+			"command": "PUT /api/v3/downloadclient/{id} to container croft-sonarr. This sends the whole entry back, with only the address changed. Croft skips this if the entry isn't at the first address any more.",
+			"effect": "",
+			"state": "done",
+			"part": "Start the apps and connect them again"
+		},
+		{
+			"say": "Check that everything works",
+			"command": "",
+			"effect": "Changes nothing",
+			"state": "done"
+		}
+	],
+	"say": "You've moved. The old one is stopped and still complete.",
+	"more": [],
+	"finish": []
+}

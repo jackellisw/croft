@@ -1,0 +1,42 @@
+{
+	"container": "media",
+	"moved": false,
+	"gone": false,
+	"apps": [
+		{
+			"pack": "prowlarr",
+			"name": "Prowlarr",
+			"what": "Searches your sites"
+		},
+		{
+			"pack": "radarr",
+			"name": "Radarr",
+			"what": "Finds and sorts films"
+		},
+		{
+			"pack": "sabnzbd",
+			"name": "SABnzbd",
+			"what": "Downloads from usenet"
+		},
+		{
+			"pack": "sonarr",
+			"name": "Sonarr",
+			"what": "Finds and sorts TV"
+		}
+	],
+	"stay": [
+		{
+			"pack": "jellyfin",
+			"name": "Jellyfin",
+			"what": "Watch films and TV",
+			"why": "Croft can't move it yet"
+		}
+	],
+	"unseen": [
+		"/srv/other"
+	],
+	"folder": "/srv/croft",
+	"room": "812 GB free",
+	"why": "",
+	"command": ""
+}

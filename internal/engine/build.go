@@ -396,10 +396,18 @@ func (e Entry) Back() Entry {
 
 func (e Entry) at(tests []pack.Test) string {
 	var parts []string
+	between := ":"
 	for _, t := range tests {
-		parts = append(parts, fmt.Sprint(t.Is))
+		if e.Named != nil && t.At == e.Named.At {
+			continue // The sentence has the name already.
+		}
+		part := fmt.Sprint(t.Is)
+		if strings.Contains(part, "://") {
+			between = " and " // These are the addresses of two apps.
+		}
+		parts = append(parts, part)
 	}
-	return strings.Join(parts, ":")
+	return strings.Join(parts, between)
 }
 
 // sendsKey reports whether the body has a place for the other app's key. Some apps have none.

@@ -85,6 +85,17 @@ api:
 # only the first call. The others are for the accounts in a new stack.
 calls:
   version: {get: /api, query: {mode: version, output: json}, effect: none, open: true}
+  # The answer also holds SABnzbd's own keys. Croft takes only the folders from it.
+  folders: {get: /api, query: {mode: get_config, section: misc, output: json}, effect: none}
+  category-folders: {get: /api, query: {mode: get_config, section: categories, output: json}, effect: none}
+  names: {get: /api, query: {mode: get_config, section: misc, keyword: host_whitelist, output: json}, effect: none}
+  add-name:
+    post: /api
+    query: {mode: set_config, section: misc, keyword: host_whitelist, output: json}
+    form: true
+    body: {value: "{names}"}
+    effect: change
+    why: Lets SABnzbd answer to one more name.
   # It hides the passwords.
   servers:
     get: /api
@@ -152,3 +163,20 @@ checks:
 backup:
   include: [/config]
   skip: [/config/logs]
+
+# Folders  https://github.com/sabnzbd/sabnzbd/blob/5.2.0/sabnzbd/cfg.py
+# Names    https://github.com/sabnzbd/sabnzbd/blob/5.2.0/sabnzbd/interface.py (check_hostname)
+moves:
+  files: [sabnzbd.ini]
+  to: /config
+  version: {call: version, at: version}
+  folders:
+    - {call: folders, paths: config.misc.complete_dir, shared: true}
+    - {call: folders, paths: config.misc.download_dir}
+    - {call: folders, paths: config.misc.dirscan_dir}
+    - {call: folders, paths: config.misc.script_dir}
+    - {call: folders, paths: config.misc.nzb_backup_dir}
+    - {call: folders, paths: config.misc.admin_dir}
+    - {call: folders, paths: config.misc.log_dir}
+    - {call: category-folders, each: config.categories, paths: dir}
+  welcome: {call: names, each: config.misc.host_whitelist, add: add-name}

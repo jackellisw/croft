@@ -1,6 +1,7 @@
 import {
 	CircleCheck,
 	CircleX,
+	Clapperboard,
 	Clock,
 	Film,
 	FolderOpen,
@@ -45,6 +46,8 @@ const buttons: Record<Kind, string> = {
 	pace: "Switch",
 	connections: "Use them",
 	search: "Search",
+	move: "Move",
+	"move-back": "Go back",
 };
 
 export const linesFor = (kind: Kind, steps: Step[]) =>
@@ -142,7 +145,10 @@ function Leaving({
 
 /** How a plan can be taken back. For an app that goes, a few words do, and the rest comes with the commands. */
 function undoOf(plan: Planned, commands: boolean) {
-	if (plan.kind !== "remove" || commands) return plan.undo;
+	if (commands) return plan.undo;
+	if (plan.kind === "move") return "Croft starts the old one again";
+	if (plan.kind === "move-back") return "You can move again";
+	if (plan.kind !== "remove") return plan.undo;
 	return plan.finishes
 		? "Croft sends it new downloads again"
 		: "Croft puts it back with the same settings";
@@ -243,11 +249,21 @@ function Asking({
 			<Steps lines={linesFor(made.kind, made.steps)} commands={commands} />
 			<form id="plan" onSubmit={approval.submit}>
 				<dl className="my-5 divide-y divide-line rounded-card border border-line text-sm">
-					<Fact icon={<TimerReset />} title="Stops briefly">
-						{made.stops.length
-							? list(made.stops.map((s) => nameOf(s).name))
-							: "Nothing"}
-					</Fact>
+					{made.kind === "move" ? (
+						<Fact icon={<Clock />} title="Stops">
+							Everything, until the new ones run
+						</Fact>
+					) : made.kind === "move-back" ? (
+						<Fact icon={<Clapperboard />} title="Since then">
+							New films stay, but the old one has to find them
+						</Fact>
+					) : (
+						<Fact icon={<TimerReset />} title="Stops briefly">
+							{made.stops.length
+								? list(made.stops.map((s) => nameOf(s).name))
+								: "Nothing"}
+						</Fact>
+					)}
 					{made.can_read && (
 						<Fact icon={<Film />} title="Test a film">
 							<span className="flex items-start justify-between gap-3">
@@ -306,6 +322,8 @@ function Running({ app, open, onClose: close }: Props) {
 		const gone = (worked || waiting || unfinished) && job.kind === "remove";
 		// The page of an app that is gone has nothing to say.
 		if (gone && !apps.some((a) => a.id === job.of)) go("/apps");
+		if (worked && job.kind === "move") go("/move/done");
+		if (worked && job.kind === "move-back") go("/move");
 	};
 	return (
 		<Overlay

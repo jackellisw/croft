@@ -131,6 +131,56 @@ const setup = (
 });
 
 const views: Record<string, View> = {
+	move: { at: "/#/move" },
+	"move-stay": {
+		at: "/#/move",
+		before: (page) => button(page, "See them").click(),
+	},
+	"move-refused": {
+		at: "/#/move",
+		answers: { move: [{ body: read("move-refused") }] },
+	},
+	"move-plan": {
+		at: "/#/move",
+		answers: { plan: [{ body: read("plan-move") }] },
+		before: async (page) => {
+			await button(page, "See the steps").click();
+			await expect(page.getByLabel("Croft password")).toBeVisible();
+		},
+	},
+	"move-done": {
+		at: "/#/move/done",
+		answers: { move: [{ body: read("move-done") }] },
+	},
+	"move-back": {
+		at: "/#/move/done",
+		answers: {
+			move: [{ body: read("move-done") }],
+			plan: [{ body: read("plan-move-back") }],
+		},
+		before: async (page) => {
+			await button(page, "Go back").click();
+			await expect(page.getByLabel("Croft password")).toBeVisible();
+		},
+	},
+	"move-row": {
+		at: "/",
+		answers: {
+			several: [
+				{ body: { container: "media", apps: 6, moved: false, unsure: false } },
+			],
+		},
+	},
+	"move-row-alone": {
+		at: "/",
+		answers: {
+			scope: [{ body: { ...chosen, chosen: "media", built: false } }],
+			picture: [{ body: { ...read<object>("picture-working"), apps: [] } }],
+			several: [
+				{ body: { container: "media", apps: 6, moved: false, unsure: false } },
+			],
+		},
+	},
 	home: { at: "/", answers: busy },
 	broken: { at: "/", answers: picture("picture-broken") },
 	calm: { at: "/", answers: { updates: [{ body: [] }] } },
@@ -472,7 +522,7 @@ const light = { width: 1440, height: 900, colorScheme: "light" } as const;
 
 // A dialog, or a page in another state, has the same layout as its page. Two views show enough.
 const inFull =
-	/^(home|sign-in|welcome|apps|app|add|requests|storage|performance|activity|settings|setup-[a-z]+)$/;
+	/^(home|move|move-done|sign-in|welcome|apps|app|add|requests|storage|performance|activity|settings|setup-[a-z]+)$/;
 const sizesOf = (name: string) =>
 	Object.entries(
 		inFull.test(name) ? { phone, laptop, wide, light } : { phone, light },

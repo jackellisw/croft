@@ -324,6 +324,38 @@ export type Warm = {
 	films: { title: string; why: string; ready: boolean }[];
 };
 
+// GET /api/several looks for a container that holds several apps. It calls no app.
+
+export type Several = {
+	/** Empty if Croft found none. */
+	container: string;
+	apps: number;
+	/** True if they have moved, and the old container is still there. */
+	moved: boolean;
+	/** True if Croft couldn't look into some folders, so there can still be one. */
+	unsure: boolean;
+};
+
+// GET /api/move says what can move out of it, or what did
+
+export type Move = {
+	/** Empty if Croft found none. */
+	container: string;
+	moved: boolean;
+	/** True if the old container isn't there any more. */
+	gone: boolean;
+	apps: { pack: string; name: string; what: string; container?: string }[];
+	/** Apps that stay behind. */
+	stay: { pack: string; name: string; what: string; why?: string }[];
+	/** Folders that Croft couldn't look into. */
+	unseen: string[];
+	folder: string;
+	room: string;
+	/** Why nothing can move, or "". The command helps, if there is one. */
+	why: string;
+	command: string;
+};
+
 // GET /api/settings
 
 export type Settings = {

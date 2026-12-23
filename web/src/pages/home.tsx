@@ -3,6 +3,7 @@ import { DiskBar } from "@/components/disk";
 import { ResultIcon } from "@/components/event";
 import { Logo } from "@/components/logo";
 import { Mark } from "@/components/mark";
+import { MoveRow } from "@/components/move-row";
 import { ProblemList } from "@/components/problems";
 import { Status, StatusIcon, states } from "@/components/status";
 import { Track } from "@/components/track";
@@ -278,6 +279,7 @@ export function Home() {
 						</a>
 					</div>
 				</Section>
+				<MoveRow className="max-md:order-1 xl:col-span-12" />
 				<Section
 					title="How films reach your TV"
 					className="max-md:order-1 xl:col-span-8"

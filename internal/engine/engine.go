@@ -58,6 +58,8 @@ type Config struct {
 	ComposeFile func(path string) ([]byte, error)
 	// ReadKey reads an API key from an app's own settings.
 	ReadKey func(ctx context.Context, root, file string, source pack.KeySource) (string, appkey.State)
+	// Seek looks in a folder for apps' settings, by the names of their files.
+	Seek func(ctx context.Context, root string, as []string, wants []appkey.Want) (found []appkey.Place, whole bool)
 	// SignIns are for images that not everybody can have.
 	SignIns SignIns
 }

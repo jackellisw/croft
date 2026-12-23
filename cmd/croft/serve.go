@@ -83,11 +83,19 @@ func serve(ctx context.Context, args []string, out, errOut io.Writer) int {
 	in.Serve = func(l net.Listener) { _ = server.Serve(l) } // This one ends when a person turns it off.
 	in.Tend()
 	var watching sync.WaitGroup
+	// This comes before anybody can ask for a change.
+	finish, cant := finishMove(ctx, *keysFile)
 	watching.Go(func() { warmer.Run(ctx) })
 	watching.Go(func() { in.Run(ctx) })
 	failed := make(chan error, 1)
 	go func() { failed <- server.Serve(listener) }()
 	_, _ = fmt.Fprintf(out, "Croft is at http://localhost:%d\n%sPress Ctrl+C to stop it. Your apps keep running.\n", listener.Addr().(*net.TCPAddr).Port, elsewhere(in))
+	if cant != nil {
+		_, _ = fmt.Fprintln(errOut, "Croft was cut off while it moved apps, and can't put that back:", cant)
+	} else if finish != nil {
+		_, _ = fmt.Fprintln(out, "Croft was cut off while it moved apps. It puts the old container back now.")
+		watching.Go(finish)
+	}
 
 	select {
 	case err = <-failed:
